@@ -1,0 +1,159 @@
+/* motion.css: motion tokens and keyframes for a presented slide deck
+   (a fixed 1280x720 canvas scaled to fit, one slide at a time, a presenter advancing it).
+   Read MOTION.md first; it gives the reasons, the numbers and the review checklist.
+
+   Distilled and adapted from Emil Kowalski's animation skills, github.com/emilkowalski/skills
+   (animate, animation-performance, review-animations, improve-animations, emil-design-eng).
+   Rules cited as [animate], [perf], [standards] refer to those files. The curves are his values.
+
+   Copyright (c) 2026 Emil Kowalski. MIT License (applies to the material adapted from emilkowalski/skills):
+   Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+   documentation files (the "Software"), to deal in the Software without restriction, including without limitation
+   the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and
+   to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+   The above copyright notice and this permission notice shall be included in all copies or substantial portions
+   of the Software.
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO
+   THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+   CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+   DEALINGS IN THE SOFTWARE.
+
+   CONTRACT with the deck script (MOTION.md, "Contract"):
+     html.deck-presenting           one slide at a time on a screen. Never set for the stacked (phone) view.
+     .slide.is-current              the slide on screen.
+     .slide[data-arrival]           how it arrived: forward | back | instant (set by the script, removed on leave).
+     [data-part="0".."6"]           a block that joins the arrival stagger, in that order (7+ shares step 6).
+     .build-pending                 a build step not shown yet: invisible, keeps its space.
+     .build-shown                   a build step revealed by an advance (kept until it is un-built).
+     .state-change                  an element whose state a step flips (figure); transitions, not keyframes.
+     .deck-control                  a presenter control (buttons in the deck chrome).
+     html[data-motion=reduce]       forces reduced motion, same as prefers-reduced-motion: reduce.
+   Everything that moves is inside @media screen and under .deck-presenting, so print and the stacked
+   view show the finished slide with no motion, without any extra rule. */
+
+:root {
+  /* Curves. Built-in ease-out is too weak for deliberate motion; never ease-in on anything the room
+     watches, it delays the moment they look [animate 5]. No spring-like bezier: an overshooting
+     bezier cannot carry velocity through an interruption (the reason springs exist) and bounce reads
+     as playful in a talk [standards: springs, cohesion]. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);     /* entering: arrival, build, press */
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1); /* changing on screen: figure state, morph */
+  --ease-hover: ease;                             /* colour change on controls */
+
+  /* Feel-check knob: set to 2-5 to watch every motion in slow motion [standards: debugging]. */
+  --motion-scale: 1;
+
+  /* Durations. UI stays under 300ms [animate 5]; a figure change the room must follow is explanation
+     and may run longer, never past --dur-4. */
+  --dur-1: calc(120ms * var(--motion-scale)); /* press feedback (100-160ms), back-navigation fade */
+  --dur-2: calc(200ms * var(--motion-scale)); /* build reveal, hover colour, progress, reduced-motion fade */
+  --dur-3: calc(300ms * var(--motion-scale)); /* one arrival part, a small figure state change */
+  --dur-4: calc(450ms * var(--motion-scale)); /* a figure change the room must follow, a cross-slide morph */
+
+  /* Stagger 30-80ms between items [animate: never ship]. 50ms x 6 steps: the last part starts by
+     300ms and lands by 600ms. Distances are canvas px on the 1280x720 slide: px, not %, because a
+     % translate is relative to the element and a tall block would travel far. */
+  --stagger: calc(50ms * var(--motion-scale));
+  --rise: 12px;        /* arrival lift: about a third of a body line */
+  --rise-build: 8px;   /* build lift: smaller, it answers a click */
+  --press-scale: 0.97; /* press feedback, 0.95-0.98 [standards: physicality] */
+
+  /* Switches flipped by reduced motion. Set once on :root, never per frame [perf: inherited variables]. */
+  --arrive: deck-rise;
+  --arrive-dur: var(--dur-3);
+  --build: deck-build;
+  --back: deck-fade;
+  --morph-props: transform, translate, scale, rotate, opacity;
+  --progress-dur: var(--dur-2);
+  --press: scale(var(--press-scale)); /* reduced: none; scale(1) would still start a transform transition */
+}
+
+/* Reduced motion means fewer and gentler, not zero: keep short opacity fades that tell the room
+   something changed; drop every movement, the stagger and the back fade [animate 7]. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --arrive: deck-fade; --arrive-dur: var(--dur-2); --stagger: 0ms;
+    --build: deck-fade; --back: none; --press: none;
+    --morph-props: opacity; --progress-dur: 0ms;
+  }
+}
+:root[data-motion=reduce] {
+  --arrive: deck-fade; --arrive-dur: var(--dur-2); --stagger: 0ms;
+  --build: deck-fade; --back: none; --press: none;
+  --morph-props: opacity; --progress-dur: 0ms;
+}
+
+/* No "to" frame. Each keyframe gives only where the motion starts; the end is the element's own
+   computed value. A part dimmed to opacity .4 lands at .4, and a build step that is still pending
+   (opacity 0) stays invisible even if an arrival rule reaches it. A "to {opacity: 1}" with fill
+   "both" would show every pending step once the arrival ends.
+   translate (the individual property) leaves the canvas's own transform: scale() fit untouched. */
+@keyframes deck-rise  { from { opacity: 0; translate: 0 var(--rise); } }
+@keyframes deck-build { from { opacity: 0; translate: 0 var(--rise-build); } }
+@keyframes deck-fade  { from { opacity: 0; } }
+
+[data-part="1"] { --i: 1; }
+[data-part="2"] { --i: 2; }
+[data-part="3"] { --i: 3; }
+[data-part="4"] { --i: 4; }
+[data-part="5"] { --i: 5; }
+[data-part="6"], [data-part="7"], [data-part="8"], [data-part="9"] { --i: 6; } /* cap the sequence */
+
+@media screen {
+  /* A pending step keeps its space (opacity, not display:none), so fitting never shifts, and lets a
+     click on its empty spot fall through to the slide, which advances. */
+  .deck-presenting .build-pending { opacity: 0; pointer-events: none; }
+
+  /* Forward arrival: one staggered entrance of the content parts. The canvas itself does not fade
+     (a fade from 0 flashes the room's screen to the page colour) and the chrome (slide number,
+     footer) does not move: it is the frame the eye measures motion against. Pending steps are
+     skipped; :where() keeps the specificity equal to the build rule below, which must win. */
+  .deck-presenting .slide.is-current[data-arrival=forward] [data-part]:where(:not(.build-pending)) {
+    animation: var(--arrive) var(--arrive-dur) var(--ease-out) both;
+    animation-delay: calc(var(--i, 0) * var(--stagger));
+  }
+
+  /* Going back: the slide is already built and the room has seen it. One short fade of all parts at
+     once, no stagger, no lift, so the presenter hunting for a slide never waits. */
+  .deck-presenting .slide.is-current[data-arrival=back] [data-part] {
+    animation: var(--back) var(--dur-1) var(--ease-out) both;
+  }
+  /* data-arrival=instant (skimming, a deep link, a re-render): no rule, the slide just lands. */
+
+  /* Build reveal: answers a click, so it starts at once and is short. Changing the animation name
+     (deck-rise to deck-build) is what restarts it on an element that already arrived. */
+  .deck-presenting .slide.is-current[data-arrival] .build-shown {
+    animation: var(--build) var(--dur-2) var(--ease-out) both;
+  }
+
+  /* Figure or state change: a transition, not keyframes, because the presenter can step back mid-way
+     and a transition retargets from where it is while keyframes restart from zero [animate 6].
+     ease-in-out because the element is already on screen [animate 5]. Write the built (final) state
+     as the default and the pre-step state under .deck-presenting, so print and stacked show it built. */
+  .deck-presenting .state-change {
+    transition-property: var(--morph-props);
+    transition-duration: var(--dur-3);
+    transition-timing-function: var(--ease-in-out);
+  }
+  .deck-presenting .state-change.is-explained { transition-duration: var(--dur-4); }
+
+  /* Presenter controls: colour follows the pointer with ease; a press answers in 120ms. The focus ring
+     is never animated (keyboard actions get no animation [animate 1]). Hover changes colour only, so it
+     needs no (hover: hover) gate; add one before giving hover any movement [animate 7]. */
+  .deck-control {
+    transition: background-color var(--dur-2) var(--ease-hover), border-color var(--dur-2) var(--ease-hover),
+      color var(--dur-2) var(--ease-hover), transform var(--dur-1) var(--ease-out);
+  }
+  .deck-control:active { transform: var(--press); }
+
+  /* Progress: scaleX on a full-width bar instead of animating width, which relays out every frame
+     [perf: swapping down a tier]. The script sets style.transform = `scaleX(${fraction})`. */
+  .deck-progress-fill { transform-origin: 0 50%; transition: transform var(--progress-dur) var(--ease-out); }
+}
+
+/* Print: nothing above applies (it is all screen-only), so this is a safety net for anything a
+   layout adds: a printed slide is always the finished slide. */
+@media print {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}

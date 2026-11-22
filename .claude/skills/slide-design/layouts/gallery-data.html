@@ -1,0 +1,1509 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Data Layout Gallery</title>
+<link rel="stylesheet" href="data.css">
+<style>
+  :root{--s:.5}
+  body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 var(--sans)}
+  .bar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px 24px;background:var(--surface);border-bottom:2px solid var(--line)}
+  .bar strong{font:600 20px/1.2 var(--display);margin-right:auto}
+  .seg{display:inline-flex;border:2px solid var(--line);border-radius:8px;overflow:hidden}
+  .seg button{font:600 12px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;padding:8px 12px;border:0;background:var(--surface);color:var(--ink);cursor:pointer}
+  .seg button[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
+  .seg button:focus-visible{outline:3px solid var(--focus);outline-offset:-3px}
+  nav.toc{display:flex;flex-wrap:wrap;gap:6px 14px;padding:12px 24px;font:500 13px/1.4 var(--mono)}
+  nav.toc a{color:var(--accent);text-decoration:none}
+  main{padding:0 24px 80px}
+  h2.group{font:600 15px/1.3 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--accent);margin:48px 0 0;padding-top:16px;border-top:2px solid var(--line)}
+  .layout-entry{margin:28px 0 36px}
+  .layout-entry>header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px;margin-bottom:14px}
+  .layout-entry h3{margin:0;font:600 28px/1.1 var(--display)}
+  .layout-entry>header p{flex-basis:100%;margin:0;color:var(--muted)}
+  code{font:500 13px/1.3 var(--mono);color:var(--muted)}
+  .variants{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(1280px * var(--s)),1fr));gap:26px 24px}
+  .cell{margin:0;min-width:0}
+  .cell>figcaption{margin-top:8px;font-size:14px;color:var(--muted)}
+  .slide-box{width:calc(1280px * var(--s));height:calc(720px * var(--s));border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--surface)}
+  .slide-box>.slide{transform:scale(var(--s));transform-origin:0 0}
+  @media (max-width:700px){:root{--s:.26}.bar{padding:8px 16px}main,nav.toc{padding-left:16px;padding-right:16px}}
+  @media print{.bar,nav.toc,h2.group,.layout-entry>header,.cell figcaption{display:none}
+    main{padding:0}.variants{display:block}.slide-box{width:1280px;height:720px;border:0;border-radius:0}.slide-box>.slide{transform:none}.layout-entry{margin:0}}
+</style>
+</head>
+<body>
+<div class="bar" role="toolbar" aria-label="Gallery controls">
+  <strong>Data, image and embed layouts</strong>
+  <span class="seg" data-key="look"><button data-v="forest">Forest</button><button data-v="maroon">Maroon</button></span>
+  <span class="seg" data-key="mode"><button data-v="light">Light</button><button data-v="dark">Dark</button></span>
+  <span class="seg" data-key="size"><button data-v=".36">S</button><button data-v=".5">M</button><button data-v=".75">L</button><button data-v="1">1:1</button></span>
+</div>
+<nav class="toc"><a href="#funnel">Funnel with text</a><a href="#pyramid">Stepped pyramid</a><a href="#pyramid-outline">Pyramid with outline</a><a href="#pyramid-left">Left-stepped pyramid</a><a href="#big-numbers">Big numbers</a><a href="#bar-stats">Bar stats</a><a href="#circle-stats">Circle stats</a><a href="#table-3row">3-row table</a><a href="#table">Small table</a><a href="#chart-column">Column chart</a><a href="#chart-bar">Bar chart</a><a href="#chart-line">Line chart</a><a href="#chart-pie">Pie chart</a><a href="#chart-donut">Donut chart</a><a href="#images-2">2 image columns</a><a href="#images-3">3 image columns</a><a href="#images-4">4 image columns</a><a href="#image-text">Images with text</a><a href="#gallery">Image gallery</a><a href="#team">Team photos</a><a href="#video">Video embed</a><a href="#webpage">Webpage embed</a><a href="#fallbacks">Fallbacks</a></nav>
+<main>
+<h2 class="group">Pyramids and funnels</h2>
+<section class="layout-entry" id="funnel">
+<header><h3>Funnel with text</h3><code>.layout-funnel</code><p>Narrowing stages where each stage is a subset of the one before.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-funnel variant-1" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Tuyển sinh · mùa xuân 2026</p><span class="count">01 / 95</span></header>
+  <h2>Từ lượt ghé trang đến học viên hoàn thành</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-value">12 400</span><span class="level-label">Ghé trang khoá học</span><span class="level-note">Từ quảng cáo và lời giới thiệu</span></li>
+<li><span class="level-value">3 180</span><span class="level-label">Tạo tài khoản</span><span class="level-note">Điền email và chọn lịch học</span></li>
+<li><span class="level-value">1 960</span><span class="level-label">Học xong bài 1</span><span class="level-note">Trong bảy ngày đầu tiên</span></li>
+<li><span class="level-value">742</span><span class="level-label">Hoàn thành khoá</span><span class="level-note">Nộp bài cuối và nhận chứng chỉ</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Funnel + notes</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-funnel variant-2" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Tuyển sinh · mùa xuân 2026</p><span class="count">02 / 95</span></header>
+  <h2>Từ lượt ghé trang đến học viên hoàn thành</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-value">12 400</span><span class="level-label">Ghé trang khoá học</span><span class="level-note">Từ quảng cáo và lời giới thiệu</span></li>
+<li><span class="level-value">3 180</span><span class="level-label">Tạo tài khoản</span><span class="level-note">Điền email và chọn lịch học</span></li>
+<li><span class="level-value">2 410</span><span class="level-label">Thanh toán học phí</span><span class="level-note">Trả một lần hoặc chia ba đợt</span></li>
+<li><span class="level-value">1 960</span><span class="level-label">Học xong bài 1</span><span class="level-note">Trong bảy ngày đầu tiên</span></li>
+<li><span class="level-value">742</span><span class="level-label">Hoàn thành khoá</span><span class="level-note">Nộp bài cuối và nhận chứng chỉ</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Value-led</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-funnel variant-3" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Tuyển sinh · mùa xuân 2026</p><span class="count">03 / 95</span></header>
+  <h2>Từ lượt ghé trang đến học viên hoàn thành</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-value">12 400</span><span class="level-label">Ghé trang khoá học</span><span class="level-note">Từ quảng cáo và lời giới thiệu</span></li>
+<li><span class="level-value">3 180</span><span class="level-label">Tạo tài khoản</span><span class="level-note">Điền email và chọn lịch học</span></li>
+<li><span class="level-value">1 960</span><span class="level-label">Học xong bài 1</span><span class="level-note">Trong bảy ngày đầu tiên</span></li>
+<li><span class="level-value">742</span><span class="level-label">Hoàn thành khoá</span><span class="level-note">Nộp bài cuối và nhận chứng chỉ</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Sideways</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-funnel variant-4" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Tuyển sinh · mùa xuân 2026</p><span class="count">04 / 95</span></header>
+  <h2>Từ lượt ghé trang đến học viên hoàn thành</h2>
+  <div class="slide-content">
+<ol class="levels" style="--max:100">
+<li style="--v:100"><span class="level-value">12 400</span><span class="level-label">Ghé trang khoá học</span><span class="level-note">Từ quảng cáo và lời giới thiệu</span></li>
+<li style="--v:25.6"><span class="level-value">3 180</span><span class="level-label">Tạo tài khoản</span><span class="level-note">Điền email và chọn lịch học</span></li>
+<li style="--v:19.4"><span class="level-value">2 410</span><span class="level-label">Thanh toán học phí</span><span class="level-note">Trả một lần hoặc chia ba đợt</span></li>
+<li style="--v:15.8"><span class="level-value">1 960</span><span class="level-label">Học xong bài 1</span><span class="level-note">Trong bảy ngày đầu tiên</span></li>
+<li style="--v:6"><span class="level-value">742</span><span class="level-label">Hoàn thành khoá</span><span class="level-note">Nộp bài cuối và nhận chứng chỉ</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Proportional</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="pyramid">
+<header><h3>Stepped pyramid</h3><code>.layout-pyramid</code><p>A hierarchy that rests on a foundation; fewer items qualify at each step up.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-pyramid variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Green coffee grading</p><span class="count">05 / 95</span></header>
+  <h2>Each grade up the pyramid allows fewer defects</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-label">Specialty</span><span class="level-note">Cup score 80+, no primary defects</span></li>
+<li><span class="level-label">Premium</span><span class="level-note">Up to 8 full defects in 350 g</span></li>
+<li><span class="level-label">Exchange grade</span><span class="level-note">9–23 full defects; trades on the C market</span></li>
+<li><span class="level-label">Below standard</span><span class="level-note">24–86 full defects</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Foundation</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-pyramid variant-2" lang="en">
+  <header class="slide-head"><p class="eyebrow">Green coffee grading</p><span class="count">06 / 95</span></header>
+  <h2>Each grade up the pyramid allows fewer defects</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-label">Specialty</span><span class="level-note">Cup score 80+, no primary defects</span></li>
+<li><span class="level-label">Premium</span><span class="level-note">Up to 8 full defects in 350 g</span></li>
+<li><span class="level-label">Exchange grade</span><span class="level-note">9–23 full defects; trades on the C market</span></li>
+<li><span class="level-label">Below standard</span><span class="level-note">24–86 full defects</span></li>
+<li><span class="level-label">Off grade</span><span class="level-note">More than 86 full defects</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Annotated</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-pyramid variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Green coffee grading</p><span class="count">07 / 95</span></header>
+  <h2>Each grade up the pyramid allows fewer defects</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-label">Specialty</span><span class="level-note">Cup score 80+, no primary defects</span></li>
+<li class="is-key"><span class="level-label">Premium</span><span class="level-note">Up to 8 full defects in 350 g</span></li>
+<li><span class="level-label">Exchange grade</span><span class="level-note">9–23 full defects; trades on the C market</span></li>
+<li><span class="level-label">Below standard</span><span class="level-note">24–86 full defects</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Outlined, key level</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-pyramid variant-4" lang="en">
+  <header class="slide-head"><p class="eyebrow">Green coffee grading</p><span class="count">08 / 95</span></header>
+  <h2>Each grade up the pyramid allows fewer defects</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li class="is-key"><span class="level-label">Specialty</span><span class="level-note">Cup score 80+, no primary defects</span></li>
+<li><span class="level-label">Premium</span><span class="level-note">Up to 8 full defects in 350 g</span></li>
+<li><span class="level-label">Exchange grade</span><span class="level-note">9–23 full defects; trades on the C market</span></li>
+<li><span class="level-label">Below standard</span><span class="level-note">24–86 full defects</span></li>
+<li><span class="level-label">Off grade</span><span class="level-note">More than 86 full defects</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Wide tiers</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="pyramid-outline">
+<header><h3>Pyramid with outline</h3><code>.layout-pyramid-outline</code><p>A ranked hierarchy where the shape matters more than fills: strength of evidence, levels of need.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-pyramid-outline variant-1" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Đọc nghiên cứu</p><span class="count">09 / 95</span></header>
+  <h2>Bằng chứng mạnh dần từ đáy lên đỉnh</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-label">Tổng quan hệ thống</span><span class="level-note">Gộp nhiều thử nghiệm, tin cậy nhất</span></li>
+<li><span class="level-label">Thử nghiệm ngẫu nhiên</span><span class="level-note">Có nhóm đối chứng, phân nhóm ngẫu nhiên</span></li>
+<li><span class="level-label">Nghiên cứu đoàn hệ</span><span class="level-note">Theo dõi một nhóm người theo thời gian</span></li>
+<li><span class="level-label">Báo cáo ca bệnh</span><span class="level-note">Mô tả một hoặc vài trường hợp</span></li>
+<li><span class="level-label">Ý kiến chuyên gia</span><span class="level-note">Kinh nghiệm, chưa được kiểm chứng</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Labels right</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-pyramid-outline variant-2" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Đọc nghiên cứu</p><span class="count">10 / 95</span></header>
+  <h2>Bằng chứng mạnh dần từ đáy lên đỉnh</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-label">Tổng quan hệ thống</span><span class="level-note">Gộp nhiều thử nghiệm, tin cậy nhất</span></li>
+<li><span class="level-label">Thử nghiệm ngẫu nhiên</span><span class="level-note">Có nhóm đối chứng, phân nhóm ngẫu nhiên</span></li>
+<li><span class="level-label">Nghiên cứu đoàn hệ</span><span class="level-note">Theo dõi một nhóm người theo thời gian</span></li>
+<li class="is-key"><span class="level-label">Ý kiến chuyên gia</span><span class="level-note">Kinh nghiệm, chưa được kiểm chứng</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Flat top, labels inside</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-pyramid-outline variant-3" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Đọc nghiên cứu</p><span class="count">11 / 95</span></header>
+  <h2>Bằng chứng mạnh dần từ đáy lên đỉnh</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-label">Tổng quan hệ thống</span><span class="level-note">Gộp nhiều thử nghiệm, tin cậy nhất</span></li>
+<li><span class="level-label">Thử nghiệm ngẫu nhiên</span><span class="level-note">Có nhóm đối chứng, phân nhóm ngẫu nhiên</span></li>
+<li><span class="level-label">Nghiên cứu đoàn hệ</span><span class="level-note">Theo dõi một nhóm người theo thời gian</span></li>
+<li><span class="level-label">Báo cáo ca bệnh</span><span class="level-note">Mô tả một hoặc vài trường hợp</span></li>
+<li><span class="level-label">Ý kiến chuyên gia</span><span class="level-note">Kinh nghiệm, chưa được kiểm chứng</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Alternating labels</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-pyramid-outline variant-4" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Đọc nghiên cứu</p><span class="count">12 / 95</span></header>
+  <h2>Bằng chứng mạnh dần từ đáy lên đỉnh</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-label">Tổng quan hệ thống</span><span class="level-note">Gộp nhiều thử nghiệm, tin cậy nhất</span></li>
+<li><span class="level-label">Thử nghiệm ngẫu nhiên</span><span class="level-note">Có nhóm đối chứng, phân nhóm ngẫu nhiên</span></li>
+<li><span class="level-label">Nghiên cứu đoàn hệ</span><span class="level-note">Theo dõi một nhóm người theo thời gian</span></li>
+<li><span class="level-label">Ý kiến chuyên gia</span><span class="level-note">Kinh nghiệm, chưa được kiểm chứng</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Goal at the apex</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="pyramid-left">
+<header><h3>Left-stepped pyramid</h3><code>.layout-pyramid-left</code><p>Skill or maturity levels climbed in order, where each level builds on the one below.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-pyramid-left variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Roaster skill ladder</p><span class="count">13 / 95</span></header>
+  <h2>Four levels from following a profile to designing one</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-label">Design profiles</span><span class="level-note">Build a curve for a new origin from cupping notes</span></li>
+<li><span class="level-label">Adjust in the batch</span><span class="level-note">Change gas and airflow before first crack</span></li>
+<li><span class="level-label">Read the curve</span><span class="level-note">Spot a stall or a crash from the rate of rise</span></li>
+<li><span class="level-label">Follow a profile</span><span class="level-note">Run the saved curve and log every batch</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Staircase</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-pyramid-left variant-2" lang="en">
+  <header class="slide-head"><p class="eyebrow">Roaster skill ladder</p><span class="count">14 / 95</span></header>
+  <h2>Five levels from following a profile to teaching it</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-label">Teach the method</span><span class="level-note">Coach a new roaster through a full season</span></li>
+<li><span class="level-label">Design profiles</span><span class="level-note">Build a curve for a new origin from cupping notes</span></li>
+<li class="is-key"><span class="level-label">Adjust in the batch</span><span class="level-note">Change gas and airflow before first crack</span></li>
+<li><span class="level-label">Read the curve</span><span class="level-note">Spot a stall or a crash from the rate of rise</span></li>
+<li><span class="level-label">Follow a profile</span><span class="level-note">Run the saved curve and log every batch</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Ordinals + column</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-pyramid-left variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Roaster skill ladder</p><span class="count">15 / 95</span></header>
+  <h2>Four levels from following a profile to designing one</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-label">Design profiles</span><span class="level-note">Build a curve for a new origin from cupping notes</span></li>
+<li><span class="level-label">Adjust in the batch</span><span class="level-note">Change gas and airflow before first crack</span></li>
+<li><span class="level-label">Read the curve</span><span class="level-note">Spot a stall or a crash from the rate of rise</span></li>
+<li><span class="level-label">Follow a profile</span><span class="level-note">Run the saved curve and log every batch</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Climbing steps</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-pyramid-left variant-4" lang="en">
+  <header class="slide-head"><p class="eyebrow">Roaster skill ladder</p><span class="count">16 / 95</span></header>
+  <h2>Four levels from following a profile to designing one</h2>
+  <div class="slide-content">
+<ol class="levels">
+<li><span class="level-label">Design profiles</span><span class="level-note">Build a curve for a new origin from cupping notes</span></li>
+<li class="is-key"><span class="level-label">Adjust in the batch</span><span class="level-note">Change gas and airflow before first crack</span></li>
+<li><span class="level-label">Read the curve</span><span class="level-note">Spot a stall or a crash from the rate of rise</span></li>
+<li><span class="level-label">Follow a profile</span><span class="level-note">Run the saved curve and log every batch</span></li>
+</ol>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Wide outlined steps</figcaption></figure>
+</div></section>
+<h2 class="group">Statistics and data</h2>
+<section class="layout-entry" id="big-numbers">
+<header><h3>Big numbers</h3><code>.layout-big-numbers</code><p>Two to four headline figures the talk is built on.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-big-numbers variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Course outcomes · spring 2026</p><span class="count">17 / 95</span></header>
+  <h2>Three numbers that tell the spring cohort story</h2>
+  <div class="slide-content">
+<ul class="kpis">
+<li class="kpi"><p class="kpi-tag">Graduates</p><p class="kpi-value">742</p><p class="kpi-note">learners finished every module and the final cupping.</p></li>
+<li class="kpi"><p class="kpi-tag">Would recommend</p><p class="kpi-value">86<span class="unit">%</span></p><p class="kpi-note">of graduates in the exit survey, up from 79% last spring.</p></li>
+<li class="kpi"><p class="kpi-tag">Median time</p><p class="kpi-value">6.5<span class="unit">wk</span></p><p class="kpi-note">from first login to certificate, against a plan of eight.</p></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> KPI row</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-big-numbers variant-2" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Kết quả mùa vụ</p><span class="count">18 / 95</span></header>
+  <h2>Mùa vụ 2025–26 qua ba con số</h2>
+  <div class="slide-content">
+<ul class="kpis">
+<li class="kpi"><p class="kpi-tag">Đạt chuẩn xuất khẩu</p><p class="kpi-value">68<span class="unit">%</span></p><p class="kpi-note">sản lượng mùa này đạt chuẩn, tăng từ 52% mùa trước.</p></li>
+<li class="kpi"><p class="kpi-tag">Hợp tác xã</p><p class="kpi-value">12</p><p class="kpi-note">cùng tham gia chương trình.</p></li>
+<li class="kpi"><p class="kpi-tag">Năng suất</p><p class="kpi-value">3,4<span class="unit">t/ha</span></p><p class="kpi-note">bình quân trên vườn đã tái canh.</p></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Bento, one giant figure</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-big-numbers variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Roasting lab · annual review</p><span class="count">19 / 95</span></header>
+  <h2>Four findings from a year in the roasting lab</h2>
+  <div class="slide-content">
+<ul class="kpis">
+<li class="kpi"><p class="kpi-tag">Batches roasted</p><p class="kpi-value">1 284</p><p class="kpi-note">in the training lab this year.</p></li>
+<li class="kpi"><p class="kpi-tag">Defect rate</p><p class="kpi-value">2.1<span class="unit">%</span></p><p class="kpi-note">of batches failed the cupping check.</p></li>
+<li class="kpi"><p class="kpi-tag">Origins</p><p class="kpi-value">14</p><p class="kpi-note">green coffees on the profile shelf.</p></li>
+<li class="kpi"><p class="kpi-tag">Energy</p><p class="kpi-value">−18<span class="unit">%</span></p><p class="kpi-note">gas per kilogram after the airflow retrofit.</p></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Findings on hairlines</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-big-numbers variant-4" lang="en">
+  <header class="slide-head"><p class="eyebrow">Course outcomes</p><span class="count">20 / 95</span></header>
+  <h2>Most learners who start, finish</h2>
+  <div class="slide-content">
+<ul class="kpis">
+<li class="kpi"><p class="kpi-tag">Completion</p><p class="kpi-value">61<span class="unit">%</span></p><p class="kpi-note">of learners who paid went on to finish the whole course.</p></li>
+<li class="kpi"><p class="kpi-tag">Cohorts</p><p class="kpi-value">9</p><p class="kpi-note">ran between January and June.</p></li>
+<li class="kpi"><p class="kpi-tag">Mentors</p><p class="kpi-value">23</p><p class="kpi-note">each guiding up to fifteen learners.</p></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Lead sentence + strip</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="bar-stats">
+<header><h3>Bar stats</h3><code>.layout-bar-stats</code><p>Ranked values of one measure, each with a label: shares, scores, completion rates.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-bar-stats variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Exit survey · n = 412</p><span class="count">21 / 95</span></header>
+  <h2>Where learners say they got stuck</h2>
+  <div class="slide-content">
+<ul class="bars" style="--max:100">
+<li style="--v:72"><span class="bar-label">Reading the roast curve</span><span class="bar-value">72%</span></li>
+<li style="--v:58"><span class="bar-label">Cupping vocabulary</span><span class="bar-value">58%</span></li>
+<li style="--v:41"><span class="bar-label">Grinder calibration</span><span class="bar-value">41%</span></li>
+<li style="--v:33"><span class="bar-label">Water chemistry</span><span class="bar-value">33%</span></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Meters</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-bar-stats variant-2" lang="en">
+  <header class="slide-head"><p class="eyebrow">Exit survey · n = 412</p><span class="count">22 / 95</span></header>
+  <h2>Where learners say they got stuck</h2>
+  <div class="slide-content">
+<ul class="bars" style="--max:100">
+<li style="--v:72"><span class="bar-label">Reading the roast curve</span><span class="bar-value">72%</span></li>
+<li style="--v:58"><span class="bar-label">Cupping vocabulary</span><span class="bar-value">58%</span></li>
+<li style="--v:41"><span class="bar-label">Grinder calibration</span><span class="bar-value">41%</span></li>
+<li style="--v:33"><span class="bar-label">Water chemistry</span><span class="bar-value">33%</span></li>
+<li style="--v:24"><span class="bar-label">Green grading</span><span class="bar-value">24%</span></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Value-led</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-bar-stats variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Exit survey · n = 412</p><span class="count">23 / 95</span></header>
+  <h2>The roast curve tops the list by a wide margin</h2>
+  <div class="slide-content">
+<ul class="bars" style="--max:100">
+<li style="--v:72" class="is-key"><span class="bar-label">Reading the roast curve</span><span class="bar-value">72%</span></li>
+<li style="--v:58"><span class="bar-label">Cupping vocabulary</span><span class="bar-value">58%</span></li>
+<li style="--v:41"><span class="bar-label">Grinder calibration</span><span class="bar-value">41%</span></li>
+<li style="--v:33"><span class="bar-label">Water chemistry</span><span class="bar-value">33%</span></li>
+<li style="--v:24"><span class="bar-label">Green grading</span><span class="bar-value">24%</span></li>
+<li style="--v:17"><span class="bar-label">Milk texturing</span><span class="bar-value">17%</span></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Ranked, key bar</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-bar-stats variant-4" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Tỷ lệ hoàn thành theo tỉnh</p><span class="count">24 / 95</span></header>
+  <h2>Học viên Cần Thơ hoàn thành nhiều nhất</h2>
+  <div class="slide-content">
+<ul class="bars" style="--max:100">
+<li style="--v:81"><span class="bar-label">Cần Thơ</span><span class="bar-value">81%</span></li>
+<li style="--v:74"><span class="bar-label">Đắk Lắk</span><span class="bar-value">74%</span></li>
+<li style="--v:66"><span class="bar-label">Lâm Đồng</span><span class="bar-value">66%</span></li>
+<li style="--v:59"><span class="bar-label">Thành phố Hồ Chí Minh</span><span class="bar-value">59%</span></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Tiles</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="circle-stats">
+<header><h3>Circle stats</h3><code>.layout-circle-stats</code><p>Two to four percentages, each a share of its own whole.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-circle-stats variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">One year on</p><span class="count">25 / 95</span></header>
+  <h2>What graduates did after the course</h2>
+  <div class="slide-content">
+<ul class="rings">
+<li style="--p:86"><span class="ring-value">86%</span><span class="ring-label">Would recommend</span><span class="ring-note">Exit survey of 412 graduates</span></li>
+<li style="--p:64"><span class="ring-value">64%</span><span class="ring-label">Practise weekly</span><span class="ring-note">At least one roast a week after the course</span></li>
+<li style="--p:38"><span class="ring-value">38%</span><span class="ring-label">Changed jobs</span><span class="ring-note">Moved into a coffee role within a year</span></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Ring row</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-circle-stats variant-2" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Khảo sát lớp học</p><span class="count">26 / 95</span></header>
+  <h2>Học viên đi qua khoá học như thế nào</h2>
+  <div class="slide-content">
+<ul class="rings">
+<li style="--p:92"><span class="ring-value">92%</span><span class="ring-label">Hiểu bài</span><span class="ring-note">Sau buổi thực hành đầu tiên</span></li>
+<li style="--p:71"><span class="ring-value">71%</span><span class="ring-label">Làm bài đủ</span><span class="ring-note">Nộp đủ năm bài tập về nhà</span></li>
+<li style="--p:55"><span class="ring-value">55%</span><span class="ring-label">Thi đạt lần đầu</span><span class="ring-note">Bài thi nếm cuối khoá</span></li>
+<li style="--p:23"><span class="ring-value">23%</span><span class="ring-label">Học tiếp</span><span class="ring-note">Đăng ký khoá nâng cao</span></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Ring list</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-circle-stats variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">One year on</p><span class="count">27 / 95</span></header>
+  <h2>Most graduates would send a friend</h2>
+  <div class="slide-content">
+<ul class="rings">
+<li style="--p:86"><span class="ring-value">86%</span><span class="ring-label">Would recommend</span><span class="ring-note">Exit survey of 412 graduates</span></li>
+<li style="--p:64"><span class="ring-value">64%</span><span class="ring-label">Practise weekly</span><span class="ring-note">At least one roast a week after the course</span></li>
+<li style="--p:38"><span class="ring-value">38%</span><span class="ring-label">Changed jobs</span><span class="ring-note">Moved into a coffee role within a year</span></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Hero ring</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-circle-stats variant-4" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Khảo sát lớp học</p><span class="count">28 / 95</span></header>
+  <h2>Bốn mốc trong hành trình học</h2>
+  <div class="slide-content">
+<ul class="rings">
+<li style="--p:92"><span class="ring-value">92%</span><span class="ring-label">Hiểu bài</span><span class="ring-note">Sau buổi thực hành đầu tiên</span></li>
+<li style="--p:71"><span class="ring-value">71%</span><span class="ring-label">Làm bài đủ</span><span class="ring-note">Nộp đủ năm bài tập về nhà</span></li>
+<li style="--p:55"><span class="ring-value">55%</span><span class="ring-label">Thi đạt lần đầu</span><span class="ring-note">Bài thi nếm cuối khoá</span></li>
+<li style="--p:23"><span class="ring-value">23%</span><span class="ring-label">Học tiếp</span><span class="ring-note">Đăng ký khoá nâng cao</span></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Half gauges</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="table-3row">
+<header><h3>3-row table</h3><code>.layout-table-3row</code><p>Exactly three options or tiers compared on two or three attributes.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-table-3row variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Opening a café</p><span class="count">29 / 95</span></header>
+  <h2>Three ways to brew, side by side</h2>
+  <div class="slide-content">
+<table class="data-table">
+<thead><tr><th>Method</th><th>Prep time</th><th class="num">Cost per cup</th><th>Skill needed</th></tr></thead>
+<tbody>
+<tr><th scope="row">Espresso</th><td>30 seconds<small>after a 20-minute warm-up</small></td><td class="num">$0.42</td><td>High: dose, grind and tamp</td></tr>
+<tr class="is-key"><th scope="row">Pour-over</th><td>4 minutes<small>one cup at a time</small></td><td class="num">$0.38</td><td>Medium: a steady pour</td></tr>
+<tr><th scope="row">Cold brew</th><td>16 hours<small>in batches of ten litres</small></td><td class="num">$0.21</td><td>Low: weigh and wait</td></tr>
+</tbody></table>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Ruled</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-table-3row variant-2" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Mở quán cà phê</p><span class="count">30 / 95</span></header>
+  <h2>Ba cách pha, đặt cạnh nhau</h2>
+  <div class="slide-content">
+<table class="data-table">
+<thead><tr><th>Cách pha</th><th>Thời gian</th><th class="num">Giá mỗi ly</th><th>Độ khó</th></tr></thead>
+<tbody>
+<tr><th scope="row">Phin</th><td>5 phút<small>nhỏ giọt, không cần máy</small></td><td class="num">6 000 đ</td><td>Thấp</td></tr>
+<tr class="is-key"><th scope="row">Pha máy espresso</th><td>30 giây<small>sau 20 phút làm nóng máy</small></td><td class="num">9 500 đ</td><td>Cao: liều, độ xay, lực nén</td></tr>
+<tr><th scope="row">Ủ lạnh</th><td>16 giờ<small>mỗi mẻ mười lít</small></td><td class="num">4 800 đ</td><td>Thấp</td></tr>
+</tbody></table>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Row tabs</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-table-3row variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Opening a café</p><span class="count">31 / 95</span></header>
+  <h2>Pour-over balances cost and skill</h2>
+  <div class="slide-content">
+<table class="data-table">
+<thead><tr><th>Method</th><th>Prep time</th><th class="num">Cost per cup</th><th>Skill needed</th></tr></thead>
+<tbody>
+<tr><th scope="row">Espresso</th><td>30 seconds<small>after a 20-minute warm-up</small></td><td class="num">$0.42</td><td>High: dose, grind and tamp</td></tr>
+<tr class="is-key"><th scope="row">Pour-over</th><td>4 minutes<small>one cup at a time</small></td><td class="num">$0.38</td><td>Medium: a steady pour</td></tr>
+<tr><th scope="row">Cold brew</th><td>16 hours<small>in batches of ten litres</small></td><td class="num">$0.21</td><td>Low: weigh and wait</td></tr>
+</tbody></table>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Key row</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-table-3row variant-4" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Mở quán cà phê</p><span class="count">32 / 95</span></header>
+  <h2>Ba cách pha, đặt cạnh nhau</h2>
+  <div class="slide-content">
+<table class="data-table">
+<thead><tr><th>Cách pha</th><th>Thời gian</th><th class="num">Giá mỗi ly</th><th>Độ khó</th></tr></thead>
+<tbody>
+<tr><th scope="row">Phin</th><td>5 phút<small>nhỏ giọt, không cần máy</small></td><td class="num">6 000 đ</td><td>Thấp</td></tr>
+<tr class="is-key"><th scope="row">Pha máy espresso</th><td>30 giây<small>sau 20 phút làm nóng máy</small></td><td class="num">9 500 đ</td><td>Cao: liều, độ xay, lực nén</td></tr>
+<tr><th scope="row">Ủ lạnh</th><td>16 giờ<small>mỗi mẻ mười lít</small></td><td class="num">4 800 đ</td><td>Thấp</td></tr>
+</tbody></table>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Row cards</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="table">
+<header><h3>Small table</h3><code>.layout-table</code><p>Categories against attributes, 2–4 columns and 2–5 rows.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-table variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Roast reference</p><span class="count">33 / 95</span></header>
+  <h2>Five roast levels by the numbers</h2>
+  <div class="slide-content">
+<table class="data-table">
+<thead><tr><th>Roast level</th><th class="num">Drop temp.</th><th class="num">Development</th><th class="num">Weight loss</th></tr></thead>
+<tbody>
+<tr><th scope="row">Light</th><td class="num">205 °C</td><td class="num">15%</td><td class="num">12%</td></tr>
+<tr><th scope="row">Medium</th><td class="num">212 °C</td><td class="num">20%</td><td class="num">14%</td></tr>
+<tr><th scope="row">Medium-dark</th><td class="num">220 °C</td><td class="num">23%</td><td class="num">16%</td></tr>
+<tr><th scope="row">Dark</th><td class="num">228 °C</td><td class="num">26%</td><td class="num">18%</td></tr>
+<tr><th scope="row">French</th><td class="num">236 °C</td><td class="num">28%</td><td class="num">20%</td></tr>
+</tbody></table>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Editorial</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-table variant-2" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Học phí 2026</p><span class="count">34 / 95</span></header>
+  <h2>Gói tiêu chuẩn được chọn nhiều nhất</h2>
+  <div class="slide-content">
+<table class="data-table key-col-3">
+<thead><tr><th>Gói</th><th>Cơ bản</th><th>Tiêu chuẩn</th><th>Nâng cao</th></tr></thead>
+<tbody>
+<tr><th scope="row">Số buổi học</th><td>6</td><td>10</td><td>16</td></tr>
+<tr><th scope="row">Thực hành rang</th><td>Không</td><td>4 mẻ</td><td>12 mẻ</td></tr>
+<tr><th scope="row">Chứng chỉ</th><td>Không</td><td>Có</td><td>Có, kèm đánh giá</td></tr>
+<tr><th scope="row">Học phí</th><td>2,5 triệu</td><td>4,2 triệu</td><td>7,9 triệu</td></tr>
+</tbody></table>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Key column</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-table variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Roles and skills</p><span class="count">35 / 95</span></header>
+  <h2>Which role needs which skill</h2>
+  <div class="slide-content">
+<table class="data-table">
+<thead><tr><th>Skill</th><th>Barista</th><th>Roaster</th><th>Q-grader</th></tr></thead>
+<tbody>
+<tr><th scope="row">Dial in a grinder</th><td>✓</td><td>✓</td><td>—</td></tr>
+<tr><th scope="row">Read a roast curve</th><td>—</td><td>✓</td><td>✓</td></tr>
+<tr><th scope="row">Score a cupping form</th><td>Basic</td><td>✓</td><td>✓</td></tr>
+<tr><th scope="row">Grade green coffee</th><td>—</td><td>Basic</td><td>✓</td></tr>
+</tbody></table>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Matrix</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-table variant-4" lang="en">
+  <header class="slide-head"><p class="eyebrow">Sales mix · 2026</p><span class="count">36 / 95</span></header>
+  <h2>Cafés still buy the most</h2>
+  <div class="slide-content">
+<table class="data-table">
+<thead><tr><th>Market</th><th class="num">Share of sales</th><th class="num">Average order</th></tr></thead>
+<tbody>
+<tr><th scope="row">Cafés</th><td class="num">46%</td><td class="num">$184</td></tr>
+<tr class="is-key"><th scope="row">Online shop</th><td class="num">31%</td><td class="num">$42</td></tr>
+<tr><th scope="row">Offices</th><td class="num">23%</td><td class="num">$310</td></tr>
+</tbody></table>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Figures</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="chart-column">
+<header><h3>Column chart</h3><code>.layout-chart-column</code><p>Values across a few ordered or named categories (months, cohorts); up to 3 series.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-column variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Enrolments</p><span class="count">37 / 95</span></header>
+  <h2>Graduates per month doubled by June</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="column">
+<table class="chart-data">
+<thead><tr><th>Month</th><th>Graduates</th></tr></thead>
+<tbody>
+<tr><th scope="row">Jan</th><td>64</td></tr>
+<tr><th scope="row">Feb</th><td>71</td></tr>
+<tr><th scope="row">Mar</th><td>88</td></tr>
+<tr><th scope="row">Apr</th><td>93</td></tr>
+<tr><th scope="row">May</th><td>118</td></tr>
+<tr><th scope="row">Jun</th><td>126</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Graduates per month, January–June 2026</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Full</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-column variant-2" lang="en">
+  <header class="slide-head"><p class="eyebrow">Enrolments</p><span class="count">38 / 95</span></header>
+  <h2>Every quarter of 2026 beat the same quarter of 2025</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="column">
+<table class="chart-data">
+<thead><tr><th>Quarter</th><th>2025</th><th>2026</th></tr></thead>
+<tbody>
+<tr><th scope="row">Q1</th><td>182</td><td>214</td></tr>
+<tr><th scope="row">Q2</th><td>240</td><td>305</td></tr>
+<tr><th scope="row">Q3</th><td>226</td><td>331</td></tr>
+<tr><th scope="row">Q4</th><td>268</td><td>362</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">New learners per quarter</figcaption>
+</figure>
+<aside class="chart-insight"><p class="insight-tag">Q4 2026</p><p class="insight-value">362</p><p class="insight-text">new learners, the best quarter so far.</p></aside>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-2</code> With insight</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-column variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Enrolments</p><span class="count">39 / 95</span></header>
+  <h2>May was the first month above one hundred</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="column">
+<table class="chart-data">
+<thead><tr><th>Month</th><th>Graduates</th></tr></thead>
+<tbody>
+<tr><th scope="row">Jan</th><td>64</td></tr>
+<tr><th scope="row">Feb</th><td>71</td></tr>
+<tr><th scope="row">Mar</th><td>88</td></tr>
+<tr><th scope="row">Apr</th><td>93</td></tr>
+<tr class="is-key"><th scope="row">May</th><td>118</td></tr>
+<tr><th scope="row">Jun</th><td>126</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Graduates per month, January–June 2026</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Key column + callout</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-column variant-4" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Tuyển sinh</p><span class="count">40 / 95</span></header>
+  <h2>Học viên mới theo quý</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="column">
+<table class="chart-data">
+<thead><tr><th>Quý</th><th>2025</th><th>2026</th></tr></thead>
+<tbody>
+<tr><th scope="row">Q1</th><td>182</td><td>214</td></tr>
+<tr><th scope="row">Q2</th><td>240</td><td>305</td></tr>
+<tr><th scope="row">Q3</th><td>226</td><td>331</td></tr>
+<tr class="is-key"><th scope="row">Q4</th><td>268</td><td>362</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Học viên mới mỗi quý</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Chart + table</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="chart-bar">
+<header><h3>Bar chart</h3><code>.layout-chart-bar</code><p>Named categories with long labels, ranked; or composition of each category (variant 4).</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-bar variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Course design</p><span class="count">41 / 95</span></header>
+  <h2>Hours a learner needs to finish each module</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="bar">
+<table class="chart-data">
+<thead><tr><th>Module</th><th>Median hours</th></tr></thead>
+<tbody>
+<tr><th scope="row">Espresso basics</th><td>3.5 h</td></tr>
+<tr><th scope="row">Milk texturing</th><td>4.0 h</td></tr>
+<tr><th scope="row">Grinder calibration</th><td>5.5 h</td></tr>
+<tr><th scope="row">Cupping and scoring</th><td>7.0 h</td></tr>
+<tr><th scope="row">Roast profiling</th><td>9.5 h</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Median hours to pass, spring cohort</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Full</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-bar variant-2" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Thiết kế khoá học</p><span class="count">42 / 95</span></header>
+  <h2>Rang là học phần tốn thời gian nhất</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="bar">
+<table class="chart-data">
+<thead><tr><th>Học phần</th><th>Số giờ</th></tr></thead>
+<tbody>
+<tr><th scope="row">Pha chế cơ bản</th><td>3,5 giờ</td></tr>
+<tr><th scope="row">Đánh sữa</th><td>4 giờ</td></tr>
+<tr><th scope="row">Chỉnh máy xay</th><td>5,5 giờ</td></tr>
+<tr><th scope="row">Nếm và chấm điểm</th><td>7 giờ</td></tr>
+<tr><th scope="row">Xây dựng hồ sơ rang</th><td>9,5 giờ</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Số giờ trung vị để qua học phần</figcaption>
+</figure>
+<aside class="chart-insight"><p class="insight-tag">Xây dựng hồ sơ rang</p><p class="insight-value">9,5<span class="unit">giờ</span></p><p class="insight-text">gấp gần ba lần học phần pha chế cơ bản.</p></aside>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-2</code> With insight</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-bar variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Course design</p><span class="count">43 / 95</span></header>
+  <h2>Roast profiling takes the longest to learn</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="bar">
+<table class="chart-data">
+<thead><tr><th>Module</th><th>Median hours</th></tr></thead>
+<tbody>
+<tr><th scope="row">Espresso basics</th><td>3.5 h</td></tr>
+<tr><th scope="row">Milk texturing</th><td>4.0 h</td></tr>
+<tr><th scope="row">Grinder calibration</th><td>5.5 h</td></tr>
+<tr><th scope="row">Cupping and scoring</th><td>7.0 h</td></tr>
+<tr class="is-key"><th scope="row">Roast profiling</th><td>9.5 h</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Median hours to pass, spring cohort</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Key bar + callout</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-bar variant-4" lang="en">
+  <header class="slide-head"><p class="eyebrow">Module ratings</p><span class="count">44 / 95</span></header>
+  <h2>How learners rated each module</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="bar">
+<table class="chart-data">
+<thead><tr><th>Module</th><th>Excellent</th><th>Good</th><th>Fair</th></tr></thead>
+<tbody>
+<tr><th scope="row">Espresso basics</th><td>62%</td><td>30%</td><td>8%</td></tr>
+<tr><th scope="row">Milk texturing</th><td>48%</td><td>37%</td><td>15%</td></tr>
+<tr><th scope="row">Roast profiling</th><td>41%</td><td>39%</td><td>20%</td></tr>
+<tr><th scope="row">Cupping and scoring</th><td>35%</td><td>44%</td><td>21%</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Share of ratings per module, n = 412</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Stacked to 100%</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="chart-line">
+<header><h3>Line chart</h3><code>.layout-chart-line</code><p>A trend over time or another ordered axis; one to four series on one y-axis.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-line variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Weekly active learners</p><span class="count">45 / 95</span></header>
+  <h2>Video lessons grew fastest over eight weeks</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="line">
+<table class="chart-data">
+<thead><tr><th>Week</th><th>Video lessons</th><th>Live classes</th><th>Lab sessions</th></tr></thead>
+<tbody>
+<tr><th scope="row">W1</th><td>420</td><td>310</td><td>150</td></tr>
+<tr><th scope="row">W2</th><td>512</td><td>338</td><td>171</td></tr>
+<tr><th scope="row">W3</th><td>575</td><td>361</td><td>160</td></tr>
+<tr><th scope="row">W4</th><td>640</td><td>402</td><td>188</td></tr>
+<tr><th scope="row">W5</th><td>702</td><td>420</td><td>210</td></tr>
+<tr><th scope="row">W6</th><td>781</td><td>455</td><td>205</td></tr>
+<tr><th scope="row">W7</th><td>846</td><td>468</td><td>232</td></tr>
+<tr><th scope="row">W8</th><td>903</td><td>497</td><td>248</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Active learners per week, by format</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Full, end labels</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-line variant-2" lang="en">
+  <header class="slide-head"><p class="eyebrow">Weekly active learners</p><span class="count">46 / 95</span></header>
+  <h2>Video lessons more than doubled in eight weeks</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="line">
+<table class="chart-data">
+<thead><tr><th>Week</th><th>Video lessons</th></tr></thead>
+<tbody>
+<tr><th scope="row">W1</th><td>420</td></tr>
+<tr><th scope="row">W2</th><td>512</td></tr>
+<tr><th scope="row">W3</th><td>575</td></tr>
+<tr><th scope="row">W4</th><td>640</td></tr>
+<tr><th scope="row">W5</th><td>702</td></tr>
+<tr><th scope="row">W6</th><td>781</td></tr>
+<tr><th scope="row">W7</th><td>846</td></tr>
+<tr><th scope="row">W8</th><td>903</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Active learners per week, video lessons</figcaption>
+</figure>
+<aside class="chart-insight"><p class="insight-tag">Week 8</p><p class="insight-value">903</p><p class="insight-text">active learners, up from 420 in week 1.</p></aside>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-2</code> With insight</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-line variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Weekly active learners</p><span class="count">47 / 95</span></header>
+  <h2>Live classes held steady while video took off</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="line">
+<table class="chart-data">
+<thead><tr><th>Week</th><th>Video lessons</th><th class="is-key">Live classes</th><th>Lab sessions</th></tr></thead>
+<tbody>
+<tr><th scope="row">W1</th><td>420</td><td>310</td><td>150</td></tr>
+<tr><th scope="row">W2</th><td>512</td><td>338</td><td>171</td></tr>
+<tr><th scope="row">W3</th><td>575</td><td>361</td><td>160</td></tr>
+<tr><th scope="row">W4</th><td>640</td><td>402</td><td>188</td></tr>
+<tr><th scope="row">W5</th><td>702</td><td>420</td><td>210</td></tr>
+<tr><th scope="row">W6</th><td>781</td><td>455</td><td>205</td></tr>
+<tr><th scope="row">W7</th><td>846</td><td>468</td><td>232</td></tr>
+<tr><th scope="row">W8</th><td>903</td><td>497</td><td>248</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Active learners per week, by format</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Key series + callout</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-line variant-4" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Học viên hoạt động mỗi tuần</p><span class="count">48 / 95</span></header>
+  <h2>Bốn hình thức học, cùng một thang đo</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="line">
+<table class="chart-data">
+<thead><tr><th>Tuần</th><th>Bài giảng video</th><th>Lớp trực tuyến</th><th>Buổi thực hành</th><th>Diễn đàn</th></tr></thead>
+<tbody>
+<tr><th scope="row">W1</th><td>420</td><td>310</td><td>150</td><td>192</td></tr>
+<tr><th scope="row">W2</th><td>512</td><td>338</td><td>171</td><td>210</td></tr>
+<tr><th scope="row">W3</th><td>575</td><td>361</td><td>160</td><td>224</td></tr>
+<tr><th scope="row">W4</th><td>640</td><td>402</td><td>188</td><td>249</td></tr>
+<tr><th scope="row">W5</th><td>702</td><td>420</td><td>210</td><td>260</td></tr>
+<tr><th scope="row">W6</th><td>781</td><td>455</td><td>205</td><td>282</td></tr>
+<tr><th scope="row">W7</th><td>846</td><td>468</td><td>232</td><td>290</td></tr>
+<tr><th scope="row">W8</th><td>903</td><td>497</td><td>248</td><td>308</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Số học viên hoạt động mỗi tuần</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Small multiples</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="chart-pie">
+<header><h3>Pie chart</h3><code>.layout-chart-pie</code><p>Parts of one whole, five parts or fewer, shares that differ clearly.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-pie variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Café economics</p><span class="count">49 / 95</span></header>
+  <h2>Where the price of a cup goes</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="pie">
+<table class="chart-data">
+<thead><tr><th>Cost</th><th>Share</th></tr></thead>
+<tbody>
+<tr><th scope="row">Beans</th><td>34%</td></tr>
+<tr><th scope="row">Labour</th><td>27%</td></tr>
+<tr><th scope="row">Rent</th><td>18%</td></tr>
+<tr><th scope="row">Milk and cups</th><td>13%</td></tr>
+<tr><th scope="row">Other</th><td>8%</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Share of the price of a 45 000 đ latte</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Pie + legend</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-pie variant-2" lang="en">
+  <header class="slide-head"><p class="eyebrow">Café economics</p><span class="count">50 / 95</span></header>
+  <h2>Beans are the largest single cost</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="pie">
+<table class="chart-data">
+<thead><tr><th>Cost</th><th>Share</th></tr></thead>
+<tbody>
+<tr><th scope="row">Beans</th><td>34%</td></tr>
+<tr><th scope="row">Labour</th><td>27%</td></tr>
+<tr><th scope="row">Rent</th><td>18%</td></tr>
+<tr><th scope="row">Milk and cups</th><td>13%</td></tr>
+<tr><th scope="row">Other</th><td>8%</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Share of the price of a 45 000 đ latte</figcaption>
+</figure>
+<aside class="chart-insight"><p class="insight-tag">Beans</p><p class="insight-value">34<span class="unit">%</span></p><p class="insight-text">of the price, more than rent and cups together.</p></aside>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-2</code> With insight</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-pie variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Café economics</p><span class="count">51 / 95</span></header>
+  <h2>Labour takes a quarter of every cup</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="pie">
+<table class="chart-data">
+<thead><tr><th>Cost</th><th>Share</th></tr></thead>
+<tbody>
+<tr><th scope="row">Beans</th><td>34%</td></tr>
+<tr class="is-key"><th scope="row">Labour</th><td>27%</td></tr>
+<tr><th scope="row">Rent</th><td>18%</td></tr>
+<tr><th scope="row">Milk and cups</th><td>13%</td></tr>
+<tr><th scope="row">Other</th><td>8%</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Share of the price of a 45 000 đ latte</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Key slice</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-pie variant-4" lang="en">
+  <header class="slide-head"><p class="eyebrow">Café economics</p><span class="count">52 / 95</span></header>
+  <h2>Beans now cost more than labour</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="pie">
+<table class="chart-data">
+<thead><tr><th>Cost</th><th>2024</th><th>2026</th></tr></thead>
+<tbody>
+<tr><th scope="row">Beans</th><td>29%</td><td>34%</td></tr>
+<tr><th scope="row">Labour</th><td>30%</td><td>27%</td></tr>
+<tr><th scope="row">Rent</th><td>20%</td><td>18%</td></tr>
+<tr><th scope="row">Milk and cups</th><td>13%</td><td>13%</td></tr>
+<tr><th scope="row">Other</th><td>8%</td><td>8%</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Share of the price of a latte, 2024 and 2026</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Two wholes</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="chart-donut">
+<header><h3>Donut chart</h3><code>.layout-chart-donut</code><p>Parts of one whole when the total itself is worth stating in the middle.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-donut variant-1" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Học viên theo vùng</p><span class="count">53 / 95</span></header>
+  <h2>Miền Nam chiếm gần một nửa số học viên</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="donut">
+<table class="chart-data">
+<thead><tr><th>Vùng</th><th>Học viên</th></tr></thead>
+<tbody>
+<tr><th scope="row">Miền Nam</th><td>1 420</td></tr>
+<tr><th scope="row">Tây Nguyên</th><td>860</td></tr>
+<tr><th scope="row">Miền Bắc</th><td>610</td></tr>
+<tr><th scope="row">Miền Trung</th><td>290</td></tr>
+</tbody></table>
+<p class="chart-center"><b>3 180</b><span>học viên</span></p>
+<figcaption class="chart-caption">Học viên đăng ký theo vùng, 2026</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Total in centre</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-donut variant-2" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Học viên theo vùng</p><span class="count">54 / 95</span></header>
+  <h2>Miền Nam chiếm gần một nửa số học viên</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="donut">
+<table class="chart-data">
+<thead><tr><th>Vùng</th><th>Học viên</th></tr></thead>
+<tbody>
+<tr><th scope="row">Miền Nam</th><td>1 420</td></tr>
+<tr><th scope="row">Tây Nguyên</th><td>860</td></tr>
+<tr><th scope="row">Miền Bắc</th><td>610</td></tr>
+<tr><th scope="row">Miền Trung</th><td>290</td></tr>
+</tbody></table>
+<p class="chart-center"><b>3 180</b><span>học viên</span></p>
+<figcaption class="chart-caption">Học viên đăng ký theo vùng, 2026</figcaption>
+</figure>
+<aside class="chart-insight"><p class="insight-tag">Miền Nam</p><p class="insight-value">1 420</p><p class="insight-text">học viên, nhiều hơn Tây Nguyên và miền Bắc cộng lại.</p></aside>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-2</code> With insight</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-donut variant-3" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Học viên theo vùng</p><span class="count">55 / 95</span></header>
+  <h2>Tây Nguyên đứng thứ hai</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="donut">
+<table class="chart-data">
+<thead><tr><th>Vùng</th><th>Học viên</th></tr></thead>
+<tbody>
+<tr><th scope="row">Miền Nam</th><td>1 420</td></tr>
+<tr class="is-key"><th scope="row">Tây Nguyên</th><td>860</td></tr>
+<tr><th scope="row">Miền Bắc</th><td>610</td></tr>
+<tr><th scope="row">Miền Trung</th><td>290</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Học viên đăng ký theo vùng, 2026</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Key slice in centre</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-donut variant-4" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Học viên theo vùng</p><span class="count">56 / 95</span></header>
+  <h2>Học viên đăng ký theo vùng</h2>
+  <div class="slide-content">
+<figure class="chart" data-chart="donut">
+<table class="chart-data">
+<thead><tr><th>Vùng</th><th>Học viên</th></tr></thead>
+<tbody>
+<tr><th scope="row">Miền Nam</th><td>1 420</td></tr>
+<tr><th scope="row">Tây Nguyên</th><td>860</td></tr>
+<tr><th scope="row">Miền Bắc</th><td>610</td></tr>
+<tr><th scope="row">Miền Trung</th><td>290</td></tr>
+</tbody></table>
+<p class="chart-center"><b>3 180</b><span>học viên</span></p>
+<figcaption class="chart-caption">Học viên đăng ký theo vùng, 2026</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Half donut</figcaption></figure>
+</div></section>
+<h2 class="group">Images</h2>
+<section class="layout-entry" id="images-2">
+<header><h3>2 image columns</h3><code>.layout-images-2</code><p>2 pictures of equal weight, each with a title and a line of text.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-2 variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">57 / 95</span></header>
+  <h2>Two moments that decide the flavour</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cherries drying on raised beds"><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="Inside a drum roaster"><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Equal</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-2 variant-2" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">58 / 95</span></header>
+  <h2>Two moments that decide the flavour</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cherries drying on raised beds"><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><span class="img-ph" role="img" aria-label="Inside a drum roaster">Inside a drum roaster</span><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Zigzag</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-2 variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">59 / 95</span></header>
+  <h2>Two moments that decide the flavour</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cherries drying on raised beds"><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="Inside a drum roaster"><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Lead wide</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-2 variant-4" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">60 / 95</span></header>
+  <h2>Two moments that decide the flavour</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cherries drying on raised beds"><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><span class="img-ph" role="img" aria-label="Inside a drum roaster">Inside a drum roaster</span><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Cards</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="images-3">
+<header><h3>3 image columns</h3><code>.layout-images-3</code><p>3 pictures of equal weight, each with a title and a line of text.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-3 variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">61 / 95</span></header>
+  <h2>From cherry to roasted bean in three steps</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Coffee rows on a hillside farm"><figcaption><b class="media-title">Harvest</b><span class="media-text">Only ripe red cherries are picked, by hand, over three passes.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cherries drying on raised beds"><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="Inside a drum roaster"><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Equal</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-3 variant-2" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">62 / 95</span></header>
+  <h2>From cherry to roasted bean in three steps</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Coffee rows on a hillside farm"><figcaption><b class="media-title">Harvest</b><span class="media-text">Only ripe red cherries are picked, by hand, over three passes.</span></figcaption></figure>
+<figure><span class="img-ph" role="img" aria-label="Cherries drying on raised beds">Cherries drying on raised beds</span><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="Inside a drum roaster"><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Zigzag</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-3 variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">63 / 95</span></header>
+  <h2>From cherry to roasted bean in three steps</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Coffee rows on a hillside farm"><figcaption><b class="media-title">Harvest</b><span class="media-text">Only ripe red cherries are picked, by hand, over three passes.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cherries drying on raised beds"><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="Inside a drum roaster"><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Lead wide</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-3 variant-4" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">64 / 95</span></header>
+  <h2>From cherry to roasted bean in three steps</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Coffee rows on a hillside farm"><figcaption><b class="media-title">Harvest</b><span class="media-text">Only ripe red cherries are picked, by hand, over three passes.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cherries drying on raised beds"><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><span class="img-ph" role="img" aria-label="Inside a drum roaster">Inside a drum roaster</span><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Cards</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="images-4">
+<header><h3>4 image columns</h3><code>.layout-images-4</code><p>4 pictures of equal weight, each with a title and a line of text.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-4 variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">65 / 95</span></header>
+  <h2>Four steps from farm to cup</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Coffee rows on a hillside farm"><figcaption><b class="media-title">Harvest</b><span class="media-text">Only ripe red cherries are picked, by hand, over three passes.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cherries drying on raised beds"><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="Inside a drum roaster"><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20600'%3E%3Crect%20width%3D'600'%20height%3D'600'%20fill%3D'%23efe6d8'%2F%3E%3Ccircle%20cx%3D'300'%20cy%3D'300'%20r%3D'190'%20fill%3D'%23fbf7f0'%2F%3E%3Ccircle%20cx%3D'300'%20cy%3D'300'%20r%3D'150'%20fill%3D'%236b3a22'%2F%3E%3Cpath%20d%3D'M300%20205%20C255%20240%20255%20300%20300%20330%20C345%20300%20345%20240%20300%20205Z'%20fill%3D'%23d9b08a'%2F%3E%3Crect%20x%3D'470'%20y%3D'270'%20width%3D'80'%20height%3D'60'%20rx%3D'30'%20fill%3D'%23fbf7f0'%2F%3E%3C%2Fsvg%3E" alt="A cup of latte from above"><figcaption><b class="media-title">The cup</b><span class="media-text">Brewed within four weeks of roasting, while the aroma is still fresh.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Equal</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-4 variant-2" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">66 / 95</span></header>
+  <h2>Four steps from farm to cup</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Coffee rows on a hillside farm"><figcaption><b class="media-title">Harvest</b><span class="media-text">Only ripe red cherries are picked, by hand, over three passes.</span></figcaption></figure>
+<figure><span class="img-ph" role="img" aria-label="Cherries drying on raised beds">Cherries drying on raised beds</span><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="Inside a drum roaster"><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20600'%3E%3Crect%20width%3D'600'%20height%3D'600'%20fill%3D'%23efe6d8'%2F%3E%3Ccircle%20cx%3D'300'%20cy%3D'300'%20r%3D'190'%20fill%3D'%23fbf7f0'%2F%3E%3Ccircle%20cx%3D'300'%20cy%3D'300'%20r%3D'150'%20fill%3D'%236b3a22'%2F%3E%3Cpath%20d%3D'M300%20205%20C255%20240%20255%20300%20300%20330%20C345%20300%20345%20240%20300%20205Z'%20fill%3D'%23d9b08a'%2F%3E%3Crect%20x%3D'470'%20y%3D'270'%20width%3D'80'%20height%3D'60'%20rx%3D'30'%20fill%3D'%23fbf7f0'%2F%3E%3C%2Fsvg%3E" alt="A cup of latte from above"><figcaption><b class="media-title">The cup</b><span class="media-text">Brewed within four weeks of roasting, while the aroma is still fresh.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Zigzag</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-4 variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">67 / 95</span></header>
+  <h2>Four steps from farm to cup</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Coffee rows on a hillside farm"><figcaption><b class="media-title">Harvest</b><span class="media-text">Only ripe red cherries are picked, by hand, over three passes.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cherries drying on raised beds"><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="Inside a drum roaster"><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20600'%3E%3Crect%20width%3D'600'%20height%3D'600'%20fill%3D'%23efe6d8'%2F%3E%3Ccircle%20cx%3D'300'%20cy%3D'300'%20r%3D'190'%20fill%3D'%23fbf7f0'%2F%3E%3Ccircle%20cx%3D'300'%20cy%3D'300'%20r%3D'150'%20fill%3D'%236b3a22'%2F%3E%3Cpath%20d%3D'M300%20205%20C255%20240%20255%20300%20300%20330%20C345%20300%20345%20240%20300%20205Z'%20fill%3D'%23d9b08a'%2F%3E%3Crect%20x%3D'470'%20y%3D'270'%20width%3D'80'%20height%3D'60'%20rx%3D'30'%20fill%3D'%23fbf7f0'%2F%3E%3C%2Fsvg%3E" alt="A cup of latte from above"><figcaption><b class="media-title">The cup</b><span class="media-text">Brewed within four weeks of roasting, while the aroma is still fresh.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Lead wide</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-4 variant-4" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">68 / 95</span></header>
+  <h2>Four steps from farm to cup</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Coffee rows on a hillside farm"><figcaption><b class="media-title">Harvest</b><span class="media-text">Only ripe red cherries are picked, by hand, over three passes.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cherries drying on raised beds"><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="Inside a drum roaster"><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+<figure><span class="img-ph" role="img" aria-label="A cup of latte from above">A cup of latte from above</span><figcaption><b class="media-title">The cup</b><span class="media-text">Brewed within four weeks of roasting, while the aroma is still fresh.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Cards</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="image-text">
+<header><h3>Images with text</h3><code>.layout-image-text</code><p>One idea carried by a picture and a short explanation.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-image-text variant-1" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Sơ chế</p><span class="count">69 / 95</span></header>
+  <h2>Phơi trên giàn thay vì phơi sân</h2>
+  <div class="slide-content">
+<figure class="media-main"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cà phê phơi trên giàn cao"><figcaption>Ảnh: giàn phơi ở Lâm Đồng</figcaption></figure>
+<div class="media-copy">
+<p class="media-lead">Phơi trên giàn cao giúp hạt khô đều, ít nấm mốc và giữ được vị ngọt.</p>
+<ul class="media-points"><li>Đảo hạt bốn lần mỗi ngày</li><li>Che bạt khi trời mưa hoặc về đêm</li><li>Dừng khi độ ẩm còn 11–12%</li></ul>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Picture left</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-image-text variant-2" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Sơ chế</p><span class="count">70 / 95</span></header>
+  <h2>Phơi trên giàn thay vì phơi sân</h2>
+  <div class="slide-content">
+<figure class="media-main"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cà phê phơi trên giàn cao"><figcaption>Ảnh: giàn phơi ở Lâm Đồng</figcaption></figure>
+<div class="media-copy">
+<p class="media-lead">Phơi trên giàn cao giúp hạt khô đều, ít nấm mốc và giữ được vị ngọt.</p>
+<ul class="media-points"><li>Đảo hạt bốn lần mỗi ngày</li><li>Che bạt khi trời mưa hoặc về đêm</li><li>Dừng khi độ ẩm còn 11–12%</li></ul>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Bleed right</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-image-text variant-3" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Sơ chế</p><span class="count">71 / 95</span></header>
+  <h2>Phơi trên giàn thay vì phơi sân</h2>
+  <div class="slide-content">
+<figure class="media-main"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20450'%3E%3Cdefs%3E%3ClinearGradient%20id%3D's'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23f6c48c'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23e98c6a'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'450'%20fill%3D'url(%23s)'%2F%3E%3Ccircle%20cx%3D'400'%20cy%3D'210'%20r%3D'70'%20fill%3D'%23fbe2a6'%2F%3E%3Crect%20y%3D'240'%20width%3D'800'%20height%3D'210'%20fill%3D'%233f6f7d'%2F%3E%3Cg%20fill%3D'%2326464f'%3E%3Cpath%20d%3D'M120%20300%20h180%20l-30%2030%20h-120Z'%2F%3E%3Cpath%20d%3D'M470%20340%20h200%20l-34%2034%20h-132Z'%2F%3E%3C%2Fg%3E%3Cg%20stroke%3D'%239cc3cb'%20stroke-width%3D'4'%20opacity%3D'.6'%3E%3Cline%20x1%3D'60'%20y1%3D'270'%20x2%3D'160'%20y2%3D'270'%2F%3E%3Cline%20x1%3D'560'%20y1%3D'290'%20x2%3D'700'%20y2%3D'290'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Chợ nổi lúc bình minh"><figcaption>Ảnh minh hoạ</figcaption></figure>
+<div class="media-copy">
+<p class="media-lead">Phơi trên giàn cao giúp hạt khô đều, ít nấm mốc và giữ được vị ngọt.</p>
+<ul class="media-points"><li>Đảo hạt bốn lần mỗi ngày</li><li>Che bạt khi trời mưa hoặc về đêm</li><li>Dừng khi độ ẩm còn 11–12%</li></ul>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Band on top</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-image-text variant-4" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Sơ chế</p><span class="count">72 / 95</span></header>
+  <h2>Phơi trên giàn thay vì phơi sân</h2>
+  <div class="slide-content">
+<figure class="media-main"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Vườn cà phê trên sườn đồi"><figcaption>Ảnh: vườn cà phê</figcaption></figure>
+<figure class="media-main"><span class="img-ph" role="img" aria-label="Giàn phơi nhìn từ trên cao">Giàn phơi nhìn từ trên cao</span><figcaption>Ảnh sẽ bổ sung</figcaption></figure>
+<div class="media-copy">
+<p class="media-lead">Phơi trên giàn cao giúp hạt khô đều, ít nấm mốc và giữ được vị ngọt.</p>
+<ul class="media-points"><li>Đảo hạt bốn lần mỗi ngày</li><li>Che bạt khi trời mưa hoặc về đêm</li><li>Dừng khi độ ẩm còn 11–12%</li></ul>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Two pictures</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="gallery">
+<header><h3>Image gallery</h3><code>.layout-gallery</code><p>Three to six pictures shown together, each with a short caption.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-gallery variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Field trip · March 2026</p><span class="count">73 / 95</span></header>
+  <h2>A week with the growers</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Hillside farm, Di Linh"><figcaption><span class="media-title">Hillside farm, Di Linh</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Raised drying beds"><figcaption><span class="media-title">Raised drying beds</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20700%20420'%3E%3Crect%20width%3D'700'%20height%3D'420'%20fill%3D'%23f2d9b0'%2F%3E%3Cpath%20d%3D'M0%200%20L120%200%20L60%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M120%200%20L240%200%20L180%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Cpath%20d%3D'M240%200%20L360%200%20L300%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M360%200%20L480%200%20L420%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Cpath%20d%3D'M480%200%20L600%200%20L540%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M600%200%20L700%200%20L660%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Crect%20x%3D'40'%20y%3D'250'%20width%3D'620'%20height%3D'120'%20rx%3D'10'%20fill%3D'%237c4a2a'%2F%3E%3Cg%20fill%3D'%234e7a3c'%3E%3Ccircle%20cx%3D'120'%20cy%3D'245'%20r%3D'34'%2F%3E%3Ccircle%20cx%3D'230'%20cy%3D'240'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'350'%20cy%3D'246'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'238'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'590'%20cy%3D'246'%20r%3D'33'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Market stalls at dawn"><figcaption><span class="media-title">Market stalls at dawn</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23dfe7e4'%2F%3E%3Crect%20x%3D'0'%20y%3D'280'%20width%3D'600'%20height%3D'120'%20fill%3D'%23b9c7c2'%2F%3E%3Cg%20fill%3D'%23fbfbf8'%20stroke%3D'%2355706a'%20stroke-width%3D'4'%3E%3Ccircle%20cx%3D'130'%20cy%3D'250'%20r%3D'46'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'250'%20r%3D'46'%2F%3E%3Ccircle%20cx%3D'390'%20cy%3D'250'%20r%3D'46'%2F%3E%3Ccircle%20cx%3D'520'%20cy%3D'250'%20r%3D'46'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%237a4a2e'%3E%3Ccircle%20cx%3D'130'%20cy%3D'250'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'250'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'390'%20cy%3D'250'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'520'%20cy%3D'250'%20r%3D'32'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cupping table, day two"><figcaption><span class="media-title">Cupping table, day two</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20450'%3E%3Cdefs%3E%3ClinearGradient%20id%3D's'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23f6c48c'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23e98c6a'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'450'%20fill%3D'url(%23s)'%2F%3E%3Ccircle%20cx%3D'400'%20cy%3D'210'%20r%3D'70'%20fill%3D'%23fbe2a6'%2F%3E%3Crect%20y%3D'240'%20width%3D'800'%20height%3D'210'%20fill%3D'%233f6f7d'%2F%3E%3Cg%20fill%3D'%2326464f'%3E%3Cpath%20d%3D'M120%20300%20h180%20l-30%2030%20h-120Z'%2F%3E%3Cpath%20d%3D'M470%20340%20h200%20l-34%2034%20h-132Z'%2F%3E%3C%2Fg%3E%3Cg%20stroke%3D'%239cc3cb'%20stroke-width%3D'4'%20opacity%3D'.6'%3E%3Cline%20x1%3D'60'%20y1%3D'270'%20x2%3D'160'%20y2%3D'270'%2F%3E%3Cline%20x1%3D'560'%20y1%3D'290'%20x2%3D'700'%20y2%3D'290'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Floating market, Cần Thơ"><figcaption><span class="media-title">Floating market, Cần Thơ</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="The 15 kg drum roaster"><figcaption><span class="media-title">The 15 kg drum roaster</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Grid</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-gallery variant-2" lang="en">
+  <header class="slide-head"><p class="eyebrow">Field trip · March 2026</p><span class="count">74 / 95</span></header>
+  <h2>A week with the growers</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Hillside farm, Di Linh"><figcaption><span class="media-title">Hillside farm, Di Linh</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Raised drying beds"><figcaption><span class="media-title">Raised drying beds</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20700%20420'%3E%3Crect%20width%3D'700'%20height%3D'420'%20fill%3D'%23f2d9b0'%2F%3E%3Cpath%20d%3D'M0%200%20L120%200%20L60%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M120%200%20L240%200%20L180%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Cpath%20d%3D'M240%200%20L360%200%20L300%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M360%200%20L480%200%20L420%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Cpath%20d%3D'M480%200%20L600%200%20L540%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M600%200%20L700%200%20L660%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Crect%20x%3D'40'%20y%3D'250'%20width%3D'620'%20height%3D'120'%20rx%3D'10'%20fill%3D'%237c4a2a'%2F%3E%3Cg%20fill%3D'%234e7a3c'%3E%3Ccircle%20cx%3D'120'%20cy%3D'245'%20r%3D'34'%2F%3E%3Ccircle%20cx%3D'230'%20cy%3D'240'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'350'%20cy%3D'246'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'238'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'590'%20cy%3D'246'%20r%3D'33'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Market stalls at dawn"><figcaption><span class="media-title">Market stalls at dawn</span></figcaption></figure>
+<figure><span class="img-ph" role="img" aria-label="Cupping table, day two">Cupping table, day two</span><figcaption><span class="media-title">Cupping table, day two</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20450'%3E%3Cdefs%3E%3ClinearGradient%20id%3D's'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23f6c48c'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23e98c6a'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'450'%20fill%3D'url(%23s)'%2F%3E%3Ccircle%20cx%3D'400'%20cy%3D'210'%20r%3D'70'%20fill%3D'%23fbe2a6'%2F%3E%3Crect%20y%3D'240'%20width%3D'800'%20height%3D'210'%20fill%3D'%233f6f7d'%2F%3E%3Cg%20fill%3D'%2326464f'%3E%3Cpath%20d%3D'M120%20300%20h180%20l-30%2030%20h-120Z'%2F%3E%3Cpath%20d%3D'M470%20340%20h200%20l-34%2034%20h-132Z'%2F%3E%3C%2Fg%3E%3Cg%20stroke%3D'%239cc3cb'%20stroke-width%3D'4'%20opacity%3D'.6'%3E%3Cline%20x1%3D'60'%20y1%3D'270'%20x2%3D'160'%20y2%3D'270'%2F%3E%3Cline%20x1%3D'560'%20y1%3D'290'%20x2%3D'700'%20y2%3D'290'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Floating market, Cần Thơ"><figcaption><span class="media-title">Floating market, Cần Thơ</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Mosaic</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-gallery variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Field trip · March 2026</p><span class="count">75 / 95</span></header>
+  <h2>A week with the growers</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Hillside farm, Di Linh"><figcaption><span class="media-title">Hillside farm, Di Linh</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Raised drying beds"><figcaption><span class="media-title">Raised drying beds</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20700%20420'%3E%3Crect%20width%3D'700'%20height%3D'420'%20fill%3D'%23f2d9b0'%2F%3E%3Cpath%20d%3D'M0%200%20L120%200%20L60%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M120%200%20L240%200%20L180%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Cpath%20d%3D'M240%200%20L360%200%20L300%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M360%200%20L480%200%20L420%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Cpath%20d%3D'M480%200%20L600%200%20L540%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M600%200%20L700%200%20L660%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Crect%20x%3D'40'%20y%3D'250'%20width%3D'620'%20height%3D'120'%20rx%3D'10'%20fill%3D'%237c4a2a'%2F%3E%3Cg%20fill%3D'%234e7a3c'%3E%3Ccircle%20cx%3D'120'%20cy%3D'245'%20r%3D'34'%2F%3E%3Ccircle%20cx%3D'230'%20cy%3D'240'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'350'%20cy%3D'246'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'238'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'590'%20cy%3D'246'%20r%3D'33'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Market stalls at dawn"><figcaption><span class="media-title">Market stalls at dawn</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23dfe7e4'%2F%3E%3Crect%20x%3D'0'%20y%3D'280'%20width%3D'600'%20height%3D'120'%20fill%3D'%23b9c7c2'%2F%3E%3Cg%20fill%3D'%23fbfbf8'%20stroke%3D'%2355706a'%20stroke-width%3D'4'%3E%3Ccircle%20cx%3D'130'%20cy%3D'250'%20r%3D'46'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'250'%20r%3D'46'%2F%3E%3Ccircle%20cx%3D'390'%20cy%3D'250'%20r%3D'46'%2F%3E%3Ccircle%20cx%3D'520'%20cy%3D'250'%20r%3D'46'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%237a4a2e'%3E%3Ccircle%20cx%3D'130'%20cy%3D'250'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'250'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'390'%20cy%3D'250'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'520'%20cy%3D'250'%20r%3D'32'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cupping table, day two"><figcaption><span class="media-title">Cupping table, day two</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20450'%3E%3Cdefs%3E%3ClinearGradient%20id%3D's'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23f6c48c'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23e98c6a'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'450'%20fill%3D'url(%23s)'%2F%3E%3Ccircle%20cx%3D'400'%20cy%3D'210'%20r%3D'70'%20fill%3D'%23fbe2a6'%2F%3E%3Crect%20y%3D'240'%20width%3D'800'%20height%3D'210'%20fill%3D'%233f6f7d'%2F%3E%3Cg%20fill%3D'%2326464f'%3E%3Cpath%20d%3D'M120%20300%20h180%20l-30%2030%20h-120Z'%2F%3E%3Cpath%20d%3D'M470%20340%20h200%20l-34%2034%20h-132Z'%2F%3E%3C%2Fg%3E%3Cg%20stroke%3D'%239cc3cb'%20stroke-width%3D'4'%20opacity%3D'.6'%3E%3Cline%20x1%3D'60'%20y1%3D'270'%20x2%3D'160'%20y2%3D'270'%2F%3E%3Cline%20x1%3D'560'%20y1%3D'290'%20x2%3D'700'%20y2%3D'290'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Floating market, Cần Thơ"><figcaption><span class="media-title">Floating market, Cần Thơ</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Filmstrip</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-gallery variant-4" lang="en">
+  <header class="slide-head"><p class="eyebrow">Field trip · March 2026</p><span class="count">76 / 95</span></header>
+  <h2>A week with the growers</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Hillside farm, Di Linh"><figcaption><span class="media-title">Hillside farm, Di Linh</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Raised drying beds"><figcaption><span class="media-title">Raised drying beds</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20700%20420'%3E%3Crect%20width%3D'700'%20height%3D'420'%20fill%3D'%23f2d9b0'%2F%3E%3Cpath%20d%3D'M0%200%20L120%200%20L60%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M120%200%20L240%200%20L180%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Cpath%20d%3D'M240%200%20L360%200%20L300%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M360%200%20L480%200%20L420%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Cpath%20d%3D'M480%200%20L600%200%20L540%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M600%200%20L700%200%20L660%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Crect%20x%3D'40'%20y%3D'250'%20width%3D'620'%20height%3D'120'%20rx%3D'10'%20fill%3D'%237c4a2a'%2F%3E%3Cg%20fill%3D'%234e7a3c'%3E%3Ccircle%20cx%3D'120'%20cy%3D'245'%20r%3D'34'%2F%3E%3Ccircle%20cx%3D'230'%20cy%3D'240'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'350'%20cy%3D'246'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'238'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'590'%20cy%3D'246'%20r%3D'33'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Market stalls at dawn"><figcaption><span class="media-title">Market stalls at dawn</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23dfe7e4'%2F%3E%3Crect%20x%3D'0'%20y%3D'280'%20width%3D'600'%20height%3D'120'%20fill%3D'%23b9c7c2'%2F%3E%3Cg%20fill%3D'%23fbfbf8'%20stroke%3D'%2355706a'%20stroke-width%3D'4'%3E%3Ccircle%20cx%3D'130'%20cy%3D'250'%20r%3D'46'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'250'%20r%3D'46'%2F%3E%3Ccircle%20cx%3D'390'%20cy%3D'250'%20r%3D'46'%2F%3E%3Ccircle%20cx%3D'520'%20cy%3D'250'%20r%3D'46'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%237a4a2e'%3E%3Ccircle%20cx%3D'130'%20cy%3D'250'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'250'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'390'%20cy%3D'250'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'520'%20cy%3D'250'%20r%3D'32'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cupping table, day two"><figcaption><span class="media-title">Cupping table, day two</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20450'%3E%3Cdefs%3E%3ClinearGradient%20id%3D's'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23f6c48c'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23e98c6a'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'450'%20fill%3D'url(%23s)'%2F%3E%3Ccircle%20cx%3D'400'%20cy%3D'210'%20r%3D'70'%20fill%3D'%23fbe2a6'%2F%3E%3Crect%20y%3D'240'%20width%3D'800'%20height%3D'210'%20fill%3D'%233f6f7d'%2F%3E%3Cg%20fill%3D'%2326464f'%3E%3Cpath%20d%3D'M120%20300%20h180%20l-30%2030%20h-120Z'%2F%3E%3Cpath%20d%3D'M470%20340%20h200%20l-34%2034%20h-132Z'%2F%3E%3C%2Fg%3E%3Cg%20stroke%3D'%239cc3cb'%20stroke-width%3D'4'%20opacity%3D'.6'%3E%3Cline%20x1%3D'60'%20y1%3D'270'%20x2%3D'160'%20y2%3D'270'%2F%3E%3Cline%20x1%3D'560'%20y1%3D'290'%20x2%3D'700'%20y2%3D'290'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Floating market, Cần Thơ"><figcaption><span class="media-title">Floating market, Cần Thơ</span></figcaption></figure>
+<figure><span class="img-ph" role="img" aria-label="The 15 kg drum roaster">The 15 kg drum roaster</span><figcaption><span class="media-title">The 15 kg drum roaster</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Two leads + thumbnails</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="team">
+<header><h3>Team photos</h3><code>.layout-team</code><p>Two to six people with name and role; photos or initials.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-team variant-1" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Đội ngũ giảng dạy</p><span class="count">77 / 95</span></header>
+  <h2>Những người đứng lớp và đứng máy</h2>
+  <div class="slide-content">
+<ul class="people">
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23cfdcd6'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%23205e5b'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23e3b897'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23e3b897'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%232b1d17'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Nguyễn Thu Hà"><p class="person-name">Nguyễn Thu Hà</p><p class="person-role">Trưởng nhóm rang</p><p class="person-note">Mười năm rang cho các quán ở Sài Gòn</p></li>
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23e8d9c4'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%237a1c2a'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23c99a76'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23c99a76'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%231c1410'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Trần Minh Khôi"><p class="person-name">Trần Minh Khôi</p><p class="person-role">Kỹ thuật viên</p><p class="person-note">Bảo trì máy rang và máy xay</p></li>
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23d8d4e6'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%233c5f8f'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23efc7a8'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23efc7a8'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%233a2a20'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Lê Bảo Ngọc"><p class="person-name">Lê Bảo Ngọc</p><p class="person-role">Q-grader</p><p class="person-note">Chấm điểm mẫu nhân xanh mỗi tuần</p></li>
+<li><span class="img-ph" role="img" aria-label="Ảnh Phạm Quốc Huy">QH</span><p class="person-name">Phạm Quốc Huy</p><p class="person-role">Giảng viên pha chế</p><p class="person-note">Dạy lớp espresso buổi tối</p></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Round row</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-team variant-2" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Đội ngũ giảng dạy</p><span class="count">78 / 95</span></header>
+  <h2>Những người đứng lớp và đứng máy</h2>
+  <div class="slide-content">
+<ul class="people">
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23cfdcd6'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%23205e5b'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23e3b897'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23e3b897'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%232b1d17'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Nguyễn Thu Hà"><p class="person-name">Nguyễn Thu Hà</p><p class="person-role">Trưởng nhóm rang</p><p class="person-note">Mười năm rang cho các quán ở Sài Gòn</p></li>
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23e8d9c4'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%237a1c2a'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23c99a76'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23c99a76'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%231c1410'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Trần Minh Khôi"><p class="person-name">Trần Minh Khôi</p><p class="person-role">Kỹ thuật viên</p><p class="person-note">Bảo trì máy rang và máy xay</p></li>
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23d8d4e6'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%233c5f8f'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23efc7a8'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23efc7a8'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%233a2a20'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Lê Bảo Ngọc"><p class="person-name">Lê Bảo Ngọc</p><p class="person-role">Q-grader</p><p class="person-note">Chấm điểm mẫu nhân xanh mỗi tuần</p></li>
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23e4e0d2'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%235b4a32'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23b98463'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23b98463'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%23151010'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Phạm Quốc Huy"><p class="person-name">Phạm Quốc Huy</p><p class="person-role">Giảng viên pha chế</p><p class="person-note">Dạy lớp espresso buổi tối</p></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Portrait cards</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-team variant-3" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Đội ngũ giảng dạy</p><span class="count">79 / 95</span></header>
+  <h2>Những người đứng lớp và đứng máy</h2>
+  <div class="slide-content">
+<ul class="people">
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23cfdcd6'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%23205e5b'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23e3b897'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23e3b897'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%232b1d17'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Nguyễn Thu Hà"><p class="person-name">Nguyễn Thu Hà</p><p class="person-role">Trưởng nhóm rang</p><p class="person-note">Mười năm rang cho các quán ở Sài Gòn</p></li>
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23e8d9c4'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%237a1c2a'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23c99a76'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23c99a76'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%231c1410'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Trần Minh Khôi"><p class="person-name">Trần Minh Khôi</p><p class="person-role">Kỹ thuật viên</p><p class="person-note">Bảo trì máy rang và máy xay</p></li>
+<li><span class="img-ph" role="img" aria-label="Ảnh Lê Bảo Ngọc">BN</span><p class="person-name">Lê Bảo Ngọc</p><p class="person-role">Q-grader</p><p class="person-note">Chấm điểm mẫu nhân xanh mỗi tuần</p></li>
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23e4e0d2'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%235b4a32'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23b98463'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23b98463'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%23151010'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Phạm Quốc Huy"><p class="person-name">Phạm Quốc Huy</p><p class="person-role">Giảng viên pha chế</p><p class="person-note">Dạy lớp espresso buổi tối</p></li>
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23d5e4ea'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%232f5d50'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23e6bf9c'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23e6bf9c'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%234a3324'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Đỗ Mai Anh"><p class="person-name">Đỗ Mai Anh</p><p class="person-role">Điều phối khoá học</p><p class="person-note">Sắp lịch và hỗ trợ học viên</p></li>
+<li><span class="img-ph" role="img" aria-label="Ảnh Vũ Hoàng Long">HL</span><p class="person-name">Vũ Hoàng Long</p><p class="person-role">Thu mua</p><p class="person-note">Làm việc với 12 hợp tác xã</p></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Directory</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-team variant-4" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Đội ngũ giảng dạy</p><span class="count">80 / 95</span></header>
+  <h2>Những người đứng lớp và đứng máy</h2>
+  <div class="slide-content">
+<ul class="people">
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23cfdcd6'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%23205e5b'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23e3b897'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23e3b897'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%232b1d17'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Nguyễn Thu Hà"><p class="person-name">Nguyễn Thu Hà</p><p class="person-role">Trưởng nhóm rang</p><p class="person-note">“Mỗi mẻ rang là một bài học. Chúng tôi ghi lại tất cả để lần sau tốt hơn.”</p></li>
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23e8d9c4'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%237a1c2a'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23c99a76'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23c99a76'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%231c1410'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Trần Minh Khôi"><p class="person-name">Trần Minh Khôi</p><p class="person-role">Kỹ thuật viên</p><p class="person-note">Bảo trì máy rang và máy xay</p></li>
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23d8d4e6'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%233c5f8f'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23efc7a8'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23efc7a8'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%233a2a20'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Lê Bảo Ngọc"><p class="person-name">Lê Bảo Ngọc</p><p class="person-role">Q-grader</p><p class="person-note">Chấm điểm mẫu nhân xanh mỗi tuần</p></li>
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23e4e0d2'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%235b4a32'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23b98463'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23b98463'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%23151010'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Phạm Quốc Huy"><p class="person-name">Phạm Quốc Huy</p><p class="person-role">Giảng viên pha chế</p><p class="person-note">Dạy lớp espresso buổi tối</p></li>
+<li><span class="img-ph" role="img" aria-label="Ảnh Đỗ Mai Anh">MA</span><p class="person-name">Đỗ Mai Anh</p><p class="person-role">Điều phối khoá học</p><p class="person-note">Sắp lịch và hỗ trợ học viên</p></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Lead + list</figcaption></figure>
+</div></section>
+<h2 class="group">Embeds</h2>
+<section class="layout-entry" id="video">
+<header><h3>Video embed</h3><code>.layout-video</code><p>A clip the room watches together, with what to look for.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-video variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Watch · 6 minutes</p><span class="count">81 / 95</span></header>
+  <h2>Inside the roaster</h2>
+  <div class="slide-content">
+<figure class="embed"><div class="embed-frame" data-url="https://video.example.org/watch/drum-roaster"><iframe title="How a drum roaster works" srcdoc="<style>html,body{margin:0;height:100%;background:#16201e;font:600 28px system-ui,sans-serif;color:#e8efe9;display:grid;place-items:center}div{text-align:center}b{display:block;width:96px;height:68px;margin:0 auto 18px;border-radius:16px;background:#c0392b;clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}</style><div><b></b>How a drum roaster works</div>" loading="lazy" allowfullscreen></iframe></div><figcaption><b class="embed-title">How a drum roaster works</b><span class="embed-text">Watch where the heat goes before first crack.</span><a class="embed-link" href="https://video.example.org/watch/drum-roaster">video.example.org/watch/drum-roaster</a></figcaption></figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Side caption</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-video variant-2" lang="en">
+  <header class="slide-head"><p class="eyebrow">Watch · 6 minutes</p><span class="count">82 / 95</span></header>
+  <h2>Inside the roaster</h2>
+  <div class="slide-content">
+<figure class="embed"><div class="embed-frame" data-url="https://video.example.org/watch/drum-roaster"></div><figcaption><b class="embed-title">How a drum roaster works</b><span class="embed-text">Watch where the heat goes before first crack.</span><a class="embed-link" href="https://video.example.org/watch/drum-roaster">video.example.org/watch/drum-roaster</a></figcaption></figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Cinema</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-video variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Watch · 12 minutes</p><span class="count">83 / 95</span></header>
+  <h2>Four moments to watch for</h2>
+  <div class="slide-content">
+<figure class="embed"><div class="embed-frame" data-url="https://video.example.org/watch/drum-roaster"><iframe title="How a drum roaster works" srcdoc="<style>html,body{margin:0;height:100%;background:#16201e;font:600 28px system-ui,sans-serif;color:#e8efe9;display:grid;place-items:center}div{text-align:center}b{display:block;width:96px;height:68px;margin:0 auto 18px;border-radius:16px;background:#c0392b;clip-path:polygon(0 0,100% 0,100% 100%,0 100%)}</style><div><b></b>How a drum roaster works</div>" loading="lazy" allowfullscreen></iframe></div><figcaption><b class="embed-title">How a drum roaster works</b><span class="embed-text">Watch where the heat goes before first crack.</span><a class="embed-link" href="https://video.example.org/watch/drum-roaster">video.example.org/watch/drum-roaster</a></figcaption></figure>
+<ol class="embed-points"><li><time>01:10</time><span>Charge temperature and the turning point</span></li><li><time>04:35</time><span>Drying ends: beans turn yellow</span></li><li><time>08:20</time><span>First crack and the rate of rise</span></li><li><time>11:05</time><span>Drop and cool within four minutes</span></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Watch for</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-video variant-4" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Xem video · 6 phút</p><span class="count">84 / 95</span></header>
+  <h2>Bên trong máy rang trống</h2>
+  <div class="slide-content">
+<figure class="embed"><div class="embed-frame" data-url="https://video.example.org/watch/drum-roaster"></div><figcaption><b class="embed-title">Máy rang trống hoạt động thế nào</b><span class="embed-text">Chú ý nhiệt đi đâu trước lần nổ đầu tiên.</span><a class="embed-link" href="https://video.example.org/watch/drum-roaster">video.example.org/watch/drum-roaster</a></figcaption></figure>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Stage band</figcaption></figure>
+</div></section>
+<section class="layout-entry" id="webpage">
+<header><h3>Webpage embed</h3><code>.layout-webpage</code><p>A live page the presenter shows or the room should visit.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-webpage variant-1" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Trang đăng ký</p><span class="count">85 / 95</span></header>
+  <h2>Đăng ký học trực tuyến</h2>
+  <div class="slide-content">
+<figure class="embed"><div class="embed-frame" data-url="https://learn.example.vn/khoa-hoc/rang-co-ban"><iframe title="Khoá rang cơ bản" srcdoc="<style>body{margin:0;font:18px/1.5 system-ui,sans-serif;color:#222;background:#fff}header{background:#f1ede6;padding:18px 28px;font-weight:700}main{padding:22px 28px}h1{font:600 30px Cambria,&quot;Segoe UI&quot;,system-ui,serif;margin:0 0 10px}p{margin:0 0 12px;color:#555}.row{display:flex;gap:12px}.row div{flex:1;height:70px;background:#e7eee9;border-radius:8px}</style><header>Coffee Lab</header><main><h1>Khoá rang cơ bản</h1><p>Mười buổi, bốn mẻ thực hành.</p><div class=&quot;row&quot;><div></div><div></div><div></div></div></main>" loading="lazy"></iframe></div><figcaption><b class="embed-title">Trang khoá học</b><span class="embed-text">Lịch khai giảng, học phí và đăng ký trong một trang.</span><a class="embed-link" href="https://learn.example.vn/khoa-hoc/rang-co-ban">learn.example.vn/khoa-hoc/rang-co-ban</a></figcaption></figure>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-1</code> Browser + caption</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-webpage variant-2" lang="en">
+  <header class="slide-head"><p class="eyebrow">Course site</p><span class="count">86 / 95</span></header>
+  <h2>Three things to find on the course page</h2>
+  <div class="slide-content">
+<figure class="embed"><div class="embed-frame" data-url="https://learn.example.org/roasting-basics"><iframe title="Roasting basics" srcdoc="<style>body{margin:0;font:18px/1.5 system-ui,sans-serif;color:#222;background:#fff}header{background:#f1ede6;padding:18px 28px;font-weight:700}main{padding:22px 28px}h1{font:600 30px Cambria,&quot;Segoe UI&quot;,system-ui,serif;margin:0 0 10px}p{margin:0 0 12px;color:#555}.row{display:flex;gap:12px}.row div{flex:1;height:70px;background:#e7eee9;border-radius:8px}</style><header>Coffee Lab</header><main><h1>Roasting basics</h1><p>Ten sessions, four hands-on roasts.</p><div class=&quot;row&quot;><div></div><div></div><div></div></div></main>" loading="lazy"></iframe></div><figcaption><b class="embed-title">The course page</b><span class="embed-text">Dates, fees and sign-up on one page.</span><a class="embed-link" href="https://learn.example.org/roasting-basics">learn.example.org/roasting-basics</a></figcaption></figure>
+<ol class="embed-points"><li><span>Pick a date for the free taster session</span></li><li><span>Compare the three course packages</span></li><li><span>Read what last year’s graduates did next</span></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-2</code> Annotated</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-webpage variant-3" lang="en">
+  <header class="slide-head"><p class="eyebrow">Two sign-up flows</p><span class="count">87 / 95</span></header>
+  <h2>The new page asks for half as much</h2>
+  <div class="slide-content">
+<figure class="embed"><div class="embed-frame" data-url="https://learn.example.org/old-signup"><iframe title="Sign up (2025)" srcdoc="<style>body{margin:0;font:18px/1.5 system-ui,sans-serif;color:#222;background:#fff}header{background:#f1ede6;padding:18px 28px;font-weight:700}main{padding:22px 28px}h1{font:600 30px Cambria,&quot;Segoe UI&quot;,system-ui,serif;margin:0 0 10px}p{margin:0 0 12px;color:#555}.row{display:flex;gap:12px}.row div{flex:1;height:70px;background:#e7eee9;border-radius:8px}</style><header>Coffee Lab</header><main><h1>Sign up (2025)</h1><p>Twelve fields across three steps.</p><div class=&quot;row&quot;><div></div><div></div><div></div></div></main>" loading="lazy"></iframe></div><figcaption><b class="embed-title">2025 page</b><span class="embed-text">Twelve fields, three steps.</span><a class="embed-link" href="https://learn.example.org/old-signup">learn.example.org/old-signup</a></figcaption></figure>
+<figure class="embed"><div class="embed-frame" data-url="https://learn.example.org/signup"></div><figcaption><b class="embed-title">2026 page</b><span class="embed-text">Six fields, one screen.</span><a class="embed-link" href="https://learn.example.org/signup">learn.example.org/signup</a></figcaption></figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption><code>variant-3</code> Compare two</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-webpage variant-4" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Sau buổi học</p><span class="count">88 / 95</span></header>
+  <h2>Tài liệu và bài tập ở đây</h2>
+  <div class="slide-content">
+<figure class="embed"><div class="embed-frame" data-url="https://learn.example.vn/khoa-hoc/rang-co-ban"><iframe title="Tài liệu học phần 3" srcdoc="<style>body{margin:0;font:18px/1.5 system-ui,sans-serif;color:#222;background:#fff}header{background:#f1ede6;padding:18px 28px;font-weight:700}main{padding:22px 28px}h1{font:600 30px Cambria,&quot;Segoe UI&quot;,system-ui,serif;margin:0 0 10px}p{margin:0 0 12px;color:#555}.row{display:flex;gap:12px}.row div{flex:1;height:70px;background:#e7eee9;border-radius:8px}</style><header>Coffee Lab</header><main><h1>Tài liệu học phần 3</h1><p>Slide, video và bài tập về nhà.</p><div class=&quot;row&quot;><div></div><div></div><div></div></div></main>" loading="lazy"></iframe></div><figcaption><b class="embed-title">Mở trên điện thoại</b><span class="embed-text">Gõ địa chỉ này hoặc tìm “Coffee Lab học phần 3”.</span><a class="embed-link" href="https://learn.example.vn/khoa-hoc/rang-co-ban">learn.example.vn/hp3</a></figcaption></figure>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption><code>variant-4</code> Visit link</figcaption></figure>
+</div></section>
+<h2 class="group">Fallbacks</h2>
+<section class="layout-entry" id="fallbacks"><header><h3>Text-only and no-script</h3><p>Add <code>text-only</code> to an image slide when there are no pictures; a chart without script shows its table. Video and webpage placeholders above (no iframe) are also how embeds print.</p></header>
+<div class="variants">
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-2 variant-1 text-only" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">89 / 95</span></header>
+  <h2>Two moments that decide the flavour</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cherries drying on raised beds"><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="Inside a drum roaster"><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption>images-2 · variant-1 · text-only</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-3 variant-1 text-only" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">90 / 95</span></header>
+  <h2>From cherry to roasted bean in three steps</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Coffee rows on a hillside farm"><figcaption><b class="media-title">Harvest</b><span class="media-text">Only ripe red cherries are picked, by hand, over three passes.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cherries drying on raised beds"><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="Inside a drum roaster"><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption>images-3 · variant-1 · text-only</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-images-4 variant-1 text-only" lang="en">
+  <header class="slide-head"><p class="eyebrow">Coffee, step by step</p><span class="count">91 / 95</span></header>
+  <h2>Four steps from farm to cup</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Coffee rows on a hillside farm"><figcaption><b class="media-title">Harvest</b><span class="media-text">Only ripe red cherries are picked, by hand, over three passes.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cherries drying on raised beds"><figcaption><b class="media-title">Drying</b><span class="media-text">Raised beds dry the cherries evenly in twelve to twenty days.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="Inside a drum roaster"><figcaption><b class="media-title">Roasting</b><span class="media-text">A twelve-minute roast brings out sweetness without bitterness.</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20600'%3E%3Crect%20width%3D'600'%20height%3D'600'%20fill%3D'%23efe6d8'%2F%3E%3Ccircle%20cx%3D'300'%20cy%3D'300'%20r%3D'190'%20fill%3D'%23fbf7f0'%2F%3E%3Ccircle%20cx%3D'300'%20cy%3D'300'%20r%3D'150'%20fill%3D'%236b3a22'%2F%3E%3Cpath%20d%3D'M300%20205%20C255%20240%20255%20300%20300%20330%20C345%20300%20345%20240%20300%20205Z'%20fill%3D'%23d9b08a'%2F%3E%3Crect%20x%3D'470'%20y%3D'270'%20width%3D'80'%20height%3D'60'%20rx%3D'30'%20fill%3D'%23fbf7f0'%2F%3E%3C%2Fsvg%3E" alt="A cup of latte from above"><figcaption><b class="media-title">The cup</b><span class="media-text">Brewed within four weeks of roasting, while the aroma is still fresh.</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption>images-4 · variant-1 · text-only</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-image-text variant-1 text-only" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Sơ chế</p><span class="count">92 / 95</span></header>
+  <h2>Phơi trên giàn thay vì phơi sân</h2>
+  <div class="slide-content">
+<figure class="media-main"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cà phê phơi trên giàn cao"><figcaption>Ảnh: giàn phơi ở Lâm Đồng</figcaption></figure>
+<div class="media-copy">
+<p class="media-lead">Phơi trên giàn cao giúp hạt khô đều, ít nấm mốc và giữ được vị ngọt.</p>
+<ul class="media-points"><li>Đảo hạt bốn lần mỗi ngày</li><li>Che bạt khi trời mưa hoặc về đêm</li><li>Dừng khi độ ẩm còn 11–12%</li></ul>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption>image-text · variant-1 · text-only</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-gallery variant-1 text-only" lang="en">
+  <header class="slide-head"><p class="eyebrow">Field trip · March 2026</p><span class="count">93 / 95</span></header>
+  <h2>A week with the growers</h2>
+  <div class="slide-content">
+<div class="media">
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'a'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23cfe2e6'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23f1e3c6'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'url(%23a)'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'105'%20r%3D'40'%20fill%3D'%23f4d38a'%2F%3E%3Cpath%20d%3D'M0%20250%20Q160%20170%20320%20235%20T600%20210%20V400%20H0Z'%20fill%3D'%236f9a63'%2F%3E%3Cpath%20d%3D'M0%20300%20Q210%20245%20390%20300%20T600%20285%20V400%20H0Z'%20fill%3D'%2341704a'%2F%3E%3Cg%20fill%3D'%232d5236'%3E%3Ccircle%20cx%3D'90'%20cy%3D'318'%20r%3D'16'%2F%3E%3Ccircle%20cx%3D'150'%20cy%3D'330'%20r%3D'18'%2F%3E%3Ccircle%20cx%3D'215'%20cy%3D'322'%20r%3D'15'%2F%3E%3Ccircle%20cx%3D'280'%20cy%3D'336'%20r%3D'17'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Hillside farm, Di Linh"><figcaption><span class="media-title">Hillside farm, Di Linh</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23e9d6b8'%2F%3E%3Cg%20fill%3D'%238f3b22'%3E%3Crect%20x%3D'40'%20y%3D'60'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%2F%3E%3Crect%20x%3D'40'%20y%3D'165'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%23a8562f'%2F%3E%3Crect%20x%3D'40'%20y%3D'270'%20width%3D'520'%20height%3D'70'%20rx%3D'6'%20fill%3D'%236e2c1b'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23f3e5cd'%20opacity%3D'.35'%3E%3Ccircle%20cx%3D'120'%20cy%3D'95'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'200'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'410'%20cy%3D'305'%20r%3D'5'%2F%3E%3Ccircle%20cx%3D'480'%20cy%3D'92'%20r%3D'5'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Raised drying beds"><figcaption><span class="media-title">Raised drying beds</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20700%20420'%3E%3Crect%20width%3D'700'%20height%3D'420'%20fill%3D'%23f2d9b0'%2F%3E%3Cpath%20d%3D'M0%200%20L120%200%20L60%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M120%200%20L240%200%20L180%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Cpath%20d%3D'M240%200%20L360%200%20L300%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M360%200%20L480%200%20L420%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Cpath%20d%3D'M480%200%20L600%200%20L540%20120Z'%20fill%3D'%23c4532f'%2F%3E%3Cpath%20d%3D'M600%200%20L700%200%20L660%20120Z'%20fill%3D'%23e4a33f'%2F%3E%3Crect%20x%3D'40'%20y%3D'250'%20width%3D'620'%20height%3D'120'%20rx%3D'10'%20fill%3D'%237c4a2a'%2F%3E%3Cg%20fill%3D'%234e7a3c'%3E%3Ccircle%20cx%3D'120'%20cy%3D'245'%20r%3D'34'%2F%3E%3Ccircle%20cx%3D'230'%20cy%3D'240'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'350'%20cy%3D'246'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'470'%20cy%3D'238'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'590'%20cy%3D'246'%20r%3D'33'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Market stalls at dawn"><figcaption><span class="media-title">Market stalls at dawn</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20600%20400'%3E%3Crect%20width%3D'600'%20height%3D'400'%20fill%3D'%23dfe7e4'%2F%3E%3Crect%20x%3D'0'%20y%3D'280'%20width%3D'600'%20height%3D'120'%20fill%3D'%23b9c7c2'%2F%3E%3Cg%20fill%3D'%23fbfbf8'%20stroke%3D'%2355706a'%20stroke-width%3D'4'%3E%3Ccircle%20cx%3D'130'%20cy%3D'250'%20r%3D'46'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'250'%20r%3D'46'%2F%3E%3Ccircle%20cx%3D'390'%20cy%3D'250'%20r%3D'46'%2F%3E%3Ccircle%20cx%3D'520'%20cy%3D'250'%20r%3D'46'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%237a4a2e'%3E%3Ccircle%20cx%3D'130'%20cy%3D'250'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'260'%20cy%3D'250'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'390'%20cy%3D'250'%20r%3D'32'%2F%3E%3Ccircle%20cx%3D'520'%20cy%3D'250'%20r%3D'32'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cupping table, day two"><figcaption><span class="media-title">Cupping table, day two</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20450'%3E%3Cdefs%3E%3ClinearGradient%20id%3D's'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23f6c48c'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%23e98c6a'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'450'%20fill%3D'url(%23s)'%2F%3E%3Ccircle%20cx%3D'400'%20cy%3D'210'%20r%3D'70'%20fill%3D'%23fbe2a6'%2F%3E%3Crect%20y%3D'240'%20width%3D'800'%20height%3D'210'%20fill%3D'%233f6f7d'%2F%3E%3Cg%20fill%3D'%2326464f'%3E%3Cpath%20d%3D'M120%20300%20h180%20l-30%2030%20h-120Z'%2F%3E%3Cpath%20d%3D'M470%20340%20h200%20l-34%2034%20h-132Z'%2F%3E%3C%2Fg%3E%3Cg%20stroke%3D'%239cc3cb'%20stroke-width%3D'4'%20opacity%3D'.6'%3E%3Cline%20x1%3D'60'%20y1%3D'270'%20x2%3D'160'%20y2%3D'270'%2F%3E%3Cline%20x1%3D'560'%20y1%3D'290'%20x2%3D'700'%20y2%3D'290'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Floating market, Cần Thơ"><figcaption><span class="media-title">Floating market, Cần Thơ</span></figcaption></figure>
+<figure><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20520'%3E%3Cdefs%3E%3CradialGradient%20id%3D'g'%20cx%3D'.5'%20cy%3D'.45'%20r%3D'.7'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%23c9733a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%232a160f'%2F%3E%3C%2FradialGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'400'%20height%3D'520'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'120'%20fill%3D'none'%20stroke%3D'%23e8b07a'%20stroke-width%3D'10'%20opacity%3D'.6'%2F%3E%3Ccircle%20cx%3D'200'%20cy%3D'240'%20r%3D'70'%20fill%3D'%233a2015'%2F%3E%3Crect%20x%3D'170'%20y%3D'380'%20width%3D'60'%20height%3D'110'%20fill%3D'%231d0f0a'%2F%3E%3C%2Fsvg%3E" alt="The 15 kg drum roaster"><figcaption><span class="media-title">The 15 kg drum roaster</span></figcaption></figure>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption>gallery · variant-1 · text-only</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-team variant-1 text-only" lang="vi">
+  <header class="slide-head"><p class="eyebrow">Đội ngũ giảng dạy</p><span class="count">94 / 95</span></header>
+  <h2>Những người đứng lớp và đứng máy</h2>
+  <div class="slide-content">
+<ul class="people">
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23cfdcd6'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%23205e5b'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23e3b897'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23e3b897'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%232b1d17'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Nguyễn Thu Hà"><p class="person-name">Nguyễn Thu Hà</p><p class="person-role">Trưởng nhóm rang</p><p class="person-note">Mười năm rang cho các quán ở Sài Gòn</p></li>
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23e8d9c4'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%237a1c2a'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23c99a76'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23c99a76'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%231c1410'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Trần Minh Khôi"><p class="person-name">Trần Minh Khôi</p><p class="person-role">Kỹ thuật viên</p><p class="person-note">Bảo trì máy rang và máy xay</p></li>
+<li><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20400%20500'%3E%3Crect%20width%3D'400'%20height%3D'500'%20fill%3D'%23d8d4e6'%2F%3E%3Cpath%20d%3D'M60%20500%20C70%20380%20140%20340%20200%20340%20C260%20340%20330%20380%20340%20500Z'%20fill%3D'%233c5f8f'%2F%3E%3Crect%20x%3D'172'%20y%3D'280'%20width%3D'56'%20height%3D'70'%20fill%3D'%23efc7a8'%2F%3E%3Cellipse%20cx%3D'200'%20cy%3D'220'%20rx%3D'84'%20ry%3D'98'%20fill%3D'%23efc7a8'%2F%3E%3Cpath%20d%3D'M112%20210%20C110%20120%20170%20104%20204%20106%20C262%20108%20296%20150%20288%20214%20C270%20170%20230%20150%20196%20156%20C160%20160%20128%20180%20112%20210Z'%20fill%3D'%233a2a20'%2F%3E%3C%2Fsvg%3E" alt="Ảnh Lê Bảo Ngọc"><p class="person-name">Lê Bảo Ngọc</p><p class="person-role">Q-grader</p><p class="person-note">Chấm điểm mẫu nhân xanh mỗi tuần</p></li>
+<li><span class="img-ph" role="img" aria-label="Ảnh Phạm Quốc Huy">QH</span><p class="person-name">Phạm Quốc Huy</p><p class="person-role">Giảng viên pha chế</p><p class="person-note">Dạy lớp espresso buổi tối</p></li>
+</ul>
+  </div>
+  <footer class="slide-foot"><span>Số liệu minh hoạ</span><span>Coffee Lab · Học phần 3</span></footer>
+</section></div><figcaption>team · variant-1 · text-only</figcaption></figure>
+<figure class="cell"><div class="slide-box"><section class="slide layout-chart-column variant-1" lang="en">
+  <header class="slide-head"><p class="eyebrow">Enrolments</p><span class="count">95 / 95</span></header>
+  <h2>Graduates per month doubled by June</h2>
+  <div class="slide-content">
+<figure class="chart" >
+<table class="chart-data">
+<thead><tr><th>Month</th><th>Graduates</th></tr></thead>
+<tbody>
+<tr><th scope="row">Jan</th><td>64</td></tr>
+<tr><th scope="row">Feb</th><td>71</td></tr>
+<tr><th scope="row">Mar</th><td>88</td></tr>
+<tr><th scope="row">Apr</th><td>93</td></tr>
+<tr><th scope="row">May</th><td>118</td></tr>
+<tr><th scope="row">Jun</th><td>126</td></tr>
+</tbody></table>
+<figcaption class="chart-caption">Graduates per month, January–June 2026</figcaption>
+</figure>
+  </div>
+  <footer class="slide-foot"><span>Sample data · illustrative only</span><span>Coffee Lab · Module 3</span></footer>
+</section></div><figcaption>chart without script: the table is the chart</figcaption></figure>
+</div></section>
+</main>
+<script src="charts.js"></script>
+<script>
+(function(){
+  var root=document.documentElement, state={look:'forest',mode:'light',size:'.5'};
+  try{var saved=JSON.parse(localStorage.getItem('data-gallery')||'{}');for(var k in saved)state[k]=saved[k];}catch(e){}
+  if(window.matchMedia&&window.innerWidth<700&&!state.sized)state.size='.26';
+  function apply(){
+    if(state.look==='maroon')root.setAttribute('data-deck-theme','maroon');else root.removeAttribute('data-deck-theme');
+    if(state.mode==='dark')root.setAttribute('data-theme','dark');else root.removeAttribute('data-theme');
+    root.style.setProperty('--s',state.size);
+    document.querySelectorAll('.seg').forEach(function(seg){seg.querySelectorAll('button').forEach(function(b){b.setAttribute('aria-pressed',String(state[seg.dataset.key]===b.dataset.v));});});
+    try{localStorage.setItem('data-gallery',JSON.stringify(state));}catch(e){}
+  }
+  document.querySelectorAll('.seg button').forEach(function(b){b.addEventListener('click',function(){var key=b.parentNode.dataset.key;state[key]=b.dataset.v;if(key==='size')state.sized=true;apply();});});
+  apply();
+})();
+</script>
+</body>
+</html>
