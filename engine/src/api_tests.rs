@@ -150,3 +150,64 @@ async fn a_refused_look_change_names_its_fields() {
     let response = save_look(State(library.state.clone()), RoutePath("navy".into()), Json(json!({"light": {"accent": "#ABCDEF"}, "display": null}))).await.into_response();
     assert_eq!(response.status(), StatusCode::OK);
 }
+
+/// test_deck_structure.py::test_the_schema_the_ai_is_sent_does_not_mention_hiding (characterization, T3):
+/// hiding is the reader's choice, so the slide contract sent to the AI has no `hidden` field.
+#[test]
+fn the_schema_the_ai_is_sent_does_not_mention_hiding() {
+    for schema in [schemas::lecture_parts(), schemas::lecture_frame()] {
+        assert!(!schema.to_string().contains("hidden"));
+    }
+}
+
+/// Tests that change process-wide environment variables hold this lock, so no other such test runs meanwhile.
+pub(crate) static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Sets environment variables for one test and puts the old values back when dropped.
+pub(crate) struct EnvChange(Vec<(String, Option<std::ffi::OsString>)>);
+
+impl EnvChange {
+    pub(crate) fn new() -> Self {
+        EnvChange(Vec::new())
+    }
+
+    pub(crate) fn set(&mut self, name: &str, value: Option<&std::ffi::OsStr>) {
+        if !self.0.iter().any(|(saved, _)| saved == name) {
+            self.0.push((name.to_string(), std::env::var_os(name)));
+        }
+        match value {
+            Some(value) => std::env::set_var(name, value),
+            None => std::env::remove_var(name),
+        }
+    }
+}
+
+impl Drop for EnvChange {
+    fn drop(&mut self) {
+        for (name, value) in self.0.drain(..).rev() {
+            match value {
+                Some(value) => std::env::set_var(&name, value),
+                None => std::env::remove_var(&name),
+            }
+        }
+    }
+}
+
+/// test_share.py::test_tailscale_link_finds_the_serve_path_that_reaches_this_port, last case
+/// (characterization, T3): with no tailscale command on PATH or in Program Files, sharing still answers,
+/// with the command that would serve this app. The api_parity harness cannot hide the installed
+/// Tailscale from a child process, because Windows sets ProgramFiles again for each new process.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_tailscale_the_share_offers_the_serve_command() {
+    let _lock = ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let empty = std::env::temp_dir().join(format!("distill-no-tailscale-{}", random_hex(6)));
+    std::fs::create_dir_all(&empty).unwrap();
+    let mut env = EnvChange::new();
+    env.set("PATH", Some(empty.as_os_str()));
+    env.set("ProgramFiles", Some(empty.as_os_str()));
+    let link = share::tailscale_link(8767).await;
+    drop(env);
+    let _ = std::fs::remove_dir_all(&empty);
+    assert_eq!(link, json!({"installed": false, "connected": false, "url": null,
+                            "command": "tailscale serve --bg --set-path /distill/share http://127.0.0.1:8767/share"}));
+}

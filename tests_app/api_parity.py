@@ -87,6 +87,7 @@ def build_fixture(folder: Path) -> dict:
     for name, record in (("source", source), ("knowledge", knowledge), ("lecture", structure_plan())):
         (folder / f"{name}.json").write_text(record.model_dump_json(indent=2), encoding="utf-8")
     page = render_lecture(source, knowledge, structure_plan(), folder / "lecture.html", theme="maroon")
+    ids["roast_job"] = roast["id"]
     ids["roast"] = store.publish_generation(roast["id"], {"page_path": page, "source_id": source.source_id, "title": "Rang và chiết",
                                                           "summary": knowledge.main_conclusion, "output_format": "lecture", "slide_theme": "maroon"})["id"]
     ids["known"] = sorted({job["id"] for job in store.list_jobs()} | {item["id"] for item in store.library()} |
@@ -166,17 +167,38 @@ def write_tools(folder: Path):
     """A fake `tailscale` (local, no network) and a yt-dlp launcher for the engine, as rust_browser_server.py gives it."""
     folder.mkdir(parents=True)
     (folder / "fake_tailscale.py").write_text(
-        "import json, os, sys\n"
+        "import json, os, pathlib, sys\n"
         "port = os.environ['DISTILL_PARITY_TS_PORT']\n"
+        "scenario = json.loads((pathlib.Path(__file__).parent / 'scenario.json').read_text(encoding='utf-8'))\n"
         "args = sys.argv[1:]\n"
+        "if scenario.get('fail'):\n"
+        "    sys.exit(1)\n"
         "if args[:1] == ['status']:\n"
-        "    print(json.dumps({'BackendState': 'Running'}))\n"
+        "    print(json.dumps({'BackendState': scenario['state']}))\n"
         "elif args[:2] == ['serve', 'status']:\n"
-        f"    print(json.dumps({{'Web': {{'{FAKE_TAILNET}:443': {{'Handlers': {{'/': {{'Proxy': 'http://127.0.0.1:1/'}}, '/distill/share': {{'Proxy': f'http://127.0.0.1:{{port}}/share'}}}}}}}}}}))\n"
+        "    print(json.dumps(scenario['serve']).replace('{port}', port))\n"
         "else:\n"
         "    sys.exit(1)\n", encoding="utf-8")
+    tailscale_scenario(folder, "served")
     (folder / "tailscale.cmd").write_text(f'@"{sys.executable}" -I "{folder / "fake_tailscale.py"}" %*\r\n', encoding="utf-8", newline="")
     (folder / "yt-dlp.cmd").write_text(f'@"{sys.executable}" -I -m yt_dlp %*\r\n', encoding="utf-8", newline="")
+
+
+TAILSCALE_SCENARIOS = {
+    # Tailscale serve proxies /distill/share on the tailnet name to this app (another app owns the root).
+    "served": {"state": "Running", "serve": {"Web": {FAKE_TAILNET + ":443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:1/"},
+                                                                                          "/distill/share": {"Proxy": "http://127.0.0.1:{port}/share"}}}}}},
+    # test_share.py: another app's /share on the same name is not this app's; this app is served on :8443.
+    "port 8443": {"state": "Running", "serve": {"Web": {FAKE_TAILNET + ":443": {"Handlers": {"/share": {"Proxy": "http://127.0.0.1:1/share"}}},
+                                                        FAKE_TAILNET + ":8443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:{port}/share"}}}}}},
+    "not served": {"state": "Running", "serve": {"Web": {FAKE_TAILNET + ":443": {"Handlers": {"/distill/share": {"Proxy": "http://127.0.0.1:1/share"}}}}}},
+    "stopped": {"state": "Stopped", "serve": {}},
+    "failing": {"fail": True},
+}
+
+
+def tailscale_scenario(tools: Path, name: str):
+    (tools / "scenario.json").write_text(json.dumps(TAILSCALE_SCENARIOS[name]), encoding="utf-8")
 
 
 def base_env(tools: Path, browser: str | None) -> dict:
@@ -356,6 +378,7 @@ class Step:
     accept: tuple = ()  # accepted deltas that apply here
     route: str = ""
     note: str = ""
+    action: Callable | None = None  # LOCAL steps: action(backend) changes files on disk, no request is sent
 
 
 def multipart(fields: list) -> tuple[bytes, str]:
@@ -385,6 +408,9 @@ def fill(value, values: dict):
 
 
 def send(backend: Backend, step: Step):
+    if step.action:
+        step.action(backend)
+        return 200, {"content-type": "text/plain"}, b"local step"
     values = backend.values
     path = fill(step.path, values)
     headers = dict(fill(step.headers or {}, values | {"port": backend.port}))
@@ -626,6 +652,12 @@ def json_diff(left, right, at="body") -> list[str]:
 
 # ---------------------------------------------------------------------------------------------------------------------
 # The request sequence
+
+
+def change_outside(backend: Backend, job: str):
+    """Change a deck's lecture.json as another program would: the same records with one more line ending."""
+    path = active_library(backend) / "jobs" / job / "lecture.json"
+    path.write_bytes(path.read_bytes() + bytes([10]))
 
 
 def version_from_edit(_step, body: bytes, _json):
@@ -878,6 +910,12 @@ def sequence(places: list[str], fonts: tuple[str, str], browser: bool) -> list[S
     roast_op("redo")
     roast_op("hide", slide=[0, 1], note="a new step ends redo")
     roast_op("redo", note="redo after a new step")
+    # test_history_keeps_twenty_steps_and_is_dropped_when_the_deck_is_made_again: records changed outside the editor.
+    add(S("LOCAL", "", action=lambda backend: change_outside(backend, backend.values["roast_job"]), route="local setup",
+          note="python-test deck: lecture.json changed outside the editor"))
+    roast_refresh("after an outside change")
+    add(S("POST", roast_structure, json={"version": "{rversion}", "op": {"type": "undo"}}, route=structure_route,
+          note="python-test deck: undo after an outside change"))
 
     # Export, with a hidden slide left out (needs Edge or Chrome).
     op("hide", slide=[0, 1], route_note="hide before export")
@@ -908,6 +946,12 @@ def sequence(places: list[str], fonts: tuple[str, str], browser: bool) -> list[S
     add(S("GET", "/share/" + "0" * 32, route="GET /share/{id}"))
     add(S("GET", "/api/generations/{deck}/share/download", route="GET /api/generations/{id}/share/download"))
     add(S("GET", "/api/generations/{page}/share/download", route="GET /api/generations/{id}/share/download", note="not a deck"))
+    for scenario in ("port 8443", "not served", "stopped", "failing", "served"):
+        add(S("LOCAL", "", action=lambda backend, scenario=scenario: tailscale_scenario(backend.workspace.parent / "tools", scenario),
+              route="local setup", note="tailscale: " + scenario))
+        add(S("POST", "/api/generations/{deck}/share", accept=("A8",), route=share, note="tailscale " + scenario))
+    for path in ("/", "/api/library", "/api/generations/{deck}/page", "/api/generations/{deck}/slides/edit"):
+        add(S("GET", path, headers={"Host": FAKE_TAILNET}, route="local boundary", note="tailnet host " + path))
     op("show", slide=[0, 1], route_note="show after share")
     add(S("GET", "/share/{deck}", route="GET /share/{id}", note="phone copy follows an edit"))
 
@@ -1168,36 +1212,12 @@ def main(argv=None):
         rust.start([str(engine), "--ui", str(ROOT / "distill" / "web"), "--port", str(rust.port)], rust_env, workspace / "rust.log")
         print(f"python app on {python.port}, rust engine on {rust.port}, browser: {browser or 'none (export routes skipped)'}", flush=True)
 
-        steps = sequence(places, fonts, bool(browser))
-        results = []
-        for number, step in enumerate(steps, 1):
-            print(f"[{number}/{len(steps)}] {step.method} {step.path} {step.note}", file=sys.stderr, flush=True)
-            views = []
-            applied: list[str] = []
-            for backend in (python, rust):
-                try:
-                    status, headers, data = send(backend, step)
-                except OSError as error:  # a transport failure is a result too
-                    views.append({"status": f"no response: {type(error).__name__}", "headers": {}, "body": None})
-                    continue
-                value = None
-                if "json" in headers.get("content-type", ""):
-                    try:
-                        value = json.loads(data)
-                    except ValueError:
-                        pass
-                if step.capture and status < 300:
-                    backend.values.update(step.capture(step, data, value))
-                views.append(view(step, backend, status, headers, data, known, applied))
-            detail = difference(*views)
-            results.append({"number": number, "route": step.route or f"{step.method} {step.path}", "request": f"{step.method} {step.path}",
-                            "note": step.note, "status": [views[0]["status"], views[1]["status"]], "same": not detail,
-                            "deltas": sorted(set(applied)), "detail": detail,
-                            "summary": views[0]["body"] if step.kind != "auto" else None})
+        results = run_steps(sequence(places, fonts, bool(browser)), python, rust, known)
+        results.extend(variants(python, rust, engine, env, rust_env, workspace, known, browser, max(item["number"] for item in results)))
         python.stop()
         rust.stop()
         for name, detail, deltas in compare_files(python, rust, known, ids["deck_job"]):
-            results.append({"number": len(results) + 1, "route": name, "request": name, "note": "", "status": [None, None],
+            results.append({"number": max(item["number"] for item in results) + 1, "route": name, "request": name, "note": "", "status": [None, None],
                             "same": not detail, "deltas": deltas, "detail": detail})
         return report(results, args.report)
     finally:
@@ -1207,6 +1227,79 @@ def main(argv=None):
             print("kept", workspace)
         else:
             remove_folder(workspace)
+
+
+def run_steps(steps: list[Step], python: Backend, rust: Backend, known: set[str], start: int = 0) -> list[dict]:
+    results = []
+    for number, step in enumerate(steps, start + 1):
+        print(f"[{number}] {step.method} {step.path} {step.note}", file=sys.stderr, flush=True)
+        if step.action:
+            for backend in ((python,) if step.route == "local setup" and "tailscale" in step.note else (python, rust)):
+                step.action(backend)
+            continue
+        views = []
+        applied: list[str] = []
+        for backend in (python, rust):
+            try:
+                status, headers, data = send(backend, step)
+            except OSError as error:  # a transport failure is a result too
+                views.append({"status": f"no response: {type(error).__name__}", "headers": {}, "body": None})
+                continue
+            value = None
+            if "json" in headers.get("content-type", ""):
+                try:
+                    value = json.loads(data)
+                except ValueError:
+                    pass
+            if step.capture and status < 300:
+                backend.values.update(step.capture(step, data, value))
+            views.append(view(step, backend, status, headers, data, known, applied))
+        detail = difference(*views)
+        results.append({"number": number, "route": step.route or f"{step.method} {step.path}", "request": f"{step.method} {step.path}",
+                        "note": step.note, "status": [views[0]["status"], views[1]["status"]], "same": not detail,
+                        "deltas": sorted(set(applied)), "detail": detail,
+                        "summary": views[0]["body"] if step.kind != "auto" else None})
+    return results
+
+
+def variants(python: Backend, rust: Backend, engine: Path, env: dict, rust_env: dict, workspace: Path, known: set[str],
+             browser: str | None, start: int) -> list[dict]:
+    """Both apps started again with another environment, for what the environment decides (test_slide_export.py):
+    the browser named but missing, named but not a browser, named in quotes.
+
+    "No browser anywhere" and "Tailscale not installed" are not run here: Windows sets ProgramFiles again for every new
+    64-bit process, so a child cannot be started without the installed Edge, Chrome and Tailscale in view. The Rust unit
+    tests slide_export::the_browser_is_found_from_the_environment_then_the_usual_folders_then_the_path and
+    api_tests::without_tailscale_the_share_offers_the_serve_command change the variables inside the test process instead."""
+    export = "GET /api/generations/{id}/slides/export"
+    cases = [("DISTILL_BROWSER names a missing file", {"DISTILL_BROWSER": str(workspace / "gone.exe")}, [
+        Step("GET", "/api/generations/{deck}/slides/export?format=pdf", route=export, note="browser named but missing")]),
+        ("DISTILL_BROWSER names a program that draws nothing", {"DISTILL_BROWSER": sys.executable}, [
+            Step("GET", "/api/generations/{deck}/slides/export?format=pdf", route=export, note="the browser draws nothing")])]
+    if browser:
+        cases.append(("DISTILL_BROWSER in quotes", {"DISTILL_BROWSER": f'"{browser}"'}, [
+            Step("GET", "/api/generations/{deck}/slides/export?format=png&slide=1", kind="png", route=export, note="quoted browser path")]))
+    results = []
+    for name, changes, steps in cases:
+        print(f"[variant] {name}", file=sys.stderr, flush=True)
+        python.stop()
+        rust.stop()
+
+        def changed(base):
+            # Windows environment names ignore case, and os.environ keeps them upper case.
+            out = {key: value for key, value in base.items() if key.upper() not in {name.upper() for name in changes}}
+            out.update({key: value for key, value in changes.items() if value is not None})
+            return out
+
+        for backend in (python, rust):
+            backend.port = free_port()
+        python.start([sys.executable, "-m", "tests_app.api_parity", "--serve-python", str(python.library), str(python.port)], changed(env),
+                     workspace / f"python-{len(results)}.log")
+        rust.start([str(engine), "--ui", str(ROOT / "distill" / "web"), "--port", str(rust.port)], changed(rust_env), workspace / f"rust-{len(results)}.log")
+        for step in steps:
+            step.note = f"{step.note} ({name})"
+        results.extend(run_steps(steps, python, rust, known, start + len(results)))
+    return results
 
 
 def report(results: list[dict], path: str | None) -> int:

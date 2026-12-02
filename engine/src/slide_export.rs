@@ -543,4 +543,69 @@ mod tests {
         assert!(zip.starts_with(b"PK"));
         assert!(zip.windows(11).any(|window| window == b"deck-01.png"));
     }
+
+    /// test_slide_export.py::test_a_launch_that_draws_nothing_or_hangs_is_an_error_the_person_can_read
+    /// (characterization, T3): a launch that writes nothing, one that writes, one that cannot start.
+    /// The 90-second limit (504) is not run here.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_launch_that_draws_nothing_or_cannot_start_is_an_error_the_person_can_read() {
+        let _lock = crate::api_tests::ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let folder = work_folder().unwrap();
+        let output = folder.join("out.png");
+        let quiet = ["cmd".to_string(), "/C".to_string(), "exit 0".to_string()];
+        let error = launch(&quiet, &output).await.unwrap_err();
+        assert_eq!(error.status, 502);
+        assert!(error.message.contains("did not draw"), "{}", error.message);
+        std::fs::write(&output, b"png").unwrap();
+        assert_eq!(launch(&quiet, &output).await.unwrap(), b"png");
+        let missing = [folder.join("nothing.exe").display().to_string()];
+        let error = launch(&missing, &output).await.unwrap_err();
+        assert_eq!(error.status, 502);
+        assert!(error.message.contains("could not start"), "{}", error.message);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// test_slide_export.py::test_the_browser_is_found_from_the_environment_then_the_usual_folders_then_the_path
+    /// (characterization, T3). The api_parity harness covers a missing and a quoted DISTILL_BROWSER between the
+    /// two apps; the folders and the PATH are changed here, inside the test process.
+    #[test]
+    fn the_browser_is_found_from_the_environment_then_the_usual_folders_then_the_path() {
+        let _lock = crate::api_tests::ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let folder = work_folder().unwrap();
+        let program = folder.join("msedge.exe");
+        std::fs::write(&program, b"").unwrap();
+        let mut env = crate::api_tests::EnvChange::new();
+        env.set("DISTILL_BROWSER", Some(std::ffi::OsStr::new(&format!("\"{}\"", program.display()))));
+        assert_eq!(find_browser().unwrap(), program.display().to_string());
+        let missing = folder.join("missing.exe");
+        env.set("DISTILL_BROWSER", Some(missing.as_os_str()));
+        let named = find_browser().unwrap_err();
+        assert_eq!(named.status, 424);
+        assert!(named.message.contains("DISTILL_BROWSER"), "{}", named.message);
+
+        env.set("DISTILL_BROWSER", None);
+        let edge = folder.join("Microsoft").join("Edge").join("Application");
+        std::fs::create_dir_all(&edge).unwrap();
+        std::fs::write(edge.join("msedge.exe"), b"").unwrap();
+        let none = folder.join("none");
+        let bin = folder.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        env.set("ProgramFiles(x86)", Some(folder.as_os_str()));
+        env.set("ProgramFiles", Some(none.as_os_str()));
+        env.set("LOCALAPPDATA", Some(none.as_os_str()));
+        env.set("PATH", Some(bin.as_os_str()));
+        assert_eq!(find_browser().unwrap(), edge.join("msedge.exe").display().to_string());
+
+        std::fs::remove_file(edge.join("msedge.exe")).unwrap();
+        std::fs::write(bin.join("chrome.exe"), b"").unwrap();
+        // PATHEXT decides the case of the suffix, as in shutil.which; Windows paths ignore case.
+        assert!(find_browser().unwrap().eq_ignore_ascii_case(&bin.join("chrome.exe").display().to_string()));
+
+        std::fs::remove_file(bin.join("chrome.exe")).unwrap();
+        let nothing = find_browser().unwrap_err();
+        drop(env);
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(nothing.status, 424);
+        assert!(nothing.message.contains("Edge or Google Chrome"), "{}", nothing.message);
+    }
 }
