@@ -139,4 +139,27 @@ mod imp {
     }
 }
 
-pub use imp::{delete, get, set};
+/// Saved key for a provider. Browser-test builds keep keys in memory (D-01).
+pub fn get(provider: &str) -> Option<String> {
+    #[cfg(feature = "test-fixtures")]
+    if crate::test_hooks::enabled() {
+        return crate::test_hooks::credentials().get(provider);
+    }
+    imp::get(provider)
+}
+
+pub fn set(provider: &str, value: &str) -> Result<(), ()> {
+    #[cfg(feature = "test-fixtures")]
+    if crate::test_hooks::enabled() {
+        return crate::test_hooks::credentials().set(provider, value);
+    }
+    imp::set(provider, value)
+}
+
+pub fn delete(provider: &str) -> Result<bool, ()> {
+    #[cfg(feature = "test-fixtures")]
+    if crate::test_hooks::enabled() {
+        return crate::test_hooks::credentials().delete(provider);
+    }
+    imp::delete(provider)
+}

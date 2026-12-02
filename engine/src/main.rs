@@ -21,6 +21,8 @@ mod deck_convert;
 mod deck_edits;
 mod deck_structure;
 mod downloader;
+#[cfg(any(test, feature = "test-fixtures"))]
+mod fixture_provider;
 mod figures;
 mod metrics;
 mod model_profiles;
@@ -34,6 +36,8 @@ mod schemas;
 mod share;
 mod skills;
 mod slide_export;
+#[cfg(feature = "test-fixtures")]
+mod test_hooks;
 mod worker;
 
 #[derive(Clone)]
@@ -5602,20 +5606,40 @@ async fn ytdlp_update(State(state): State<AppState>) -> Response {
     }
 }
 
-#[tokio::main]
-async fn main() {
-    let mut args = std::env::args().skip(1);
-    let mut ui_dir = PathBuf::from("distill/web");
-    let mut exit_on_stdin_close = false;
+struct Options {
+    ui_dir: PathBuf,
+    exit_on_stdin_close: bool,
+    /// 0 lets the system choose; the desktop shell reads it from `READY <port>`.
+    port: u16,
+}
+
+fn parse_options(mut args: impl Iterator<Item = String>) -> Options {
+    let mut options = Options {
+        ui_dir: PathBuf::from("distill/web"),
+        exit_on_stdin_close: false,
+        port: 0,
+    };
     while let Some(arg) = args.next() {
         if arg == "--ui" {
             if let Some(value) = args.next() {
-                ui_dir = PathBuf::from(value);
+                options.ui_dir = PathBuf::from(value);
             }
         } else if arg == "--exit-on-stdin-close" {
-            exit_on_stdin_close = true;
+            options.exit_on_stdin_close = true;
+        } else if arg == "--port" {
+            options.port = args.next().and_then(|value| value.parse().ok()).unwrap_or(0);
         }
     }
+    options
+}
+
+#[tokio::main]
+async fn main() {
+    let Options {
+        ui_dir,
+        exit_on_stdin_close,
+        port,
+    } = parse_options(std::env::args().skip(1));
 
     let mut storage = data_dir();
     let pool = open_pool(&storage).await;
@@ -5708,7 +5732,7 @@ async fn main() {
         .layer(middleware::from_fn_with_state(state.clone(), local_guard))
         .with_state(state);
 
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.expect("bind");
     let port = listener.local_addr().unwrap().port();
     println!("READY {port}");
     use std::io::Write;
@@ -5727,3 +5751,34 @@ async fn main() {
     axum::serve(listener, app).await.expect("serve");
 }
 
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+
+    fn options(args: &[&str]) -> Options {
+        parse_options(args.iter().map(|arg| arg.to_string()))
+    }
+
+    #[test]
+    fn defaults_to_any_free_port() {
+        let parsed = options(&[]);
+        assert_eq!(parsed.port, 0);
+        assert_eq!(parsed.ui_dir, PathBuf::from("distill/web"));
+        assert!(!parsed.exit_on_stdin_close);
+    }
+
+    #[test]
+    fn reads_the_port_ui_and_stdin_switches() {
+        let parsed = options(&["--ui", "web", "--port", "18791", "--exit-on-stdin-close"]);
+        assert_eq!(parsed.port, 18791);
+        assert_eq!(parsed.ui_dir, PathBuf::from("web"));
+        assert!(parsed.exit_on_stdin_close);
+    }
+
+    #[test]
+    fn ignores_an_invalid_port() {
+        assert_eq!(options(&["--port", "x"]).port, 0);
+        assert_eq!(options(&["--port"]).port, 0);
+    }
+}

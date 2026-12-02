@@ -3,6 +3,11 @@ name = "distill-engine"
 version = "0.1.0"
 edition = "2021"
 
+[features]
+# Browser-test hooks (fixture AI provider, no-network captions, in-memory
+# credentials). Release builds never enable this; see docs/changes/rust-port.md D-02.
+test-fixtures = []
+
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "time", "fs", "io-util", "sync"] }

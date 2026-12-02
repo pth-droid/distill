@@ -69,7 +69,7 @@ enum Kind {
     ClaudeCode,
     DeepSeek { api_key: Option<String>, paid_enabled: bool },
     Api { connection: Value, approved: bool },
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-fixtures"))]
     Fixture(Arc<dyn Fn(&str, &Value) -> Value + Send + Sync>),
 }
 
@@ -96,7 +96,7 @@ impl Provider {
         )
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn fixture(
         handler: impl Fn(&str, &Value) -> Value + Send + Sync + 'static,
     ) -> Self {
@@ -108,6 +108,13 @@ impl Provider {
             kind: Kind::Fixture(Arc::new(handler)),
             cancelled: None,
         }
+    }
+
+    /// The worker's stop check, as `make_provider` takes it.
+    #[cfg(feature = "test-fixtures")]
+    pub fn with_cancelled(mut self, cancelled: Option<Cancelled>) -> Self {
+        self.cancelled = cancelled;
+        self
     }
 
     fn check_cancelled(&self) -> Result<(), ProviderError> {
@@ -151,7 +158,7 @@ impl Provider {
                 self.api_generate(prompt, schema, connection, *approved, progress)
                     .await
             }
-            #[cfg(test)]
+            #[cfg(any(test, feature = "test-fixtures"))]
             Kind::Fixture(handler) => Ok(ProviderResult {
                 data: handler(prompt, schema),
                 usage: json!({}),

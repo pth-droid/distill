@@ -288,7 +288,15 @@ impl Worker {
                 .get("source_language")
                 .and_then(Value::as_str)
                 .filter(|value| !value.is_empty());
-            match crate::downloader::fetch_youtube(&video_id, language).await {
+            #[cfg(feature = "test-fixtures")]
+            let fetched = if crate::test_hooks::enabled() {
+                Err(crate::test_hooks::no_captions())
+            } else {
+                crate::downloader::fetch_youtube(&video_id, language).await
+            };
+            #[cfg(not(feature = "test-fixtures"))]
+            let fetched = crate::downloader::fetch_youtube(&video_id, language).await;
+            match fetched {
                 Ok(source) => {
                     self.progress(
                         pool,
@@ -387,6 +395,14 @@ impl Worker {
                     .unwrap_or(true)
             })
         };
+        #[cfg(feature = "test-fixtures")]
+        let provider = if crate::test_hooks::enabled() {
+            crate::test_hooks::fixture_provider(Some(cancelled.clone()))
+        } else {
+            crate::providers::make_provider(&preferences_value, Some(cancelled.clone()))
+                .map_err(provider_failure)?
+        };
+        #[cfg(not(feature = "test-fixtures"))]
         let provider = crate::providers::make_provider(&preferences_value, Some(cancelled.clone()))
             .map_err(provider_failure)?;
         let profile = provider
