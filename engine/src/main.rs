@@ -28,6 +28,7 @@ mod metrics;
 mod model_profiles;
 mod models;
 mod pipeline;
+mod process_guard;
 mod provider_config;
 mod providers;
 mod pyjson;
@@ -5678,6 +5679,15 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Options {
     options
 }
 
+/// Closing the last connection folds the write-ahead log into library.sqlite3,
+/// as Python leaves it (brief risk 20.5). The shell waits 3 s, so this is bounded.
+/// A running job keeps its lease and is claimed again when the lease ends.
+async fn close_library(state: &AppState) {
+    if let Some(pool) = state.pool() {
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(1500), pool.close()).await;
+    }
+}
+
 /// Every route behind the local guard. Tests drive this same router.
 fn build_router(state: AppState, ui_dir: &Path) -> Router {
     let index = ui_dir.join("index.html");
@@ -5744,6 +5754,10 @@ async fn main() {
         exit_on_stdin_close,
         port,
     } = parse_options(std::env::args().skip(1));
+    // Before any tool starts: tools end with the engine, shell or no shell.
+    if let Err(error) = process_guard::contain_children() {
+        eprintln!("tools may outlive the engine: {error}");
+    }
 
     let mut storage = data_dir();
     let pool = open_pool(&storage).await;
@@ -5791,10 +5805,17 @@ async fn main() {
 
     if exit_on_stdin_close {
         // The desktop shell holds our stdin open and drops it to ask for a clean stop.
-        std::thread::spawn(|| {
+        let (closed, stdin_closed) = tokio::sync::oneshot::channel::<()>();
+        std::thread::spawn(move || {
             use std::io::Read;
             let mut byte = [0u8; 1];
             while std::io::stdin().read(&mut byte).map(|count| count > 0).unwrap_or(false) {}
+            let _ = closed.send(());
+        });
+        let state = state.clone();
+        tokio::spawn(async move {
+            let _ = stdin_closed.await;
+            close_library(&state).await;
             std::process::exit(0);
         });
     }
