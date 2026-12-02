@@ -10,8 +10,18 @@ struct Library {
 
 impl Drop for Library {
     fn drop(&mut self) {
+        // The SQLite files stay open until the pool is closed; every Library test runs on a multi-thread runtime.
+        if let Some(pool) = self.state.pool() {
+            tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(pool.close()));
+        }
         self.state.set_library(None, self.root.clone());
-        let _ = std::fs::remove_dir_all(&self.root);
+        // Windows can hold a closed SQLite file for a moment.
+        for _ in 0..40 {
+            if std::fs::remove_dir_all(&self.root).is_ok() || !self.root.exists() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
     }
 }
 

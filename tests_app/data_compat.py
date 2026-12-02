@@ -97,6 +97,20 @@ def main(argv=None):
     args = parser.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
     workspace = Path(tempfile.mkdtemp(prefix="distill-compat-"))
+    try:
+        run(workspace, args)
+    finally:
+        # After run() returns, its stores and clients are gone, so SQLite has closed the files.
+        if args.keep:
+            print("kept", workspace)
+        else:
+            remove_folder(workspace)
+    failed = [name for name, ok, _ in CHECKS if not ok]
+    print(f"\nRESULT: {len(CHECKS)} checks, {len(CHECKS) - len(failed)} passed, {len(failed)} failed")
+    return 1 if failed else 0
+
+
+def run(workspace: Path, args):
     rust = Backend("rust", workspace / "rs", free_port())
     try:
         if args.engine:
@@ -276,13 +290,6 @@ def main(argv=None):
             check("python: opens a library Rust created", False, repr(error)[:300])
     finally:
         rust.stop()
-        if args.keep:
-            print("kept", workspace)
-        else:
-            remove_folder(workspace)
-    failed = [name for name, ok, _ in CHECKS if not ok]
-    print(f"\nRESULT: {len(CHECKS)} checks, {len(CHECKS) - len(failed)} passed, {len(failed)} failed")
-    return 1 if failed else 0
 
 
 if __name__ == "__main__":
