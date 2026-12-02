@@ -32,6 +32,7 @@ async fn library() -> Library {
         library: std::sync::Arc::new(std::sync::RwLock::new((Some(pool), root.clone()))),
         token: "test-token".into(),
         ytdlp_updating: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        library_gate: Default::default(),
     };
     Library { state, root }
 }
