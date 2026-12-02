@@ -3187,6 +3187,17 @@ async fn audio_import(State(state): State<AppState>, UploadForm(multipart): Uplo
     }
 }
 
+fn tool_status() -> Value {
+    json!({
+        "codex": on_path("codex"),
+        "claude": on_path("claude"),
+        "ffmpeg": on_path("ffmpeg"),
+        "deno": on_path("deno"),
+        "yt-dlp": ytdlp_installed(),
+        "local-whisper": audio::model_ready(),
+    })
+}
+
 async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
     let preferences = load_settings(state.pool().as_ref()).await;
     let mut credentials = Map::new();
@@ -3210,14 +3221,7 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
                 .or_insert_with(|| credential_status(name));
         }
     }
-    let tools = json!({
-        "codex": on_path("codex"),
-        "claude": on_path("claude"),
-        "ffmpeg": on_path("ffmpeg"),
-        "deno": on_path("deno"),
-        "yt-dlp": ytdlp_installed(),
-        "local-whisper": audio::model_ready(),
-    });
+    let tools = tool_status();
     let storage = state.storage().clone();
     let info = tokio::task::spawn_blocking(move || {
         json!({
@@ -5776,6 +5780,25 @@ mod startup_tests {
         assert_eq!(parsed.port, 18791);
         assert_eq!(parsed.ui_dir, PathBuf::from("web"));
         assert!(parsed.exit_on_stdin_close);
+    }
+
+    /// Settings must not start yt-dlp: a load would wait for the process (T1).
+    #[test]
+    fn settings_find_ytdlp_without_running_it() {
+        let folder = std::env::temp_dir().join(format!("distill-ytdlp-{}", random_hex(6)));
+        std::fs::create_dir_all(&folder).unwrap();
+        let marker = folder.join("ran.txt");
+        let launcher = folder.join("yt-dlp.cmd");
+        std::fs::write(&launcher, format!("@echo ran> \"{}\"
+@exit /b 1
+", marker.display())).unwrap();
+        std::env::set_var("DISTILL_YTDLP", &launcher);
+        let tools = tool_status();
+        std::env::remove_var("DISTILL_YTDLP");
+        let ran = marker.exists();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(tools["yt-dlp"], true);
+        assert!(!ran, "Settings started yt-dlp");
     }
 
     #[test]
