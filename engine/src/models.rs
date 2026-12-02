@@ -3122,6 +3122,20 @@ mod tests {
         assert_eq!(value["content_hash"], again["content_hash"]);
     }
 
+    /// A saved source read back from disk keeps its hash (T5: real captions carry
+    /// times such as 11.440000000000001 that must survive a JSON round trip).
+    #[test]
+    fn a_saved_transcript_keeps_its_hash_when_read_back() {
+        let mut value = transcript();
+        value["snippets"][0]["start"] = json!(11.440000000000001_f64);
+        value["snippets"][0]["end"] = json!(20.759999999999998_f64);
+        normalize_transcript(&mut value).unwrap();
+        let mut read_back: Value = serde_json::from_str(&serde_json::to_string(&value).unwrap()).unwrap();
+        assert_eq!(read_back["snippets"][0]["start"], value["snippets"][0]["start"]);
+        normalize_transcript(&mut read_back).unwrap();
+        assert_eq!(read_back["content_hash"], value["content_hash"]);
+    }
+
     #[test]
     fn rejects_uncontiguous_evidence() {
         let mut source = transcript();
