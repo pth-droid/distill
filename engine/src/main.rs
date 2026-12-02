@@ -5797,19 +5797,24 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
 fn take_stdin() -> Box<dyn std::io::Read + Send> {
     use std::os::windows::io::{FromRawHandle, IntoRawHandle};
     use windows_sys::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_INPUT_HANDLE};
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE};
     let Ok(null) = std::fs::File::open("NUL") else {
+        eprintln!("tools share the engine's stdin: NUL could not be opened");
         return Box::new(std::io::stdin());
     };
     unsafe {
         let original = GetStdHandle(STD_INPUT_HANDLE);
-        if original.is_null() || original == windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
+        if original.is_null() || original == INVALID_HANDLE_VALUE {
             return Box::new(std::io::stdin());
         }
         let null = null.into_raw_handle();
         if SetStdHandle(STD_INPUT_HANDLE, null as _) == 0 {
+            eprintln!("tools share the engine's stdin: {}", std::io::Error::last_os_error());
             drop(std::fs::File::from_raw_handle(null));
             return Box::new(std::io::stdin());
         }
+        // Tools must not even hold a copy of the watched pipe in their handle table.
+        SetHandleInformation(original, HANDLE_FLAG_INHERIT, 0);
         Box::new(std::fs::File::from_raw_handle(original as _))
     }
 }

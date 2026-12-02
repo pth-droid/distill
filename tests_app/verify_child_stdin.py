@@ -68,8 +68,10 @@ def main():
                 break
             time.sleep(0.5)
         elapsed = time.time() - start
-        passed = state not in ("queued", "retrieving")
-        print(f"job state after {elapsed:.1f}s: {state}")
+        error = (current.get("job", current).get("error") or {}).get("code")
+        # The stub must have run: a tool that cannot start also leaves "retrieving" at once.
+        passed = state not in ("queued", "retrieving") and error != "missing_dependency"
+        print(f"job state after {elapsed:.1f}s: {state} (error code: {error})")
     finally:
         engine.stdin.close()
         try:
