@@ -2,7 +2,9 @@ param(
     [string]$OutDir = '',
     [string]$YtDlp = '',
     [string]$Transcribe = '',
-    [switch]$SkipBuild
+    [switch]$SkipBuild,
+    [switch]$SkipInstaller,
+    [string]$Makensis = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
@@ -97,3 +99,20 @@ try {
 
 $size = (Get-ChildItem -LiteralPath $OutDir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
 Write-Host ("Packaged to {0} ({1:N1} MB). Run Distill.exe." -f $OutDir, $size)
+
+if (-not $SkipInstaller) {
+    $config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json
+    $version = [string]$config.version
+    if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Bad version in tauri.conf.json: $version" }
+    if (-not $Makensis) {
+        $Makensis = Join-Path $env:LOCALAPPDATA 'tauri\NSIS\Bin\makensis.exe'
+        if (-not (Test-Path -LiteralPath $Makensis)) { $Makensis = (Get-Command makensis.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
+    }
+    if (-not $Makensis -or -not (Test-Path -LiteralPath $Makensis)) { throw 'makensis.exe was not found. Pass -Makensis.' }
+    $setup = Join-Path (Split-Path -Parent $OutDir) ("Distill-Setup-$version.exe")
+    if (Test-Path -LiteralPath $setup) { Remove-Item -LiteralPath $setup -Force }
+    Write-Host "Building installer $setup"
+    & $Makensis /V2 "/DVERSION=$version" "/DSTAGE=$OutDir" "/DOUTFILE=$setup" (Join-Path $PSScriptRoot 'installer\distill.nsi')
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $setup)) { throw 'Installer build failed.' }
+    Write-Host ("Installer ready: {0} ({1:N1} MB)" -f $setup, ((Get-Item -LiteralPath $setup).Length / 1MB))
+}
