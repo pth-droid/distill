@@ -5789,6 +5789,36 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .with_state(state)
 }
 
+/// Takes the engine's stdin for the stop watcher and gives the process NUL as stdin.
+/// A tool started later inherits NUL: on Windows a child that shares a pipe on which
+/// this process keeps a blocking read can itself block at start-up until that read
+/// ends, which made every yt-dlp call time out in the desktop app (T5).
+#[cfg(windows)]
+fn take_stdin() -> Box<dyn std::io::Read + Send> {
+    use std::os::windows::io::{FromRawHandle, IntoRawHandle};
+    use windows_sys::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_INPUT_HANDLE};
+    let Ok(null) = std::fs::File::open("NUL") else {
+        return Box::new(std::io::stdin());
+    };
+    unsafe {
+        let original = GetStdHandle(STD_INPUT_HANDLE);
+        if original.is_null() || original == windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE {
+            return Box::new(std::io::stdin());
+        }
+        let null = null.into_raw_handle();
+        if SetStdHandle(STD_INPUT_HANDLE, null as _) == 0 {
+            drop(std::fs::File::from_raw_handle(null));
+            return Box::new(std::io::stdin());
+        }
+        Box::new(std::fs::File::from_raw_handle(original as _))
+    }
+}
+
+#[cfg(not(windows))]
+fn take_stdin() -> Box<dyn std::io::Read + Send> {
+    Box::new(std::io::stdin())
+}
+
 #[tokio::main]
 async fn main() {
     let Options {
@@ -5800,6 +5830,8 @@ async fn main() {
     if let Err(error) = process_guard::contain_children() {
         eprintln!("tools may outlive the engine: {error}");
     }
+    // Before any tool starts: tools must not share the stdin we watch (T5).
+    let stop_signal = exit_on_stdin_close.then(take_stdin);
 
     let mut storage = data_dir();
     let pool = open_pool(&storage).await;
@@ -5846,13 +5878,13 @@ async fn main() {
     use std::io::Write;
     std::io::stdout().flush().ok();
 
-    if exit_on_stdin_close {
+    if let Some(mut stop_signal) = stop_signal {
         // The desktop shell holds our stdin open and drops it to ask for a clean stop.
         let (closed, stdin_closed) = tokio::sync::oneshot::channel::<()>();
         std::thread::spawn(move || {
             use std::io::Read;
             let mut byte = [0u8; 1];
-            while std::io::stdin().read(&mut byte).map(|count| count > 0).unwrap_or(false) {}
+            while stop_signal.read(&mut byte).map(|count| count > 0).unwrap_or(false) {}
             let _ = closed.send(());
         });
         let state = state.clone();
