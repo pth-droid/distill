@@ -39,6 +39,8 @@ mod slide_export;
 #[cfg(feature = "test-fixtures")]
 mod test_hooks;
 mod worker;
+#[cfg(test)]
+mod api_tests;
 
 #[derive(Clone)]
 struct AppState {
@@ -656,12 +658,14 @@ async fn cancel_job(State(state): State<AppState>, RoutePath(id): RoutePath<Stri
     }
     let immediate = !ACTIVE_STATES.contains(&state_name);
     let result = if immediate {
-        sqlx::query("UPDATE jobs SET cancel_requested=1, state='cancelled', updated_at=strftime('%Y-%m-%dT%H:%M:%f+00:00','now') WHERE id=?")
+        sqlx::query("UPDATE jobs SET cancel_requested=1, state='cancelled', updated_at=? WHERE id=?")
+            .bind(utcnow())
             .bind(&id)
             .execute(pool)
             .await
     } else {
-        sqlx::query("UPDATE jobs SET cancel_requested=1, updated_at=strftime('%Y-%m-%dT%H:%M:%f+00:00','now') WHERE id=?")
+        sqlx::query("UPDATE jobs SET cancel_requested=1, updated_at=? WHERE id=?")
+            .bind(utcnow())
             .bind(&id)
             .execute(pool)
             .await
@@ -823,11 +827,12 @@ async fn retry_job(
     input.insert("preferences".into(), Value::Object(selected));
     let progress = json!({"stage": "queued", "message": "Queued. Completed work will be reused where compatible."});
     let result = sqlx::query(
-        "UPDATE jobs SET input=?, state='queued', approval=?, cancel_requested=0, error=NULL, lease_owner=NULL, lease_until=NULL, next_run_at=0, progress=?, updated_at=strftime('%Y-%m-%dT%H:%M:%f+00:00','now') WHERE id=?",
+        "UPDATE jobs SET input=?, state='queued', approval=?, cancel_requested=0, error=NULL, lease_owner=NULL, lease_until=NULL, next_run_at=0, progress=?, updated_at=? WHERE id=?",
     )
     .bind(serde_json::to_string(&job_input).unwrap_or_else(|_| "{}".into()))
     .bind(if approval.is_null() { None } else { Some(serde_json::to_string(&approval).unwrap_or_else(|_| "{}".into())) })
     .bind(serde_json::to_string(&progress).unwrap_or_else(|_| "{}".into()))
+    .bind(utcnow())
     .bind(&id)
     .execute(pool)
     .await;
@@ -896,10 +901,11 @@ async fn approve_job(
     }
     let progress = json!({"stage": "queued", "message": "Audio approved. Waiting for the worker."});
     let result = sqlx::query(
-        "UPDATE jobs SET approval=?, state='queued', error=NULL, next_run_at=0, progress=?, updated_at=strftime('%Y-%m-%dT%H:%M:%f+00:00','now') WHERE id=?",
+        "UPDATE jobs SET approval=?, state='queued', error=NULL, next_run_at=0, progress=?, updated_at=? WHERE id=?",
     )
     .bind(serde_json::to_string(&approval).unwrap_or_else(|_| "{}".into()))
     .bind(serde_json::to_string(&progress).unwrap_or_else(|_| "{}".into()))
+    .bind(utcnow())
     .bind(&id)
     .execute(pool)
     .await;
@@ -1337,8 +1343,14 @@ fn api_connection_value(value: &Value, parent: &str) -> Result<Map<String, Value
 }
 
 fn preferences_value(value: &Value) -> Result<Map<String, Value>, Response> {
+    preference_fields(value, "body.preferences")
+}
+
+/// Pydantic's `Preferences` model: each field checked, unknown fields refused. `prefix` names the
+/// place of the preferences in the request, as FastAPI reports it in `fields`.
+fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, Response> {
     let Some(object) = value.as_object() else {
-        return Err(invalid_body("body.preferences"));
+        return Err(invalid_body(prefix));
     };
     let themes: Vec<String> = look_assets()
         .get("looks")
@@ -1364,7 +1376,7 @@ fn preferences_value(value: &Value) -> Result<Map<String, Value>, Response> {
         if item.is_null() && PREF_KEYS.contains(&key.as_str()) {
             continue;
         }
-        let field = format!("body.preferences.{key}");
+        let field = format!("{prefix}.{key}");
         match key.as_str() {
             "provider" => match item {
                 Value::String(text) if provider_id(text) => {
@@ -1502,7 +1514,7 @@ fn preferences_value(value: &Value) -> Result<Map<String, Value>, Response> {
         }
     }
     if reserved {
-        fields.push("body.preferences.api_connections".into());
+        fields.push(format!("{prefix}.api_connections"));
     }
     if !fields.is_empty() {
         return Err(invalid_fields(&fields));
@@ -1894,8 +1906,9 @@ async fn new_job(State(state): State<AppState>, Json(body): Json<Value>) -> Resp
         }
     }
     let _ = sqlx::query(
-        "UPDATE jobs SET state='queued', updated_at=strftime('%Y-%m-%dT%H:%M:%f+00:00','now') WHERE id=?",
+        "UPDATE jobs SET state='queued', updated_at=? WHERE id=?",
     )
+    .bind(utcnow())
     .bind(&job_id)
     .execute(pool)
     .await;
@@ -3242,17 +3255,30 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
     }))
 }
 
-async fn settings_put(State(state): State<AppState>, Json(body): Json<Map<String, Value>>) -> impl IntoResponse {
-    let known = default_settings();
-    let unknown: Vec<String> = body.keys().filter(|key| !known.contains_key(*key)).cloned().collect();
-    if !unknown.is_empty() {
-        return (StatusCode::BAD_REQUEST, format!("Unknown settings: {}", unknown.join(", "))).into_response();
-    }
+async fn settings_put(State(state): State<AppState>, Json(body): Json<Value>) -> impl IntoResponse {
+    // Python: `update_settings(value: Preferences)`, then `check_provider` on the settings as they would be.
+    let mut values = match preference_fields(&body, "body") {
+        Ok(values) => values,
+        Err(response) => return response,
+    };
     let pool_handle = state.pool();
     let Some(pool) = pool_handle.as_ref() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "The library database is unavailable.").into_response();
     };
-    let mut values = body;
+    let mut merged = load_settings(Some(pool)).await;
+    merged.extend(values.clone());
+    let provider = merged.get("provider").and_then(Value::as_str).unwrap_or_default();
+    let available = BUILT_IN_PROVIDERS.contains(&provider)
+        || merged
+            .get("api_connections")
+            .and_then(Value::as_object)
+            .map_or(false, |connections| connections.contains_key(provider));
+    if !available {
+        return detail_error(
+            StatusCode::CONFLICT,
+            "This connection is unavailable. Add it in Provider access or select another connection.",
+        );
+    }
     if let Some(language) = values.get("language").cloned() {
         values.insert("output_language".into(), language);
     } else if let Some(language) = values.get("output_language").cloned() {
@@ -4581,18 +4607,21 @@ fn missing(status: StatusCode) -> axum::response::Response {
     (status, Json(json!({"detail": message}))).into_response()
 }
 
-fn look_change_value(look: &str, body: &Value) -> Result<Value, String> {
+/// Python's `LookChange` model, then `look_changes`: only what differs from the look as designed is
+/// kept. A refused change lists every failing field, as FastAPI does.
+fn look_change_value(look: &str, body: &Value) -> Result<Value, Vec<String>> {
     let details = look_assets();
     let designed = details
         .get("looks")
         .and_then(Value::as_array)
         .and_then(|looks| looks.iter().find(|entry| entry.get("id").and_then(Value::as_str) == Some(look)))
         .and_then(|entry| entry.get("designed"))
-        .ok_or("This slide look was not found.")?;
-    let object = body.as_object().ok_or("Invalid look change.")?;
+        .ok_or_else(|| vec!["path.look".to_string()])?;
+    let object = body.as_object().ok_or_else(|| vec!["body".to_string()])?;
+    let mut fields = Vec::new();
     for key in object.keys() {
         if !["light", "dark", "display", "sans"].contains(&key.as_str()) {
-            return Err("Invalid look change.".into());
+            fields.push(format!("body.{key}"));
         }
     }
     let mut changes = Map::new();
@@ -4600,17 +4629,21 @@ fn look_change_value(look: &str, body: &Value) -> Result<Value, String> {
         let Some(values) = object.get(mode) else {
             continue;
         };
-        let values = values.as_object().ok_or("Invalid look change.")?;
-        let designed_mode = designed.get(mode).and_then(Value::as_object).ok_or("Invalid look change.")?;
+        let Some(values) = values.as_object() else {
+            fields.push(format!("body.{mode}"));
+            continue;
+        };
+        let designed_mode = designed.get(mode).and_then(Value::as_object).cloned().unwrap_or_default();
         let mut kept = Map::new();
         for (key, value) in values {
-            let text = value.as_str().ok_or("Invalid look change.")?;
+            if !designed_mode.contains_key(key) {
+                fields.push(format!("body.{mode}.{key}.[key]"));
+            }
+            let text = value.as_str().unwrap_or_default();
             let valid = text.len() == 7 && text.starts_with('#') && text[1..].bytes().all(|byte| byte.is_ascii_hexdigit());
             if !valid {
-                return Err("Invalid look colour.".into());
-            }
-            if !designed_mode.contains_key(key) {
-                return Err(format!("Unknown look token {key}.").into());
+                fields.push(format!("body.{mode}.{key}"));
+                continue;
             }
             let designed_value = designed_mode.get(key).and_then(Value::as_str).unwrap_or_default();
             if !text.eq_ignore_ascii_case(designed_value) {
@@ -4628,11 +4661,16 @@ fn look_change_value(look: &str, body: &Value) -> Result<Value, String> {
         if value.is_null() {
             continue;
         }
-        let font = value.as_str().ok_or("Invalid look change.")?;
-        let stack = font_stack(details, kind, font).ok_or(format!("Unknown {kind} font {font}."))?;
+        let Some(stack) = value.as_str().and_then(|font| font_stack(details, kind, font)) else {
+            fields.push(format!("body.{kind}"));
+            continue;
+        };
         if Some(stack) != designed.get(kind).and_then(Value::as_str) {
-            changes.insert(kind.into(), json!(font));
+            changes.insert(kind.into(), value.clone());
         }
+    }
+    if !fields.is_empty() {
+        return Err(fields);
     }
     Ok(Value::Object(changes))
 }
@@ -4651,7 +4689,7 @@ async fn save_look(State(state): State<AppState>, RoutePath(look): RoutePath<Str
     }
     let changes = match look_change_value(&look, &body) {
         Ok(value) => value,
-        Err(message) => return (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"detail": message}))).into_response(),
+        Err(fields) => return invalid_fields(&fields),
     };
     let pool_handle = state.pool();
     let Some(pool) = pool_handle.as_ref() else {
@@ -4662,10 +4700,11 @@ async fn save_look(State(state): State<AppState>, RoutePath(look): RoutePath<Str
     } else {
         let raw = serde_json::to_string(&changes).unwrap_or_else(|_| "{}".into());
         sqlx::query(
-            "INSERT INTO looks(id, changes, updated_at) VALUES(?, ?, datetime('now')) ON CONFLICT(id) DO UPDATE SET changes=excluded.changes, updated_at=excluded.updated_at",
+            "INSERT INTO looks(id, changes, updated_at) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET changes=excluded.changes, updated_at=excluded.updated_at",
         )
         .bind(&look)
         .bind(raw)
+        .bind(utcnow())
         .execute(pool)
         .await
     };

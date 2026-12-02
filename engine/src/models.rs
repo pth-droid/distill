@@ -1448,8 +1448,12 @@ pub fn normalize_lecture_plan(value: &mut Value) -> Result<(), String> {
         let value = objective
             .as_str()
             .ok_or_else(|| "objectives must contain strings".to_string())?;
-        if value.is_empty() || value.chars().count() > 240 {
-            return Err("objectives has an invalid item".into());
+        // Pydantic's string_too_short / string_too_long, which deck_edits::problem tells apart.
+        if value.is_empty() {
+            return Err("objectives items are too short".into());
+        }
+        if value.chars().count() > 240 {
+            return Err("objectives items are too long".into());
         }
     }
     let takeaways = array(map, "takeaways")?;
@@ -1460,8 +1464,12 @@ pub fn normalize_lecture_plan(value: &mut Value) -> Result<(), String> {
         let value = takeaway
             .as_str()
             .ok_or_else(|| "takeaways must contain strings".to_string())?;
-        if value.is_empty() || value.chars().count() > 260 {
-            return Err("takeaways has an invalid item".into());
+        // Pydantic's string_too_short / string_too_long, which deck_edits::problem tells apart.
+        if value.is_empty() {
+            return Err("takeaways items are too short".into());
+        }
+        if value.chars().count() > 260 {
+            return Err("takeaways items are too long".into());
         }
     }
     default_text(map, "schema_version", SCHEMA_VERSION);

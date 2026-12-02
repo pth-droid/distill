@@ -1,0 +1,152 @@
+//! Route behaviour found different from the Python app by `tests_app/api_parity.py` (T3, AC-04).
+//! Each test calls a handler on a fresh temporary library, as the Python tests call the routes.
+
+use super::*;
+
+struct Library {
+    state: AppState,
+    root: PathBuf,
+}
+
+impl Drop for Library {
+    fn drop(&mut self) {
+        self.state.set_library(None, self.root.clone());
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+async fn library() -> Library {
+    let root = std::env::temp_dir().join(format!("distill-api-test-{}", random_hex(8)));
+    let pool = create_library(&root).await.expect("library");
+    let state = AppState {
+        library: std::sync::Arc::new(std::sync::RwLock::new((Some(pool), root.clone()))),
+        token: "test-token".into(),
+        ytdlp_updating: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    Library { state, root }
+}
+
+async fn body_of(response: Response) -> (StatusCode, Value) {
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, serde_json::from_slice(&bytes).unwrap_or_else(|_| json!(String::from_utf8_lossy(&bytes).to_string())))
+}
+
+async fn put_settings(library: &Library, body: Value) -> (StatusCode, Value) {
+    body_of(settings_put(State(library.state.clone()), Json(body)).await.into_response()).await
+}
+
+async fn saved_settings(library: &Library) -> Map<String, Value> {
+    load_settings(library.state.pool().as_ref()).await
+}
+
+/// Python: `update_settings(value: Preferences)` validates every field (422 with the field names, nothing saved)
+/// and refuses a default provider that is not a built-in one or a saved connection (409).
+#[tokio::test(flavor = "multi_thread")]
+async fn settings_are_validated_like_the_python_preferences_model() {
+    let library = library().await;
+    let before = saved_settings(&library).await;
+    for (body, field) in [
+        (json!({"knowledge_level": "expert"}), "body.knowledge_level"),
+        (json!({"bogus": 1}), "body.bogus"),
+        (json!({"api_connections": {"groq": {"name": "x"}}}), "body.api_connections"),
+        (json!({"soniox_model": "whisper"}), "body.soniox_model"),
+        (json!({"language": "fr"}), "body.language"),
+        (json!(["language"]), "body"),
+    ] {
+        let (status, value) = put_settings(&library, body.clone()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(value["detail"], "Check the form values and try again.", "{body}");
+        assert!(value["fields"].as_array().unwrap().iter().any(|item| item == field), "{body}: {value}");
+    }
+    let (status, value) = put_settings(&library, json!({"provider": "nope"})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(value["detail"], "This connection is unavailable. Add it in Provider access or select another connection.");
+    assert_eq!(saved_settings(&library).await, before, "a refused change saved something");
+
+    let (status, value) = put_settings(&library, json!({"language": "en", "knowledge_level": "advanced", "transcription_providers": {"meeting": "local"}})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(value["preferences"]["output_language"], "en");
+    assert_eq!(value["preferences"]["knowledge_level"], "advanced");
+    assert_eq!(value["preferences"]["transcription_providers"], json!({"meeting": "local"}));
+}
+
+fn python_stamp(value: &str) -> bool {
+    // datetime.now(timezone.utc).isoformat(): microseconds and the +00:00 offset.
+    let bytes = value.as_bytes();
+    value.len() == 32
+        && value.ends_with("+00:00")
+        && bytes[10] == b'T'
+        && bytes[19] == b'.'
+        && value[20..26].chars().all(|c| c.is_ascii_digit())
+}
+
+/// Python writes every `updated_at` with `utcnow()`; the Rust routes wrote SQLite's millisecond
+/// `strftime('%f')` (and `datetime('now')` for looks), so the same column held two formats.
+#[tokio::test(flavor = "multi_thread")]
+async fn job_and_look_times_are_written_like_python() {
+    let library = library().await;
+    let pool = library.state.pool().unwrap();
+    let preferences = Value::Object(default_settings());
+    let id = create_job_row(&pool, &json!({"kind": "import", "preferences": preferences}), "queued").await.unwrap();
+    let updated = |pool: SqlitePool, id: String| async move {
+        sqlx::query("SELECT updated_at FROM jobs WHERE id=?").bind(id).fetch_one(&pool).await.unwrap().get::<String, _>(0)
+    };
+    let response = cancel_job(State(library.state.clone()), RoutePath(id.clone())).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let stamp = updated(pool.clone(), id.clone()).await;
+    assert!(python_stamp(&stamp), "cancel wrote {stamp}");
+    let response = retry_job(State(library.state.clone()), RoutePath(id.clone()), Json(json!({}))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let stamp = updated(pool.clone(), id.clone()).await;
+    assert!(python_stamp(&stamp), "retry wrote {stamp}");
+
+    let response = save_look(State(library.state.clone()), RoutePath("navy".into()), Json(json!({"light": {"accent": "#123456"}}))).await.into_response();
+    assert_eq!(response.status(), StatusCode::OK);
+    let stamp: String = sqlx::query("SELECT updated_at FROM looks WHERE id='navy'").fetch_one(&pool).await.unwrap().get(0);
+    assert!(python_stamp(&stamp), "save look wrote {stamp}");
+}
+
+/// Python `deck_edits.problem`: an objective or takeaway that is too long or empty gets the same
+/// message as any other slide text (found by api_parity: "objective too long").
+#[test]
+fn objectives_and_takeaways_name_their_limit_or_say_they_are_empty() {
+    let plan = |objectives: Value, takeaways: Value| json!({"title": "T", "objectives": objectives, "takeaways": takeaways, "parts": []});
+    let too_long = "A slide text is too long: its place holds at most";
+    for (mut lecture, expected) in [
+        (plan(json!(["y".repeat(241), "ok"]), json!(["a", "b"])), format!("{too_long} 240 characters.")),
+        (plan(json!(["a", "b"]), json!(["ok", "z".repeat(261)])), format!("{too_long} 260 characters.")),
+        (plan(json!(["", "b"]), json!(["a", "b"])), "A slide text is empty. Type it again, or press Esc in it to put the old text back.".to_string()),
+        (plan(json!(["a", "b"]), json!(["a", ""])), "A slide text is empty. Type it again, or press Esc in it to put the old text back.".to_string()),
+    ] {
+        let error = deck_edits::normalize_lecture(&mut lecture).unwrap_err();
+        assert_eq!(error.status, 422);
+        assert_eq!(error.message, expected);
+    }
+}
+
+/// Python `save_look(look, value: LookChange)`: a refused look change is FastAPI's 422 with the
+/// fields that failed, as for every other form, and nothing is saved.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_refused_look_change_names_its_fields() {
+    let library = library().await;
+    for (body, field) in [
+        (json!({"light": {"accent": "blue"}}), "body.light.accent"),
+        (json!({"light": {"glow": "#123456"}}), "body.light.glow.[key]"),
+        (json!({"dark": "#123456"}), "body.dark"),
+        (json!({"display": "comic"}), "body.display"),
+        (json!({"sans": ""}), "body.sans"),
+        (json!({"shadow": true}), "body.shadow"),
+        (json!("navy"), "body"),
+    ] {
+        let response = save_look(State(library.state.clone()), RoutePath("navy".into()), Json(body.clone())).await.into_response();
+        let (status, value) = body_of(response).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(value["detail"], "Check the form values and try again.", "{body}");
+        assert!(value["fields"].as_array().map_or(false, |fields| fields.iter().any(|item| item == field)), "{body}: {value}");
+    }
+    let saved: i64 = sqlx::query("SELECT count(*) FROM looks").fetch_one(&library.state.pool().unwrap()).await.unwrap().get(0);
+    assert_eq!(saved, 0);
+    let response = save_look(State(library.state.clone()), RoutePath("navy".into()), Json(json!({"light": {"accent": "#ABCDEF"}, "display": null}))).await.into_response();
+    assert_eq!(response.status(), StatusCode::OK);
+}
