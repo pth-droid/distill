@@ -503,6 +503,13 @@ PROPOSED = {
           "saved pages in text mode (all CRLF on Windows); Rust embeds the assets as checked out (CRLF here, core.autocrlf) "
           "and writes bytes as they are (CRLF from assets, LF from code). Browsers turn CRLF into LF while parsing HTML "
           "(HTML standard, preprocessing the input stream), so pages read the same; bodies are compared with LF.",
+    "S1": "Refusals by the local guard (foreign Host or Origin, missing token, body too large): Python's guard answers "
+          "without the security headers; Rust adds nosniff/no-referrer/no-store/CSP to them too (T2, accepted by the lead).",
+}
+GUARD_REFUSALS = {
+    "This app accepts local requests only.",
+    "Refresh the app and try again.",
+    "This request came from a different site.",
 }
 LOCAL_ASR = {
     "Audio is saved locally. Approve transcribing it on this computer with Local Whisper.",
@@ -606,6 +613,10 @@ def view(step: Step, backend: Backend, status: int, headers: dict, data: bytes, 
         for name in ("x-content-type-options", "referrer-policy", "cache-control", "content-security-policy"):
             shown_headers.pop(name, None)
         applied.append("P5")
+    if status in (403, 413) and isinstance(body, dict) and body.get("detail") in GUARD_REFUSALS:
+        for name in ("x-content-type-options", "referrer-policy", "cache-control", "content-security-policy"):
+            shown_headers.pop(name, None)
+        applied.append("S1")
     return {"status": status, "headers": shown_headers, "body": body}
 
 

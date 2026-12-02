@@ -45,5 +45,24 @@ The Rust desktop app (Tauri shell + Rust engine, no Python) does everything the 
 | T4 | NSIS installer and installed-app smoke | AC-08 | T1 | Dev machine, temp install folder | pending |
 | T5 | Real run on a short video | AC-09 | T4 | Installed app, isolated library, Codex subscription | pending |
 
+## Environment findings (2026-12-03)
+- E-01 AdGuard (AdguardSvc) filters loopback HTTP on this machine: it inserts a `local.adguard.org` script into HTML and sends the extra bytes after the unchanged Content-Length, so a client that reuses the connection reads garbage as the next response. 18 Playwright tests fail with "Parse Error: Expected HTTP/" on BOTH the Python and the Rust backend (start.spec x8, provider-hub.spec x6, lecture.spec :5 :100, looks.spec :39, workspace.spec :12). Not changed by agents (owner's security software). Owner decision OD-01: add a loopback exclusion so these tests can count as passed.
+- E-02 Drive D: was 100% full; build output moved to `C:\Users\phant\AppData\Local\distill-build\` (`CARGO_TARGET_DIR`).
+
+## Differences from Python accepted by the lead (low-risk, can be changed)
+- P1 deck records (lecture.json, knowledge.json, edit-history.json) are LF in Rust, CRLF in Python; content equal; each app hashes its own files; cross-editing works (data_compat).
+- P2 fixed instead: /api/health now says "running"/"external" like Python.
+- P3 static files: no charset on text/javascript and an empty 404 body.
+- P4 local transcription is Qwen3-ASR in Rust (design decision D10), Local Whisper in Python.
+- P5 a malformed transcript import answers 500 in both apps (shared Python defect: CaptionError not caught); Rust's 500 keeps the security headers. Separate fix proposed.
+- P6 HTML line endings mix CRLF/LF in Rust; browsers parse them the same.
+- Security deltas (T2): a missing Host gets 403 in Rust; HEAD /share/{id} is answered like GET; refused requests carry the security headers.
+
 ## Evidence log
-(filled as tasks complete)
+| Task | Candidate | Result | Evidence |
+| --- | --- | --- | --- |
+| T1 | dbec72d | Rust and Python Playwright both 59 passed / 18 failed (same 18, E-01); the 18 pass on Rust through a fresh-connection evidence route (27/27); engine tests 78 (83 with fixtures); shell 3; desktop shell enables the worker (unit test + real shell run with a transcript import reaching a page). Root causes fixed: worker never enabled; Settings started yt-dlp on every load. | `agent-workflow-state/rust-port/T1/` |
+| T4 | 7e89050 | Installer 29.3 MB; installed-app smoke 27 passed, 0 failed (Python hidden from PATH; uninstall keeps the library). | `.../T4/smoke-run1.log` |
+| T2 | 873b5bc | AC-05 all clauses met (10 HTTP-level tests; constant-time token; headers on refusals; library-move race reproduced and fixed with a gate). AC-06 close/kill/alone: no survivors, integrity ok, job reclaimed after the lease. Fixed: engine children outliving an engine outside the shell's job; WAL left unchecked-pointed on exit. | `.../T2/` |
+| T3 | 898b584 | API parity 576 checks, 576 same, 46 routes (real headless Edge exports); data compatibility 68/68. Fixed: settings validation, job/look timestamp format, objective/takeaway length messages, look validation shape. | `.../T3/` |
+| Lead | fb7321d | Merges of T4 and T2; micro-fixes: timed-out yt-dlp killed, health worker wording, packaging honours CARGO_TARGET_DIR. Final integrated run: see `.../final/summary.txt`. | `.../final/` |
