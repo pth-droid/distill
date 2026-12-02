@@ -430,10 +430,13 @@ async fn local_guard(State(state): State<AppState>, request: Request, next: Next
     response
 }
 
+static WORKER_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 async fn health(State(state): State<AppState>) -> impl IntoResponse {
     Json(json!({
         "status": "ok",
-        "worker": "stopped",
+        // Same words as Python: "external" when this process runs no worker.
+        "worker": if WORKER_ON.load(std::sync::atomic::Ordering::Relaxed) { "running" } else { "external" },
         "storage": state.storage().display().to_string(),
     }))
 }
@@ -5831,6 +5834,7 @@ async fn main() {
         .map(|value| matches!(value.to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
         .unwrap_or(false);
     if worker_enabled {
+        WORKER_ON.store(true, std::sync::atomic::Ordering::Relaxed);
         worker::start(state.clone());
     }
 

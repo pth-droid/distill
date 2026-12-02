@@ -114,6 +114,8 @@ pub async fn video_info(video_id: &str) -> Result<Value, DownloadError> {
         .args(["-J", "--skip-download", "--no-warnings", "--"])
         .arg(format!("https://www.youtube.com/watch?v={video_id}"));
     let mut command = tokio::process::Command::from(command);
+    // A timed-out yt-dlp must not keep running in the background.
+    command.kill_on_drop(true);
     let output = match tokio::time::timeout(Duration::from_secs(90), command.output()).await {
         Err(_) => {
             return Err(DownloadError::new(
