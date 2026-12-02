@@ -39,11 +39,11 @@ The Rust desktop app (Tauri shell + Rust engine, no Python) does everything the 
 ## Milestones and tasks
 | Task | Outcome | ACs | Blocked by | Evidence runs | Status |
 | --- | --- | --- | --- | --- | --- |
-| T1 | Rust browser test harness + full Playwright run against Rust, fixes until green; shell enables the worker | AC-01, AC-02, AC-03 | — | Dev machine, temp library, headless Chromium | pending |
-| T2 | Security and lifecycle checks with fixes | AC-05, AC-06 | T1 | Dev machine, real desktop window | pending |
-| T3 | HTTP differential Rust vs Python + data compatibility | AC-04, AC-07 | T1 | Dev machine, two temp libraries | pending |
-| T4 | NSIS installer and installed-app smoke | AC-08 | T1 | Dev machine, temp install folder | pending |
-| T5 | Real run on a short video | AC-09 | T4 | Installed app, isolated library, Codex subscription | pending |
+| T1 | Rust browser test harness + full Playwright run against Rust, fixes until green; shell enables the worker | AC-01, AC-02, AC-03 | — | Dev machine, temp library, headless Chromium | done |
+| T2 | Security and lifecycle checks with fixes | AC-05, AC-06 | T1 | Dev machine, real desktop window | done |
+| T3 | HTTP differential Rust vs Python + data compatibility | AC-04, AC-07 | T1 | Dev machine, two temp libraries | done |
+| T4 | NSIS installer and installed-app smoke | AC-08 | T1 | Dev machine, temp install folder | done |
+| T5 | Real run on a short video | AC-09 | T4 | Installed app, isolated library, Codex subscription | done |
 
 ## Environment findings (2026-12-03)
 - E-01 AdGuard (AdguardSvc) filters loopback HTTP on this machine: it inserts a `local.adguard.org` script into HTML and sends the extra bytes after the unchanged Content-Length, so a client that reuses the connection reads garbage as the next response. 18 Playwright tests fail with "Parse Error: Expected HTTP/" on BOTH the Python and the Rust backend (start.spec x8, provider-hub.spec x6, lecture.spec :5 :100, looks.spec :39, workspace.spec :12). Not changed by agents (owner's security software). Owner decision OD-01: add a loopback exclusion so these tests can count as passed.
@@ -65,4 +65,9 @@ The Rust desktop app (Tauri shell + Rust engine, no Python) does everything the 
 | T4 | 7e89050 | Installer 29.3 MB; installed-app smoke 27 passed, 0 failed (Python hidden from PATH; uninstall keeps the library). | `.../T4/smoke-run1.log` |
 | T2 | 873b5bc | AC-05 all clauses met (10 HTTP-level tests; constant-time token; headers on refusals; library-move race reproduced and fixed with a gate). AC-06 close/kill/alone: no survivors, integrity ok, job reclaimed after the lease. Fixed: engine children outliving an engine outside the shell's job; WAL left unchecked-pointed on exit. | `.../T2/` |
 | T3 | 898b584 | API parity 576 checks, 576 same, 46 routes (real headless Edge exports); data compatibility 68/68. Fixed: settings validation, job/look timestamp format, objective/takeaway length messages, look validation shape. | `.../T3/` |
-| Lead | fb7321d | Merges of T4 and T2; micro-fixes: timed-out yt-dlp killed, health worker wording, packaging honours CARGO_TARGET_DIR. Final integrated run: see `.../final/summary.txt`. | `.../final/` |
+| Lead | fb7321d / 73628f1 | Merges of T4 and T2; micro-fixes: timed-out yt-dlp killed, health worker wording, packaging honours CARGO_TARGET_DIR. Integrated run: engine 96 (101 with fixtures), shell 3, installer smoke 27/27, data compat 68/68, lifecycle PASS, pytest 232, Playwright Rust = Python (59 passed, same 18 AdGuard failures). Parity 564/576 until the T2 refusal-header delta was named S1, then 576/576. | `.../final/` |
+| T5 | 128b0f2, 0906828, 8dec174 | Real run (installed-build engine, isolated library, Codex subscription, 9-minute Vietnamese video). Run 1 FAILED: yt-dlp timed out 3 times (tools inherited the engine's watched stdin pipe and blocked at start-up) → fixed 128b0f2, RED/GREEN by `tests_app/verify_child_stdin.py` (20.1 s stuck → 1.0 s). Run 2 FAILED: "Transcript content hash does not match" (serde_json read 11.440000000000001 as 11.44) → fixed 0906828 with float_roundtrip, RED/GREEN unit test. Run 3 PASSED: page ready in 751 s, 17 AI calls, 560,173 input / 32,048 output tokens; the saved page renders with 5 sections, a visual and no JS errors. Non-author review of 128b0f2: APPROVE; hardening F-01..F-03 applied in 8dec174. | `.../T5/`, `.../T5-run3.log` |
+| Final | 8dec174 | Full rerun on the final candidate: engine 97 passed (102 with fixtures), shell 3, installer 29.4 MB + smoke 27/27, API parity 576/576 across 46 routes, data compatibility 68/68, lifecycle close/kill/alone PASS, child-stdin PASS, pytest 232 passed, Playwright Rust 59 passed = Python 59 passed (same 18 AdGuard parse errors, E-01). | `.../final2/summary.txt` |
+
+## State
+OWNER_CHECK (2026-12-03): every AC met on candidate 8dec174 except the items marked UNVERIFIED in the owner report (AC-03: 18 tests blocked by AdGuard on both backends; AC-08: clean-machine install). Not pushed, no PR, nothing released.
