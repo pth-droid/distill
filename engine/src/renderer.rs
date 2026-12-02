@@ -1,0 +1,1720 @@
+//! Controlled, offline page renderer for validated contracts.
+//!
+//! The interactive learning page and the lecture deck are ported here. Process
+//! figures are still deferred, so `figures` is always empty.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
+
+use crate::deck;
+use crate::models;
+use crate::pyjson;
+
+const READER_CSS: &str = include_str!("../../distill/reader_assets/reader.css");
+const READER_JS: &str = include_str!("../../distill/reader_assets/reader.js");
+const THEME_JS: &str = include_str!("../../distill/web/theme.js");
+const LECTURE_CSS: &str = include_str!("../../distill/reader_assets/lecture.css");
+const LECTURE_LAYOUTS_CSS: &str = include_str!("../../distill/reader_assets/lecture-layouts.css");
+const LECTURE_JS: &str = include_str!("../../distill/reader_assets/lecture.js");
+const SLIDE_LAYOUTS_CSS: &str = include_str!("../../distill/reader_assets/slide-layouts.css");
+const SLIDE_DATA_CSS: &str = include_str!("../../distill/reader_assets/slide-data.css");
+const SLIDE_LOOKS_CSS: &str = include_str!("../../distill/reader_assets/slide-looks.css");
+const FIGURES_CSS: &str = include_str!("../../distill/reader_assets/figures.css");
+const FIGURES_JS: &str = include_str!("../../distill/reader_assets/figures.js");
+const LECTURE_EDIT_CSS: &str = include_str!("../../distill/reader_assets/lecture-edit.css");
+const LECTURE_EDIT_JS: &str = include_str!("../../distill/reader_assets/lecture-edit.js");
+const LOOK_DETAILS: &str = include_str!("look_details.json");
+const BRICOLAGE: &[u8] = include_bytes!("../../distill/web/fonts/bricolage-grotesque.woff2");
+
+/// Python `html.escape` with its default quote=True.
+pub(crate) fn escape(text: impl AsRef<str>) -> String {
+    let text = text.as_ref();
+    let mut out = String::with_capacity(text.len());
+    for character in text.chars() {
+        match character {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#x27;"),
+            character => out.push(character),
+        }
+    }
+    out
+}
+
+/// Python `json.dumps(data, ensure_ascii=False)` then the reader's escapes.
+fn learning_data_json(
+    source: &Value,
+    knowledge: &Value,
+    presentation: &Value,
+) -> String {
+    let mut source = source.clone();
+    if let Some(map) = source.as_object_mut() {
+        map.shift_remove("metadata");
+    }
+    let mut data = Map::new();
+    data.insert("source".into(), source);
+    data.insert("knowledge".into(), knowledge.clone());
+    data.insert("presentation".into(), presentation.clone());
+    data.insert(
+        "reader".into(),
+        json!({"note_leaf_limits": crate::chapters::note_leaf_limits_value()}),
+    );
+    pyjson::dumps(&Value::Object(data))
+        .replace('<', "\\u003c")
+        .replace('\u{2028}', "\\u2028")
+        .replace('\u{2029}', "\\u2029")
+}
+
+pub fn render_page(
+    source: &Value,
+    knowledge: &Value,
+    presentation: &Value,
+    output: &Path,
+    figures: Option<&Value>,
+) -> Result<std::path::PathBuf, String> {
+    models::validate_bundle(source, knowledge, presentation)?;
+    crate::figures::check_page_figures(knowledge, figures)?;
+    if let Some(parent) = output.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let encoded = learning_data_json(source, knowledge, presentation);
+    let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
+
+    let mut fallback = String::new();
+    for unit in array(knowledge, "units") {
+        fallback.push_str(&format!(
+            "<details><summary>{}</summary><p>{}</p><p>{}</p>",
+            escape(text(&unit, "title")),
+            escape(text(&unit, "summary")),
+            escape(text(&unit, "explanation"))
+        ));
+        for caveat in array(&unit, "caveats").iter().filter_map(Value::as_str) {
+            fallback.push_str(&format!("<p class=\"caveat\">{}</p>", escape(caveat)));
+        }
+        for evidence in array(&unit, "evidence") {
+            fallback.push_str(&format!(
+                "<blockquote>{}</blockquote>",
+                escape(text(&evidence, "quote"))
+            ));
+        }
+        fallback.push_str("</details>");
+    }
+    let mut source_fallback = String::new();
+    for snippet in array(source, "snippets") {
+        source_fallback.push_str(&format!(
+            "<p><b>{}</b> {}</p>",
+            escape(text(&snippet, "id")),
+            escape(text(&snippet, "text"))
+        ));
+    }
+
+    let figure_sections = crate::figures::figure_sections(knowledge, figures);
+    let mut css = READER_CSS.to_string();
+    let mut scripts = format!("<script>{READER_JS}</script>");
+    if figures.is_some_and(|plan| !array(plan, "figures").is_empty()) {
+        css.push('\n');
+        css.push_str(FIGURES_CSS);
+        scripts.push_str(&format!("<script>{FIGURES_JS}</script>"));
+    }
+    let page = format!(
+        r##"<!doctype html>
+<html lang="{language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light"><meta name="referrer" content="no-referrer"><script>{theme_script}</script>
+<title>{title} · Distill</title><style>{css}</style></head>
+<body><a class="skip-link" href="#overview">{skip}</a>
+<header class="reader-header"><a class="wordmark" href="#overview"><span aria-hidden="true">◈</span> Distill</a>
+<span class="offline-label">{offline}</span>
+<button id="theme-toggle" type="button">{light_mode}</button>
+<button id="print-button" type="button">{print}</button></header>
+<main id="reader"><section id="overview" class="orientation"><p class="eyebrow">{big_picture}</p>
+<h1>{title}</h1><p class="main-question">{main_question}</p><p class="conclusion">{main_conclusion}</p>
+<div id="source-meta" class="source-meta"></div><div id="global-limitations"></div></section>
+<nav id="view-nav" class="view-nav" aria-label="{learning_views}"></nav>
+<div class="learning-layout"><div id="visuals">{figure_sections}</div>
+<aside id="detail-panel" class="detail-panel" aria-label="{idea_detail}"><div id="detail-content"></div></aside></div>
+<details id="source-browser" class="source-browser"><summary class="transcript-heading">{original_transcript}</summary><div class="section-heading"><p>{preserve_source}</p></div>
+<label class="search-label" for="source-search">{search_transcript}</label><input id="source-search" type="search" autocomplete="off">
+<p id="source-result-count" class="subtle" aria-live="polite"></p><div id="transcript-list"></div><button id="load-source" type="button"></button></details>
+<noscript><section><h2>{ideas_and_evidence}</h2>{fallback}<details><summary>{complete_source}</summary>{source_fallback}</details></section></noscript>
+</main><p id="reader-status" class="sr-only" role="status" aria-live="polite"></p>
+<footer>{footer}</footer>
+<script type="application/json" id="learning-data">{encoded}</script>{scripts}</body></html>"##,
+        language = escape(text(knowledge, "language")),
+        theme_script = THEME_JS,
+        title = escape(text(source, "title")),
+        css = css,
+        figure_sections = figure_sections,
+        skip = if vi { "Đến nội dung" } else { "Skip to content" },
+        offline = if vi {
+            "Trang đã lưu · đọc ngoại tuyến"
+        } else {
+            "Saved page · offline reading"
+        },
+        light_mode = if vi { "Chế độ sáng" } else { "Light mode" },
+        print = if vi { "In / PDF" } else { "Print / PDF" },
+        big_picture = if vi { "BỨC TRANH TOÀN CẢNH" } else { "THE BIG PICTURE" },
+        main_question = escape(text(knowledge, "main_question")),
+        main_conclusion = escape(text(knowledge, "main_conclusion")),
+        learning_views = if vi { "Các góc nhìn" } else { "Learning views" },
+        idea_detail = if vi {
+            "Chi tiết ý tưởng"
+        } else {
+            "Idea detail"
+        },
+        original_transcript = if vi { "Bản chép lời gốc" } else { "Original transcript" },
+        preserve_source = if vi {
+            "Giữ nguyên ngôn ngữ và mốc thời gian của nguồn."
+        } else {
+            "Original language and source times are preserved."
+        },
+        search_transcript = if vi {
+            "Tìm trong bản chép lời"
+        } else {
+            "Search transcript"
+        },
+        ideas_and_evidence = if vi {
+            "Các ý tưởng và bằng chứng"
+        } else {
+            "Ideas and evidence"
+        },
+        complete_source = if vi { "Toàn bộ nguồn" } else { "Complete source" },
+        footer = if vi {
+            "Một mô hình để khám phá nguồn. Liên kết video cần kết nối Internet."
+        } else {
+            "A mental model for exploring the source. Video links need an internet connection."
+        },
+        fallback = fallback,
+        source_fallback = source_fallback,
+        encoded = encoded,
+        scripts = scripts,
+    );
+    write_page(output, &page)
+}
+
+pub const SLIDE_THEMES: [&str; 7] = [
+    "forest",
+    "maroon",
+    "navy",
+    "contrast",
+    "editorial",
+    "slate",
+    "workshop",
+];
+
+const DATA_LAYOUTS: [&str; 9] = [
+    "pyramid",
+    "pyramid-outline",
+    "pyramid-left",
+    "funnel",
+    "big-numbers",
+    "circle-stats",
+    "bar-stats",
+    "table",
+    "table-3row",
+];
+// Slides that frame the talk arrive whole; the others reveal their items one advance at a time.
+const STILL: [&str; 6] = ["title", "objectives", "question", "agenda", "divider", "limits"];
+
+/// Python `time.strftime`-free clock: hours only when present.
+fn clock(seconds: f64) -> String {
+    let total = seconds as i64;
+    let hours = total / 3600;
+    let minutes = total % 3600 / 60;
+    let rest = total % 60;
+    if hours > 0 {
+        format!("{hours}:{minutes:02}:{rest:02}")
+    } else {
+        format!("{minutes}:{rest:02}")
+    }
+}
+
+/// Shorten a verbatim quote at a word boundary, like Python's `excerpt`.
+fn excerpt(text: &str, limit: usize) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let characters: Vec<char> = text.chars().collect();
+    if characters.len() <= limit {
+        return text;
+    }
+    let head: String = characters[..limit].iter().collect();
+    let head = match head.rfind(' ') {
+        Some(index) => head[..index].to_string(),
+        None => head,
+    };
+    format!(
+        "{} …",
+        head.trim_end_matches(|character| matches!(character, ',' | ';' | ':'))
+    )
+}
+
+fn time_link(video_id: Option<&str>, seconds: f64) -> String {
+    match video_id {
+        Some(video) => format!(
+            r#"<a class="time" href="https://www.youtube.com/watch?v={video}&amp;t={}s" target="_blank" rel="noopener noreferrer">▶ {}</a>"#,
+            seconds as i64,
+            clock(seconds)
+        ),
+        None => format!(r#"<span class="time">{}</span>"#, clock(seconds)),
+    }
+}
+
+fn map_by_id(value: &Value, key: &str) -> HashMap<String, Value> {
+    array(value, key)
+        .into_iter()
+        .filter_map(|item| {
+            let id = item.get("id").and_then(Value::as_str)?.to_string();
+            Some((id, item))
+        })
+        .collect()
+}
+
+fn strings(value: &Value, key: &str) -> Vec<String> {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn cited(ids: &[String], units: &HashMap<String, Value>) -> Vec<Value> {
+    let mut found = Vec::new();
+    for id in ids {
+        if let Some(unit) = units.get(id) {
+            found.extend(array(unit, "evidence").into_iter().take(1));
+        }
+    }
+    found
+}
+
+fn attribution(
+    evidence: &Value,
+    snippets: &HashMap<String, Value>,
+    video_id: Option<&str>,
+) -> String {
+    let first_id = evidence
+        .get("snippet_ids")
+        .and_then(Value::as_array)
+        .and_then(|ids| ids.first())
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let Some(snippet) = snippets.get(first_id) else {
+        return String::new();
+    };
+    let mut parts = Vec::new();
+    if let Some(speaker) = snippet.get("speaker").and_then(Value::as_str) {
+        if !speaker.is_empty() {
+            parts.push(escape(speaker));
+        }
+    }
+    if let Some(start) = snippet.get("start").and_then(Value::as_f64) {
+        parts.push(time_link(video_id, start));
+    }
+    parts.join(" · ")
+}
+
+fn source_times(
+    ids: &[String],
+    units: &HashMap<String, Value>,
+    snippets: &HashMap<String, Value>,
+    video_id: Option<&str>,
+) -> String {
+    let mut starts: Vec<f64> = Vec::new();
+    for evidence in cited(ids, units) {
+        let snippet_id = evidence
+            .get("snippet_ids")
+            .and_then(Value::as_array)
+            .and_then(|values| values.first())
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if let Some(start) = snippets
+            .get(snippet_id)
+            .and_then(|snippet| snippet.get("start"))
+            .and_then(Value::as_f64)
+        {
+            if !starts.iter().any(|value| *value == start) {
+                starts.push(start);
+            }
+        }
+    }
+    starts.sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
+    starts
+        .iter()
+        .take(3)
+        .map(|start| time_link(video_id, *start))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn badges(statuses: &HashSet<String>, vi: bool) -> String {
+    let labels = [
+        ("uncertain", if vi { "Chưa chắc chắn" } else { "Uncertain" }),
+        ("inference", if vi { "Suy luận" } else { "Inference" }),
+        (
+            "background",
+            if vi {
+                "Kiến thức bổ sung"
+            } else {
+                "Added background"
+            },
+        ),
+    ];
+    labels
+        .iter()
+        .filter(|(name, _)| statuses.contains(*name))
+        .map(|(name, label)| format!(r#"<span class="status {name}">{label}</span>"#))
+        .collect()
+}
+
+fn statuses_of(ids: &[String], units: &HashMap<String, Value>) -> HashSet<String> {
+    ids.iter()
+        .filter_map(|id| {
+            units
+                .get(id)
+                .and_then(|unit| unit.get("status"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
+        .collect()
+}
+
+fn quotes(
+    evidence: &[Value],
+    snippets: &HashMap<String, Value>,
+    video_id: Option<&str>,
+) -> String {
+    evidence
+        .iter()
+        .map(|item| {
+            format!(
+                "<blockquote>{}<cite>{}</cite></blockquote>",
+                escape(item.get("quote").and_then(Value::as_str).unwrap_or_default()),
+                attribution(item, snippets, video_id)
+            )
+        })
+        .collect()
+}
+
+fn notes_for(
+    text: &str,
+    ids: &[String],
+    units: &HashMap<String, Value>,
+    snippets: &HashMap<String, Value>,
+    video_id: Option<&str>,
+    vi: bool,
+    edit: Option<(&str, usize)>,
+) -> String {
+    let mut body = String::new();
+    for paragraph in text.split('\n') {
+        if paragraph.trim().is_empty() {
+            continue;
+        }
+        body.push_str(&format!("<p>{}</p>", escape(paragraph)));
+    }
+    if let Some((field, limit)) = edit {
+        let placeholder = if vi {
+            "Nhập lời bạn sẽ nói ở slide này."
+        } else {
+            "Type what you will say on this slide."
+        };
+        body = format!(
+            r#"<div class="notes-text" data-field="{field}" data-limit="{limit}" data-lines data-placeholder="{placeholder}">{body}</div>"#
+        );
+    }
+    let mut caveats: Vec<deck::Text> = Vec::new();
+    for id in ids {
+        if let Some(unit) = units.get(id) {
+            caveats.extend(
+                array(unit, "caveats")
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(deck::Text::plain),
+            );
+        }
+    }
+    caveats.truncate(3);
+    if !caveats.is_empty() {
+        let label = if vi { "Lưu ý" } else { "Caveats" };
+        body.push_str(&format!(r#"<p class="notes-label">{label}</p>"#));
+        body.push_str(&deck::items(&caveats, "caveats", "ul", false));
+    }
+    let from_source = cited(ids, units);
+    if !from_source.is_empty() {
+        let label = if vi {
+            "Trích nguồn"
+        } else {
+            "From the source"
+        };
+        body.push_str(&format!(r#"<p class="notes-label">{label}</p>"#));
+        body.push_str(&quotes(
+            &from_source[..from_source.len().min(3)],
+            snippets,
+            video_id,
+        ));
+    }
+    body
+}
+
+fn chapter_start(
+    chapter: &Value,
+    sections: &HashMap<String, Value>,
+    snippets: &HashMap<String, Value>,
+) -> String {
+    let mut starts: Vec<f64> = Vec::new();
+    for section_id in strings(chapter, "section_ids") {
+        if let Some(section) = sections.get(&section_id) {
+            for snippet_id in strings(section, "snippet_ids") {
+                if let Some(start) = snippets
+                    .get(&snippet_id)
+                    .and_then(|snippet| snippet.get("start"))
+                    .and_then(Value::as_f64)
+                {
+                    starts.push(start);
+                }
+            }
+        }
+    }
+    if starts.is_empty() {
+        String::new()
+    } else {
+        clock(starts.iter().cloned().fold(f64::INFINITY, f64::min))
+    }
+}
+
+fn chapter_ideas(
+    chapter_id: &str,
+    chapters: &HashMap<String, Value>,
+    sections: &HashMap<String, Value>,
+    units: &HashMap<String, Value>,
+    overview_ids: &[String],
+) -> HashSet<String> {
+    let mut roots: Vec<String> = Vec::new();
+    if let Some(chapter) = chapters.get(chapter_id) {
+        roots.extend(strings(chapter, "unit_ids"));
+        for section_id in strings(chapter, "section_ids") {
+            if let Some(section) = sections.get(&section_id) {
+                roots.extend(strings(section, "unit_ids"));
+            }
+        }
+    } else {
+        roots.extend(overview_ids.iter().cloned());
+    }
+    let mut found = HashSet::new();
+    let mut stack = roots;
+    while let Some(uid) = stack.pop() {
+        if found.contains(&uid) {
+            continue;
+        }
+        if let Some(unit) = units.get(&uid) {
+            found.insert(uid);
+            stack.extend(strings(unit, "child_ids"));
+        }
+    }
+    found
+}
+
+fn chapter_times(
+    chapter: &Value,
+    sections: &HashMap<String, Value>,
+    snippets: &HashMap<String, Value>,
+) -> String {
+    let mut timed: Vec<(f64, f64)> = Vec::new();
+    for section_id in strings(chapter, "section_ids") {
+        if let Some(section) = sections.get(&section_id) {
+            for snippet_id in strings(section, "snippet_ids") {
+                let Some(snippet) = snippets.get(&snippet_id) else {
+                    continue;
+                };
+                let Some(start) = snippet.get("start").and_then(Value::as_f64) else {
+                    continue;
+                };
+                let end = snippet.get("end").and_then(Value::as_f64).unwrap_or(start);
+                // Python's `s.end or s.start` treats a zero end as absent.
+                let end = if end == 0.0 { start } else { end };
+                timed.push((start, end));
+            }
+        }
+    }
+    if timed.is_empty() {
+        return String::new();
+    }
+    let start = timed.iter().map(|(start, _)| *start).fold(f64::INFINITY, f64::min);
+    let end = timed
+        .iter()
+        .map(|(_, end)| *end)
+        .fold(f64::NEG_INFINITY, f64::max);
+    format!("{} – {}", clock(start), clock(end))
+}
+
+fn slide(
+    kind: &str,
+    title: &str,
+    content: &str,
+    eyebrow: &str,
+    heading: Option<String>,
+    notes: &str,
+    footer: &str,
+    marks: &str,
+    choices: Vec<deck::Choice>,
+    at: &str,
+    hidden: bool,
+) -> deck::Slide {
+    deck::Slide {
+        kind: kind.to_string(),
+        title: title.to_string(),
+        eyebrow: eyebrow.to_string(),
+        marks: marks.to_string(),
+        content: content.to_string(),
+        heading: heading.unwrap_or_else(|| deck::Slide::heading(title)),
+        notes: notes.to_string(),
+        footer: footer.to_string(),
+        choices: Some(choices),
+        at: at.to_string(),
+        hidden,
+        layout: None,
+        variant: None,
+    }
+}
+
+fn choice(layout: &str, variants: &[u8], content: String) -> deck::Choice {
+    deck::Choice {
+        layout: layout.to_string(),
+        variants: variants.to_vec(),
+        content,
+    }
+}
+
+fn columns_of(slide: &Value, at: Option<&str>) -> Vec<deck::Column> {
+    array(slide, "columns")
+        .iter()
+        .enumerate()
+        .map(|(index, column)| deck::Column {
+            heading: match at {
+                Some(at) => deck::Text::editable(
+                    column
+                        .get("heading")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    format!("{at}.columns.{index}.heading"),
+                    120,
+                ),
+                None => deck::Text::plain(
+                    column
+                        .get("heading")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                ),
+            },
+            points: strings(column, "points")
+                .into_iter()
+                .enumerate()
+                .map(|(point, value)| match at {
+                    Some(at) => deck::Text::editable(
+                        value,
+                        format!("{at}.columns.{index}.points.{point}"),
+                        260,
+                    ),
+                    None => deck::Text::plain(value),
+                })
+                .collect(),
+        })
+        .collect()
+}
+
+fn entries_of(slide: &Value, at: Option<&str>) -> Vec<deck::Entry> {
+    array(slide, "entries")
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| deck::Entry {
+            label: match at {
+                Some(at) => deck::Text::editable(
+                    entry
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    format!("{at}.entries.{index}.label"),
+                    40,
+                ),
+                None => deck::Text::plain(
+                    entry
+                        .get("label")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                ),
+            },
+            text: match at {
+                Some(at) => deck::Text::editable(
+                    entry
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    format!("{at}.entries.{index}.text"),
+                    260,
+                ),
+                None => deck::Text::plain(
+                    entry
+                        .get("text")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                ),
+            },
+        })
+        .collect()
+}
+
+/// Strip `@page { ... }` as Python's `re.sub(r"@page\s*\{[^}]*\}", "")` does.
+fn strip_page_rules(css: &str) -> String {
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(index) = rest.find("@page") {
+        out.push_str(&rest[..index]);
+        let after = &rest[index + 5..];
+        let mut removed = false;
+        if let Some(brace) = after.find('{') {
+            if after[..brace].chars().all(char::is_whitespace) {
+                if let Some(end) = after[brace..].find('}') {
+                    rest = &after[brace + end + 1..];
+                    removed = true;
+                }
+            }
+        }
+        if !removed {
+            out.push_str(&rest[index..index + 5]);
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// A slide-design library file, applied to the fixed 1280x720 canvas only.
+fn library_css(css: &str) -> String {
+    format!("@media (min-width:761px){{\n{}\n}}", strip_page_rules(css))
+}
+
+fn lecture_css(layouts: &HashSet<String>, figures: bool) -> String {
+    let mut css = LECTURE_CSS.to_string();
+    if !layouts.is_empty() {
+        css.push('\n');
+        css.push_str(&library_css(SLIDE_LAYOUTS_CSS));
+        if layouts
+            .iter()
+            .any(|layout| DATA_LAYOUTS.contains(&layout.as_str()))
+        {
+            css.push('\n');
+            css.push_str(&library_css(SLIDE_DATA_CSS));
+        }
+        css.push('\n');
+        css.push_str(LECTURE_LAYOUTS_CSS);
+    }
+    if figures {
+        css.push('\n');
+        css.push_str(FIGURES_CSS);
+    }
+    css
+}
+
+/// A phone copy presents at any width: the fixed 1280x720 canvas always applies.
+fn canvas_everywhere(css: &str) -> String {
+    let css = css.replace("(min-width:761px)", "(min-width:0px)");
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css.as_str();
+    while let Some(index) = rest.find("(max-width:") {
+        out.push_str(&rest[..index]);
+        let after = &rest[index + 11..];
+        let trimmed = after.trim_start();
+        let digits: String = trimmed.chars().take_while(char::is_ascii_digit).collect();
+        if !digits.is_empty() && trimmed[digits.len()..].starts_with("px)") {
+            out.push_str("(max-width:0px)");
+            rest = &trimmed[digits.len() + 3..];
+        } else {
+            out.push_str("(max-width:");
+            rest = after;
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+pub(crate) fn base64(data: &[u8]) -> String {
+    const TABLE: &[u8; 64] =
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((data.len() + 2) / 3 * 4);
+    for chunk in data.chunks(3) {
+        let bytes = [
+            chunk[0],
+            chunk.get(1).copied().unwrap_or(0),
+            chunk.get(2).copied().unwrap_or(0),
+        ];
+        out.push(TABLE[(bytes[0] >> 2) as usize] as char);
+        out.push(TABLE[(((bytes[0] & 3) << 4) | (bytes[1] >> 4)) as usize] as char);
+        out.push(if chunk.len() > 1 {
+            TABLE[(((bytes[1] & 15) << 2) | (bytes[2] >> 6)) as usize] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            TABLE[(bytes[2] & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    out
+}
+
+fn type_stacks(theme: &str) -> (String, String) {
+    let details: Value = serde_json::from_str(LOOK_DETAILS).unwrap_or(Value::Null);
+    let designed = details
+        .get("looks")
+        .and_then(Value::as_array)
+        .and_then(|looks| {
+            looks
+                .iter()
+                .find(|look| look.get("id").and_then(Value::as_str) == Some(theme))
+        })
+        .and_then(|look| look.get("designed"));
+    (
+        designed
+            .and_then(|designed| designed.get("display"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+        designed
+            .and_then(|designed| designed.get("sans"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string(),
+    )
+}
+
+fn font_faces(display: &str, sans: &str) -> String {
+    let stacks = [display, sans];
+    let families = [("Bricolage Grotesque", BRICOLAGE)];
+    let mut out = String::new();
+    for (family, bytes) in families {
+        if stacks
+            .iter()
+            .any(|stack| stack.contains(&format!("\"{family}\"")))
+        {
+            out.push_str(&format!(
+                "@font-face{{font-family:\"{family}\";src:url(data:font/woff2;base64,{}) format(\"woff2\");font-weight:200 800;font-style:normal;font-display:block}}",
+                base64(bytes)
+            ));
+        }
+    }
+    out
+}
+
+pub fn render_lecture(
+    source: &Value,
+    knowledge: &Value,
+    lecture: &Value,
+    output: &Path,
+    figures: Option<&Value>,
+    theme: &str,
+) -> Result<PathBuf, String> {
+    let page = lecture_page(source, knowledge, lecture, figures, theme, false, false)?;
+    write_page(output, &page)
+}
+
+/// One portable slide deck; editable decks mark the text a person may change.
+pub fn lecture_page(
+    source: &Value,
+    knowledge: &Value,
+    lecture: &Value,
+    figures: Option<&Value>,
+    theme: &str,
+    phone: bool,
+    editable: bool,
+) -> Result<String, String> {
+    models::validate_lecture(knowledge, lecture)?;
+    crate::figures::check_page_figures(knowledge, figures)?;
+    let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
+    let video_id = source.get("video_id").and_then(Value::as_str);
+    let units = map_by_id(knowledge, "units");
+    let snippets = map_by_id(source, "snippets");
+    let sections = map_by_id(knowledge, "sections");
+    let chapters = map_by_id(knowledge, "chapters");
+    let source_title = source.get("title").and_then(Value::as_str).unwrap_or_default();
+
+    let mut slides: Vec<deck::Slide> = Vec::new();
+    let lecture_title = lecture
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let lecture_title_text = if editable {
+        deck::Text::editable(lecture_title, "title", 160)
+    } else {
+        deck::Text::plain(lecture_title)
+    };
+    let objectives: Vec<deck::Text> = strings(lecture, "objectives")
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| {
+            if editable {
+                deck::Text::editable(value, format!("objectives.{index}"), 240)
+            } else {
+                deck::Text::plain(value)
+            }
+        })
+        .collect();
+    let takeaways: Vec<deck::Text> = strings(lecture, "takeaways")
+        .into_iter()
+        .enumerate()
+        .map(|(index, value)| {
+            if editable {
+                deck::Text::editable(value, format!("takeaways.{index}"), 260)
+            } else {
+                deck::Text::plain(value)
+            }
+        })
+        .collect();
+    let parts = array(lecture, "parts");
+    let main_question = knowledge
+        .get("main_question")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let main_conclusion = knowledge
+        .get("main_conclusion")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+
+    // Cover: the source's own title, a short lead, and the deck's shape.
+    let timed: Vec<Value> = array(source, "snippets")
+        .into_iter()
+        .filter(|snippet| snippet.get("start").and_then(Value::as_f64).is_some())
+        .collect();
+    let speakers: HashSet<String> = array(source, "snippets")
+        .iter()
+        .filter_map(|snippet| snippet.get("speaker").and_then(Value::as_str))
+        .filter(|speaker| !speaker.is_empty())
+        .map(str::to_string)
+        .collect();
+    let mut meta: Vec<(String, String)> = Vec::new();
+    if !timed.is_empty() {
+        let longest = timed
+            .iter()
+            .map(|snippet| {
+                let start = snippet.get("start").and_then(Value::as_f64).unwrap_or(0.0);
+                let end = snippet.get("end").and_then(Value::as_f64).unwrap_or(start);
+                if end == 0.0 {
+                    start
+                } else {
+                    end
+                }
+            })
+            .fold(f64::NEG_INFINITY, f64::max);
+        let minutes = crate::chapters::py_round(longest / 60.0).max(1);
+        meta.push((
+            if vi { "Thời lượng" } else { "Length" }.to_string(),
+            if vi {
+                format!("{minutes} phút")
+            } else {
+                format!("{minutes} min")
+            },
+        ));
+    }
+    if speakers.len() > 1 {
+        meta.push((
+            if vi { "Người nói" } else { "Speakers" }.to_string(),
+            speakers.len().to_string(),
+        ));
+    }
+    meta.push((
+        if vi { "Số phần" } else { "Parts" }.to_string(),
+        parts.len().to_string(),
+    ));
+    let cover = format!(
+        r#"<p class="lead" data-part="1">{}</p><dl class="meta" data-part="2">{}</dl>"#,
+        escape(excerpt(source_title, 120)),
+        meta.iter()
+            .map(|(name, value)| format!(
+                "<div><dt>{}</dt><dd>{}</dd></div>",
+                escape(name),
+                escape(value)
+            ))
+            .collect::<String>()
+    );
+    let mut title_variants = vec![1, 2, 3, 4];
+    if lecture_title.chars().count() as f64 > 48.0 * deck::ROOM {
+        title_variants = vec![1, 2, 4];
+    }
+    slides.push(slide(
+        "title",
+        lecture_title,
+        "",
+        if vi { "BÀI GIẢNG" } else { "LECTURE" },
+        Some(format!(
+            r#"<h1 data-part="0">{}</h1>"#,
+            deck::slide_text(&lecture_title_text)
+        )),
+        "",
+        "",
+        "",
+        vec![choice("title", &title_variants, cover)],
+        "",
+        false,
+    ));
+    let mut objective_choices = deck::point_choices(&deck::Text::default(), &objectives, vi);
+    objective_choices.retain(|choice| choice.layout != "accent");
+    slides.push(slide(
+        "objectives",
+        if vi {
+            "Sau bài này, bạn có thể"
+        } else {
+            "After this lecture you can"
+        },
+        "",
+        if vi {
+            "MỤC TIÊU BÀI HỌC"
+        } else {
+            "LEARNING OBJECTIVES"
+        },
+        None,
+        "",
+        "",
+        "",
+        objective_choices,
+        "",
+        false,
+    ));
+    let question = format!(
+        r#"<figure class="quote" data-part="1"><blockquote><p>{}</p></blockquote></figure>"#,
+        escape(main_question)
+    );
+    slides.push(slide(
+        "question",
+        main_question,
+        "",
+        if vi {
+            "CÂU HỎI TRUNG TÂM"
+        } else {
+            "THE CENTRAL QUESTION"
+        },
+        Some(format!(
+            r#"<h2 data-part="0">{}</h2>"#,
+            if vi {
+                "Bài giảng trả lời"
+            } else {
+                "This talk answers"
+            }
+        )),
+        "",
+        "",
+        "",
+        vec![choice("quote", &[2, 4], question)],
+        "",
+        false,
+    ));
+
+    // Part titles are the chapter titles of the knowledge model; edit mode changes them there.
+    let mut part_titles: HashMap<String, deck::Text> = HashMap::new();
+    for (index, chapter) in array(knowledge, "chapters").iter().enumerate() {
+        if let Some(id) = chapter.get("id").and_then(Value::as_str) {
+            let title = chapter
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            part_titles.insert(
+                id.to_string(),
+                if editable {
+                    deck::Text::editable(title, format!("chapters.{index}.title"), 250)
+                } else {
+                    deck::Text::plain(title)
+                },
+            );
+        }
+    }
+    let title_texts: Vec<deck::Text> = parts
+        .iter()
+        .map(|part| {
+            let chapter_id = part.get("chapter_id").and_then(Value::as_str).unwrap_or_default();
+            part_titles
+                .get(chapter_id)
+                .cloned()
+                .unwrap_or_else(|| deck::Text::plain(main_question))
+        })
+        .collect();
+    let titles: Vec<String> = title_texts
+        .iter()
+        .map(|title| title.value.clone())
+        .collect();
+    let starts: Vec<String> = parts
+        .iter()
+        .map(|part| {
+            let chapter_id = part.get("chapter_id").and_then(Value::as_str).unwrap_or_default();
+            chapters
+                .get(chapter_id)
+                .map(|chapter| chapter_start(chapter, &sections, &snippets))
+                .unwrap_or_default()
+        })
+        .collect();
+
+    // A figure follows the part whose chapter holds most of the ideas it cites;
+    // the rest come before the summary.
+    let mut placed: HashMap<Option<usize>, Vec<deck::Slide>> = HashMap::new();
+    if let Some(plan) = figures {
+        let overview_ids = strings(knowledge, "overview_ids");
+        let part_ideas: Vec<HashSet<String>> = parts
+            .iter()
+            .map(|part| {
+                chapter_ideas(
+                    part.get("chapter_id")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    &chapters,
+                    &sections,
+                    &units,
+                    &overview_ids,
+                )
+            })
+            .collect();
+        for (index, figure) in array(plan, "figures").iter().enumerate() {
+            let number = index + 1;
+            let cited_ideas = models::figure_unit_ids(figure);
+            let mut best: Option<(usize, usize)> = None;
+            for (part_index, ideas) in part_ideas.iter().enumerate() {
+                let overlap = cited_ideas.intersection(ideas).count();
+                if best.is_none_or(|(best_overlap, best_index)| {
+                    overlap > best_overlap
+                        || (overlap == best_overlap && part_index < best_index)
+                }) {
+                    best = Some((overlap, part_index));
+                }
+            }
+            let key = best
+                .filter(|(overlap, _)| *overlap > 0)
+                .map(|(_, part_index)| part_index);
+            let eyebrow = match key {
+                Some(part_index) => escape(&titles[part_index]),
+                None => if vi { "HÌNH" } else { "FIGURE" }.to_string(),
+            };
+            let ids = crate::figures::figure_ideas(figure);
+            let mut lines = vec![text(figure, "reader_question"), text(figure, "caption")];
+            if let Some(process) = figure.get("process").filter(|value| !value.is_null()) {
+                for phase in array(process, "phases") {
+                    let note = text(&phase, "note");
+                    if !note.is_empty() {
+                        lines.push(format!("{}: {note}", text(&phase, "label")));
+                    }
+                }
+            }
+            let note_text = lines.join("\n");
+            for figure_slide in crate::figures::figure_slides(knowledge, figure, number) {
+                let title = figure_slide
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let note_ids = &ids[..ids.len().min(6)];
+                placed.entry(key).or_default().push(deck::Slide {
+                    kind: "figure".to_string(),
+                    title: title.clone(),
+                    eyebrow: eyebrow.clone(),
+                    marks: badges(&statuses_of(&ids, &units), vi),
+                    content: figure_slide
+                        .get("content")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string(),
+                    heading: deck::Slide::heading(&title),
+                    notes: notes_for(&note_text, note_ids, &units, &snippets, video_id, vi, None),
+                    footer: source_times(&ids, &units, &snippets, video_id),
+                    choices: None,
+                    at: String::new(),
+                    hidden: false,
+                    layout: None,
+                    variant: None,
+                });
+            }
+        }
+    }
+
+    if parts.len() > 1 {
+        let mut agenda = deck::point_choices(&deck::Text::default(), &title_texts, vi);
+        agenda.retain(|choice| choice.layout == "bullets" || choice.layout == "big-bullets");
+        if (4..=8).contains(&titles.len()) && deck::fits(&title_texts, 60.0) {
+            agenda.push(choice("small-icons", &[1, 2, 3, 4], deck::small_icons(&title_texts)));
+        }
+        if (3..=5).contains(&titles.len())
+            && starts.iter().all(|start| !start.is_empty())
+            && deck::fits(&title_texts, 32.0)
+        {
+            let rows: Vec<(deck::Text, Option<deck::Text>, Option<deck::Text>)> = starts
+                .iter()
+                .zip(title_texts.iter())
+                .map(|(when, title)| (deck::Text::plain(when.clone()), Some(title.clone()), None))
+                .collect();
+            agenda.push(choice("timeline-v", &[1, 2, 3], deck::timeline(&rows)));
+        }
+        slides.push(slide(
+            "agenda",
+            if vi { "Nội dung" } else { "Agenda" },
+            "",
+            if vi { "LỘ TRÌNH" } else { "ROADMAP" },
+            None,
+            "",
+            "",
+            "",
+            agenda,
+            "",
+            false,
+        ));
+    }
+
+    let indexed = (3..=6).contains(&titles.len()) && deck::fits(&title_texts, 28.0);
+    for (number, ((part, title), title_text)) in
+        parts.iter().zip(titles.iter()).zip(title_texts.iter()).enumerate()
+    {
+        let number = number + 1;
+        if parts.len() > 1 {
+            let span = part
+                .get("chapter_id")
+                .and_then(Value::as_str)
+                .and_then(|chapter_id| chapters.get(chapter_id))
+                .map(|chapter| chapter_times(chapter, &sections, &snippets))
+                .unwrap_or_default();
+            let mut section = format!(
+                r#"<p class="part-num" data-part="1">{number:02}</p>"#
+            );
+            if !span.is_empty() {
+                section.push_str(&format!(r#"<p class="lead" data-part="2">{}</p>"#, escape(&span)));
+            }
+            if indexed {
+                section.push_str(r#"<ol class="parts" data-part="3">"#);
+                for (index, name) in titles.iter().enumerate() {
+                    let current = if index + 1 == number {
+                        r#" aria-current="true""#
+                    } else {
+                        ""
+                    };
+                    section.push_str(&format!("<li{current}>{}</li>", escape(name)));
+                }
+                section.push_str("</ol>");
+            }
+            let mut variants = vec![1, 2, 3, 4];
+            if !indexed {
+                variants = vec![1, 2, 3];
+            }
+            slides.push(slide(
+                "divider",
+                title,
+                "",
+                &if vi {
+                    format!("PHẦN {number}")
+                } else {
+                    format!("PART {number}")
+                },
+                Some(deck::Slide::heading_text(title_text)),
+                "",
+                "",
+                "",
+                vec![choice("section", &variants, section)],
+                &(number - 1).to_string(),
+                false,
+            ));
+        }
+        for (position, part_slide) in array(part, "slides").iter().enumerate() {
+            let layout = part_slide
+                .get("layout")
+                .and_then(Value::as_str)
+                .unwrap_or("points")
+                .to_string();
+            let at = format!("parts.{}.slides.{position}", number - 1);
+            let slide_title = part_slide
+                .get("title")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let slide_title = if editable {
+                deck::Text::editable(slide_title, format!("{at}.title"), 140)
+            } else {
+                deck::Text::plain(slide_title)
+            };
+            let slide_points: Vec<deck::Text> = strings(part_slide, "points")
+                .into_iter()
+                .enumerate()
+                .map(|(index, value)| {
+                    if editable {
+                        deck::Text::editable(value, format!("{at}.points.{index}"), 260)
+                    } else {
+                        deck::Text::plain(value)
+                    }
+                })
+                .collect();
+            let slide_columns = columns_of(part_slide, editable.then_some(at.as_str()));
+            let slide_entries = entries_of(part_slide, editable.then_some(at.as_str()));
+            let unit_ids = strings(part_slide, "unit_ids");
+            let choices = match layout.as_str() {
+                "points" => deck::point_choices(&slide_title, &slide_points, vi),
+                "steps" => deck::step_choices(&slide_points, vi),
+                "timeline" => deck::timeline_choices(&slide_entries, vi),
+                "compare" | "columns" => {
+                    deck::column_choices(&layout, &slide_columns)
+                }
+                "table" => deck::table_choices(&slide_columns),
+                "pyramid" | "funnel" => deck::level_choices(&layout, &slide_entries),
+                "stats" => deck::stat_choices(&slide_entries),
+                _ => {
+                    // quote: the original passage, its speaker and time, then why it matters
+                    let evidence = cited(&unit_ids, &units);
+                    let evidence = evidence[..evidence.len().min(3)]
+                        .iter()
+                        .min_by_key(|item| {
+                            item.get("quote")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .chars()
+                                .count()
+                        })
+                        .cloned()
+                        .unwrap_or(Value::Null);
+                    let who = attribution(&evidence, &snippets, video_id);
+                    let passage = format!(
+                        r#"<figure class="quote" data-part="1"><blockquote><p>{}</p></blockquote><figcaption><span class="who">{}</span><span class="role">{}</span></figcaption></figure>{}"#,
+                        escape(excerpt(
+                            evidence.get("quote").and_then(Value::as_str).unwrap_or_default(),
+                            200
+                        )),
+                        if who.is_empty() { escape(source_title) } else { who },
+                        escape(excerpt(source_title, 50)),
+                        deck::items(&slide_points, "quote-points", "ul", false)
+                    );
+                    vec![choice("quote", &[1, 2, 3, 4], passage)]
+                }
+            };
+            let notes_field = format!("{at}.notes");
+            let notes_edit = editable.then_some((notes_field.as_str(), 1600usize));
+            slides.push(slide(
+                &layout,
+                &slide_title,
+                "",
+                &escape(title),
+                Some(deck::Slide::heading_text(&slide_title)),
+                &notes_for(
+                    part_slide
+                        .get("notes")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default(),
+                    &unit_ids,
+                    &units,
+                    &snippets,
+                    video_id,
+                    vi,
+                    notes_edit,
+                ),
+                &source_times(&unit_ids, &units, &snippets, video_id),
+                &badges(&statuses_of(&unit_ids, &units), vi),
+                choices,
+                &format!("{}.{}", number - 1, position),
+                part_slide
+                    .get("hidden")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            ));
+        }
+        if let Some(figure_slides) = placed.remove(&Some(number - 1)) {
+            slides.extend(figure_slides);
+        }
+    }
+    if let Some(figure_slides) = placed.remove(&None) {
+        slides.extend(figure_slides);
+    }
+
+    let conclusion = format!(
+        r#"<p class="lede conclusion" data-part="1">{}</p>"#,
+        escape(main_conclusion)
+    );
+    let caveat_values: Vec<deck::Text> = strings(knowledge, "main_conclusion_caveats")
+        .into_iter()
+        .map(deck::Text::plain)
+        .collect();
+    let caveats = if caveat_values.is_empty() {
+        String::new()
+    } else {
+        deck::items(&caveat_values, "caveats", "ul", false)
+    };
+    let summary_length = main_conclusion.chars().count()
+        + takeaways.iter().map(|value| value.chars().count()).sum::<usize>()
+        + caveat_values
+            .iter()
+            .map(|value| value.chars().count())
+            .sum::<usize>();
+    let mut recap = vec![choice(
+        "bullets",
+        if summary_length <= 600 { &[3] } else { &[1] },
+        format!(
+            "{}{}{}",
+            conclusion,
+            deck::items(&takeaways, "bullets", "ul", false),
+            caveats
+        ),
+    )];
+    if (2..=4).contains(&takeaways.len()) && deck::fits(&takeaways, 56.0) {
+        recap.push(choice(
+            "big-bullets",
+            &[1, 2, 3, 4],
+            format!(
+                "{}{}{}",
+                conclusion,
+                deck::items(&takeaways, "big-list", "ol", false),
+                caveats
+            ),
+        ));
+    }
+    let conclusion_evidence = array(knowledge, "main_conclusion_evidence");
+    let recap_notes = if conclusion_evidence.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<p class="notes-label">{}</p>{}"#,
+            if vi { "Trích nguồn" } else { "From the source" },
+            quotes(
+                &conclusion_evidence[..conclusion_evidence.len().min(3)],
+                &snippets,
+                video_id
+            )
+        )
+    };
+    let conclusion_status = knowledge
+        .get("main_conclusion_status")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut conclusion_statuses = HashSet::new();
+    conclusion_statuses.insert(conclusion_status.to_string());
+    slides.push(slide(
+        "recap",
+        if vi {
+            "Điều cần nhớ"
+        } else {
+            "What to remember"
+        },
+        "",
+        if vi { "TÓM TẮT" } else { "SUMMARY" },
+        None,
+        &recap_notes,
+        "",
+        &badges(&conclusion_statuses, vi),
+        recap,
+        "",
+        false,
+    ));
+
+    let limitations: Vec<deck::Text> = strings(knowledge, "limitations")
+        .into_iter()
+        .map(deck::Text::plain)
+        .collect();
+    let mut limits = if limitations.is_empty() {
+        format!(
+            "<p>{}</p>",
+            if vi {
+                "Không có giới hạn nào được ghi nhận cho nguồn này."
+            } else {
+                "No limitations were recorded for this source."
+            }
+        )
+    } else {
+        deck::small_icons(&limitations[..limitations.len().min(5)])
+    };
+    let link = match video_id {
+        Some(video) => format!(
+            r#"<a href="https://www.youtube.com/watch?v={video}" target="_blank" rel="noopener noreferrer">{}</a>"#,
+            escape(source_title)
+        ),
+        None => escape(source_title),
+    };
+    limits.push_str(&format!(
+        r#"<p class="source-line">{}: {link}</p><p class="source-line">{}</p>"#,
+        if vi { "Nguồn" } else { "Source" },
+        if vi {
+            "Slide được viết từ mô hình kiến thức đã đối chiếu với trích dẫn gốc. Phần giải thích của AI vẫn có thể sai."
+        } else {
+            "Slides teach a knowledge model checked against original quotations. AI explanations can still be wrong."
+        }
+    ));
+    slides.push(slide(
+        "limits",
+        if vi {
+            "Giới hạn và nguồn"
+        } else {
+            "Limits and source"
+        },
+        "",
+        if vi {
+            "TRƯỚC KHI DÙNG LẠI"
+        } else {
+            "BEFORE YOU REUSE THIS"
+        },
+        None,
+        "",
+        "",
+        "",
+        vec![choice("small-icons", &[3], limits)],
+        "",
+        false,
+    ));
+
+    // The deck title sets where each rotation starts, so re-rendering is stable.
+    let layout_seed = lecture
+        .get("layout_seed")
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(lecture_title);
+    let digest = Sha256::digest(layout_seed.as_bytes());
+    let seed = u32::from_str_radix(
+        &digest
+            .iter()
+            .take(4)
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>(),
+        16,
+    )
+    .unwrap_or(0);
+    deck::arrange(&mut slides, seed);
+    if !editable {
+        slides.retain(|slide| !slide.hidden);
+    }
+
+    let total = slides.len();
+    let no_notes = format!(
+        r#"<p class="muted">{}</p>"#,
+        if vi {
+            "Slide này không có ghi chú."
+        } else {
+            "No presenter notes for this slide."
+        }
+    );
+    let mut frames = String::new();
+    let mut outline = String::new();
+    let mut layouts: HashSet<String> = HashSet::new();
+    for (index, slide) in slides.iter().enumerate() {
+        let index = index + 1;
+        if let Some(layout) = &slide.layout {
+            layouts.insert(layout.clone());
+        }
+        let layout = match (&slide.layout, slide.variant) {
+            (Some(layout), Some(variant)) => format!(" layout-{layout} variant-{variant}"),
+            _ => String::new(),
+        };
+        let mut content = slide.content.clone();
+        if STILL.contains(&slide.kind.as_str()) {
+            content = content.replace(" data-build", "");
+        }
+        let head = format!(
+            r#"<header class="slide-head"><p class="eyebrow">{}</p>{}<span class="count">{index:02} / {total:02}</span></header>"#,
+            slide.eyebrow, slide.marks
+        );
+        let place = if slide.at.is_empty() {
+            String::new()
+        } else {
+            let kind = if slide.at.contains('.') { "slide" } else { "divider" };
+            format!(r#" data-{kind}="{}""#, slide.at)
+        };
+        let hidden = if slide.hidden {
+            r#" data-hidden="true""#
+        } else {
+            ""
+        };
+        frames.push_str(&format!(
+            r#"<article class="slide-frame" id="slide-{index}"{place}{hidden} role="group" aria-roledescription="slide" aria-label="{index} / {total}: {}"><div class="slide-box"><section class="slide kind-{}{layout}">{head}{}<div class="slide-content">{content}</div><footer class="slide-foot"><span class="sources">{}</span><span class="deck-name">{}</span></footer></section></div><aside class="notes" aria-label="{}">{}</aside></article>"#,
+            escape(&slide.title),
+            slide.kind,
+            slide.heading,
+            slide.footer,
+            escape(lecture_title),
+            if vi { "Ghi chú người trình bày" } else { "Presenter notes" },
+            if slide.notes.is_empty() { no_notes.clone() } else { slide.notes.clone() }
+        ));
+        outline.push_str(&format!(
+            r#"<li><button type="button" data-go="{index}">{}</button></li>"#,
+            escape(&slide.title)
+        ));
+    }
+
+    let theme = if SLIDE_THEMES.contains(&theme) {
+        theme
+    } else {
+        "forest"
+    };
+    let (display, sans) = type_stacks(theme);
+    let has_figures = figures.is_some_and(|plan| !array(plan, "figures").is_empty());
+    let mut css = format!(
+        "{}{}\n{}",
+        font_faces(&display, &sans),
+        SLIDE_LOOKS_CSS,
+        lecture_css(&layouts, has_figures)
+    );
+    let mut scripts = format!("<script>{LECTURE_JS}</script>");
+    if has_figures {
+        scripts.push_str(&format!("<script>{FIGURES_JS}</script>"));
+    }
+    let mut mode = String::new();
+    let mut viewport = "width=device-width,initial-scale=1".to_string();
+    let mut phone_head = String::new();
+    let mut phone_controls = String::new();
+    if phone {
+        css = canvas_everywhere(&css);
+        mode = r#" data-mode="phone""#.to_string();
+        viewport.push_str(",viewport-fit=cover");
+        phone_head = r#"<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">"#.to_string();
+        phone_controls = format!(
+            r#"<button id="controls-toggle" class="controls-toggle" type="button" aria-expanded="false" aria-label="{}">⋯</button><p class="rotate-hint">{}</p>"#,
+            if vi { "Hiện điều khiển" } else { "Show controls" },
+            if vi {
+                "Xoay ngang điện thoại để trình chiếu."
+            } else {
+                "Turn the phone sideways to present."
+            }
+        );
+    }
+    if editable {
+        css.push('\n');
+        css.push_str(LECTURE_EDIT_CSS);
+        scripts.push_str(&format!("<script>{LECTURE_EDIT_JS}</script>"));
+    }
+    let page = format!(
+        r##"<!doctype html>
+<html lang="{language}" data-look="{theme}"{mode}><head><meta charset="utf-8"><meta name="viewport" content="{viewport}">
+<meta name="color-scheme" content="dark light"><meta name="referrer" content="no-referrer">{phone_head}<script>{theme_script}</script>
+<script>document.documentElement.classList.add('js-deck')</script>
+<title>{title} · Distill</title><style>{css}</style><noscript><style>.deck-bar button{{display:none}}</style></noscript></head>
+<body><header class="deck-bar"><span class="wordmark"><span aria-hidden="true">◈</span> Distill</span>
+<span class="deck-title">{title}</span>
+<button id="outline-button" type="button" aria-haspopup="dialog">{slides_label}</button>
+<button id="notes-toggle" type="button" aria-pressed="false" title="N">{notes_label}</button>
+<button id="theme-toggle" type="button">{light_mode}</button>
+<button id="print-button" type="button">{print}</button>
+<button id="fullscreen-button" type="button" title="F" hidden>{full_screen}</button></header>
+<main id="deck" class="deck" aria-label="{deck_label}">{frames}</main>
+<nav class="deck-nav" aria-label="{nav_label}"><button id="prev" type="button" aria-label="{previous}">‹</button>
+<span id="counter">1 / {total}</span><button id="next" type="button" aria-label="{next}">›</button>
+<span class="progress" aria-hidden="true"><span id="progress-bar"></span></span>
+<span class="keys">{keys}</span></nav>
+<dialog id="outline" aria-labelledby="outline-title"><form method="dialog"><h2 id="outline-title">{slides_label}</h2><ol class="outline">{outline}</ol><button value="close">{close}</button></form></dialog>
+{phone_controls}<p id="deck-status" class="sr-only" role="status" aria-live="polite"></p>
+{scripts}</body></html>"##,
+        language = escape(text(knowledge, "language")),
+        theme = theme,
+        mode = mode,
+        viewport = viewport,
+        phone_head = phone_head,
+        theme_script = THEME_JS,
+        title = escape(lecture_title),
+        css = css,
+        slides_label = if vi { "Danh sách slide" } else { "Slides" },
+        notes_label = if vi { "Ghi chú" } else { "Presenter notes" },
+        light_mode = if vi { "Chế độ sáng" } else { "Light mode" },
+        print = if vi { "In / PDF" } else { "Print / PDF" },
+        full_screen = if vi { "Toàn màn hình" } else { "Full screen" },
+        deck_label = if vi { "Slide bài giảng" } else { "Lecture slides" },
+        nav_label = if vi { "Chuyển slide" } else { "Slide navigation" },
+        previous = if vi { "Slide trước" } else { "Previous slide" },
+        next = if vi { "Slide sau" } else { "Next slide" },
+        keys = if vi {
+            "Bấm, cuộn hoặc ← → để tiếp · N ghi chú · F toàn màn hình"
+        } else {
+            "Click, scroll or ← → to go on · N notes · F full screen"
+        },
+        frames = frames,
+        outline = outline,
+        phone_controls = phone_controls,
+        close = if vi { "Đóng" } else { "Close" },
+        scripts = scripts,
+    );
+    Ok(page)
+}
+
+pub(crate) fn write_page(output: &Path, page: &str) -> Result<std::path::PathBuf, String> {
+    let name = output
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or("page.html");
+    let temporary = output.with_file_name(format!("{name}.tmp"));
+    std::fs::write(&temporary, page).map_err(|error| error.to_string())?;
+    if output.exists() {
+        std::fs::remove_file(output).map_err(|error| error.to_string())?;
+    }
+    std::fs::rename(&temporary, output).map_err(|error| error.to_string())?;
+    Ok(output.to_path_buf())
+}
+
+fn text(value: &Value, key: &str) -> String {
+    value
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn array(value: &Value, key: &str) -> Vec<Value> {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn escapes_like_python_html() {
+        assert_eq!(
+            escape("a & b < c > d \" e ' f"),
+            "a &amp; b &lt; c &gt; d &quot; e &#x27; f"
+        );
+    }
+
+    #[test]
+    fn escapes_script_breakouts_in_page_data() {
+        let source = json!({"title": "</script><x>", "snippets": []});
+        let data = learning_data_json(&source, &json!({}), &json!({}));
+        assert!(data.contains("\\u003c/script>"));
+        assert!(!data.contains("</script>"));
+    }
+
+    #[test]
+    fn widens_phone_media_queries() {
+        assert_eq!(
+            canvas_everywhere("@media (min-width:761px){a}\n@media (max-width: 850px){b}"),
+            "@media (min-width:0px){a}\n@media (max-width:0px){b}"
+        );
+    }
+
+    #[test]
+    #[ignore]
+    fn lecture_page_fixture_live() {
+        let dir = PathBuf::from(std::env::var("DISTILL_PAGE_IN").unwrap());
+        let mode = std::env::var("DISTILL_PAGE_MODE").unwrap_or_else(|_| "normal".to_string());
+        let read = |name: &str| -> Value {
+            serde_json::from_str(&std::fs::read_to_string(dir.join(name)).unwrap()).unwrap()
+        };
+        let source = read("source.json");
+        let knowledge = read("knowledge.json");
+        let lecture = read("lecture.json");
+        let figures = dir
+            .join("figures.json")
+            .exists()
+            .then(|| read("figures.json"));
+        let page = lecture_page(
+            &source,
+            &knowledge,
+            &lecture,
+            figures.as_ref(),
+            "forest",
+            mode == "phone",
+            mode == "edit",
+        )
+        .unwrap();
+        std::fs::write(std::env::var("DISTILL_PAGE_OUT").unwrap(), page).unwrap();
+    }
+}

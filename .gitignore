@@ -23,3 +23,14 @@ BUILD_STATUS.local.md
 artifacts-local/
 *.log
 .impeccable/review/
+rust/engine/target/
+rust/src-tauri/target/
+rust/src-tauri/gen/
+check-ui.out
+rust/artifacts/
+engine/target/
+src-tauri/target/
+src-tauri/gen/
+%TEMP%/
+tools/*.exe
+dist/

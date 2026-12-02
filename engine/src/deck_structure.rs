@@ -1,0 +1,530 @@
+//! Structure edits for lecture decks: hide, show, delete, duplicate, move and
+//! add slides, change a slide's layout, undo and redo.
+//!
+//! Decks are records, not free canvases: a plan is parts, a part holds one to
+//! six slides, and a slide is addressed by its part and place, both from 0.
+//! A structure edit changes the saved plan and draws the deck again, and the
+//! grounding rules still hold. Text changes not saved yet travel with the edit.
+
+use std::path::Path;
+
+use serde_json::{json, Map, Value};
+use sqlx::SqlitePool;
+
+use crate::deck_edits::{
+    self, apply, load_history, records_version, snapshot, write_deck, DeckFailure,
+    EditError, HISTORY_STEPS,
+};
+use crate::deck_convert;
+use crate::share;
+
+pub const PART_SLIDES: usize = 6;
+const OPS: [&str; 9] = [
+    "hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo",
+];
+const LABELS: [(&str, &str); 7] = [
+    ("hide", "Hide slide"),
+    ("show", "Show slide"),
+    ("delete", "Delete slide"),
+    ("duplicate", "Duplicate slide"),
+    ("move", "Move slide"),
+    ("add", "Add slide"),
+    ("layout", "Change layout"),
+];
+
+fn gone() -> EditError {
+    EditError::new(
+        "This slide is no longer in the deck. Reload the editor.",
+        409,
+    )
+}
+
+fn index(value: Option<&Value>) -> Option<usize> {
+    let value = value?;
+    if let Some(number) = value.as_u64() {
+        return usize::try_from(number).ok();
+    }
+    None
+}
+
+/// A slide's part and place, checked against the plan.
+fn locate(parts: &[Value], at: Option<&Value>) -> Result<(usize, usize), EditError> {
+    let Some(at) = at.and_then(Value::as_array) else {
+        return Err(gone());
+    };
+    if at.len() < 2 {
+        return Err(gone());
+    }
+    let part = index(at.first()).ok_or_else(gone)?;
+    let place = index(at.get(1)).ok_or_else(gone)?;
+    parts
+        .get(part)
+        .and_then(|part| part.get("slides"))
+        .and_then(Value::as_array)
+        .and_then(|slides| slides.get(place))
+        .ok_or_else(gone)?;
+    Ok((part, place))
+}
+
+fn slides_of<'a>(parts: &'a [Value], part: usize) -> Result<&'a Vec<Value>, EditError> {
+    parts
+        .get(part)
+        .and_then(|part| part.get("slides"))
+        .and_then(Value::as_array)
+        .ok_or_else(gone)
+}
+
+fn slides_of_mut<'a>(parts: &'a mut [Value], part: usize) -> Result<&'a mut Vec<Value>, EditError> {
+    parts
+        .get_mut(part)
+        .and_then(|part| part.get_mut("slides"))
+        .and_then(Value::as_array_mut)
+        .ok_or_else(gone)
+}
+
+/// A blank points slide that teaches the same ideas as the slide beside it,
+/// so it stays tied to the source.
+fn new_slide(neighbour: &Value, vi: bool) -> Value {
+    json!({
+        "layout": "points",
+        "title": if vi { "Slide mới" } else { "New slide" },
+        "points": [if vi { "Nhập ý của bạn ở đây." } else { "Type your point here." }],
+        "columns": [],
+        "entries": [],
+        "unit_ids": neighbour.get("unit_ids").cloned().unwrap_or_else(|| json!([])),
+        "notes": "",
+        "hidden": false,
+    })
+}
+
+fn label(kind: &str) -> &'static str {
+    LABELS
+        .iter()
+        .find(|(name, _)| *name == kind)
+        .map(|(_, label)| *label)
+        .unwrap_or("Edit slide")
+}
+
+/// Apply one structure edit to the plan's records. Returns where the edited
+/// slide is now ("P.S"), and warnings.
+fn change(
+    lecture: &mut Value,
+    knowledge: &Value,
+    op: &Value,
+) -> Result<(Option<String>, Vec<String>), EditError> {
+    let kind = op.get("type").and_then(Value::as_str).unwrap_or_default();
+    if !OPS.contains(&kind) {
+        return Err(EditError::new("This edit is not known.", 422));
+    }
+    let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
+    let parts = lecture
+        .get_mut("parts")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(gone)?;
+
+    if kind == "add" {
+        let part = locate(parts, Some(&json!([op.get("part"), 0])))?;
+        let place = {
+            let slides = slides_of(parts, part.0)?;
+            if slides.len() >= PART_SLIDES {
+                return Err(EditError::new(
+                    format!("A part holds at most {PART_SLIDES} slides. Delete or move one first."),
+                    422,
+                ));
+            }
+            match op.get("index") {
+                None | Some(Value::Null) => slides.len(),
+                value => index(value).ok_or_else(gone)?,
+            }
+        };
+        let slides = slides_of(parts, part.0)?;
+        if place > slides.len() {
+            return Err(gone());
+        }
+        let neighbour = slides.get(place.saturating_sub(1)).cloned().unwrap_or_else(|| json!({}));
+        slides_of_mut(parts, part.0)?.insert(place, new_slide(&neighbour, vi));
+        return Ok((Some(format!("{}.{}", part.0, place)), Vec::new()));
+    }
+
+    let (part, place) = locate(parts, op.get("slide"))?;
+    if kind == "hide" || kind == "show" {
+        let slides = slides_of_mut(parts, part)?;
+        if let Some(slide) = slides.get_mut(place).and_then(Value::as_object_mut) {
+            slide.insert("hidden".into(), json!(kind == "hide"));
+        }
+        return Ok((Some(format!("{part}.{place}")), Vec::new()));
+    }
+    if kind == "delete" {
+        let slides = slides_of_mut(parts, part)?;
+        if slides.len() == 1 {
+            return Err(EditError::new(
+                "A part keeps at least one slide. Add another first, or hide this one.",
+                422,
+            ));
+        }
+        slides.remove(place);
+        return Ok((Some(format!("{part}.{}", place.saturating_sub(1))), Vec::new()));
+    }
+    if kind == "duplicate" {
+        let slide = {
+            let slides = slides_of(parts, part)?;
+            if slides.len() >= PART_SLIDES {
+                return Err(EditError::new(
+                    format!("A part holds at most {PART_SLIDES} slides. Delete or move one first."),
+                    422,
+                ));
+            }
+            slides.get(place).cloned().ok_or_else(gone)?
+        };
+        slides_of_mut(parts, part)?.insert(place + 1, slide);
+        return Ok((Some(format!("{}.{}", part, place + 1)), Vec::new()));
+    }
+    if kind == "move" {
+        let Some(target) = op.get("to").and_then(Value::as_array) else {
+            return Err(EditError::new("That place is not in the deck.", 409));
+        };
+        if target.len() < 2 {
+            return Err(EditError::new("That place is not in the deck.", 409));
+        }
+        let to_part = index(target.first()).ok_or_else(|| EditError::new("That place is not in the deck.", 409))?;
+        let to_place = index(target.get(1)).ok_or_else(|| EditError::new("That place is not in the deck.", 409))?;
+        if to_part >= parts.len() {
+            return Err(EditError::new("That place is not in the deck.", 409));
+        }
+        if to_part != part && slides_of(parts, part)?.len() == 1 {
+            return Err(EditError::new(
+                "A part keeps at least one slide. Add another first, or hide this one.",
+                422,
+            ));
+        }
+        if to_part != part && slides_of(parts, to_part)?.len() >= PART_SLIDES {
+            return Err(EditError::new(
+                format!("A part holds at most {PART_SLIDES} slides. Delete or move one first."),
+                422,
+            ));
+        }
+        let slide = slides_of_mut(parts, part)?.remove(place);
+        if to_place > slides_of(parts, to_part)?.len() {
+            return Err(EditError::new("That place is not in the deck.", 409));
+        }
+        slides_of_mut(parts, to_part)?.insert(to_place, slide);
+        return Ok((Some(format!("{to_part}.{to_place}")), Vec::new()));
+    }
+    if kind == "layout" {
+        let slide = slides_of(parts, part)?.get(place).cloned().ok_or_else(gone)?;
+        let layout = op.get("layout").and_then(Value::as_str).unwrap_or_default();
+        let (changed, warnings) = deck_convert::convert(knowledge, &slide, layout)
+            .map_err(|error| EditError::new(error.0, 422))?;
+        if let Some(slide) = slides_of_mut(parts, part)?.get_mut(place) {
+            *slide = changed;
+        }
+        return Ok((Some(format!("{part}.{place}")), warnings));
+    }
+    Err(EditError::new("This edit is not known.", 422))
+}
+
+/// The records an edit step saved, with the part titles it saved.
+fn restored(
+    knowledge: &Value,
+    step: &Value,
+) -> Result<(Value, Value), EditError> {
+    let broken = || EditError::new("This step can no longer be restored.", 409);
+    let mut plan = step.get("lecture").cloned().ok_or_else(broken)?;
+    deck_edits::normalize_lecture(&mut plan).map_err(|_| broken())?;
+    let mut model = knowledge.clone();
+    let titles = step.get("chapters").and_then(Value::as_object).ok_or_else(broken)?;
+    if let Some(chapters) = model.get_mut("chapters").and_then(Value::as_array_mut) {
+        for chapter in chapters {
+            let Some(id) = chapter.get("id").and_then(Value::as_str) else {
+                continue;
+            };
+            if let Some(title) = titles.get(id) {
+                if let Some(map) = chapter.as_object_mut() {
+                    map.insert("title".into(), title.clone());
+                }
+            }
+        }
+    }
+    deck_edits::normalize_knowledge(&mut model).map_err(|_| broken())?;
+    Ok((model, plan))
+}
+
+fn chapter_titles(knowledge: &Value) -> Map<String, Value> {
+    let mut titles = Map::new();
+    if let Some(chapters) = knowledge.get("chapters").and_then(Value::as_array) {
+        for chapter in chapters {
+            if let (Some(id), Some(title)) = (
+                chapter.get("id").and_then(Value::as_str),
+                chapter.get("title").and_then(Value::as_str),
+            ) {
+                titles.insert(id.to_string(), json!(title));
+            }
+        }
+    }
+    titles
+}
+
+fn list(value: &Value, key: &str) -> Vec<Value> {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+/// Make one structure edit, with the text changes that were not saved yet, and
+/// draw the deck again. The saved records change only when the whole step is valid.
+pub async fn structure(
+    pool: Option<&SqlitePool>,
+    root: &Path,
+    generation: &Value,
+    version: &str,
+    changes: &[Value],
+    op: &Value,
+) -> Result<Value, DeckFailure> {
+    let deck = share::deck_path(root, generation).map_err(DeckFailure::Read)?;
+    let folder = deck
+        .parent()
+        .ok_or_else(|| DeckFailure::Read("The saved page folder is missing.".into()))?;
+    if version != records_version(folder).map_err(DeckFailure::Read)? {
+        return Err(DeckFailure::Edit(EditError::new(
+            "These slides changed in another window. Reload the editor.",
+            409,
+        )));
+    }
+    let (_, knowledge, lecture, _) = share::deck_records(folder).map_err(DeckFailure::Read)?;
+    let history = load_history(folder);
+    let mut undo = list(&history, "undo");
+    let mut redo = list(&history, "redo");
+    let mut where_at = None;
+    let mut warnings = Vec::new();
+    let kind = op.get("type").and_then(Value::as_str).unwrap_or_default();
+    let (model, edited, titles) = if kind == "undo" || kind == "redo" {
+        let (stack, other) = if kind == "undo" {
+            (&mut undo, &mut redo)
+        } else {
+            (&mut redo, &mut undo)
+        };
+        let Some(step) = stack.pop() else {
+            return Err(DeckFailure::Edit(EditError::new(
+                format!("There is nothing to {kind}."),
+                409,
+            )));
+        };
+        let step_label = step
+            .get("label")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        other.push(snapshot(&lecture, &knowledge, &step_label));
+        let (model, edited) = restored(&knowledge, &step).map_err(DeckFailure::Edit)?;
+        let before = chapter_titles(&knowledge);
+        let after = chapter_titles(&model);
+        (model, edited, before != after)
+    } else {
+        let mut records = json!({"lecture": lecture.clone(), "knowledge": knowledge.clone()});
+        if !changes.is_empty() {
+            apply(&mut records, changes).map_err(DeckFailure::Edit)?;
+        }
+        let (at, found) = change(&mut records["lecture"], &knowledge, op).map_err(DeckFailure::Edit)?;
+        where_at = at;
+        warnings = found;
+        let mut edited = records["lecture"].clone();
+        let mut model = records["knowledge"].clone();
+        deck_edits::normalize_lecture(&mut edited).map_err(DeckFailure::Edit)?;
+        deck_edits::normalize_knowledge(&mut model).map_err(DeckFailure::Edit)?;
+        if edited.get("title") != lecture.get("title")
+            && edited
+                .get("layout_seed")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .is_empty()
+        {
+            edited["layout_seed"] = lecture.get("title").cloned().unwrap_or(Value::String(String::new()));
+        }
+        undo.push(snapshot(
+            &lecture,
+            &knowledge,
+            label(kind),
+        ));
+        redo = Vec::new();
+        let titles = !changes.is_empty()
+            && changes.iter().any(|change| {
+                change
+                    .get("field")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .starts_with("chapters.")
+            });
+        (model, edited, titles)
+    };
+    let undo_count = undo.len().min(HISTORY_STEPS);
+    let redo_count = redo.len().min(HISTORY_STEPS);
+    write_deck(
+        pool,
+        root,
+        generation,
+        folder,
+        &model,
+        &edited,
+        undo,
+        redo,
+        titles,
+    )
+    .await?;
+    Ok(json!({
+        "version": records_version(folder).map_err(DeckFailure::Read)?,
+        "at": where_at,
+        "warnings": warnings,
+        "history": {"undo": undo_count, "redo": redo_count},
+    }))
+}
+
+/// The deck's records and the slide the editor named, for layout options and previews.
+pub struct SlideAt {
+    pub source: Value,
+    pub knowledge: Value,
+    pub lecture: Value,
+    pub figures: Option<Value>,
+    pub part: usize,
+    pub place: usize,
+    pub slide: Value,
+}
+
+pub fn slide_at(root: &Path, generation: &Value, at: &str) -> Result<SlideAt, DeckFailure> {
+    let deck = share::deck_path(root, generation).map_err(DeckFailure::Read)?;
+    let folder = deck
+        .parent()
+        .ok_or_else(|| DeckFailure::Read("The saved page folder is missing.".into()))?;
+    let (source, knowledge, lecture, figures) =
+        share::deck_records(folder).map_err(DeckFailure::Read)?;
+    let (part, place) = at
+        .split_once('.')
+        .and_then(|(part, place)| Some((part.parse::<usize>().ok()?, place.parse::<usize>().ok()?)))
+        .ok_or_else(|| DeckFailure::Edit(gone()))?;
+    let parts = lecture
+        .get("parts")
+        .and_then(Value::as_array)
+        .ok_or_else(|| DeckFailure::Edit(gone()))?;
+    locate(parts, Some(&json!([part, place]))).map_err(DeckFailure::Edit)?;
+    let slide = parts[part]["slides"][place].clone();
+    Ok(SlideAt {
+        source,
+        knowledge,
+        lecture,
+        figures,
+        part,
+        place,
+        slide,
+    })
+}
+
+pub fn layout_options(
+    root: &Path,
+    generation: &Value,
+    at: &str,
+) -> Result<Vec<Value>, DeckFailure> {
+    let found = slide_at(root, generation, at)?;
+    Ok(deck_convert::options(&found.knowledge, &found.slide))
+}
+
+/// The slide as it would look in another layout: the deck's page with only that
+/// slide in view, in the deck's look.
+pub fn layout_preview(
+    root: &Path,
+    generation: &Value,
+    at: &str,
+    layout: &str,
+) -> Result<String, DeckFailure> {
+    let found = slide_at(root, generation, at)?;
+    let (mut slide, _) = deck_convert::convert(&found.knowledge, &found.slide, layout)
+        .map_err(|error| DeckFailure::Edit(EditError::new(error.0, 422)))?;
+    if let Some(map) = slide.as_object_mut() {
+        map.insert("hidden".into(), json!(false));
+    }
+    let mut plan = found.lecture.clone();
+    plan["parts"][found.part]["slides"][found.place] = slide;
+    let deck = share::deck_path(root, generation).map_err(DeckFailure::Read)?;
+    let page = crate::renderer::lecture_page(
+        &found.source,
+        &found.knowledge,
+        &plan,
+        found.figures.as_ref(),
+        &share::deck_look(generation, &deck),
+        false,
+        false,
+    )
+    .map_err(DeckFailure::Read)?;
+    crate::slide_export::only_slide(&page, at)
+        .map_err(|error| DeckFailure::Edit(EditError::new(error.message, error.status)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plan() -> Value {
+        json!({
+            "title": "Rang",
+            "objectives": ["a", "b"],
+            "takeaways": ["c", "d"],
+            "parts": [
+                {"chapter_id": "chapter_01", "slides": [
+                    {"layout": "points", "title": "Một", "points": ["A"], "columns": [], "entries": [], "unit_ids": ["u"], "notes": "", "hidden": false},
+                    {"layout": "points", "title": "Hai", "points": ["B"], "columns": [], "entries": [], "unit_ids": ["u"], "notes": "", "hidden": false},
+                ]},
+                {"chapter_id": "chapter_02", "slides": [
+                    {"layout": "points", "title": "Ba", "points": ["C"], "columns": [], "entries": [], "unit_ids": ["u"], "notes": "", "hidden": false},
+                ]},
+            ],
+        })
+    }
+
+    fn knowledge() -> Value {
+        json!({"language": "vi", "chapters": [{"id": "chapter_01", "title": "Phần"}], "units": []})
+    }
+
+    #[test]
+    fn hiding_showing_duplicating_and_deleting_change_the_plan() {
+        let mut lecture = plan();
+        let at = change(&mut lecture, &knowledge(), &json!({"type": "hide", "slide": [0, 1]})).unwrap();
+        assert_eq!(at.0.as_deref(), Some("0.1"));
+        assert_eq!(lecture["parts"][0]["slides"][1]["hidden"], true);
+        change(&mut lecture, &knowledge(), &json!({"type": "duplicate", "slide": [0, 0]})).unwrap();
+        assert_eq!(lecture["parts"][0]["slides"][1]["title"], "Một");
+        let at = change(&mut lecture, &knowledge(), &json!({"type": "delete", "slide": [0, 1]})).unwrap();
+        assert_eq!(at.0.as_deref(), Some("0.0"));
+    }
+
+    #[test]
+    fn a_part_keeps_one_to_six_slides() {
+        let mut lecture = plan();
+        let mut knowledge = knowledge();
+        knowledge["language"] = json!("vi");
+        change(&mut lecture, &knowledge, &json!({"type": "delete", "slide": [1, 0]})).unwrap_err();
+        for _ in 0..4 {
+            change(&mut lecture, &knowledge, &json!({"type": "add", "part": 0})).unwrap();
+        }
+        let error = change(&mut lecture, &knowledge, &json!({"type": "add", "part": 0})).unwrap_err();
+        assert!(error.message.contains("at most 6"));
+    }
+
+    #[test]
+    fn moving_a_slide_across_parts() {
+        let mut lecture = plan();
+        let at = change(&mut lecture, &knowledge(), &json!({"type": "move", "slide": [0, 0], "to": [1, 0]})).unwrap();
+        assert_eq!(at.0.as_deref(), Some("1.0"));
+        assert_eq!(lecture["parts"][0]["slides"].as_array().unwrap().len(), 1);
+        assert_eq!(lecture["parts"][1]["slides"][0]["title"], "Một");
+    }
+
+    #[test]
+    fn a_new_slide_teaches_the_ideas_of_the_slide_before_it() {
+        let mut lecture = plan();
+        let at = change(&mut lecture, &knowledge(), &json!({"type": "add", "part": 1, "index": 0})).unwrap();
+        assert_eq!(at.0.as_deref(), Some("1.0"));
+        let slide = &lecture["parts"][1]["slides"][0];
+        assert_eq!(slide["title"], "Slide mới");
+        assert_eq!(slide["unit_ids"], json!(["u"]));
+    }
+}

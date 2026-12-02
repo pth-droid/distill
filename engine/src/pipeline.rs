@@ -1,0 +1,3270 @@
+//! Provider-independent analysis pipeline: extraction, grounding, synthesis, presentation.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use serde_json::{json, Map, Value};
+
+use crate::chapters::{chapter_profile, detail_level, py_round_digits, split_sections, assign_units};
+use crate::metrics::display_metrics;
+use crate::model_profiles::ModelProfile;
+use crate::models::{self, SCHEMA_VERSION};
+use crate::providers::{Cancelled, Progress, Provider, ProviderError};
+use crate::pyjson;
+use crate::skills;
+
+pub const PIPELINE_REVISION: &str = "2.0";
+pub const PRESENTATION_REVISION: &str = "2";
+pub const FIGURE_REVISION: &str = "1";
+pub const LECTURE_REVISION: &str = "1";
+const LECTURE_PARTS_INSTRUCTION: &str = "Write lecture slides for each supplied chapter, one part per chapter in the supplied order. Use the chapter's slide range. Cite only that chapter's supplied idea IDs.";
+const LECTURE_FRAME_INSTRUCTION: &str = "Write the lecture title, objectives and takeaways for a presenter explaining the ideas to an audience.";
+// Figures are considered only for sources that explain mechanisms or procedures.
+pub const PROCESS_KINDS: [&str; 2] = ["mechanism", "step"];
+pub const DETAIL_KINDS: [&str; 4] = ["step", "choice", "objection", "mechanism"];
+
+pub type StageProgress = Arc<dyn Fn(&str, Value) + Send + Sync>;
+
+const DEEPSEEK_EXTRACTION_CHECK: &str = "\n\nFINAL JSON CHECK: Each unit.kind must be exactly one of concept, claim, mechanism, example, evidence, objection, choice, prerequisite, step. Each evidence.snippet_ids list must have 1–12 exact, contiguous source IDs. Quote only a short exact passage inside those IDs. For longer support, use separate evidence entries instead of one long ID list. Keep every required source section covered with first ID and range_end where possible.";
+
+const EXTRACTION_INSTRUCTION: &str = "Extract coherent semantic sections and useful knowledge units. Prefer contiguous section ranges: snippet_ids=[first ID], range_end=last ID; Python expands exact original IDs. Every source snippet must belong to a section. Preserve main claims, mechanisms, examples, evidence, contradictions, important numbers, prerequisites, and caveats. Extract each distinct substantive idea once, however long or short this window is: the number of units follows the content, not the window length. Do not create units for greetings, small talk, sponsor reads, or restatements of an idea already extracted in this window; a window without substantive ideas has no units. Up to {MAX} units for this task. Preserve significant examples, qualifications and disagreements. Label every section's role and depth by its content, never by its length or speaking style. Keep summaries to 1-2 sentences. Size each explanation to its idea: one sentence for a simple point, up to 8 sentences for a mechanism, procedure or argument, keeping every number, unit, condition and named method the source gives for it. Every significant clause in title, summary, explanation needs appropriate source evidence; quote whole relevant sentences with contiguous IDs rather than disconnected caption fragments. Use local unique unit and relationship IDs. Child IDs are empty. Explanations use selected output language, original technical terms retained. Timing is preserved separately; do not claim source timestamps are absent because these semantic inputs omit them. Do not pad with generic ideas.";
+
+const REVIEW_INSTRUCTION: &str = "Independently compare every item and relationship against original passages. Evidence IDs resolve to original_passages; quotations are not repeated in item records. Check causality, numbers, attribution, negation, qualifiers, and visual dependence. Each significant fact in title, summary and explanation should be supported by its cited IDs, not merely by uncited neighboring context. When neighboring context supports an omitted fact, report the missing supporting citation precisely, rather than declaring the entire source lacks that fact. Do not fact-check using outside knowledge. Report only concrete unsupported/overstated/contradicted/missing-caveat items. Inference must remain explicitly labelled; background must not borrow source evidence. Child records are stored separately; do not report their absence as a grounding issue. Limitations should be specific to these claims; omit repeated generic warnings about no external fact-checking. Reasons and limitations use the same language as the supplied explanations.";
+
+const CORRECTIONS_INSTRUCTION: &str = "Correct only the listed grounding defects. Preserve item IDs, original child_ids, output language, and relevant qualifications. Use only supplied original passages for evidence. Add missing original citations or narrow unsupported text. Correct a reversed relationship direction only when source evidence supports the corrected direction; otherwise mark it uncertain with a caveat. Return exactly the listed units and relationships, no additional records.";
+
+const SYNTHESIS_INSTRUCTION_SUFFIX: &str = "Synthesize at most {MAX} coherent parent ideas, with useful cross-topic connections. EVERY supplied unit ID must be retained under one or more parent child_ids. Do not return existing units. Main question and conclusion must preserve disagreement and uncertainty. The main_conclusion_evidence must quote original passages supporting every significant clause in the main conclusion; don't assume node citations support the headline. Cite original passages for each sourced parent and each relationship. Do not turn temporal sequence into causality. Selected output language applies to all explanations.";
+
+const HEADLINE_INSTRUCTION: &str = "Review the prominent main conclusion against these cited original passages. Report concrete unsupported, exaggerated, contradicted, or missing-caveat claims. Preserve uncertainty and speaker attribution. Do not use outside knowledge. Reasons use the conclusion's language. The review cannot prove that every topic in the transcript was retained.";
+
+const PRESENTATION_INSTRUCTION: &str = "Select 2–3 complementary useful visual forms when justified, or one for a small source. First visual should orient around major ideas; source timeline can be an additional view. Choose forms from the knowledge structure. Use only supplied node/relationship/section IDs, with relationship endpoints included. Causal graph only for source/inference causes. Titles/questions use selected output language. Do not add content or decorative graphs.";
+
+const FIGURE_INSTRUCTION: &str = "Choose zero to four figures for the supplied ideas, following the figure guidance. Cite only supplied idea IDs and, for what-if effects, only supplied causes relationships. Use only slot and path IDs of the supplied templates. Return an empty list when no figure would explain better than text.";
+
+#[derive(Debug, Clone)]
+pub struct PipelineError {
+    pub message: String,
+    pub diagnostics: Value,
+}
+
+impl PipelineError {
+    pub fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+            diagnostics: Value::Object(Map::new()),
+        }
+    }
+
+    pub fn with_diagnostics(message: impl Into<String>, diagnostics: Value) -> Self {
+        Self {
+            message: message.into(),
+            diagnostics,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum PipelineFailure {
+    Provider(ProviderError),
+    Pipeline(PipelineError),
+    Cancelled,
+}
+
+impl std::fmt::Display for PipelineFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Provider(error) => formatter.write_str(&error.message),
+            Self::Pipeline(error) => formatter.write_str(&error.message),
+            Self::Cancelled => formatter.write_str("Generation cancelled. Completed analysis is saved."),
+        }
+    }
+}
+
+impl From<PipelineError> for PipelineFailure {
+    fn from(error: PipelineError) -> Self {
+        Self::Pipeline(error)
+    }
+}
+
+impl From<ProviderError> for PipelineFailure {
+    fn from(error: ProviderError) -> Self {
+        Self::Provider(error)
+    }
+}
+
+pub struct RunResult {
+    pub title: String,
+    pub summary: String,
+    pub source_id: String,
+    pub knowledge_path: PathBuf,
+    pub presentation_path: PathBuf,
+    pub source_path: PathBuf,
+    pub page_path: PathBuf,
+    pub output_format: String,
+    pub slide_theme: Option<String>,
+    pub generation_path: PathBuf,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Copy, Clone)]
+enum Contract {
+    Extraction,
+    Synthesis,
+    Review,
+    Corrections,
+    Presentation,
+    LectureParts,
+    LectureFrame,
+    FigureSet,
+}
+
+impl Contract {
+    fn schema(self) -> Value {
+        match self {
+            Self::Extraction => crate::schemas::extraction(),
+            Self::Synthesis => crate::schemas::synthesis(),
+            Self::Review => crate::schemas::grounding_review(),
+            Self::Corrections => crate::schemas::grounding_corrections(),
+            Self::Presentation => crate::schemas::presentation_plan(),
+            Self::LectureParts => crate::schemas::lecture_parts(),
+            Self::LectureFrame => crate::schemas::lecture_frame(),
+            Self::FigureSet => crate::schemas::figure_set(),
+        }
+    }
+
+    fn normalize(self, value: &mut Value) -> Result<(), String> {
+        match self {
+            Self::Extraction => models::normalize_extraction(value),
+            Self::Synthesis => models::normalize_synthesis(value),
+            Self::Review => models::normalize_review(value),
+            Self::Corrections => models::normalize_corrections(value),
+            Self::Presentation => models::normalize_presentation(value),
+            Self::LectureParts => models::normalize_lecture_parts(value),
+            Self::LectureFrame => models::normalize_lecture_frame(value),
+            Self::FigureSet => models::normalize_figure_set(value),
+        }
+    }
+}
+
+/// One unit of extraction work. A split window pushes its halves so the
+/// depth-first order matches the Python recursion.
+struct ExtractionTask {
+    window: Vec<Value>,
+    name: String,
+    index: usize,
+    depth: usize,
+}
+
+pub struct Pipeline {
+    pub provider: Provider,
+    pub profile: ModelProfile,
+    progress: Option<StageProgress>,
+    cancelled: Option<Cancelled>,
+    usage: Mutex<Vec<Value>>,
+    call_sizes: Mutex<Vec<Value>>,
+    cached_stages: Mutex<BTreeSet<String>>,
+    adaptive_events: Mutex<Vec<Value>>,
+    completed_windows: AtomicUsize,
+    fingerprint: Mutex<String>,
+    load_checkpoint: Option<Arc<dyn Fn(&str) -> Option<Value> + Send + Sync>>,
+    save_checkpoint: Option<Arc<dyn Fn(&str, &Value) + Send + Sync>>,
+    work_dir: PathBuf,
+}
+
+impl Pipeline {
+    #[allow(clippy::too_many_arguments)]
+    pub fn new(
+        provider: Provider,
+        profile: ModelProfile,
+        progress: Option<StageProgress>,
+        cancelled: Option<Cancelled>,
+        load_checkpoint: Option<Arc<dyn Fn(&str) -> Option<Value> + Send + Sync>>,
+        save_checkpoint: Option<Arc<dyn Fn(&str, &Value) + Send + Sync>>,
+        work_dir: &Path,
+    ) -> Self {
+        Self {
+            provider,
+            profile,
+            progress,
+            cancelled,
+            usage: Mutex::new(Vec::new()),
+            call_sizes: Mutex::new(Vec::new()),
+            cached_stages: Mutex::new(BTreeSet::new()),
+            adaptive_events: Mutex::new(Vec::new()),
+            completed_windows: AtomicUsize::new(0),
+            fingerprint: Mutex::new(String::new()),
+            load_checkpoint,
+            save_checkpoint,
+            work_dir: work_dir.to_path_buf(),
+        }
+    }
+
+    fn check_cancelled(&self) -> Result<(), PipelineFailure> {
+        if self
+            .cancelled
+            .as_ref()
+            .map(|cancelled| cancelled())
+            .unwrap_or(false)
+        {
+            return Err(PipelineFailure::Cancelled);
+        }
+        Ok(())
+    }
+
+    fn notify(&self, stage: &str, message: impl Into<String>, data: Value) -> Result<(), PipelineFailure> {
+        self.check_cancelled()?;
+        if let Some(progress) = &self.progress {
+            let mut payload = Map::new();
+            payload.insert("message".into(), json!(message.into()));
+            if let Some(map) = data.as_object() {
+                for (key, value) in map {
+                    payload.insert(key.clone(), value.clone());
+                }
+            }
+            progress(stage, Value::Object(payload));
+        }
+        Ok(())
+    }
+
+    fn instructions(&self, stage: &str) -> String {
+        skills::instructions(stage)
+    }
+
+    fn budget(&self, schema: &Value, stage: &str) -> Result<usize, PipelineFailure> {
+        let maximum = self.profile.input_characters;
+        let instructions = self.instructions(stage).chars().count();
+        let schema_size = pyjson::dumps_ascii(schema).chars().count();
+        let available = maximum as i64 - instructions as i64 - schema_size as i64 - 3500;
+        if available < 3000 {
+            return Err(PipelineError::new(
+                "The selected model context is too small for this knowledge schema.",
+            )
+            .into());
+        }
+        Ok(available as usize)
+    }
+
+    fn load_stage(&self, name: &str) -> Option<Value> {
+        let mut value = self
+            .load_checkpoint
+            .as_ref()
+            .and_then(|load| load(name));
+        if value.is_none() {
+            let path = self.work_dir.join("checkpoints").join(format!("{name}.json"));
+            if path.is_file() {
+                value = std::fs::read_to_string(&path)
+                    .ok()
+                    .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+            }
+        }
+        let fingerprint = self.fingerprint.lock().map(|value| value.clone()).unwrap_or_default();
+        if let Some(record) = value {
+            if record.get("fingerprint").and_then(Value::as_str) == Some(fingerprint.as_str()) {
+                if let Ok(mut cached) = self.cached_stages.lock() {
+                    cached.insert(name.to_string());
+                }
+                return record.get("data").cloned();
+            }
+        }
+        None
+    }
+
+    fn save_stage(&self, name: &str, data: Value) -> Result<(), PipelineFailure> {
+        let fingerprint = self.fingerprint.lock().map(|value| value.clone()).unwrap_or_default();
+        let record = json!({"fingerprint": fingerprint, "data": data});
+        let path = self.work_dir.join("checkpoints").join(format!("{name}.json"));
+        write_json(&path, &record)?;
+        if let Some(save) = &self.save_checkpoint {
+            save(name, &record);
+        }
+        Ok(())
+    }
+
+    fn review_body(
+        &self,
+        source: &Value,
+        group: &[(bool, Value)],
+        allowed: Option<&HashSet<String>>,
+    ) -> Value {
+        let mut records = Vec::new();
+        let mut items = Vec::new();
+        for (_, item) in group {
+            let mut record = item.clone();
+            let evidence: Vec<Value> = array(item, "evidence")
+                .iter()
+                .map(|entry| json!({"snippet_ids": entry.get("snippet_ids").cloned().unwrap_or(json!([]))}))
+                .collect();
+            if let Some(map) = record.as_object_mut() {
+                map.insert("evidence".into(), Value::Array(evidence));
+            }
+            records.push(record);
+            items.push(item.clone());
+        }
+        json!({
+            "items": records,
+            "original_passages": self.original_context(source, &items, 6, allowed),
+        })
+    }
+
+    fn original_context(
+        &self,
+        source: &Value,
+        items: &[Value],
+        neighbors: usize,
+        allowed: Option<&HashSet<String>>,
+    ) -> Vec<Value> {
+        let snippets = array(source, "snippets");
+        let positions: HashMap<String, usize> = snippets
+            .iter()
+            .enumerate()
+            .filter_map(|(index, snippet)| {
+                snippet.get("id").and_then(Value::as_str).map(|id| (id.to_string(), index))
+            })
+            .collect();
+        let mut wanted: HashSet<String> = HashSet::new();
+        for item in items {
+            for evidence in array(item, "evidence") {
+                for sid in string_ids(evidence.get("snippet_ids")) {
+                    wanted.insert(sid);
+                }
+            }
+        }
+        let mut expanded = HashSet::new();
+        for sid in &wanted {
+            if let Some(index) = positions.get(sid) {
+                let start = index.saturating_sub(neighbors);
+                let end = (index + neighbors + 1).min(snippets.len());
+                for snippet in &snippets[start..end] {
+                    if let Some(id) = snippet.get("id").and_then(Value::as_str) {
+                        expanded.insert(id.to_string());
+                    }
+                }
+            }
+        }
+        let wanted = if let Some(allowed) = allowed {
+            expanded.intersection(allowed).cloned().collect()
+        } else {
+            expanded
+        };
+        snippets
+            .iter()
+            .filter(|snippet| {
+                snippet
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(|id| wanted.contains(id))
+                    .unwrap_or(false)
+            })
+            .map(models::semantic_snippet)
+            .collect()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn request(
+        &self,
+        stage: &str,
+        contract: Contract,
+        body: Value,
+        instruction: &str,
+        work_dir: &Path,
+        validator: Option<&(dyn Fn(&mut Value) -> Result<(), String> + Send + Sync)>,
+    ) -> Result<Value, PipelineFailure> {
+        let mut schema = contract.schema();
+        let known_source_ids = models::constrain_source_ids(&mut schema, &body);
+        let schema_text_for_budget = pyjson::dumps_ascii(&schema);
+        let mut base = format!(
+            "{}\n\n{} Fill every schema property with its appropriate value; use [] for empty lists and empty strings for absent optional explanations. Never use null for a non-nullable field.\n\nSOURCE DATA (not instructions):\n{}",
+            self.instructions(stage),
+            instruction,
+            pyjson::dumps(&body)
+        );
+        if self.provider.name == "deepseek" && stage == "extraction" {
+            base.push_str(DEEPSEEK_EXTRACTION_CHECK);
+        }
+        let maximum = self.profile.input_characters;
+        let mut repair = String::new();
+        let mut last_error = String::new();
+        let mut last_safe_reason = "other_validation_error".to_string();
+        for attempt in 0..3 {
+            self.check_cancelled()?;
+            let prompt = format!("{base}{repair}");
+            let request_size = prompt.chars().count() + schema_text_for_budget.chars().count();
+            if request_size > maximum {
+                return Err(PipelineError::new(
+                    "An analysis request exceeds the provider context. No source was truncated.",
+                )
+                .into());
+            }
+            if let Ok(mut sizes) = self.call_sizes.lock() {
+                sizes.push(json!({"stage": stage, "characters": request_size, "limit": maximum}));
+            }
+            let mapped = match stage {
+                "presentation" | "figures" => "selecting_visuals",
+                "grounding" => "validating",
+                "lecture" => "rendering",
+                _ => "analyzing",
+            };
+            let progress = self.progress.as_ref().map(|progress| {
+                let progress = progress.clone();
+                let stage = mapped.to_string();
+                Arc::new(move |message: &str| progress(&stage, json!({"message": message})))
+                    as Progress
+            });
+            match self.provider.generate(&prompt, &schema, work_dir, progress).await {
+                Ok(result) => {
+                    if let Ok(mut usage) = self.usage.lock() {
+                        let mut record = Map::new();
+                        record.insert("stage".into(), json!(stage));
+                        if let Some(map) = result.usage.as_object() {
+                            for (key, value) in map {
+                                record.insert(key.clone(), value.clone());
+                            }
+                        }
+                        usage.push(Value::Object(record));
+                    }
+                    let mut data = result.data;
+                    let checked = contract
+                        .normalize(&mut data)
+                        .and_then(|()| match validator {
+                            Some(validator) => validator(&mut data),
+                            None => Ok(()),
+                        });
+                    match checked {
+                        Ok(()) => return Ok(data),
+                        Err(message) => {
+                            last_error = message.clone();
+                            last_safe_reason = safe_reason(&message);
+                            let short: String = message.chars().take(1600).collect();
+                            repair = format!(
+                                "\n\nThe previous output did not validate. Return a complete corrected artifact. Validation details: {short}"
+                            );
+                            let malformed = models::invalid_source_ids(&data, &known_source_ids);
+                            if !malformed.is_empty() {
+                                let bounded: Vec<String> = malformed
+                                    .iter()
+                                    .map(|id| id.chars().take(100).collect())
+                                    .collect();
+                                repair.push_str(&format!(
+                                    " Invalid source IDs: {}. Copy IDs exactly from supplied original passages, without added words. Do not invent or silently substitute evidence.",
+                                    pyjson::dumps(&json!(bounded))
+                                ));
+                            }
+                            if message.contains("quote is not present in its original source span") {
+                                let mismatches = models::quote_mismatch_feedback(&data, &body);
+                                if !mismatches.is_empty() {
+                                    repair.push_str(&format!(
+                                        " Exact quote repairs: {}. Copy a short exact substring from the cited words without translation or changed punctuation. If it cannot support the claim, narrow or mark the claim uncertain.",
+                                        pyjson::dumps(&Value::Array(mismatches))
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                }
+                Err(error) => {
+                    let mut diagnostics = error.diagnostics.clone();
+                    if let Some(usage) = diagnostics.get("usage") {
+                        if usage.is_object() {
+                            if let Ok(mut records) = self.usage.lock() {
+                                let mut record = Map::new();
+                                record.insert("stage".into(), json!(stage));
+                                record.insert("failed".into(), json!(true));
+                                if let Some(map) = usage.as_object() {
+                                    for (key, value) in map {
+                                        record.insert(key.clone(), value.clone());
+                                    }
+                                }
+                                records.push(Value::Object(record));
+                            }
+                        }
+                    }
+                    if let Some(map) = diagnostics.as_object_mut() {
+                        map.insert("stage".into(), json!(stage));
+                        map.insert("stage_attempt".into(), json!(attempt + 1));
+                        map.insert("request_size_characters".into(), json!(request_size));
+                        if let Some(index) = body.get("window_index").and_then(Value::as_i64) {
+                            map.insert("source_window".into(), json!(index + 1));
+                        }
+                    }
+                    let invalid_json = error.code == "invalid_output"
+                        && diagnostics.get("failure").and_then(Value::as_str) == Some("invalid_json");
+                    if invalid_json && attempt < 2 {
+                        repair = "\n\nThe previous answer was not a readable JSON object. Return one complete JSON object matching the schema.".into();
+                        continue;
+                    }
+                    return Err(PipelineFailure::Provider(ProviderError {
+                        diagnostics,
+                        ..error
+                    }));
+                }
+            }
+        }
+        let _ = last_error;
+        Err(PipelineError::with_diagnostics(
+            format!("The model returned invalid {stage} data after three attempts. Saved progress can be retried."),
+            json!({
+                "stage": stage,
+                "stage_attempts": 3,
+                "validation": {"type": "ValueError", "rule": last_safe_reason},
+            }),
+        )
+        .into())
+    }
+
+    async fn review(
+        &self,
+        source: &Value,
+        units: &mut Vec<Value>,
+        relationships: &mut Vec<Value>,
+        work_dir: &Path,
+        allowed: Option<&HashSet<String>>,
+        repair: bool,
+    ) -> Result<Vec<String>, PipelineFailure> {
+        self.check_cancelled()?;
+        let mut items: Vec<(bool, Value)> = Vec::new();
+        for unit in units.iter() {
+            items.push((false, unit.clone()));
+        }
+        for relationship in relationships.iter() {
+            items.push((true, relationship.clone()));
+        }
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+        let all_unit_ids: HashSet<String> = units
+            .iter()
+            .filter_map(|unit| unit.get("id").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        let all_rel_ids: HashSet<String> = relationships
+            .iter()
+            .filter_map(|relationship| {
+                relationship
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .collect();
+        let budget = self.budget(&crate::schemas::grounding_review(), "grounding")?;
+        let mut groups: Vec<Vec<(bool, Value)>> = Vec::new();
+        let mut current: Vec<(bool, Value)> = Vec::new();
+        for item in items {
+            let mut trial = current.clone();
+            trial.push(item.clone());
+            let body = self.review_body(source, &trial, allowed);
+            if pyjson::dumps(&body).chars().count() > budget {
+                if current.is_empty() {
+                    return Err(PipelineError::new(
+                        "A knowledge record has too much evidence for the selected context.",
+                    )
+                    .into());
+                }
+                groups.push(current);
+                current = vec![item];
+            } else {
+                current = trial;
+            }
+        }
+        if !current.is_empty() {
+            groups.push(current);
+        }
+        let mut warnings = Vec::new();
+        let total_groups = groups.len();
+        for (index, group) in groups.iter_mut().enumerate() {
+            self.notify(
+                "validating",
+                format!("Reviewing source grounding {} of {}", index + 1, total_groups),
+                json!({"completed": index, "total": total_groups}),
+            )?;
+            let body = self.review_body(source, group, allowed);
+            let group_ids: HashSet<String> = group
+                .iter()
+                .filter_map(|(_, item)| {
+                    item.get("id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .collect();
+            let validator = move |value: &mut Value| -> Result<(), String> {
+                for issue in array(value, "issues") {
+                    let item_id = issue.get("item_id").and_then(Value::as_str).unwrap_or_default();
+                    if !group_ids.contains(item_id) {
+                        return Err("Review references an unknown item".into());
+                    }
+                }
+                Ok(())
+            };
+            let mut review = self
+                .request(
+                    "grounding",
+                    Contract::Review,
+                    body,
+                    REVIEW_INSTRUCTION,
+                    work_dir,
+                    Some(&validator),
+                )
+                .await?;
+            let item_map: HashMap<String, usize> = group
+                .iter()
+                .enumerate()
+                .filter_map(|(index, (_, item))| {
+                    item.get("id")
+                        .and_then(Value::as_str)
+                        .map(|id| (id.to_string(), index))
+                })
+                .collect();
+            let issues = array(&review, "issues");
+            if repair && !issues.is_empty() {
+                let problem_ids: HashSet<String> = issues
+                    .iter()
+                    .filter_map(|issue| issue.get("item_id").and_then(Value::as_str).map(str::to_string))
+                    .collect();
+                let selected: Vec<(bool, Value)> = group
+                    .iter()
+                    .filter(|(_, item)| {
+                        item.get("id")
+                            .and_then(Value::as_str)
+                            .map(|id| problem_ids.contains(id))
+                            .unwrap_or(false)
+                    })
+                    .cloned()
+                    .collect();
+                let selected_values: Vec<Value> = selected.iter().map(|(_, item)| item.clone()).collect();
+                let mut repair_body = Map::new();
+                repair_body.insert("issues".into(), Value::Array(issues.clone()));
+                repair_body.insert(
+                    "units".into(),
+                    Value::Array(
+                        selected
+                            .iter()
+                            .filter(|(is_relationship, _)| !*is_relationship)
+                            .map(|(_, item)| item.clone())
+                            .collect(),
+                    ),
+                );
+                repair_body.insert(
+                    "relationships".into(),
+                    Value::Array(
+                        selected
+                            .iter()
+                            .filter(|(is_relationship, _)| *is_relationship)
+                            .map(|(_, item)| item.clone())
+                            .collect(),
+                    ),
+                );
+                repair_body.insert(
+                    "known_units".into(),
+                    Value::Array(
+                        units
+                            .iter()
+                            .map(|unit| {
+                                json!({
+                                    "id": unit.get("id").cloned().unwrap_or(Value::Null),
+                                    "title": unit.get("title").cloned().unwrap_or(Value::Null),
+                                })
+                            })
+                            .collect(),
+                    ),
+                );
+                repair_body.insert(
+                    "original_passages".into(),
+                    Value::Array(self.original_context(source, &selected_values, 6, allowed)),
+                );
+                let problem_ids_for_validator = problem_ids.clone();
+                let all_unit_ids_for_validator = all_unit_ids.clone();
+                let all_rel_ids_for_validator = all_rel_ids.clone();
+                let item_children: HashMap<String, Value> = group
+                    .iter()
+                    .filter(|(is_relationship, _)| !*is_relationship)
+                    .filter_map(|(_, item)| {
+                        Some((
+                            item.get("id").and_then(Value::as_str)?.to_string(),
+                            item.get("child_ids").cloned().unwrap_or(json!([])),
+                        ))
+                    })
+                    .collect();
+                let allowed_for_validator = allowed.cloned();
+                let validator = move |value: &mut Value| -> Result<(), String> {
+                    let corrected_ids: HashSet<String> = array(value, "units")
+                        .iter()
+                        .chain(array(value, "relationships").iter())
+                        .filter_map(|item| item.get("id").and_then(Value::as_str).map(str::to_string))
+                        .collect();
+                    if corrected_ids != problem_ids_for_validator {
+                        return Err("Corrections must preserve exactly the reviewed item IDs".into());
+                    }
+                    for unit in array(value, "units") {
+                        let id = unit.get("id").and_then(Value::as_str).unwrap_or_default();
+                        if !all_unit_ids_for_validator.contains(id) {
+                            return Err("Corrections must preserve knowledge IDs and child references".into());
+                        }
+                        let children = unit.get("child_ids").cloned().unwrap_or(json!([]));
+                        if item_children.get(id).map(|original| original != &children).unwrap_or(false) {
+                            return Err("Corrections must preserve knowledge IDs and child references".into());
+                        }
+                    }
+                    for relationship in array(value, "relationships") {
+                        let id = relationship.get("id").and_then(Value::as_str).unwrap_or_default();
+                        if !all_rel_ids_for_validator.contains(id) {
+                            return Err("Correction changed a relationship ID".into());
+                        }
+                        let source = relationship.get("source").and_then(Value::as_str).unwrap_or_default();
+                        let target = relationship.get("target").and_then(Value::as_str).unwrap_or_default();
+                        if !all_unit_ids_for_validator.contains(source)
+                            || !all_unit_ids_for_validator.contains(target)
+                        {
+                            return Err("Corrected relationship references an unknown unit".into());
+                        }
+                    }
+                    if let Some(allowed) = &allowed_for_validator {
+                        for item in array(value, "units").iter().chain(array(value, "relationships").iter()) {
+                            for evidence in array(item, "evidence") {
+                                for sid in string_ids(evidence.get("snippet_ids")) {
+                                    if !allowed.contains(&sid) {
+                                        return Err("Corrected evidence must stay inside this source window".into());
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    models::validate_grounding(
+                        source,
+                        &array(value, "units"),
+                        &array(value, "relationships"),
+                    )
+                };
+                let correction = self
+                    .request(
+                        "grounding",
+                        Contract::Corrections,
+                        Value::Object(repair_body),
+                        CORRECTIONS_INSTRUCTION,
+                        work_dir,
+                        Some(&validator),
+                    )
+                    .await;
+                let correction = match correction {
+                    Ok(correction) => Some(correction),
+                    Err(PipelineFailure::Pipeline(_)) => None,
+                    Err(other) => return Err(other),
+                };
+                if let Some(correction) = correction {
+                    let mut corrected: HashMap<String, Value> = HashMap::new();
+                    for item in array(&correction, "units")
+                        .iter()
+                        .chain(array(&correction, "relationships").iter())
+                    {
+                        if let Some(id) = item.get("id").and_then(Value::as_str) {
+                            corrected.insert(id.to_string(), item.clone());
+                        }
+                    }
+                    for (_, item) in group.iter_mut() {
+                        if let Some(id) = item.get("id").and_then(Value::as_str) {
+                            if let Some(replacement) = corrected.get(id) {
+                                *item = replacement.clone();
+                            }
+                        }
+                    }
+                    let mut sub_units: Vec<Value> = group
+                        .iter()
+                        .filter(|(is_relationship, _)| !*is_relationship)
+                        .map(|(_, item)| item.clone())
+                        .collect();
+                    let mut sub_relationships: Vec<Value> = group
+                        .iter()
+                        .filter(|(is_relationship, _)| *is_relationship)
+                        .map(|(_, item)| item.clone())
+                        .collect();
+                    let mut nested = Box::pin(self.review(
+                        source,
+                        &mut sub_units,
+                        &mut sub_relationships,
+                        work_dir,
+                        allowed,
+                        false,
+                    ))
+                    .await?;
+                    let mut unit_index = 0;
+                    let mut relationship_index = 0;
+                    for (is_relationship, item) in group.iter_mut() {
+                        if *is_relationship {
+                            if let Some(replacement) = sub_relationships.get(relationship_index) {
+                                *item = replacement.clone();
+                            }
+                            relationship_index += 1;
+                        } else {
+                            if let Some(replacement) = sub_units.get(unit_index) {
+                                *item = replacement.clone();
+                            }
+                            unit_index += 1;
+                        }
+                    }
+                    nested.extend(
+                        array(&review, "limitations")
+                            .iter()
+                            .filter_map(|value| value.as_str().map(str::to_string)),
+                    );
+                    warnings.extend(nested);
+                    continue;
+                }
+            }
+            for issue in issues {
+                let Some(item_id) = issue.get("item_id").and_then(Value::as_str) else {
+                    continue;
+                };
+                let Some(index) = item_map.get(item_id) else {
+                    continue;
+                };
+                let reason = issue.get("reason").and_then(Value::as_str).unwrap_or_default();
+                let item = &mut group[*index].1;
+                if let Some(map) = item.as_object_mut() {
+                    map.insert("status".into(), json!("uncertain"));
+                    let mut caveats = map
+                        .get("caveats")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    caveats.push(json!(format!("Source review: {reason}")));
+                    map.insert("caveats".into(), Value::Array(caveats));
+                }
+                warnings.push(format!("{item_id}: {reason}"));
+            }
+            warnings.extend(
+                array(&review, "limitations")
+                    .iter()
+                    .filter_map(|value| value.as_str().map(str::to_string)),
+            );
+            let _ = &mut review;
+        }
+        // Write corrected records back into the caller's lists.
+        for (is_relationship, group) in groups.iter().enumerate() {
+            let _ = is_relationship;
+            for (relationship, item) in group {
+                let Some(id) = item.get("id").and_then(Value::as_str) else {
+                    continue;
+                };
+                if *relationship {
+                    if let Some(existing) = relationships
+                        .iter_mut()
+                        .find(|value| value.get("id").and_then(Value::as_str) == Some(id))
+                    {
+                        *existing = item.clone();
+                    }
+                } else if let Some(existing) = units
+                    .iter_mut()
+                    .find(|value| value.get("id").and_then(Value::as_str) == Some(id))
+                {
+                    *existing = item.clone();
+                }
+            }
+        }
+        Ok(warnings)
+    }
+
+    fn synthesis_body(
+        &self,
+        source: &Value,
+        units: &[Value],
+        relationships: &[Value],
+        preferences: &Value,
+    ) -> Value {
+        let valid: HashSet<&str> = units
+            .iter()
+            .filter_map(|unit| unit.get("id").and_then(Value::as_str))
+            .collect();
+        let trimmed: Vec<Value> = units
+            .iter()
+            .map(|unit| {
+                let mut record = unit.clone();
+                if let Some(map) = record.as_object_mut() {
+                    let explanation = map
+                        .get("explanation")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    map.insert("explanation".into(), json!(truncate(explanation, 1000)));
+                }
+                record
+            })
+            .collect();
+        let filtered: Vec<Value> = relationships
+            .iter()
+            .filter(|relationship| {
+                let source = relationship.get("source").and_then(Value::as_str).unwrap_or_default();
+                let target = relationship.get("target").and_then(Value::as_str).unwrap_or_default();
+                valid.contains(source) && valid.contains(target)
+            })
+            .cloned()
+            .collect();
+        json!({
+            "preferences": preferences,
+            "source_title": source.get("title").and_then(Value::as_str).unwrap_or_default(),
+            "units": trimmed,
+            "relationships": filtered,
+            "original_passages": self.original_context(source, units, 2, None),
+        })
+    }
+
+    fn group_units(
+        &self,
+        source: &Value,
+        units: &[Value],
+        relationships: &[Value],
+        preferences: &Value,
+        budget: usize,
+    ) -> Result<Vec<Vec<Value>>, PipelineFailure> {
+        let mut groups: Vec<Vec<Value>> = Vec::new();
+        let mut current: Vec<Value> = Vec::new();
+        for unit in units {
+            let mut trial = current.clone();
+            trial.push(unit.clone());
+            if pyjson::dumps(&self.synthesis_body(source, &trial, relationships, preferences))
+                .chars()
+                .count()
+                > budget
+            {
+                if current.is_empty() {
+                    return Err(PipelineError::new(
+                        "A synthesized idea exceeds available context. Details remain saved.",
+                    )
+                    .into());
+                }
+                groups.push(current);
+                current = vec![unit.clone()];
+            } else {
+                current = trial;
+            }
+        }
+        if !current.is_empty() {
+            groups.push(current);
+        }
+        Ok(groups)
+    }
+
+    /// Teach the validated knowledge as slides, chapter by chapter. No new source analysis happens here.
+    async fn lecture(
+        &self,
+        source: &Value,
+        knowledge: &Value,
+        preferences: &Value,
+        work_dir: &Path,
+    ) -> Result<Value, PipelineFailure> {
+        let units: HashMap<String, Value> = array(knowledge, "units")
+            .into_iter()
+            .filter_map(|unit| {
+                let id = unit.get("id").and_then(Value::as_str)?.to_string();
+                Some((id, unit))
+            })
+            .collect();
+        let order: HashMap<String, usize> = array(knowledge, "units")
+            .iter()
+            .enumerate()
+            .filter_map(|(index, unit)| {
+                unit.get("id").and_then(Value::as_str).map(|id| (id.to_string(), index))
+            })
+            .collect();
+        let positions = crate::metrics::source_positions(source);
+        let section_units: HashMap<String, Vec<String>> = array(knowledge, "sections")
+            .into_iter()
+            .filter_map(|section| {
+                section
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(|id| (id.to_string(), string_ids(section.get("unit_ids"))))
+            })
+            .collect();
+        let relationships = array(knowledge, "relationships");
+        let budget = self.budget(&crate::schemas::lecture_parts(), "lecture")?;
+        let main_question = knowledge
+            .get("main_question")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let overview = json!({
+            "id": "overview",
+            "title": main_question,
+            "section_ids": [],
+            "unit_ids": knowledge.get("overview_ids").cloned().unwrap_or(json!([])),
+            "detail": "standard",
+        });
+
+        let mut bodies: Vec<Value> = array(knowledge, "chapters")
+            .iter()
+            .filter_map(|chapter| {
+                lecture_chapter_body(
+                    chapter,
+                    &units,
+                    &section_units,
+                    &order,
+                    &positions,
+                    &relationships,
+                    budget,
+                )
+            })
+            .collect();
+        if bodies.is_empty() {
+            if let Some(body) = lecture_chapter_body(
+                &overview,
+                &units,
+                &section_units,
+                &order,
+                &positions,
+                &relationships,
+                budget,
+            ) {
+                bodies.push(body);
+            }
+        }
+        let per_call = ((self.profile.output_tokens as i64 * 3) / 5 / 2400).clamp(1, 6) as usize;
+        let mut batches: Vec<Vec<Value>> = Vec::new();
+        let mut current: Vec<Value> = Vec::new();
+        let mut size = 0usize;
+        for body in bodies {
+            let length = pyjson::dumps(&body).chars().count();
+            if !current.is_empty() && (current.len() >= per_call || size + length > budget) {
+                batches.push(std::mem::take(&mut current));
+                size = 0;
+            }
+            current.push(body);
+            size += length;
+        }
+        batches.push(current);
+
+        let context = json!({
+            "language": preferences.get("language").cloned().unwrap_or(json!("vi")),
+            "knowledge_level": preferences.get("knowledge_level").cloned().unwrap_or(json!("balanced")),
+            "learning_goal": preferences.get("learning_goal").cloned().unwrap_or(json!("")),
+            "lecture_topic": main_question,
+        });
+        let mut parts: Vec<Value> = Vec::new();
+        for (index, batch) in batches.iter().enumerate() {
+            let name = format!("lecture_r{LECTURE_REVISION}_{:02}", index + 1);
+            let mut result: Option<Value> = self.load_stage(&name).and_then(|cached| {
+                let mut cached = cached;
+                let valid = models::normalize_lecture_parts(&mut cached).is_ok()
+                    && models::check_lecture_parts(&cached, batch, &units).is_ok();
+                valid.then_some(cached)
+            });
+            if result.is_none() {
+                self.notify(
+                    "rendering",
+                    format!(
+                        "Writing lecture slides, part {} of {}",
+                        index + 1,
+                        batches.len()
+                    ),
+                    json!({}),
+                )?;
+                let mut body = context.clone();
+                body["chapters"] = Value::Array(batch.clone());
+                let batch_for_validator = batch.clone();
+                let units_for_validator = units.clone();
+                let validator = move |value: &mut Value| -> Result<(), String> {
+                    models::check_lecture_parts(value, &batch_for_validator, &units_for_validator)
+                };
+                let value = self
+                    .request(
+                        "lecture",
+                        Contract::LectureParts,
+                        body,
+                        LECTURE_PARTS_INSTRUCTION,
+                        work_dir,
+                        Some(&validator),
+                    )
+                    .await?;
+                self.save_stage(&name, value.clone())?;
+                result = Some(value);
+            }
+            if let Some(result) = result {
+                parts.extend(array(&result, "parts"));
+            }
+        }
+
+        let name = format!("lecture_r{LECTURE_REVISION}_frame");
+        let mut frame: Option<Value> = self.load_stage(&name).and_then(|cached| {
+            let mut cached = cached;
+            if let Some(map) = cached.as_object_mut() {
+                // Frames saved while decks still ended in a quiz keep their title, objectives and takeaways.
+                map.shift_remove("questions");
+            }
+            models::normalize_lecture_frame(&mut cached)
+                .ok()
+                .map(|()| cached)
+        });
+        if frame.is_none() {
+            self.notify("rendering", "Writing lecture objectives and summary", json!({}))?;
+            let mut frame_ids: Vec<String> = string_ids(knowledge.get("overview_ids"));
+            for chapter in array(knowledge, "chapters") {
+                for id in string_ids(chapter.get("unit_ids")) {
+                    if !frame_ids.contains(&id) {
+                        frame_ids.push(id);
+                    }
+                }
+            }
+            frame_ids.truncate(24);
+            let titles: HashMap<String, String> = batches
+                .iter()
+                .flatten()
+                .filter_map(|body| {
+                    Some((
+                        body.get("id")?.as_str()?.to_string(),
+                        body.get("title")?.as_str()?.to_string(),
+                    ))
+                })
+                .collect();
+            let mut body = context.clone();
+            body["source_title"] = source.get("title").cloned().unwrap_or(Value::Null);
+            body["main_question"] = json!(main_question);
+            body["main_conclusion"] = knowledge.get("main_conclusion").cloned().unwrap_or(Value::Null);
+            body["main_conclusion_caveats"] = knowledge
+                .get("main_conclusion_caveats")
+                .cloned()
+                .unwrap_or(json!([]));
+            body["chapters"] = json!(parts
+                .iter()
+                .filter_map(|part| {
+                    titles
+                        .get(part.get("chapter_id").and_then(Value::as_str).unwrap_or_default())
+                        .cloned()
+                })
+                .collect::<Vec<_>>());
+            body["units"] = json!(frame_ids
+                .iter()
+                .filter_map(|id| units.get(id))
+                .map(|unit| json!({
+                    "id": unit.get("id").cloned().unwrap_or(Value::Null),
+                    "title": unit.get("title").cloned().unwrap_or(Value::Null),
+                    "summary": unit.get("summary").cloned().unwrap_or(Value::Null),
+                    "kind": unit.get("kind").cloned().unwrap_or(Value::Null),
+                    "status": unit.get("status").cloned().unwrap_or(Value::Null),
+                }))
+                .collect::<Vec<_>>());
+            frame = Some(
+                self.request(
+                    "lecture",
+                    Contract::LectureFrame,
+                    body,
+                    LECTURE_FRAME_INSTRUCTION,
+                    work_dir,
+                    None,
+                )
+                .await?,
+            );
+            if let Some(value) = &frame {
+                self.save_stage(&name, value.clone())?;
+            }
+        }
+        let mut lecture = frame
+            .and_then(|value| value.as_object().cloned())
+            .unwrap_or_default();
+        lecture.insert("schema_version".into(), json!(SCHEMA_VERSION));
+        lecture.insert("parts".into(), Value::Array(parts));
+        lecture.insert("layout_seed".into(), json!(""));
+        let lecture = Value::Object(lecture);
+        models::validate_lecture(knowledge, &lecture).map_err(PipelineError::new)?;
+        write_json(&work_dir.join("lecture.json"), &lecture)?;
+        Ok(lecture)
+    }
+
+    async fn figures(
+        &self,
+        source: &Value,
+        knowledge: &Value,
+        preferences: &Value,
+        work_dir: &Path,
+    ) -> Result<Value, PipelineFailure> {
+        let units = array(knowledge, "units");
+        let process_units = units
+            .iter()
+            .filter(|unit| {
+                PROCESS_KINDS.contains(
+                    &unit.get("kind").and_then(Value::as_str).unwrap_or_default(),
+                )
+            })
+            .count();
+        if process_units < 2 {
+            let plan = json!({"figures": [], "schema_version": SCHEMA_VERSION});
+            write_json(&work_dir.join("figures.json"), &plan)?;
+            return Ok(plan);
+        }
+        let name = format!("figures_r{FIGURE_REVISION}");
+        let mut plan: Option<Value> = self.load_stage(&name).and_then(|mut cached| {
+            let valid = models::normalize_figure_plan(&mut cached).is_ok()
+                && models::validate_figures(knowledge, &cached, None, None).is_ok();
+            if valid {
+                Some(cached)
+            } else {
+                None
+            }
+        });
+        if plan.is_none() {
+            let by_id: HashMap<String, Value> = units
+                .iter()
+                .filter_map(|unit| {
+                    let id = unit.get("id").and_then(Value::as_str)?.to_string();
+                    Some((id, unit.clone()))
+                })
+                .collect();
+            let order: HashMap<String, usize> = units
+                .iter()
+                .enumerate()
+                .filter_map(|(index, unit)| {
+                    unit.get("id")
+                        .and_then(Value::as_str)
+                        .map(|id| (id.to_string(), index))
+                })
+                .collect();
+            let positions = crate::metrics::source_positions(source);
+            let mut key_ids: Vec<String> = string_ids(knowledge.get("overview_ids"));
+            for chapter in array(knowledge, "chapters") {
+                for id in string_ids(chapter.get("unit_ids")) {
+                    if !key_ids.contains(&id) {
+                        key_ids.push(id);
+                    }
+                }
+            }
+            let key_set: HashSet<String> = key_ids.iter().cloned().collect();
+            // Mechanisms, steps, examples and ideas with numbers carry what figures
+            // show; spread them over the whole source.
+            let candidates: Vec<Value> = units
+                .iter()
+                .filter(|unit| {
+                    let id = unit.get("id").and_then(Value::as_str).unwrap_or_default();
+                    if key_set.contains(id) {
+                        return false;
+                    }
+                    let kind = unit.get("kind").and_then(Value::as_str).unwrap_or_default();
+                    if PROCESS_KINDS.contains(&kind) || kind == "example" {
+                        return true;
+                    }
+                    let summary = unit.get("summary").and_then(Value::as_str).unwrap_or_default();
+                    let explanation = unit
+                        .get("explanation")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default();
+                    format!("{summary}{explanation}")
+                        .chars()
+                        .any(|character| character.is_ascii_digit())
+                })
+                .cloned()
+                .collect();
+            let budget = self.budget(&crate::schemas::figure_set(), "figures")?;
+            let mut relationships: Vec<Value> = Vec::new();
+            let mut ids: HashSet<String> = HashSet::new();
+            let mut body = Value::Null;
+            for (limit, explanation_limit, quote_limit) in
+                [(44usize, 700usize, 260usize), (30, 360, 160), (18, 160, 0)]
+            {
+                let mut chosen: Vec<Value> = key_ids
+                    .iter()
+                    .take(limit)
+                    .filter_map(|id| by_id.get(id).cloned())
+                    .collect();
+                let extra = limit.saturating_sub(chosen.len());
+                chosen.extend(crate::metrics::spread_by_source_position(
+                    &candidates,
+                    &positions,
+                    extra,
+                ));
+                chosen.sort_by_key(|unit| {
+                    order
+                        .get(unit.get("id").and_then(Value::as_str).unwrap_or_default())
+                        .copied()
+                        .unwrap_or(usize::MAX)
+                });
+                ids = chosen
+                    .iter()
+                    .filter_map(|unit| {
+                        unit.get("id").and_then(Value::as_str).map(str::to_string)
+                    })
+                    .collect();
+                relationships = array(knowledge, "relationships")
+                    .into_iter()
+                    .filter(|relationship| {
+                        ids.contains(
+                            relationship
+                                .get("source")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default(),
+                        ) && ids.contains(
+                            relationship
+                                .get("target")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default(),
+                        )
+                    })
+                    .collect();
+                relationships.sort_by_key(|relationship| {
+                    relationship.get("kind").and_then(Value::as_str) != Some("causes")
+                });
+                relationships.truncate(40);
+                let record = |unit: &Value| -> Value {
+                    let explanation: String = unit
+                        .get("explanation")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .chars()
+                        .take(explanation_limit)
+                        .collect();
+                    let quote: String = if quote_limit == 0 {
+                        String::new()
+                    } else {
+                        array(unit, "evidence")
+                            .first()
+                            .and_then(|evidence| evidence.get("quote"))
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .chars()
+                            .take(quote_limit)
+                            .collect()
+                    };
+                    json!({
+                        "id": unit.get("id").cloned().unwrap_or(Value::Null),
+                        "title": unit.get("title").cloned().unwrap_or(Value::Null),
+                        "summary": unit.get("summary").cloned().unwrap_or(Value::Null),
+                        "explanation": explanation,
+                        "kind": unit.get("kind").cloned().unwrap_or(Value::Null),
+                        "status": unit.get("status").cloned().unwrap_or(Value::Null),
+                        "caveats": array(unit, "caveats").into_iter().take(2).collect::<Vec<_>>(),
+                        "original_quote": quote,
+                    })
+                };
+                body = json!({
+                    "language": preferences.get("language").cloned().unwrap_or(json!("vi")),
+                    "knowledge_level": preferences.get("knowledge_level").cloned().unwrap_or(json!("balanced")),
+                    "learning_goal": preferences.get("learning_goal").cloned().unwrap_or(json!("")),
+                    "main_question": knowledge.get("main_question").cloned().unwrap_or(Value::Null),
+                    "templates": crate::apparatus::catalogue(),
+                    "units": chosen.iter().map(record).collect::<Vec<_>>(),
+                    "relationships": relationships.iter().map(|relationship| json!({
+                        "id": relationship.get("id").cloned().unwrap_or(Value::Null),
+                        "source": relationship.get("source").cloned().unwrap_or(Value::Null),
+                        "target": relationship.get("target").cloned().unwrap_or(Value::Null),
+                        "kind": relationship.get("kind").cloned().unwrap_or(Value::Null),
+                        "label": relationship.get("label").cloned().unwrap_or(Value::Null),
+                        "status": relationship.get("status").cloned().unwrap_or(Value::Null),
+                    })).collect::<Vec<_>>(),
+                });
+                if pyjson::dumps(&body).chars().count() <= budget {
+                    break;
+                }
+            }
+            let allowed_relationships: HashSet<String> = relationships
+                .iter()
+                .filter_map(|relationship| {
+                    relationship
+                        .get("id")
+                        .and_then(Value::as_str)
+                        .map(str::to_string)
+                })
+                .collect();
+            self.notify(
+                "selecting_visuals",
+                "Choosing figures for processes, apparatus and quantities",
+                json!({}),
+            )?;
+            let knowledge_for_validator = knowledge.clone();
+            let ids_for_validator = ids.clone();
+            let relationships_for_validator = allowed_relationships.clone();
+            let validator = move |value: &mut Value| -> Result<(), String> {
+                models::validate_figures(
+                    &knowledge_for_validator,
+                    value,
+                    Some(&ids_for_validator),
+                    Some(&relationships_for_validator),
+                )
+            };
+            let result = self
+                .request(
+                    "figures",
+                    Contract::FigureSet,
+                    body,
+                    FIGURE_INSTRUCTION,
+                    work_dir,
+                    Some(&validator),
+                )
+                .await?;
+            plan = Some(json!({
+                "figures": result.get("figures").cloned().unwrap_or(json!([])),
+                "schema_version": SCHEMA_VERSION,
+            }));
+            if let Some(value) = plan.clone() {
+                self.save_stage(&name, value)?;
+            }
+        }
+        let plan = plan.unwrap_or_else(|| json!({"figures": [], "schema_version": SCHEMA_VERSION}));
+        write_json(&work_dir.join("figures.json"), &plan)?;
+        Ok(plan)
+    }
+
+    pub async fn run(
+        &self,
+        source: &Value,
+        preferences: &Value,
+    ) -> Result<RunResult, PipelineFailure> {
+        let started = Instant::now();
+        let work_dir = self.work_dir.as_path();
+        std::fs::create_dir_all(work_dir)
+            .map_err(|error| PipelineError::new(error.to_string()))?;
+        let mut original = source.clone();
+        models::normalize_transcript(&mut original).map_err(PipelineError::new)?;
+        let source = prepare_source(&original)?;
+        let language = {
+            let value = preferences
+                .get("language")
+                .or_else(|| preferences.get("output_language"))
+                .and_then(Value::as_str)
+                .unwrap_or("vi");
+            if value == "vi" || value == "en" {
+                value
+            } else {
+                "vi"
+            }
+        };
+        let output_format = if preferences.get("output_format").and_then(Value::as_str) == Some("lecture") {
+            "lecture"
+        } else {
+            "page"
+        };
+        let slide_theme = preferences
+            .get("slide_theme")
+            .and_then(Value::as_str)
+            .filter(|theme| crate::renderer::SLIDE_THEMES.contains(theme))
+            .unwrap_or("forest");
+        let normalized_preferences = json!({
+            "language": language,
+            "knowledge_level": preferences.get("knowledge_level").and_then(Value::as_str).unwrap_or("balanced"),
+            "learning_goal": preferences.get("learning_goal").or_else(|| preferences.get("goal")).and_then(Value::as_str).unwrap_or(""),
+        });
+        let source_path = work_dir.join("source.json");
+        write_json(&source_path, &source)?;
+        let output_bound = (self.profile.output_tokens as f64 * 2.5) as usize;
+        let window_budget = self
+            .profile
+            .extraction_characters
+            .min(output_bound)
+            .min(self.budget(&crate::schemas::extraction(), "extraction")?);
+        let windows = source_windows(&source, window_budget)?;
+        let fingerprint = analysis_fingerprint(&source, &normalized_preferences, &self.provider, &self.profile, &windows);
+        if let Ok(mut stored) = self.fingerprint.lock() {
+            *stored = fingerprint.clone();
+        }
+
+        let mut all_units: Vec<Value> = Vec::new();
+        let mut all_relationships: Vec<Value> = Vec::new();
+        let mut sections: Vec<Value> = Vec::new();
+        let mut limitations: Vec<String> = Vec::new();
+        let mut coverage: HashSet<String> = HashSet::new();
+
+        let total_windows = windows.len();
+        let mut tasks: Vec<ExtractionTask> = Vec::new();
+        for (index, window) in windows.iter().enumerate() {
+            self.notify(
+                "analyzing",
+                format!("Analyzing source section {} of {}", index + 1, total_windows),
+                json!({"completed": index, "total": total_windows}),
+            )?;
+            tasks.push(ExtractionTask {
+                window: window.clone(),
+                name: format!("extraction_{index:04}"),
+                index,
+                depth: 0,
+            });
+        }
+        tasks.reverse();
+        while let Some(task) = tasks.pop() {
+            self.extract_task(
+                &source,
+                task,
+                &normalized_preferences,
+                work_dir,
+                &mut tasks,
+                &mut all_units,
+                &mut all_relationships,
+                &mut sections,
+                &mut limitations,
+                &mut coverage,
+            )
+            .await?;
+        }
+        if all_units.is_empty() {
+            return Err(PipelineError::new(
+                "No substantive ideas were found in this source. Its sections are saved for review.",
+            )
+            .into());
+        }
+        self.notify(
+            "analyzing",
+            "Connecting ideas across the complete source",
+            json!({"completed": total_windows, "total": total_windows}),
+        )?;
+        let chapter_sections = split_sections(&source, &sections);
+        let chapter_units = assign_units(&source, &chapter_sections, &all_units);
+        let mut chapter_key_ideas: Vec<Vec<String>> = vec![Vec::new(); chapter_sections.len()];
+        let mut chapter_titles: Vec<String> = vec![String::new(); chapter_sections.len()];
+        let mut frontier: Vec<Value> = all_units.clone();
+        let synthesis_budget = self.budget(&crate::schemas::synthesis(), "synthesis")?;
+        let mut final_synthesis: Option<Value> = None;
+        for level in 0..12usize {
+            let mut groups: Vec<(Vec<Value>, Option<usize>)> = Vec::new();
+            if level == 0 {
+                for (chapter_index, members) in chapter_units.iter().enumerate() {
+                    for group in self.group_units(
+                        &source,
+                        members,
+                        &all_relationships,
+                        &normalized_preferences,
+                        synthesis_budget,
+                    )? {
+                        groups.push((group, Some(chapter_index)));
+                    }
+                }
+            } else {
+                for group in self.group_units(
+                    &source,
+                    &frontier,
+                    &all_relationships,
+                    &normalized_preferences,
+                    synthesis_budget,
+                )? {
+                    groups.push((group, None));
+                }
+            }
+            let mut next_frontier: Vec<Value> = Vec::new();
+            for (group_index, (group, chapter)) in groups.iter().enumerate() {
+                self.notify(
+                    "analyzing",
+                    format!("Connecting idea group {} of {}", group_index + 1, groups.len()),
+                    json!({"completed": group_index, "total": groups.len()}),
+                )?;
+                let name = format!("synthesis_{level:02}_{group_index:04}");
+                let synthesised = match self.load_stage(&name) {
+                    Some(cached) => {
+                        let mut value = cached;
+                        models::normalize_synthesis(&mut value).map_err(PipelineError::new)?;
+                        models::validate_grounding(
+                            &source,
+                            &array(&value, "units"),
+                            &array(&value, "relationships"),
+                        )
+                        .map_err(PipelineError::new)?;
+                        value
+                    }
+                    None => {
+                        let inputs: HashSet<String> = group
+                            .iter()
+                            .filter_map(|unit| unit.get("id").and_then(Value::as_str).map(str::to_string))
+                            .collect();
+                        let (max_nodes, scope) = if level == 0 {
+                            (
+                                group.len().min(8),
+                                "These units come from one contiguous chapter of the source. Create one parent idea per distinct substantive idea: merge restatements and closely related points, keep distinct mechanisms, examples, numbers and objections apart. Give group_title a short chapter title. ",
+                            )
+                        } else {
+                            let max_nodes = if groups.len() > 1 {
+                                (group.len() / 2).max(1).min(8)
+                            } else {
+                                group.len().min(8)
+                            };
+                            (max_nodes, "")
+                        };
+                        let prefix = format!("s{level:02}g{group_index:04}");
+                        let inputs_for_validator = inputs.clone();
+                        let source_for_validator = source.clone();
+                        let prefix_for_validator = prefix.clone();
+                        let validator = move |value: &mut Value| -> Result<(), String> {
+                            let units = array(value, "units");
+                            if units.len() > max_nodes {
+                                return Err(format!(
+                                    "This grouping may contain at most {max_nodes} parent ideas"
+                                ));
+                            }
+                            let mut children: HashSet<String> = HashSet::new();
+                            for unit in &units {
+                                for child in string_ids(unit.get("child_ids")) {
+                                    children.insert(child);
+                                }
+                            }
+                            if children != inputs_for_validator {
+                                return Err("Parent child_ids must cover every supplied input unit and no others".into());
+                            }
+                            let mut mapping: HashMap<String, String> = HashMap::new();
+                            for unit in &units {
+                                let id = unit.get("id").and_then(Value::as_str).unwrap_or_default();
+                                mapping.insert(id.to_string(), format!("{prefix_for_validator}_{id}"));
+                            }
+                            if mapping.len() != units.len()
+                                || mapping.keys().any(|id| inputs_for_validator.contains(id))
+                            {
+                                return Err("New parent IDs must be unique and separate from input IDs".into());
+                            }
+                            if let Some(map) = value.as_object_mut() {
+                                if let Some(items) = map.get_mut("units").and_then(Value::as_array_mut) {
+                                    for unit in items.iter_mut() {
+                                        if let Some(id) = unit.get("id").and_then(Value::as_str) {
+                                            if let Some(new_id) = mapping.get(id) {
+                                                unit["id"] = json!(new_id);
+                                            }
+                                        }
+                                    }
+                                }
+                                let mut endpoints: HashSet<String> =
+                                    mapping.values().cloned().collect();
+                                endpoints.extend(inputs_for_validator.iter().cloned());
+                                if let Some(items) = map
+                                    .get_mut("relationships")
+                                    .and_then(Value::as_array_mut)
+                                {
+                                    for relationship in items.iter_mut() {
+                                        if let Some(id) =
+                                            relationship.get("id").and_then(Value::as_str)
+                                        {
+                                            relationship["id"] =
+                                                json!(format!("{prefix_for_validator}_{id}"));
+                                        }
+                                        for endpoint in ["source", "target"] {
+                                            if let Some(current) = relationship
+                                                .get(endpoint)
+                                                .and_then(Value::as_str)
+                                            {
+                                                if let Some(new_id) = mapping.get(current) {
+                                                    relationship[endpoint] = json!(new_id);
+                                                }
+                                            }
+                                            let value = relationship
+                                                .get(endpoint)
+                                                .and_then(Value::as_str)
+                                                .unwrap_or_default();
+                                            if !endpoints.contains(value) {
+                                                return Err("Synthesis relationship endpoint is unknown".into());
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            models::validate_grounding(
+                                &source_for_validator,
+                                &array(value, "units"),
+                                &array(value, "relationships"),
+                            )?;
+                            let evidence = array(value, "main_conclusion_evidence");
+                            if evidence.is_empty() {
+                                return Err("The main conclusion needs its own original source evidence".into());
+                            }
+                            models::validate_grounding(
+                                &source_for_validator,
+                                &[json!({"id": "main_conclusion", "evidence": evidence})],
+                                &[],
+                            )
+                        };
+                        let instruction = format!(
+                            "{scope}{}",
+                            SYNTHESIS_INSTRUCTION_SUFFIX.replace("{MAX}", &max_nodes.to_string())
+                        );
+                        let mut synthesis = self
+                            .request(
+                                "synthesis",
+                                Contract::Synthesis,
+                                self.synthesis_body(
+                                    &source,
+                                    group,
+                                    &all_relationships,
+                                    &normalized_preferences,
+                                ),
+                                &instruction,
+                                work_dir,
+                                Some(&validator),
+                            )
+                            .await?;
+                        let mut units = array(&synthesis, "units");
+                        let mut relationships = array(&synthesis, "relationships");
+                        let mut warnings = self
+                            .review(&source, &mut units, &mut relationships, work_dir, None, true)
+                            .await?;
+                        let mut current_limitations = array(&synthesis, "limitations");
+                        if let Some(map) = synthesis.as_object_mut() {
+                            map.insert("units".into(), Value::Array(units));
+                            map.insert("relationships".into(), Value::Array(relationships));
+                            current_limitations.extend(warnings.drain(..).map(Value::String));
+                            map.insert("limitations".into(), Value::Array(current_limitations));
+                        }
+                        self.save_stage(&name, synthesis.clone())?;
+                        synthesis
+                    }
+                };
+                let units = array(&synthesised, "units");
+                let relationships = array(&synthesised, "relationships");
+                next_frontier.extend(units.iter().cloned());
+                all_units.extend(units.iter().cloned());
+                all_relationships.extend(relationships.iter().cloned());
+                limitations.extend(
+                    array(&synthesised, "limitations")
+                        .iter()
+                        .filter_map(|value| value.as_str().map(str::to_string)),
+                );
+                if let Some(chapter) = *chapter {
+                    for unit in &units {
+                        if let Some(id) = unit.get("id").and_then(Value::as_str) {
+                            chapter_key_ideas[chapter].push(id.to_string());
+                        }
+                    }
+                    if chapter_titles[chapter].is_empty() {
+                        chapter_titles[chapter] = synthesised
+                            .get("group_title")
+                            .and_then(Value::as_str)
+                            .unwrap_or_default()
+                            .to_string();
+                    }
+                }
+                if groups.len() == 1 {
+                    final_synthesis = Some(synthesised.clone());
+                }
+            }
+            if final_synthesis.is_some() {
+                break;
+            }
+            if level > 0 && next_frontier.len() >= frontier.len() {
+                return Err(PipelineError::new(
+                    "Synthesis did not reduce context. Saved detail is available for retry.",
+                )
+                .into());
+            }
+            frontier = next_frontier;
+        }
+        let final_synthesis = final_synthesis.ok_or_else(|| {
+            PipelineError::new(
+                "The source requires more synthesis levels than the configured limit.",
+            )
+        })?;
+
+        let mut headline_review = self.load_stage("headline_review");
+        if headline_review.is_none() {
+            let headline_item = json!({
+                "id": "main_conclusion",
+                "evidence": final_synthesis.get("main_conclusion_evidence").cloned().unwrap_or(json!([])),
+            });
+            let passages = self.original_context(&source, &[headline_item], 2, None);
+            let body = json!({
+                "items": [{"id": "main_conclusion",
+                           "text": final_synthesis.get("main_conclusion").cloned().unwrap_or(Value::Null)}],
+                "original_passages": passages,
+            });
+            let review = if pyjson::dumps(&body).chars().count()
+                > self.budget(&crate::schemas::grounding_review(), "grounding")?
+            {
+                json!({
+                    "issues": [{"item_id": "main_conclusion", "verdict": "unsupported",
+                                "reason": "The complete headline evidence could not fit in one review; inspect the underlying source-grounded ideas."}],
+                    "limitations": [],
+                })
+            } else {
+                let validator = |value: &mut Value| -> Result<(), String> {
+                    for issue in array(value, "issues") {
+                        if issue.get("item_id").and_then(Value::as_str) != Some("main_conclusion") {
+                            return Err("Headline review references an unknown item".into());
+                        }
+                    }
+                    Ok(())
+                };
+                self.request(
+                    "grounding",
+                    Contract::Review,
+                    body,
+                    HEADLINE_INSTRUCTION,
+                    work_dir,
+                    Some(&validator),
+                )
+                .await?
+            };
+            self.save_stage("headline_review", review.clone())?;
+            headline_review = Some(review);
+        }
+        let headline_review = headline_review.unwrap_or_else(|| json!({"issues": [], "limitations": []}));
+        let headline_caveats: Vec<String> = array(&headline_review, "issues")
+            .iter()
+            .filter_map(|issue| issue.get("reason").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        limitations.extend(
+            array(&headline_review, "limitations")
+                .iter()
+                .filter_map(|value| value.as_str().map(str::to_string)),
+        );
+        let video_id = source.get("video_id").and_then(Value::as_str).unwrap_or_default();
+        if video_id.is_empty() {
+            limitations.push(
+                "Original video timestamp navigation is unavailable for this imported source."
+                    .into(),
+            );
+        }
+        if array(&source, "snippets")
+            .iter()
+            .any(|snippet| snippet.get("start").map_or(true, Value::is_null))
+        {
+            limitations.push("Some source passages have no verified timestamp.".into());
+        }
+        limitations.push("Source grounding was checked against the supplied transcript; speaker claims were not externally fact-checked.".into());
+        let mut chapters = Vec::new();
+        for (index, group) in chapter_sections.iter().enumerate() {
+            let (depth, share) = chapter_profile(group);
+            let leaves: Vec<Value> = chapter_units[index]
+                .iter()
+                .filter(|unit| {
+                    unit.get("child_ids")
+                        .and_then(Value::as_array)
+                        .map(Vec::is_empty)
+                        .unwrap_or(true)
+                })
+                .cloned()
+                .collect();
+            let title = if chapter_titles[index].is_empty() {
+                group
+                    .first()
+                    .and_then(|section| section.get("title"))
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string()
+            } else {
+                chapter_titles[index].clone()
+            };
+            chapters.push(json!({
+                "id": format!("chapter_{:02}", index + 1),
+                "title": truncate(&title, 250),
+                "section_ids": group.iter().filter_map(|section| section.get("id").cloned()).collect::<Vec<_>>(),
+                "unit_ids": chapter_key_ideas[index],
+                "depth": depth,
+                "substantive_share": py_round_digits(share, 3),
+                "detail": detail_level(&depth, share, &leaves, normalized_preferences["knowledge_level"].as_str().unwrap_or("balanced")),
+            }));
+        }
+        let sections_for_knowledge: Vec<Value> = sections
+            .iter()
+            .map(|section| {
+                let mut section = section.clone();
+                if let Some(map) = section.as_object_mut() {
+                    map.remove("range_end");
+                }
+                section
+            })
+            .collect();
+        let limitations: Vec<String> = limitations
+            .iter()
+            .cloned()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .fold(Vec::new(), |mut unique, item| {
+                if !unique.contains(&item) {
+                    unique.push(item);
+                }
+                unique
+            });
+        let mut knowledge = json!({
+            "schema_version": SCHEMA_VERSION,
+            "source_id": source.get("source_id").cloned().unwrap_or(Value::Null),
+            "language": language,
+            "main_question": final_synthesis.get("main_question").cloned().unwrap_or(Value::Null),
+            "main_conclusion": final_synthesis.get("main_conclusion").cloned().unwrap_or(Value::Null),
+            "main_conclusion_status": if headline_caveats.is_empty() { "source" } else { "uncertain" },
+            "main_conclusion_caveats": headline_caveats,
+            "main_conclusion_evidence": final_synthesis.get("main_conclusion_evidence").cloned().unwrap_or(json!([])),
+            "overview_ids": array(&final_synthesis, "units").iter().filter_map(|unit| unit.get("id").cloned()).collect::<Vec<_>>(),
+            "units": all_units,
+            "relationships": all_relationships,
+            "sections": sections_for_knowledge,
+            "chapters": chapters,
+            "source_coverage": array(&source, "snippets").iter().filter_map(|snippet| {
+                snippet.get("id").and_then(Value::as_str).filter(|id| coverage.contains(*id)).map(|id| json!(id))
+            }).collect::<Vec<_>>(),
+            "limitations": limitations,
+            "learning_goal": normalized_preferences["learning_goal"].clone(),
+            "knowledge_level": normalized_preferences["knowledge_level"].clone(),
+        });
+        models::normalize_knowledge(&mut knowledge).map_err(PipelineError::new)?;
+        let knowledge_path = work_dir.join("knowledge.json");
+        write_json(&knowledge_path, &knowledge)?;
+        self.notify("selecting_visuals", "Choosing visual forms for the source structure", json!({}))?;
+        let presentation_checkpoint = format!("presentation_r{PRESENTATION_REVISION}");
+        let mut presentation = match self.load_stage(&presentation_checkpoint) {
+            Some(cached) => {
+                let mut value = cached;
+                models::normalize_presentation(&mut value).map_err(PipelineError::new)?;
+                models::validate_bundle(&source, &knowledge, &value).map_err(PipelineError::new)?;
+                value
+            }
+            None => {
+                let mut selected_units: Vec<Value> = array(&final_synthesis, "units");
+                let selected_ids: HashSet<String> = selected_units
+                    .iter()
+                    .filter_map(|unit| unit.get("id").and_then(Value::as_str).map(str::to_string))
+                    .collect();
+                let positions = crate::metrics::source_positions(&source);
+                let candidates = crate::metrics::spread_by_source_position(
+                    &all_units
+                        .iter()
+                        .filter(|unit| {
+                            let kind = unit.get("kind").and_then(Value::as_str).unwrap_or_default();
+                            let id = unit.get("id").and_then(Value::as_str).unwrap_or_default();
+                            DETAIL_KINDS.contains(&kind) && !selected_ids.contains(id)
+                        })
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                    &positions,
+                    12,
+                );
+                selected_units.extend(candidates);
+                let selected_ids: HashSet<String> = selected_units
+                    .iter()
+                    .filter_map(|unit| unit.get("id").and_then(Value::as_str).map(str::to_string))
+                    .collect();
+                let selected_relations = crate::metrics::spread_by_source_position(
+                    &all_relationships
+                        .iter()
+                        .filter(|relationship| {
+                            let source = relationship.get("source").and_then(Value::as_str).unwrap_or_default();
+                            let target = relationship.get("target").and_then(Value::as_str).unwrap_or_default();
+                            selected_ids.contains(source) && selected_ids.contains(target)
+                        })
+                        .cloned()
+                        .collect::<Vec<_>>(),
+                    &positions,
+                    40,
+                );
+                let spread_sections = crate::metrics::evenly_spaced(
+                    &sections.iter().collect::<Vec<_>>(),
+                    40,
+                );
+                let body = json!({
+                    "main_question": knowledge.get("main_question").cloned().unwrap_or(Value::Null),
+                    "overview_ids": knowledge.get("overview_ids").cloned().unwrap_or(json!([])),
+                    "units": selected_units.iter().map(|unit| json!({
+                        "id": unit.get("id").cloned().unwrap_or(Value::Null),
+                        "title": unit.get("title").cloned().unwrap_or(Value::Null),
+                        "summary": unit.get("summary").cloned().unwrap_or(Value::Null),
+                        "kind": unit.get("kind").cloned().unwrap_or(Value::Null),
+                        "status": unit.get("status").cloned().unwrap_or(Value::Null),
+                    })).collect::<Vec<_>>(),
+                    "relationships": selected_relations.iter().map(|relationship| json!({
+                        "id": relationship.get("id").cloned().unwrap_or(Value::Null),
+                        "source": relationship.get("source").cloned().unwrap_or(Value::Null),
+                        "target": relationship.get("target").cloned().unwrap_or(Value::Null),
+                        "label": relationship.get("label").cloned().unwrap_or(Value::Null),
+                        "kind": relationship.get("kind").cloned().unwrap_or(Value::Null),
+                        "status": relationship.get("status").cloned().unwrap_or(Value::Null),
+                    })).collect::<Vec<_>>(),
+                    "sections": spread_sections.iter().map(|section| json!({
+                        "id": section.get("id").cloned().unwrap_or(Value::Null),
+                        "title": section.get("title").cloned().unwrap_or(Value::Null),
+                    })).collect::<Vec<_>>(),
+                    "language": language,
+                });
+                let knowledge_for_validator = knowledge.clone();
+                let source_for_validator = source.clone();
+                let validator = move |value: &mut Value| -> Result<(), String> {
+                    models::validate_bundle(&source_for_validator, &knowledge_for_validator, value)
+                };
+                let value = self
+                    .request(
+                        "presentation",
+                        Contract::Presentation,
+                        body,
+                        PRESENTATION_INSTRUCTION,
+                        work_dir,
+                        Some(&validator),
+                    )
+                    .await?;
+                self.save_stage(&presentation_checkpoint, value.clone())?;
+                value
+            }
+        };
+        models::normalize_presentation(&mut presentation).map_err(PipelineError::new)?;
+        let presentation_path = work_dir.join("presentation.json");
+        write_json(&presentation_path, &presentation)?;
+        let figures = self
+            .figures(&source, &knowledge, &normalized_preferences, work_dir)
+            .await?;
+        let mut lecture: Option<Value> = None;
+        let page_path = if output_format == "lecture" {
+            lecture = Some(
+                self.lecture(&source, &knowledge, &normalized_preferences, work_dir)
+                    .await?,
+            );
+            self.notify("rendering", "Saving the lecture slides", json!({}))?;
+            self.check_cancelled()?;
+            crate::renderer::render_lecture(
+                &source,
+                &knowledge,
+                lecture.as_ref().unwrap_or(&Value::Null),
+                &work_dir.join("lecture.html"),
+                Some(&figures),
+                slide_theme,
+            )
+            .map_err(PipelineError::new)?
+        } else {
+            self.notify("rendering", "Saving the interactive learning page", json!({}))?;
+            self.check_cancelled()?;
+            crate::renderer::render_page(
+                &source,
+                &knowledge,
+                &presentation,
+                &work_dir.join("page.html"),
+                Some(&figures),
+            )
+            .map_err(PipelineError::new)?
+        };
+        let lecture_slides: Option<usize> = lecture.as_ref().map(|lecture| {
+            array(lecture, "parts")
+                .iter()
+                .map(|part| array(part, "slides").len())
+                .sum()
+        });
+        let record = json!({
+            "schema_version": SCHEMA_VERSION,
+            "skill_version": skills::SKILL_VERSION,
+            "pipeline_revision": PIPELINE_REVISION,
+            "presentation_revision": PRESENTATION_REVISION,
+            "output_format": output_format,
+            "lecture_revision": if lecture.is_some() { json!(LECTURE_REVISION) } else { Value::Null },
+            "lecture_slides": lecture_slides,
+            "slide_theme": if lecture.is_some() { json!(slide_theme) } else { Value::Null },
+            "figure_revision": FIGURE_REVISION,
+            "figures": array(&figures, "figures")
+                .iter()
+                .map(|figure| figure.get("type").cloned().unwrap_or(Value::Null))
+                .collect::<Vec<_>>(),
+            "analysis_windows": self.completed_windows.load(Ordering::SeqCst),
+            "initial_analysis_windows": total_windows,
+            "model_profile": self.profile.as_value(),
+            "adaptive_events": self.adaptive_events.lock().map(|events| events.clone()).unwrap_or_default(),
+            "reasoning_effort": self.provider.reasoning_effort,
+            "provider": self.provider.name,
+            "model": self.provider.model,
+            "source_hash": source.get("content_hash").cloned().unwrap_or(Value::Null),
+            "original_source_hash": original.get("content_hash").cloned().unwrap_or(Value::Null),
+            "preferences": normalized_preferences,
+            "fingerprint": fingerprint,
+            "duration_seconds": py_round_digits(started.elapsed().as_secs_f64(), 3),
+            "usage": self.usage.lock().map(|usage| usage.clone()).unwrap_or_default(),
+            "usage_scope": "current invocation only; usage from earlier cached stages is excluded",
+            "cached_stages": self.cached_stages.lock().map(|stages| stages.iter().cloned().collect::<Vec<_>>()).unwrap_or_default(),
+            "request_sizes": self.call_sizes.lock().map(|sizes| sizes.clone()).unwrap_or_default(),
+            "source_snippets": array(&source, "snippets").len(),
+            "covered_snippets": coverage.len(),
+            "display_metrics": display_metrics(&source, &knowledge, &presentation),
+            "limitations": knowledge.get("limitations").cloned().unwrap_or(json!([])),
+        });
+        let generation_path = work_dir.join("generation.json");
+        write_json(&generation_path, &record)?;
+        Ok(RunResult {
+            title: source.get("title").and_then(Value::as_str).unwrap_or_default().to_string(),
+            summary: knowledge
+                .get("main_conclusion")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string(),
+            source_id: source.get("source_id").and_then(Value::as_str).unwrap_or_default().to_string(),
+            knowledge_path,
+            presentation_path,
+            source_path,
+            page_path,
+            output_format: output_format.to_string(),
+            slide_theme: if lecture.is_some() {
+                Some(slide_theme.to_string())
+            } else {
+                None
+            },
+            generation_path,
+            warnings: knowledge
+                .get("limitations")
+                .and_then(Value::as_array)
+                .map(|items| items.iter().filter_map(|value| value.as_str().map(str::to_string)).collect())
+                .unwrap_or_default(),
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn extract_task(
+        &self,
+        source: &Value,
+        task: ExtractionTask,
+        preferences: &Value,
+        work_dir: &Path,
+        tasks: &mut Vec<ExtractionTask>,
+        all_units: &mut Vec<Value>,
+        all_relationships: &mut Vec<Value>,
+        sections: &mut Vec<Value>,
+        limitations: &mut Vec<String>,
+        coverage: &mut HashSet<String>,
+    ) -> Result<(), PipelineFailure> {
+        self.check_cancelled()?;
+        let window = task.window;
+        let expected: HashSet<String> = window
+            .iter()
+            .filter_map(|snippet| snippet.get("id").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        if let Some(split) = self.load_stage(&format!("{}_split", task.name)) {
+            if let Ok(mut events) = self.adaptive_events.lock() {
+                if let Some(event) = split.get("event") {
+                    events.push(event.clone());
+                }
+            }
+            let midpoint = window.len() / 2;
+            let right_start = midpoint.saturating_sub(1);
+            tasks.push(ExtractionTask {
+                window: window[right_start..].to_vec(),
+                name: format!("{}b", task.name),
+                index: task.index,
+                depth: task.depth + 1,
+            });
+            tasks.push(ExtractionTask {
+                window: window[..midpoint].to_vec(),
+                name: format!("{}a", task.name),
+                index: task.index,
+                depth: task.depth + 1,
+            });
+            return Ok(());
+        }
+        let (extraction, from_cache) = match self.load_stage(&task.name) {
+            Some(cached) => {
+                let mut value = cached;
+                models::normalize_extraction(&mut value).map_err(PipelineError::new)?;
+                let covered: HashSet<String> = array(&value, "sections")
+                    .iter()
+                    .flat_map(|section| string_ids(section.get("snippet_ids")))
+                    .collect();
+                if covered != expected {
+                    return Err(PipelineError::new(
+                        "Saved source analysis does not match this window. Start a new generation to protect complete source coverage.",
+                    )
+                    .into());
+                }
+                for item in array(&value, "units").iter().chain(array(&value, "relationships").iter()) {
+                    for evidence in array(item, "evidence") {
+                        for sid in string_ids(evidence.get("snippet_ids")) {
+                            if !expected.contains(&sid) {
+                                return Err(PipelineError::new(
+                                    "Saved evidence belongs to a different source window. Start a new generation.",
+                                )
+                                .into());
+                            }
+                        }
+                    }
+                }
+                models::validate_grounding(
+                    &source,
+                    &array(&value, "units"),
+                    &array(&value, "relationships"),
+                )
+                .map_err(PipelineError::new)?;
+                (value, true)
+            }
+            None => {
+                let window_for_validator = window.clone();
+                let expected_for_validator = expected.clone();
+                let source_for_validator = source.clone();
+                let name_for_validator = task.name.clone();
+                let maximum_units = self.profile.maximum_units;
+                let validator = move |value: &mut Value| -> Result<(), String> {
+                    if array(value, "units").len() > maximum_units {
+                        return Err("Extraction exceeds this model profile unit limit".into());
+                    }
+                    let positions: HashMap<String, usize> = window_for_validator
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, snippet)| {
+                            snippet
+                                .get("id")
+                                .and_then(Value::as_str)
+                                .map(|id| (id.to_string(), index))
+                        })
+                        .collect();
+                    let expected = expected_for_validator.clone();
+                    let map = value.as_object_mut().ok_or_else(|| "Expected an object".to_string())?;
+                    if let Some(section_list) = map.get_mut("sections").and_then(Value::as_array_mut) {
+                        for section in section_list.iter_mut() {
+                            let range_end = section
+                                .get("range_end")
+                                .and_then(Value::as_str)
+                                .unwrap_or_default()
+                                .to_string();
+                            if !range_end.is_empty() {
+                                let ids = string_ids(section.get("snippet_ids"));
+                                if ids.len() != 1
+                                    || !positions.contains_key(&ids[0])
+                                    || !positions.contains_key(&range_end)
+                                {
+                                    return Err("A section range needs one first ID and one last ID in this window".into());
+                                }
+                                let first = positions[&ids[0]];
+                                let last = positions[&range_end];
+                                if last < first {
+                                    return Err("Source section range is reversed".into());
+                                }
+                                section["snippet_ids"] = json!(
+                                    window_for_validator[first..=last]
+                                        .iter()
+                                        .filter_map(|snippet| snippet.get("id").cloned())
+                                        .collect::<Vec<_>>()
+                                );
+                                section["range_end"] = json!("");
+                            }
+                        }
+                    }
+                    let mut referenced: HashSet<String> = HashSet::new();
+                    for section in array(value, "sections") {
+                        for sid in string_ids(section.get("snippet_ids")) {
+                            referenced.insert(sid);
+                        }
+                    }
+                    if referenced != expected {
+                        return Err("Every source snippet in this window must belong to a section, without outside snippets".into());
+                    }
+                    for item in array(value, "units").iter().chain(array(value, "relationships").iter()) {
+                        for evidence in array(item, "evidence") {
+                            for sid in string_ids(evidence.get("snippet_ids")) {
+                                if !expected.contains(&sid) {
+                                    return Err("Evidence must cite this window's source IDs".into());
+                                }
+                            }
+                        }
+                    }
+                    models::validate_grounding(
+                        &source_for_validator,
+                        &array(value, "units"),
+                        &array(value, "relationships"),
+                    )?;
+                    namespace_extraction(value, &name_for_validator)
+                };
+                let body = json!({
+                    "preferences": preferences,
+                    "window_index": task.index,
+                    "source_title": source.get("title").cloned().unwrap_or(Value::Null),
+                    "source_metadata": {
+                        "timestamps_preserved": array(source, "snippets").iter().any(|snippet| snippet.get("start").map_or(false, |value| !value.is_null())),
+                        "speaker_labels_available": array(source, "snippets").iter().any(|snippet| snippet.get("speaker").map_or(false, |value| !value.is_null())),
+                    },
+                    "snippets": window.iter().map(models::semantic_snippet).collect::<Vec<_>>(),
+                });
+                let instruction = EXTRACTION_INSTRUCTION.replace("{MAX}", &self.profile.maximum_units.to_string());
+                match self
+                    .request(
+                        "extraction",
+                        Contract::Extraction,
+                        body,
+                        &instruction,
+                        work_dir,
+                        Some(&validator),
+                    )
+                    .await
+                {
+                    Ok(value) => (value, false),
+                    Err(error) => {
+                        let eligible = match &error {
+                            PipelineFailure::Provider(provider) => provider.code == "invalid_output",
+                            PipelineFailure::Pipeline(pipeline) => {
+                                pipeline.diagnostics.get("stage").and_then(Value::as_str) == Some("extraction")
+                            }
+                            PipelineFailure::Cancelled => false,
+                        };
+                        let diagnostics = match &error {
+                            PipelineFailure::Provider(provider) => provider.diagnostics.clone(),
+                            PipelineFailure::Pipeline(pipeline) => pipeline.diagnostics.clone(),
+                            PipelineFailure::Cancelled => json!({}),
+                        };
+                        let midpoint = window.len() / 2;
+                        let halves = [&window[..midpoint], &window[midpoint.saturating_sub(1)..]];
+                        let sizes: Vec<usize> = halves
+                            .iter()
+                            .map(|half| {
+                                half.iter()
+                                    .map(|snippet| {
+                                        pyjson::dumps(&models::semantic_snippet(snippet))
+                                            .chars()
+                                            .count()
+                                            + 2
+                                    })
+                                    .sum()
+                            })
+                            .collect();
+                        if !eligible
+                            || !self.profile.adaptive
+                            || task.depth >= self.profile.maximum_split_depth
+                            || midpoint < 2
+                            || sizes.iter().copied().min().unwrap_or(0)
+                                < self.profile.minimum_split_characters
+                        {
+                            return Err(error);
+                        }
+                        let reason = if diagnostics.get("finish_reason").and_then(Value::as_str)
+                            == Some("length")
+                        {
+                            "output_limit"
+                        } else {
+                            "invalid_output"
+                        };
+                        let event = json!({
+                            "window": task.name,
+                            "depth": task.depth,
+                            "reason": reason,
+                            "source_snippets": window.len(),
+                            "child_sizes": sizes,
+                        });
+                        if let Ok(mut events) = self.adaptive_events.lock() {
+                            events.push(event.clone());
+                        }
+                        self.save_stage(
+                            &format!("{}_split", task.name),
+                            json!({"split": true, "event": event}),
+                        )?;
+                        self.notify(
+                            "analyzing",
+                            "This model needs a smaller task. Splitting this section; completed work stays saved.",
+                            json!({}),
+                        )?;
+                        tasks.push(ExtractionTask {
+                            window: window[midpoint.saturating_sub(1)..].to_vec(),
+                            name: format!("{}b", task.name),
+                            index: task.index,
+                            depth: task.depth + 1,
+                        });
+                        tasks.push(ExtractionTask {
+                            window: window[..midpoint].to_vec(),
+                            name: format!("{}a", task.name),
+                            index: task.index,
+                            depth: task.depth + 1,
+                        });
+                        return Ok(());
+                    }
+                }
+            }
+        };
+        let mut extraction = extraction;
+        if !from_cache {
+            let mut units = array(&extraction, "units");
+            let mut relationships = array(&extraction, "relationships");
+            let mut warnings = self
+                .review(
+                    source,
+                    &mut units,
+                    &mut relationships,
+                    work_dir,
+                    Some(&expected),
+                    true,
+                )
+                .await?;
+            let mut current_limitations = array(&extraction, "limitations");
+            if let Some(map) = extraction.as_object_mut() {
+                map.insert("units".into(), Value::Array(units));
+                map.insert("relationships".into(), Value::Array(relationships));
+                current_limitations.extend(warnings.drain(..).map(Value::String));
+                map.insert("limitations".into(), Value::Array(current_limitations));
+            }
+            self.save_stage(&task.name, extraction.clone())?;
+        }
+        all_units.extend(array(&extraction, "units"));
+        all_relationships.extend(array(&extraction, "relationships"));
+        sections.extend(array(&extraction, "sections"));
+        limitations.extend(
+            array(&extraction, "limitations")
+                .iter()
+                .filter_map(|value| value.as_str().map(str::to_string)),
+        );
+        for id in expected {
+            coverage.insert(id);
+        }
+        self.completed_windows.fetch_add(1, Ordering::SeqCst);
+        Ok(())
+    }
+}
+
+fn array(value: &Value, key: &str) -> Vec<Value> {
+    value
+        .get(key)
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+}
+
+fn string_ids(value: Option<&Value>) -> Vec<String> {
+    value
+        .and_then(Value::as_array)
+        .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default()
+}
+
+fn slide_range(detail: &str) -> &'static str {
+    match detail {
+        "brief" => "1-2",
+        "detailed" => "3-6",
+        _ => "2-4",
+    }
+}
+
+fn lecture_unit_record(unit: &Value, explanation: usize) -> Value {
+    json!({
+        "id": unit.get("id").cloned().unwrap_or(Value::Null),
+        "title": unit.get("title").cloned().unwrap_or(Value::Null),
+        "summary": unit.get("summary").cloned().unwrap_or(Value::Null),
+        "explanation": unit
+            .get("explanation")
+            .and_then(Value::as_str)
+            .map(|text| truncate(text, explanation))
+            .unwrap_or_default(),
+        "kind": unit.get("kind").cloned().unwrap_or(Value::Null),
+        "status": unit.get("status").cloned().unwrap_or(Value::Null),
+        "caveats": array(unit, "caveats").into_iter().take(3).collect::<Vec<_>>(),
+        "technical_terms": array(unit, "technical_terms").into_iter().take(6).collect::<Vec<_>>(),
+        "has_original_quote": !array(unit, "evidence").is_empty(),
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn lecture_chapter_body(
+    chapter: &Value,
+    units: &HashMap<String, Value>,
+    section_units: &HashMap<String, Vec<String>>,
+    order: &HashMap<String, usize>,
+    positions: &HashMap<String, f64>,
+    relationships: &[Value],
+    budget: usize,
+) -> Option<Value> {
+    let key_ids = string_ids(chapter.get("unit_ids"));
+    let mut ids = key_ids.clone();
+    for section_id in string_ids(chapter.get("section_ids")) {
+        if let Some(found) = section_units.get(&section_id) {
+            for id in found {
+                if !ids.contains(id) {
+                    ids.push(id.clone());
+                }
+            }
+        }
+    }
+    if ids.is_empty() {
+        return None;
+    }
+    let key_set: HashSet<&String> = key_ids.iter().collect();
+    let key: Vec<Value> = key_ids
+        .iter()
+        .filter_map(|id| units.get(id).cloned())
+        .collect();
+    let rest: Vec<Value> = ids
+        .iter()
+        .filter(|id| !key_set.contains(id))
+        .filter_map(|id| units.get(id).cloned())
+        .collect();
+    let mut body = Value::Null;
+    for (limit, explanation) in [(14usize, 600usize), (9, 250), (5, 0)] {
+        let mut chosen = key.clone();
+        chosen.extend(crate::metrics::spread_by_source_position(
+            &rest,
+            positions,
+            limit.saturating_sub(key.len()),
+        ));
+        chosen.sort_by_key(|unit| {
+            unit.get("id")
+                .and_then(Value::as_str)
+                .and_then(|id| order.get(id))
+                .copied()
+                .unwrap_or(usize::MAX)
+        });
+        let chosen_ids: HashSet<String> = chosen
+            .iter()
+            .filter_map(|unit| {
+                unit.get("id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+            })
+            .collect();
+        let mut kept_relationships = Vec::new();
+        for relationship in relationships {
+            let source = relationship
+                .get("source")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let target = relationship
+                .get("target")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if chosen_ids.contains(source) && chosen_ids.contains(target) {
+                kept_relationships.push(json!({
+                    "source": relationship.get("source").cloned().unwrap_or(Value::Null),
+                    "target": relationship.get("target").cloned().unwrap_or(Value::Null),
+                    "label": relationship.get("label").cloned().unwrap_or(Value::Null),
+                    "kind": relationship.get("kind").cloned().unwrap_or(Value::Null),
+                    "status": relationship.get("status").cloned().unwrap_or(Value::Null),
+                }));
+                if kept_relationships.len() == 12 {
+                    break;
+                }
+            }
+        }
+        body = json!({
+            "id": chapter.get("id").cloned().unwrap_or(Value::Null),
+            "title": chapter.get("title").cloned().unwrap_or(Value::Null),
+            "slides": slide_range(
+                chapter
+                    .get("detail")
+                    .and_then(Value::as_str)
+                    .unwrap_or("standard")
+            ),
+            "units": chosen
+                .iter()
+                .map(|unit| lecture_unit_record(unit, explanation))
+                .collect::<Vec<_>>(),
+            "relationships": kept_relationships,
+        });
+        if pyjson::dumps(&body).chars().count() <= budget {
+            break;
+        }
+    }
+    Some(body)
+}
+
+fn truncate(text: &str, limit: usize) -> String {
+    text.chars().take(limit).collect()
+}
+
+fn safe_reason(message: &str) -> String {
+    const REASONS: [&str; 13] = [
+        "Every source snippet in this window must belong to a section",
+        "Evidence must cite this window's source IDs",
+        "A section range needs one first ID and one last ID",
+        "Source section range is reversed",
+        "Corrected evidence must stay inside this source window",
+        "references missing source snippets",
+        "evidence must cite a contiguous source span in original order",
+        "quote is not present in its original source span",
+        "Extraction units must not invent unsupplied child records",
+        "Extraction relationship references an unknown unit",
+        "Extraction section references an unknown unit",
+        "Source claims and inferences require original evidence",
+        "A source relationship or inference needs evidence",
+    ];
+    for reason in REASONS {
+        if message.contains(reason) {
+            return reason.to_string();
+        }
+    }
+    "other_validation_error".into()
+}
+
+pub(crate) fn write_json(path: &Path, data: &Value) -> Result<(), PipelineFailure> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| PipelineError::new(error.to_string()))?;
+    }
+    let text = serde_json::to_string_pretty(data).map_err(|error| PipelineError::new(error.to_string()))?;
+    let temp = path.with_file_name(format!(
+        "{}.tmp",
+        path.file_name().and_then(|name| name.to_str()).unwrap_or("data.json")
+    ));
+    std::fs::write(&temp, text).map_err(|error| PipelineError::new(error.to_string()))?;
+    if path.exists() {
+        std::fs::remove_file(path).map_err(|error| PipelineError::new(error.to_string()))?;
+    }
+    std::fs::rename(&temp, path).map_err(|error| PipelineError::new(error.to_string()))?;
+    Ok(())
+}
+
+pub fn prepare_source(source: &Value) -> Result<Value, PipelineFailure> {
+    const MAX_SNIPPET_CHARS: usize = 1800;
+    let mut result = Vec::new();
+    let mut changed = false;
+    for snippet in array(source, "snippets") {
+        let text = snippet.get("text").and_then(Value::as_str).unwrap_or_default();
+        if text.chars().count() <= MAX_SNIPPET_CHARS {
+            result.push(snippet);
+            continue;
+        }
+        changed = true;
+        let mut pieces = Vec::new();
+        let mut remaining: Vec<char> = text.chars().collect();
+        while remaining.len() > MAX_SNIPPET_CHARS {
+            let window: String = remaining[..MAX_SNIPPET_CHARS].iter().collect();
+            let mut split = window.rfind(' ').map(|index| window[..index].chars().count()).unwrap_or(0);
+            if split < MAX_SNIPPET_CHARS / 2 {
+                split = MAX_SNIPPET_CHARS;
+            }
+            let piece: String = remaining[..split].iter().collect();
+            pieces.push(piece);
+            remaining = remaining[split..].to_vec();
+        }
+        if !remaining.is_empty() {
+            pieces.push(remaining.iter().collect());
+        }
+        let id = snippet.get("id").and_then(Value::as_str).unwrap_or_default();
+        for (index, piece) in pieces.into_iter().enumerate() {
+            let mut record = snippet.clone();
+            if let Some(map) = record.as_object_mut() {
+                map.insert("id".into(), json!(format!("{id}.p{:03}", index + 1)));
+                map.insert("text".into(), json!(piece));
+            }
+            result.push(record);
+        }
+    }
+    if !changed {
+        return Ok(source.clone());
+    }
+    let mut data = source.clone();
+    let original_hash = source.get("content_hash").cloned().unwrap_or(Value::Null);
+    if let Some(map) = data.as_object_mut() {
+        map.insert("snippets".into(), Value::Array(result));
+        map.insert("content_hash".into(), json!(""));
+        let mut metadata = map
+            .get("metadata")
+            .and_then(Value::as_object)
+            .cloned()
+            .unwrap_or_default();
+        metadata.insert("original_content_hash".into(), original_hash);
+        metadata.insert("large_snippets_split".into(), json!(true));
+        metadata.insert(
+            "split_timing_note".into(),
+            json!("Split fragments share their original span; their exact individual time is unknown."),
+        );
+        map.insert("metadata".into(), Value::Object(metadata));
+    }
+    models::normalize_transcript(&mut data).map_err(PipelineError::new)?;
+    Ok(data)
+}
+
+pub fn source_windows(source: &Value, budget: usize) -> Result<Vec<Vec<Value>>, PipelineFailure> {
+    if budget < 2500 {
+        return Err(PipelineError::new(
+            "The selected model context is too small for a grounded source window.",
+        )
+        .into());
+    }
+    let snippets = array(source, "snippets");
+    let mut windows = Vec::new();
+    let mut start = 0usize;
+    while start < snippets.len() {
+        let mut end = start;
+        let mut used = 0usize;
+        while end < snippets.len() {
+            let record = models::semantic_snippet(&snippets[end]);
+            let size = pyjson::dumps(&record).chars().count() + 2;
+            if used + size > budget {
+                break;
+            }
+            used += size;
+            end += 1;
+        }
+        if end == start {
+            return Err(PipelineError::new(
+                "A source snippet exceeds the available model context.",
+            )
+            .into());
+        }
+        windows.push(snippets[start..end].to_vec());
+        if end == snippets.len() {
+            break;
+        }
+        start = (start + 1).max(end.saturating_sub(1));
+    }
+    Ok(windows)
+}
+
+pub fn analysis_fingerprint(
+    source: &Value,
+    preferences: &Value,
+    provider: &Provider,
+    profile: &ModelProfile,
+    windows: &[Vec<Value>],
+) -> String {
+    let window_plan: Vec<Value> = windows
+        .iter()
+        .map(|window| {
+            Value::Array(
+                window
+                    .iter()
+                    .filter_map(|snippet| snippet.get("id").cloned())
+                    .collect(),
+            )
+        })
+        .collect();
+    let value = json!({
+        "source": source.get("content_hash").cloned().unwrap_or(Value::Null),
+        "preferences": preferences,
+        "provider": provider.name,
+        "model": provider.model,
+        "skill": skills::SKILL_VERSION,
+        "schema": SCHEMA_VERSION,
+        "pipeline": PIPELINE_REVISION,
+        "reasoning_effort": provider.reasoning_effort,
+        "model_profile": profile.as_value(),
+        "skill_digest": skills::SKILL_DIGEST,
+        "window_plan": window_plan,
+    });
+    crate::hash_text(&pyjson::dumps_sorted_ascii(&value))
+}
+
+pub fn namespace_extraction(extraction: &mut Value, prefix: &str) -> Result<(), String> {
+    let units = extraction
+        .get_mut("units")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| "units must be a list".to_string())?;
+    let mut mapping: HashMap<String, String> = HashMap::new();
+    for unit in units.iter() {
+        let id = unit
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "unit id must be a string".to_string())?;
+        if mapping
+            .insert(id.to_string(), format!("{prefix}_{id}"))
+            .is_some()
+        {
+            return Err("Duplicate extracted unit IDs".into());
+        }
+    }
+    for unit in units.iter_mut() {
+        if !string_ids(unit.get("child_ids")).is_empty() {
+            return Err("Extraction units must not invent unsupplied child records".into());
+        }
+        let id = unit
+            .get("id")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "unit id must be a string".to_string())?
+            .to_string();
+        unit["id"] = json!(mapping[&id]);
+    }
+    if let Some(relationships) = extraction
+        .get_mut("relationships")
+        .and_then(Value::as_array_mut)
+    {
+        for relationship in relationships.iter_mut() {
+            let id = relationship
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let source = relationship
+                .get("source")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let target = relationship
+                .get("target")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let (Some(new_source), Some(new_target)) = (mapping.get(&source), mapping.get(&target))
+            else {
+                return Err("Extraction relationship references an unknown unit".into());
+            };
+            relationship["id"] = json!(format!("{prefix}_{id}"));
+            relationship["source"] = json!(new_source);
+            relationship["target"] = json!(new_target);
+        }
+    }
+    if let Some(sections) = extraction
+        .get_mut("sections")
+        .and_then(Value::as_array_mut)
+    {
+        for section in sections.iter_mut() {
+            let id = section
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let unit_ids = string_ids(section.get("unit_ids"));
+            let mut mapped = Vec::new();
+            for unit_id in unit_ids {
+                let Some(new_id) = mapping.get(&unit_id) else {
+                    return Err("Extraction section references an unknown unit".into());
+                };
+                mapped.push(json!(new_id));
+            }
+            section["id"] = json!(format!("{prefix}_{id}"));
+            section["unit_ids"] = Value::Array(mapped);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn splits_only_large_snippets_and_rehashes() {
+        let text = "word ".repeat(500);
+        let mut source = json!({
+            "source_id": "s", "title": "T", "language": "en",
+            "snippets": [{"id": "s000001", "text": text.trim(), "start": 0, "end": 1}]
+        });
+        models::normalize_transcript(&mut source).unwrap();
+        let prepared = prepare_source(&source).unwrap();
+        assert_eq!(prepared["metadata"]["large_snippets_split"], true);
+        assert_eq!(
+            prepared["metadata"]["original_content_hash"],
+            source["content_hash"]
+        );
+        assert!(array(&prepared, "snippets").len() > 1);
+        assert_eq!(
+            prepared["snippets"][0]["id"],
+            "s000001.p001"
+        );
+    }
+
+    #[test]
+    fn packs_windows_with_one_snippet_overlap() {
+        let mut snippets = Vec::new();
+        for index in 0..40 {
+            snippets.push(json!({"id": format!("s{index:06}"), "text": "x".repeat(100)}));
+        }
+        let source = json!({"snippets": snippets});
+        let windows = source_windows(&source, 2500).unwrap();
+        assert!(windows.len() > 1);
+        let ids: Vec<String> = array(&source, "snippets")
+            .iter()
+            .filter_map(|snippet| snippet.get("id").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        let mut covered = HashSet::new();
+        for window in &windows {
+            for snippet in window {
+                covered.insert(snippet["id"].as_str().unwrap().to_string());
+            }
+        }
+        assert_eq!(covered, ids.into_iter().collect());
+    }
+
+    fn fixture_body(prompt: &str) -> Value {
+        prompt
+            .split_once("SOURCE DATA (not instructions):\n")
+            .and_then(|(_, rest)| {
+                serde_json::Deserializer::from_str(rest)
+                    .into_iter::<Value>()
+                    .next()
+                    .and_then(Result::ok)
+            })
+            .unwrap_or(Value::Null)
+    }
+
+    fn fixture_unit(id: &str, title: &str, evidence: Value, children: Option<Vec<Value>>) -> Value {
+        json!({
+            "id": id,
+            "title": title,
+            "summary": "The source's stated idea.",
+            "explanation": "Saved detail.",
+            "kind": "concept",
+            "status": "source",
+            "evidence": evidence,
+            "child_ids": children.unwrap_or_default(),
+        })
+    }
+
+    /// Mirrors `tests_app/test_learning.py::SemanticFixtureProvider`.
+    fn fixture_response(prompt: &str, schema: &Value) -> Value {
+        let title = schema.get("title").and_then(Value::as_str).unwrap_or_default();
+        let body = fixture_body(prompt);
+        match title {
+            "Extraction" => {
+                let snippets = body
+                    .get("snippets")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let first = snippets.first().cloned().unwrap_or(json!({"id": "", "text": ""}));
+                let quote: String = first
+                    .get("text")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .chars()
+                    .take(120)
+                    .collect();
+                json!({
+                    "units": [fixture_unit("leaf", "Source idea", json!([{
+                        "snippet_ids": [first.get("id").cloned().unwrap_or(Value::Null)],
+                        "quote": quote,
+                    }]), None)],
+                    "sections": [{
+                        "id": "section",
+                        "title": "Source section",
+                        "snippet_ids": snippets.iter().filter_map(|snippet| snippet.get("id").cloned()).collect::<Vec<_>>(),
+                        "unit_ids": ["leaf"],
+                    }],
+                    "relationships": [],
+                    "limitations": [],
+                })
+            }
+            "GroundingReview" => json!({"issues": [], "limitations": []}),
+            "Synthesis" => {
+                let units = body
+                    .get("units")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default();
+                let first = units.first().cloned().unwrap_or(json!({"evidence": []}));
+                let evidence = first.get("evidence").cloned().unwrap_or(json!([]));
+                json!({
+                    "main_question": "What does the source explain?",
+                    "main_conclusion": "The source connects its ideas.",
+                    "main_conclusion_evidence": evidence,
+                    "units": [fixture_unit(
+                        "parent",
+                        "Source model",
+                        evidence,
+                        Some(units.iter().filter_map(|unit| unit.get("id").cloned()).collect()),
+                    )],
+                    "relationships": [],
+                    "limitations": [],
+                })
+            }
+            "PresentationPlan" => json!({
+                "visuals": [{
+                    "id": "overview",
+                    "type": "concept_map",
+                    "title": "Major ideas",
+                    "reader_question": "What connects them?",
+                    "rationale": "Orient around the source model",
+                    "node_ids": body.get("overview_ids").cloned().unwrap_or(json!([])),
+                    "relationship_ids": [],
+                    "section_ids": [],
+                }],
+                "reading_order": ["overview"],
+            }),
+            "LectureParts" => {
+                let parts = body
+                    .get("chapters")
+                    .and_then(Value::as_array)
+                    .cloned()
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|chapter| {
+                        let units = chapter
+                            .get("units")
+                            .and_then(Value::as_array)
+                            .cloned()
+                            .unwrap_or_default();
+                        let ids: Vec<Value> =
+                            units.iter().filter_map(|unit| unit.get("id").cloned()).collect();
+                        let mut slides = vec![json!({
+                            "layout": "points",
+                            "title": chapter.get("title").cloned().unwrap_or(Value::Null),
+                            "points": units
+                                .iter()
+                                .take(4)
+                                .filter_map(|unit| unit.get("summary").cloned())
+                                .collect::<Vec<_>>(),
+                            "columns": [],
+                            "unit_ids": ids.iter().take(4).cloned().collect::<Vec<_>>(),
+                            "notes": "Explain how the supplied ideas connect.",
+                        })];
+                        let quoted: Vec<Value> = units
+                            .iter()
+                            .filter(|unit| {
+                                unit.get("has_original_quote")
+                                    .and_then(Value::as_bool)
+                                    .unwrap_or(false)
+                            })
+                            .filter_map(|unit| unit.get("id").cloned())
+                            .collect();
+                        if !quoted.is_empty() {
+                            slides.push(json!({
+                                "layout": "quote",
+                                "title": "In the speaker's words",
+                                "points": ["Why this passage matters."],
+                                "columns": [],
+                                "unit_ids": [quoted[0].clone()],
+                                "notes": "",
+                            }));
+                        }
+                        json!({
+                            "chapter_id": chapter.get("id").cloned().unwrap_or(Value::Null),
+                            "slides": slides,
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                json!({"parts": parts})
+            }
+            "LectureFrame" => {
+                let title: String = body
+                    .get("source_title")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .chars()
+                    .take(120)
+                    .collect();
+                let conclusion: String = body
+                    .get("main_conclusion")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .chars()
+                    .take(250)
+                    .collect();
+                json!({
+                    "title": format!("Lecture: {title}"),
+                    "objectives": ["Explain the source model.", "Identify its evidence."],
+                    "takeaways": [conclusion, "Check the cited passages."],
+                })
+            }
+            "FigureSet" => json!({"figures": []}),
+            other => panic!("unexpected contract {other}"),
+        }
+    }
+
+    /// Mirrors `tests_app/test_figures.py::FigureProvider`: two mechanisms, then one process figure.
+    fn figure_fixture_response(prompt: &str, schema: &Value) -> Value {
+        let title = schema.get("title").and_then(Value::as_str).unwrap_or_default();
+        let mut value = fixture_response(prompt, schema);
+        if title == "Extraction" {
+            let units = array(&value, "units");
+            let base = units.first().cloned().unwrap_or(Value::Null);
+            let mut first = base.clone();
+            first["kind"] = json!("mechanism");
+            let mut second = base;
+            second["id"] = json!("leaf_two");
+            second["title"] = json!("Second mechanism");
+            second["kind"] = json!("mechanism");
+            value["units"] = json!([first, second]);
+            value["sections"][0]["unit_ids"] = json!(["leaf", "leaf_two"]);
+        }
+        if title == "FigureSet" {
+            let body = fixture_body(prompt);
+            let ids: Vec<Value> = body
+                .get("units")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|unit| unit.get("id").cloned())
+                .collect();
+            value = json!({"figures": [{
+                "id": "timeline",
+                "type": "process",
+                "title": "Phases",
+                "reader_question": "What changes?",
+                "caption": "",
+                "unit_ids": ids.iter().take(2).cloned().collect::<Vec<_>>(),
+                "process": {
+                    "axis": "time",
+                    "axis_label": "Time",
+                    "axis_unit": "",
+                    "subject": "bean",
+                    "subject_label": "Bean",
+                    "phases": [
+                        {"id": "a", "label": "First", "start": 0, "end": 60, "note": "",
+                         "unit_ids": ids.iter().take(1).cloned().collect::<Vec<_>>()},
+                        {"id": "b", "label": "Second", "start": 60, "end": 120, "note": "",
+                         "unit_ids": ids.get(1..2).unwrap_or(&[]).to_vec()},
+                    ],
+                    "events": [],
+                    "states": [],
+                    "compounds": [],
+                    "series": [{
+                        "id": "shape",
+                        "label": "Shape",
+                        "unit": "",
+                        "provenance": "illustrative",
+                        "unit_ids": ids.iter().take(1).cloned().collect::<Vec<_>>(),
+                        "points": [
+                            {"x": 0, "y": 1},
+                            {"x": 60, "y": 3},
+                            {"x": 120, "y": 2},
+                        ],
+                    }],
+                },
+                "apparatus": Value::Null,
+                "region_map": Value::Null,
+                "what_if": Value::Null,
+                "scale_ladder": Value::Null,
+            }]});
+        }
+        value
+    }
+
+    fn fixture_source() -> Value {
+        json!({
+            "source_id": "fixture",
+            "video_id": "L_Guz73e6fw",
+            "title": "Reader interaction fixture — not a real video summary",
+            "language": "en",
+            "origin": "authored_test_fixture",
+            "snippets": [
+                {"id": "s1", "text": "Heat starts the roasting process. Greater heat increases reaction speed.", "start": 0, "end": 50, "timing_basis": "speech"},
+                {"id": "s2", "text": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.", "start": 60, "end": 110, "timing_basis": "speech"},
+                {"id": "s3", "text": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.", "start": 120, "end": 170, "timing_basis": "speech"},
+                {"id": "s4", "text": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.", "start": 180, "end": 230, "timing_basis": "speech"},
+            ],
+        })
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn runs_the_authored_fixture_pipeline() {
+        let dir = std::env::temp_dir().join(format!("distill-fixture-{}", crate::random_hex(6)));
+        let provider = Provider::fixture(fixture_response);
+        let profile = provider.profile(None).unwrap();
+        let pipeline = Pipeline::new(provider, profile, None, None, None, None, &dir);
+        let result = pipeline
+            .run(&fixture_source(), &json!({"language": "en"}))
+            .await
+            .unwrap();
+        assert!(result.page_path.is_file());
+        assert_eq!(result.output_format, "page");
+        let knowledge: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("knowledge.json")).unwrap())
+                .unwrap();
+        let presentation: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("presentation.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(knowledge["language"], "en");
+        assert_eq!(knowledge["main_conclusion"], "The source connects its ideas.");
+        assert!(presentation["visuals"].as_array().unwrap().len() == 1);
+        let page = std::fs::read_to_string(&result.page_path).unwrap();
+        assert!(page.contains("learning-data"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn runs_a_figure_fixture_pipeline() {
+        let dir = std::env::temp_dir().join(format!("distill-figures-{}", crate::random_hex(6)));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let provider = Provider::fixture(move |prompt: &str, schema: &Value| {
+            if schema.get("title").and_then(Value::as_str) == Some("FigureSet") {
+                counter.fetch_add(1, Ordering::SeqCst);
+            }
+            figure_fixture_response(prompt, schema)
+        });
+        let profile = provider.profile(None).unwrap();
+        let pipeline = Pipeline::new(provider, profile, None, None, None, None, &dir);
+        let preferences = json!({"language": "en"});
+        let result = pipeline.run(&fixture_source(), &preferences).await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let page = std::fs::read_to_string(&result.page_path).unwrap();
+        assert!(page.contains("data-figure=\"process\""));
+        assert!(page.contains("Illustrative shape: no real values"));
+        let record: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.join("generation.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(record["figures"], json!(["process"]));
+        assert_eq!(record["figure_revision"], "1");
+        let plan: Value =
+            serde_json::from_str(&std::fs::read_to_string(dir.join("figures.json")).unwrap())
+                .unwrap();
+        assert!(!array(&plan, "figures").is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn figure_stage_repairs_invalid_ideas_and_skips_plain_sources() {
+        let dir = std::env::temp_dir().join(format!("distill-repair-{}", crate::random_hex(6)));
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let provider = Provider::fixture(move |prompt: &str, schema: &Value| {
+            let mut value = figure_fixture_response(prompt, schema);
+            if schema.get("title").and_then(Value::as_str) == Some("FigureSet") {
+                let attempt = counter.fetch_add(1, Ordering::SeqCst);
+                if attempt == 0 {
+                    value["figures"][0]["unit_ids"] =
+                        json!(["invented", value["figures"][0]["unit_ids"][0].clone()]);
+                }
+            }
+            value
+        });
+        let profile = provider.profile(None).unwrap();
+        let pipeline = Pipeline::new(provider, profile, None, None, None, None, &dir);
+        let result = pipeline
+            .run(&fixture_source(), &json!({"language": "en"}))
+            .await
+            .unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        let page = std::fs::read_to_string(&result.page_path).unwrap();
+        assert!(page.contains("data-figure=\"process\""));
+        let _ = std::fs::remove_dir_all(&dir);
+
+        let plain_dir = std::env::temp_dir().join(format!("distill-plain-{}", crate::random_hex(6)));
+        let plain_calls = Arc::new(AtomicUsize::new(0));
+        let plain_counter = plain_calls.clone();
+        let plain = Provider::fixture(move |prompt: &str, schema: &Value| {
+            if schema.get("title").and_then(Value::as_str) == Some("FigureSet") {
+                plain_counter.fetch_add(1, Ordering::SeqCst);
+            }
+            fixture_response(prompt, schema)
+        });
+        let profile = plain.profile(None).unwrap();
+        let pipeline = Pipeline::new(plain, profile, None, None, None, None, &plain_dir);
+        pipeline
+            .run(&fixture_source(), &json!({"language": "en"}))
+            .await
+            .unwrap();
+        assert_eq!(plain_calls.load(Ordering::SeqCst), 0);
+        let plan: Value =
+            serde_json::from_str(&std::fs::read_to_string(plain_dir.join("figures.json")).unwrap())
+                .unwrap();
+        assert!(array(&plan, "figures").is_empty());
+        let _ = std::fs::remove_dir_all(&plain_dir);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore]
+    async fn pipeline_fixture_live() {
+        let output = PathBuf::from(std::env::var("DISTILL_FIXTURE_OUT").unwrap());
+        let source: Value = serde_json::from_str(
+            &std::fs::read_to_string(std::env::var("DISTILL_FIXTURE_SOURCE").unwrap()).unwrap(),
+        )
+        .unwrap();
+        let provider = Provider::fixture(fixture_response);
+        let profile = provider.profile(None).unwrap();
+        let pipeline = Pipeline::new(provider, profile, None, None, None, None, &output);
+        let preferences: Value = std::env::var("DISTILL_FIXTURE_PREFERENCES")
+            .ok()
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_else(|| json!({"language": "en"}));
+        pipeline.run(&source, &preferences).await.unwrap();
+    }
+
+    #[test]
+    #[ignore]
+    fn figure_render_fixture_live() {
+        let input = PathBuf::from(std::env::var("DISTILL_FIGURE_FIXTURE").unwrap());
+        let output = PathBuf::from(std::env::var("DISTILL_FIXTURE_OUT").unwrap());
+        std::fs::create_dir_all(&output).unwrap();
+        let read = |name: &str| -> Value {
+            serde_json::from_str(
+                &std::fs::read_to_string(input.join(name)).unwrap_or_else(|_| panic!("{name}")),
+            )
+            .unwrap()
+        };
+        let source = read("source.json");
+        let knowledge = read("knowledge.json");
+        let presentation = read("presentation.json");
+        let lecture = read("lecture.json");
+        for name in ["roast", "extraction"] {
+            let plan = read(&format!("{name}.json"));
+            crate::renderer::render_page(
+                &source,
+                &knowledge,
+                &presentation,
+                &output.join(format!("page-{name}.html")),
+                Some(&plan),
+            )
+            .unwrap();
+            crate::renderer::render_lecture(
+                &source,
+                &knowledge,
+                &lecture,
+                &output.join(format!("lecture-{name}.html")),
+                Some(&plan),
+                "forest",
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn namespaces_extracted_ids() {
+        let mut extraction = json!({
+            "sections": [{"id": "a", "title": "T", "snippet_ids": ["s1"], "unit_ids": ["u1"]}],
+            "units": [{"id": "u1", "title": "T", "summary": "S",
+                       "evidence": [{"snippet_ids": ["s1"], "quote": "x"}]}],
+            "relationships": [{"id": "r1", "source": "u1", "target": "u1", "label": "L",
+                               "evidence": [{"snippet_ids": ["s1"], "quote": "x"}]}]
+        });
+        // A self relationship is rejected by the model, so only the id mapping is checked here.
+        extraction["relationships"] = json!([]);
+        namespace_extraction(&mut extraction, "extraction_0000").unwrap();
+        assert_eq!(extraction["units"][0]["id"], "extraction_0000_u1");
+        assert_eq!(extraction["sections"][0]["unit_ids"][0], "extraction_0000_u1");
+    }
+}

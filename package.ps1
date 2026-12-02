@@ -1,0 +1,99 @@
+param(
+    [string]$OutDir = '',
+    [string]$YtDlp = '',
+    [string]$Transcribe = '',
+    [switch]$SkipBuild
+)
+$ErrorActionPreference = 'Stop'
+Set-Location -LiteralPath $PSScriptRoot
+
+if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'dist\Distill' }
+$engineExe = Join-Path $PSScriptRoot 'engine\target\release\distill-engine.exe'
+$shellExe = Join-Path $PSScriptRoot 'src-tauri\target\release\distill.exe'
+$webDir = Join-Path $PSScriptRoot 'distill\web'
+
+function Resolve-Tool([string]$override, [string]$envName, [string[]]$candidates, [string]$name) {
+    if ($override) {
+        if (-not (Test-Path -LiteralPath $override)) { throw "$name was not found at $override" }
+        return (Resolve-Path -LiteralPath $override).Path
+    }
+    $fromEnv = [Environment]::GetEnvironmentVariable($envName)
+    if ($fromEnv -and (Test-Path -LiteralPath $fromEnv)) { return (Resolve-Path -LiteralPath $fromEnv).Path }
+    foreach ($candidate in $candidates) {
+        if (Test-Path -LiteralPath $candidate) { return (Resolve-Path -LiteralPath $candidate).Path }
+    }
+    $onPath = Get-Command $name -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($onPath) { return $onPath.Source }
+    return $null
+}
+
+if (-not $SkipBuild) {
+    Write-Host 'Building engine'
+    cargo build --release --manifest-path engine\Cargo.toml
+    if ($LASTEXITCODE -ne 0) { throw 'Engine build failed.' }
+    Write-Host 'Building app shell'
+    cargo build --release --manifest-path src-tauri\Cargo.toml
+    if ($LASTEXITCODE -ne 0) { throw 'App build failed.' }
+}
+foreach ($required in @($engineExe, $shellExe)) {
+    if (-not (Test-Path -LiteralPath $required)) { throw "Missing build output: $required" }
+}
+if (-not (Test-Path -LiteralPath (Join-Path $webDir 'index.html'))) { throw "Missing UI files: $webDir" }
+
+$transcribeExe = Resolve-Tool $Transcribe 'DISTILL_TRANSCRIBE' @('C:\bv\build\bin\Release\transcribe-cli.exe') 'transcribe-cli.exe'
+if (-not $transcribeExe) { throw 'transcribe-cli.exe was not found. Pass -Transcribe or set DISTILL_TRANSCRIBE.' }
+
+$ytdlpExe = Resolve-Tool $YtDlp 'DISTILL_YTDLP' @() 'yt-dlp.exe'
+if (-not $ytdlpExe) {
+    $ytdlpExe = Join-Path $PSScriptRoot 'tools\yt-dlp.exe'
+    New-Item -ItemType Directory -Path (Split-Path $ytdlpExe) -Force | Out-Null
+    Write-Host 'Downloading yt-dlp'
+    Invoke-WebRequest -Uri 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe' -OutFile $ytdlpExe
+}
+& $ytdlpExe --version | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'yt-dlp does not run. Download it again.' }
+
+if (Test-Path -LiteralPath $OutDir) { Remove-Item -LiteralPath $OutDir -Recurse -Force }
+New-Item -ItemType Directory -Path $OutDir, (Join-Path $OutDir 'tools') | Out-Null
+Copy-Item -LiteralPath $shellExe -Destination (Join-Path $OutDir 'Distill.exe')
+Copy-Item -LiteralPath $engineExe -Destination (Join-Path $OutDir 'distill-engine.exe')
+Copy-Item -LiteralPath $webDir -Destination (Join-Path $OutDir 'ui') -Recurse
+Copy-Item -LiteralPath $ytdlpExe -Destination (Join-Path $OutDir 'tools\yt-dlp.exe')
+Copy-Item -LiteralPath $transcribeExe -Destination (Join-Path $OutDir 'tools\transcribe-cli.exe')
+
+# Smoke test: the staged engine must start, serve the staged UI, and stop on stdin close.
+$probe = Join-Path $env:TEMP ('distill-package-' + [guid]::NewGuid().ToString('N'))
+$env:DISTILL_CONFIG_DIR = $probe
+$env:DISTILL_DATA_DIR = $probe
+try {
+    $info = New-Object System.Diagnostics.ProcessStartInfo
+    $info.FileName = Join-Path $OutDir 'distill-engine.exe'
+    $info.Arguments = '--ui "' + (Join-Path $OutDir 'ui') + '" --exit-on-stdin-close'
+    $info.UseShellExecute = $false
+    $info.RedirectStandardInput = $true
+    $info.RedirectStandardOutput = $true
+    $info.CreateNoWindow = $true
+    $process = [System.Diagnostics.Process]::Start($info)
+    $ready = $false
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $deadline) {
+        $line = $process.StandardOutput.ReadLine()
+        if ($null -eq $line) { break }
+        if ($line -like 'READY *') { $ready = $true; break }
+    }
+    if (-not $ready) { $process.Kill(); throw 'Staged engine did not start.' }
+    if (-not (Test-Path -LiteralPath (Join-Path $probe 'library.sqlite3'))) {
+        $process.Kill()
+        throw 'Staged engine did not create a fresh library.'
+    }
+    $process.StandardInput.Close()
+    if (-not $process.WaitForExit(10000)) { $process.Kill(); throw 'Staged engine did not stop when stdin closed.' }
+    Write-Host "Engine smoke test passed (port line READY)."
+} finally {
+    Remove-Item Env:DISTILL_CONFIG_DIR -ErrorAction SilentlyContinue
+    Remove-Item Env:DISTILL_DATA_DIR -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $probe -Recurse -Force -ErrorAction SilentlyContinue
+}
+
+$size = (Get-ChildItem -LiteralPath $OutDir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
+Write-Host ("Packaged to {0} ({1:N1} MB). Run Distill.exe." -f $OutDir, $size)
