@@ -39,10 +39,15 @@ mod slide_export;
 #[cfg(feature = "test-fixtures")]
 mod test_hooks;
 mod worker;
+#[cfg(test)]
+mod security_tests;
 
 #[derive(Clone)]
 struct AppState {
     library: std::sync::Arc<std::sync::RwLock<(Option<SqlitePool>, PathBuf)>>,
+    /// Python's library gate: a library move or backup runs alone; other API
+    /// requests share it, so none writes to a library while it is copied away.
+    library_gate: std::sync::Arc<tokio::sync::RwLock<()>>,
     token: String,
     ytdlp_updating: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
@@ -336,8 +341,20 @@ fn request_port(headers: &HeaderMap) -> u16 {
         .unwrap_or(80)
 }
 
-async fn local_guard(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    let path = request.uri().path().to_string();
+/// Compares the page token without stopping at the first different byte, as
+/// Python's `secrets.compare_digest` does.
+fn token_matches(supplied: &str, expected: &str) -> bool {
+    let (supplied, expected) = (supplied.as_bytes(), expected.as_bytes());
+    let mut difference = (supplied.len() != expected.len()) as u8;
+    for (index, byte) in expected.iter().enumerate() {
+        difference |= byte ^ supplied.get(index).copied().unwrap_or(!byte);
+    }
+    difference == 0
+}
+
+/// Python's `local_boundary` checks, in its order. A refusal is the response to send.
+fn local_check(state: &AppState, request: &Request) -> Result<(), Response> {
+    let path = request.uri().path();
     let shared = path.starts_with("/share/")
         && (request.method() == Method::GET || request.method() == Method::HEAD);
     let host = request
@@ -347,17 +364,17 @@ async fn local_guard(State(state): State<AppState>, request: Request, next: Next
         .unwrap_or_default();
     let hostname = host_name(host);
     if !shared && !matches!(hostname.as_str(), "127.0.0.1" | "localhost" | "::1") {
-        return detail_error(StatusCode::FORBIDDEN, "This app accepts local requests only.");
+        return Err(detail_error(StatusCode::FORBIDDEN, "This app accepts local requests only."));
     }
-    if let Some(origin) = request.headers().get(header::ORIGIN).and_then(|value| value.to_str().ok()) {
-        if origin != format!("http://{host}") {
-            return detail_error(StatusCode::FORBIDDEN, "This request came from a different site.");
+    if let Some(origin) = request.headers().get(header::ORIGIN) {
+        if origin.to_str().ok() != Some(format!("http://{host}").as_str()) {
+            return Err(detail_error(StatusCode::FORBIDDEN, "This request came from a different site."));
         }
     }
     if request.method() != Method::GET && request.method() != Method::HEAD && request.method() != Method::OPTIONS {
         let supplied = request.headers().get("x-distill").and_then(|value| value.to_str().ok()).unwrap_or_default();
-        if supplied != state.token {
-            return detail_error(StatusCode::FORBIDDEN, "Refresh the app and try again.");
+        if !token_matches(supplied, &state.token) {
+            return Err(detail_error(StatusCode::FORBIDDEN, "Refresh the app and try again."));
         }
     }
     if let Some(length) = request.headers().get(header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()) {
@@ -368,11 +385,33 @@ async fn local_guard(State(state): State<AppState>, request: Request, next: Next
         };
         match length.parse::<i64>() {
             Ok(value) if value >= 0 && (value as u64) <= limit => {}
-            Ok(_) => return detail_error(StatusCode::PAYLOAD_TOO_LARGE, "This file is too large."),
-            Err(_) => return detail_error(StatusCode::BAD_REQUEST, "Invalid request length."),
+            Ok(_) => return Err(detail_error(StatusCode::PAYLOAD_TOO_LARGE, "This file is too large.")),
+            Err(_) => return Err(detail_error(StatusCode::BAD_REQUEST, "Invalid request length.")),
         }
     }
-    let mut response = next.run(request).await;
+    Ok(())
+}
+
+async fn local_guard(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let mut response = match local_check(&state, &request) {
+        Err(refusal) => refusal,
+        Ok(()) => {
+            let path = request.uri().path();
+            let exclusive = (request.method() == Method::PUT && path == "/api/library/location")
+                || (request.method() == Method::POST && path == "/api/backup");
+            // Drawing slides for export takes seconds and changes nothing, so it does not wait.
+            if exclusive {
+                let _alone = state.library_gate.write().await;
+                next.run(request).await
+            } else if path.starts_with("/api/") && !path.ends_with("/slides/export") {
+                let _shared = state.library_gate.read().await;
+                next.run(request).await
+            } else {
+                next.run(request).await
+            }
+        }
+    };
+    // Python sets these after the route; a refusal gets them as well here.
     let headers = response.headers_mut();
     headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
@@ -5639,52 +5678,11 @@ fn parse_options(mut args: impl Iterator<Item = String>) -> Options {
     options
 }
 
-#[tokio::main]
-async fn main() {
-    let Options {
-        ui_dir,
-        exit_on_stdin_close,
-        port,
-    } = parse_options(std::env::args().skip(1));
-
-    let mut storage = data_dir();
-    let pool = open_pool(&storage).await;
-    if let Some(active) = pool.as_ref() {
-        let moved = sqlx::query("SELECT destination FROM library_location LIMIT 1")
-            .fetch_optional(active)
-            .await
-            .ok()
-            .flatten()
-            .and_then(|row| row.try_get::<String, _>("destination").ok());
-        if let Some(destination) = moved {
-            if Path::new(&destination).join("library.sqlite3").is_file() {
-                storage = PathBuf::from(destination);
-            }
-        }
-    }
-    if pool.is_none() {
-        eprintln!("library database unavailable at {}", storage.display());
-    }
-    let mut random = [0u8; 32];
-    getrandom::getrandom(&mut random).expect("random token");
-    let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
-    let state = AppState {
-        library: std::sync::Arc::new(std::sync::RwLock::new((pool, storage))),
-        token,
-        ytdlp_updating: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
-    };
-    // The worker stays off until the analysis pipeline is ported; the desktop
-    // shell turns it on when that ships.
-    let worker_enabled = std::env::var("DISTILL_WORKER")
-        .map(|value| matches!(value.to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
-        .unwrap_or(false);
-    if worker_enabled {
-        worker::start(state.clone());
-    }
-
+/// Every route behind the local guard. Tests drive this same router.
+fn build_router(state: AppState, ui_dir: &Path) -> Router {
     let index = ui_dir.join("index.html");
     let index_token = state.token.clone();
-    let app = Router::new()
+    Router::new()
         .route("/api/health", get(health))
         .route("/api/settings", get(settings_get).put(settings_put))
         .route("/api/looks", get(read_looks))
@@ -5736,7 +5734,54 @@ async fn main() {
         )
         .nest_service("/static", ServeDir::new(&ui_dir))
         .layer(middleware::from_fn_with_state(state.clone(), local_guard))
-        .with_state(state);
+        .with_state(state)
+}
+
+#[tokio::main]
+async fn main() {
+    let Options {
+        ui_dir,
+        exit_on_stdin_close,
+        port,
+    } = parse_options(std::env::args().skip(1));
+
+    let mut storage = data_dir();
+    let pool = open_pool(&storage).await;
+    if let Some(active) = pool.as_ref() {
+        let moved = sqlx::query("SELECT destination FROM library_location LIMIT 1")
+            .fetch_optional(active)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|row| row.try_get::<String, _>("destination").ok());
+        if let Some(destination) = moved {
+            if Path::new(&destination).join("library.sqlite3").is_file() {
+                storage = PathBuf::from(destination);
+            }
+        }
+    }
+    if pool.is_none() {
+        eprintln!("library database unavailable at {}", storage.display());
+    }
+    let mut random = [0u8; 32];
+    getrandom::getrandom(&mut random).expect("random token");
+    let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let state = AppState {
+        library: std::sync::Arc::new(std::sync::RwLock::new((pool, storage))),
+        library_gate: Default::default(),
+        token,
+        ytdlp_updating: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    // The worker stays off until the analysis pipeline is ported; the desktop
+    // shell turns it on when that ships.
+    let worker_enabled = std::env::var("DISTILL_WORKER")
+        .map(|value| matches!(value.to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
+    if worker_enabled {
+        worker::start(state.clone());
+    }
+
+    let app = build_router(state.clone(), &ui_dir);
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.expect("bind");
     let port = listener.local_addr().unwrap().port();
