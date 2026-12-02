@@ -1,7 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -48,21 +48,28 @@ fn ui_dir() -> PathBuf {
     PathBuf::from("distill/web")
 }
 
-fn spawn_engine() -> Result<(RunningEngine, u16), String> {
+/// The engine runs its job worker in the desktop app; without it a submitted
+/// job stays queued.
+fn engine_command(engine: &Path, ui: &Path) -> Command {
     #[cfg(windows)]
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    #[cfg(not(windows))]
-    const CREATE_NO_WINDOW: u32 = 0;
 
-    let mut command = Command::new(engine_path());
+    let mut command = Command::new(engine);
     command
         .arg("--ui")
-        .arg(ui_dir())
+        .arg(ui)
         .arg("--exit-on-stdin-close")
+        .env("DISTILL_WORKER", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .creation_flags(CREATE_NO_WINDOW);
+        .stderr(Stdio::inherit());
+    #[cfg(windows)]
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
+}
+
+fn spawn_engine() -> Result<(RunningEngine, u16), String> {
+    let mut command = engine_command(&engine_path(), &ui_dir());
     let mut child = command.spawn().map_err(|error| error.to_string())?;
     #[cfg(windows)]
     let job = match job::ProcessJob::attach(&child) {
@@ -143,4 +150,21 @@ fn main() {
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn starts_the_engine_with_its_worker_on() {
+        let command = engine_command(&PathBuf::from("engine.exe"), &PathBuf::from("ui"));
+        let worker = command
+            .get_envs()
+            .find(|(name, _)| *name == std::ffi::OsStr::new("DISTILL_WORKER"))
+            .and_then(|(_, value)| value);
+        assert_eq!(worker, Some(std::ffi::OsStr::new("1")));
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args, ["--ui", "ui", "--exit-on-stdin-close"]);
+    }
 }
