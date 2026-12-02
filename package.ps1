@@ -10,8 +10,11 @@ $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 
 if (-not $OutDir) { $OutDir = Join-Path $PSScriptRoot 'dist\Distill' }
-$engineExe = Join-Path $PSScriptRoot 'engine\target\release\distill-engine.exe'
-$shellExe = Join-Path $PSScriptRoot 'src-tauri\target\release\distill.exe'
+# CARGO_TARGET_DIR, when set, holds both builds (cargo puts every crate there).
+$engineTarget = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $PSScriptRoot 'engine\target' }
+$shellTarget = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $PSScriptRoot 'src-tauri\target' }
+$engineExe = Join-Path $engineTarget 'release\distill-engine.exe'
+$shellExe = Join-Path $shellTarget 'release\distill.exe'
 $webDir = Join-Path $PSScriptRoot 'distill\web'
 
 function Resolve-Tool([string]$override, [string]$envName, [string[]]$candidates, [string]$name) {
