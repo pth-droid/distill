@@ -17,7 +17,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ENGINE = ROOT / "engine"
-TARGET = ENGINE / "target" / "test-fixtures"
+# A separate target folder keeps the feature build apart from release builds.
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR") or ENGINE / "target") / "test-fixtures"
 DETACHED = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
 
 

@@ -281,8 +281,10 @@ pub(crate) fn locate(name: &str) -> Option<PathBuf> {
     None
 }
 
-fn ytdlp_version() -> Option<String> {
-    downloader::version()
+/// Like Python's package check, Settings only asks whether yt-dlp is present.
+/// Running `yt-dlp --version` here made every Settings load wait for a process.
+fn ytdlp_installed() -> bool {
+    downloader::executable().is_some()
 }
 
 fn directory_size(root: &Path) -> u64 {
@@ -3213,7 +3215,7 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
         "claude": on_path("claude"),
         "ffmpeg": on_path("ffmpeg"),
         "deno": on_path("deno"),
-        "yt-dlp": ytdlp_version().is_some(),
+        "yt-dlp": ytdlp_installed(),
         "local-whisper": audio::model_ready(),
     });
     let storage = state.storage().clone();
