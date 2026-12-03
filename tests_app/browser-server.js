@@ -9,6 +9,10 @@
  * engine/src/test_seed.rs). Everything lives in one temporary folder; the owner's
  * library and Credential Manager are never touched.
  *
+ * Three specs (figures, layouts, reader-grammars) open standalone pages instead of the
+ * app. Before the engine serves, a one-shot engine run writes them into `.feasibility/`
+ * (git-ignored) with the Rust renderer (`--write-test-pages`, engine/src/test_pages.rs).
+ *
  * Playwright stops a web server on Windows with `taskkill /T /F`, so this process cannot
  * clean up after itself. A detached janitor, outside the killed process tree, waits for
  * this server and the engine to end and then removes the temporary folder.
@@ -21,6 +25,9 @@ const path = require('node:path');
 const ROOT = path.resolve(__dirname, '..');
 const ENGINE = path.join(ROOT, 'engine');
 const LIBRARY_JSON = path.join(__dirname, 'fixtures', 'browser-library.json');
+const SPEC_PAGES_JSON = path.join(__dirname, 'fixtures', 'spec-pages.json');
+// The specs read the standalone pages from here, relative to the repository root.
+const SPEC_PAGES_OUT = path.join(ROOT, '.feasibility');
 const PREFIX = 'distill-browser-';
 // A separate target folder keeps the feature build apart from release builds.
 const TARGET = path.join(path.resolve(process.env.CARGO_TARGET_DIR || path.join(ENGINE, 'target')), 'test-fixtures');
@@ -112,10 +119,17 @@ async function janitor([workspace, ...pids]) {
   }
 }
 
-function startEngine(executable, workspace, port) {
+function writeSpecPages(executable, env) {
+  const args = ['--write-test-pages', SPEC_PAGES_JSON, SPEC_PAGES_OUT];
+  const result = spawnSync(executable, args, {cwd: ROOT, env, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true});
+  if (result.error || result.status !== 0) {
+    throw new Error(`writing the spec pages failed (${result.error ? result.error.message : `exit ${result.status}`})`);
+  }
+}
+
+function startEngine(executable, env, port) {
   const args = ['--ui', path.join(ROOT, 'ui'), '--port', port, '--seed-test-library', LIBRARY_JSON];
-  const options = {cwd: ROOT, env: engineEnvironment(workspace), stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true};
-  return spawn(executable, args, options);
+  return spawn(executable, args, {cwd: ROOT, env, stdio: ['ignore', 'inherit', 'inherit'], windowsHide: true});
 }
 
 function main() {
@@ -123,7 +137,10 @@ function main() {
   const workspace = fs.mkdtempSync(path.join(os.tmpdir(), PREFIX));
   let engine;
   try {
-    engine = startEngine(buildEngine(), workspace, port);
+    const executable = buildEngine();
+    const env = engineEnvironment(workspace);
+    writeSpecPages(executable, env);
+    engine = startEngine(executable, env, port);
   } catch (error) {
     console.error(error.message);
     fs.rmSync(workspace, {recursive: true, force: true});

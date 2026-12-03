@@ -40,6 +40,8 @@ mod slide_export;
 #[cfg(feature = "test-fixtures")]
 mod test_hooks;
 #[cfg(feature = "test-fixtures")]
+mod test_pages;
+#[cfg(feature = "test-fixtures")]
 mod test_seed;
 mod worker;
 #[cfg(test)]
@@ -5833,6 +5835,9 @@ async fn main() {
         exit_on_stdin_close,
         port,
     } = parse_options(std::env::args().skip(1));
+    // Test builds only: a one-shot that writes the spec pages and ends, before anything else starts.
+    #[cfg(feature = "test-fixtures")]
+    test_pages::run_if_requested();
     // Before any tool starts: tools end with the engine, shell or no shell.
     if let Err(error) = process_guard::contain_children() {
         eprintln!("tools may outlive the engine: {error}");

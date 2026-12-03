@@ -104,7 +104,7 @@ async fn seed_page(pool: &SqlitePool, storage: &Path, page: &Value, created: &mu
     publish_generation(pool, &job_id, input, publish).await
 }
 
-fn part<'a>(page: &'a Value, name: &str) -> Result<&'a Value, String> {
+pub(crate) fn part<'a>(page: &'a Value, name: &str) -> Result<&'a Value, String> {
     page.get(name).ok_or_else(|| format!("no {name}"))
 }
 
