@@ -1,4 +1,4 @@
-// Stand-in for yt-dlp, ffmpeg or transcribe-cli in tests_app/verify_lifecycle.py.
+// Stand-in for yt-dlp, ffmpeg or transcribe-cli in verify-lifecycle (tests_app/verify).
 // It answers a version check at once. Otherwise it records its PID, starts the
 // child named in DISTILL_STUB_CHILD_OF_<NAME> (yt-dlp starts ffmpeg the same way),
 // and waits ten minutes, so a job has a live child process. No network use.
