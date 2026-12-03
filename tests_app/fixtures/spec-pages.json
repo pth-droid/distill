@@ -1,0 +1,6823 @@
+{
+ "about": "Inputs of the pages and decks that the figures, layouts and reader-grammars browser specs open. The engine (test-fixtures builds, --write-test-pages) renders them with the Rust renderer into .feasibility/. Dumped once from the retired Python fixtures (tests_app/figure_fixture.py, variant_fixture.py, grammar_fixture.py).",
+ "figures": {
+  "source": {
+   "schema_version": "1.1",
+   "source_id": "coffee-figures",
+   "video_id": "L_Guz73e6fw",
+   "url": null,
+   "title": "Coffee process fixture — authored test data",
+   "language": "en",
+   "origin": "authored_test_fixture",
+   "snippets": [
+    {
+     "id": "s1",
+     "text": "Green coffee is charged into the drum at about 200°C and the bean temperature falls to a turning point near 90°C after about one and a half minutes.",
+     "start": 0.0,
+     "end": 25.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s2",
+     "text": "The drum passes heat to beans that touch it by conduction, hot air carries heat by convection, and the hot drum wall or a halogen lamp adds radiant heat.",
+     "start": 30.0,
+     "end": 55.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s3",
+     "text": "During drying, moisture in the bean falls from about 11 percent toward 2 percent and leaves as steam through the exhaust.",
+     "start": 60.0,
+     "end": 85.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s4",
+     "text": "Around 150°C, at roughly four and a half minutes, the beans turn yellow and Maillard reactions begin.",
+     "start": 90.0,
+     "end": 115.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s5",
+     "text": "Sugars such as sucrose break down, chlorogenic acids degrade, and brown melanoidins and carbon dioxide form.",
+     "start": 120.0,
+     "end": 145.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s6",
+     "text": "Steam and carbon dioxide build pressure inside the bean until the cell walls crack: first crack, near 196°C at about nine minutes.",
+     "start": 150.0,
+     "end": 175.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s7",
+     "text": "After first crack the bean expands and becomes more porous; development continues until the drop at about 210°C and eleven minutes.",
+     "start": 180.0,
+     "end": 205.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s8",
+     "text": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum.",
+     "start": 210.0,
+     "end": 235.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s9",
+     "text": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too.",
+     "start": 240.0,
+     "end": 265.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s10",
+     "text": "A higher rate of rise shortens the time to first crack.",
+     "start": 270.0,
+     "end": 295.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s11",
+     "text": "In espresso, the pump builds about nine bar, which pushes hot water through the compacted coffee puck.",
+     "start": 300.0,
+     "end": 325.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s12",
+     "text": "Pre-infusion wets the puck at low pressure for about eight seconds before full pressure.",
+     "start": 330.0,
+     "end": 355.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s13",
+     "text": "Water first washes solubles from particle surfaces, then dissolves them more slowly from inside the particles.",
+     "start": 360.0,
+     "end": 385.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s14",
+     "text": "If water finds a channel through a crack in the puck, it rushes through and most of the coffee is under-extracted.",
+     "start": 390.0,
+     "end": 415.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s15",
+     "text": "A shot of about 36 grams usually runs in about 28 seconds.",
+     "start": 420.0,
+     "end": 445.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s16",
+     "text": "Brewing control charts place extraction yields of about 18 to 22 percent and strength of about 1.15 to 1.35 percent as the usual target.",
+     "start": 450.0,
+     "end": 475.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    }
+   ],
+   "metadata": {},
+   "retrieved_at": "2026-12-03T02:41:56.753919+00:00",
+   "content_hash": "94400cac4fc959bbff5a0d6d886c72de843e83791156a3ee78349b674e354c01"
+  },
+  "knowledge": {
+   "schema_version": "1.1",
+   "source_id": "coffee-figures",
+   "language": "vi",
+   "main_question": "Nhiệt, gió và áp suất làm thay đổi hạt cà phê và ly espresso thế nào?",
+   "main_conclusion": "Rang là chuỗi biến đổi theo pha do nhiệt và gió điều khiển; chiết xuất là dòng nước qua bánh cà phê dưới áp suất. Đây là dữ liệu kiểm thử được viết sẵn.",
+   "main_conclusion_status": "source",
+   "main_conclusion_caveats": [],
+   "main_conclusion_evidence": [
+    {
+     "snippet_ids": [
+      "s2"
+     ],
+     "quote": "The drum passes heat to beans that touch it by conduction, hot air carries heat by convection, and the hot drum wall or a halogen lamp adds radiant heat."
+    }
+   ],
+   "overview_ids": [
+    "heat",
+    "crack",
+    "chemistry",
+    "airflow",
+    "pressure",
+    "dissolve",
+    "channel"
+   ],
+   "units": [
+    {
+     "id": "charge",
+     "title": "Nạp hạt và điểm chuyển",
+     "summary": "Nạp hạt ở khoảng 200°C; nhiệt độ hạt xuống điểm chuyển gần 90°C sau khoảng 1 phút 30.",
+     "explanation": "Green coffee is charged into the drum at about 200°C and the bean temperature falls to a turning point near 90°C after about one and a half minutes.",
+     "kind": "step",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s1"
+       ],
+       "quote": "Green coffee is charged into the drum at about 200°C and the bean temperature falls to a turning point near 90°C after about one and a half minutes."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "heat",
+     "title": "Ba đường truyền nhiệt",
+     "summary": "Trống dẫn nhiệt, khí nóng đối lưu, thành trống hoặc đèn halogen bức xạ nhiệt vào hạt.",
+     "explanation": "The drum passes heat to beans that touch it by conduction, hot air carries heat by convection, and the hot drum wall or a halogen lamp adds radiant heat.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s2"
+       ],
+       "quote": "The drum passes heat to beans that touch it by conduction, hot air carries heat by convection, and the hot drum wall or a halogen lamp adds radiant heat."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "drying",
+     "title": "Giai đoạn sấy",
+     "summary": "Độ ẩm của hạt giảm từ khoảng 11% xuống gần 2% và thoát ra dưới dạng hơi nước.",
+     "explanation": "During drying, moisture in the bean falls from about 11 percent toward 2 percent and leaves as steam through the exhaust.",
+     "kind": "step",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s3"
+       ],
+       "quote": "During drying, moisture in the bean falls from about 11 percent toward 2 percent and leaves as steam through the exhaust."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "maillard",
+     "title": "Vàng hạt và phản ứng Maillard",
+     "summary": "Khoảng 150°C, ở phút thứ 4,5, hạt chuyển vàng và phản ứng Maillard bắt đầu.",
+     "explanation": "Around 150°C, at roughly four and a half minutes, the beans turn yellow and Maillard reactions begin.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s4"
+       ],
+       "quote": "Around 150°C, at roughly four and a half minutes, the beans turn yellow and Maillard reactions begin."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "chemistry",
+     "title": "Hợp chất mất đi và sinh ra",
+     "summary": "Sucrose phân hủy, axit chlorogenic suy giảm, melanoidin và CO₂ hình thành.",
+     "explanation": "Sugars such as sucrose break down, chlorogenic acids degrade, and brown melanoidins and carbon dioxide form.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s5"
+       ],
+       "quote": "Sugars such as sucrose break down, chlorogenic acids degrade, and brown melanoidins and carbon dioxide form."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "crack",
+     "title": "Áp suất trong hạt và nứt lần 1",
+     "summary": "Hơi nước và CO₂ tạo áp suất trong hạt đến khi thành tế bào nứt, gần 196°C ở phút thứ 9.",
+     "explanation": "Steam and carbon dioxide build pressure inside the bean until the cell walls crack: first crack, near 196°C at about nine minutes.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s6"
+       ],
+       "quote": "Steam and carbon dioxide build pressure inside the bean until the cell walls crack: first crack, near 196°C at about nine minutes."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "development",
+     "title": "Phát triển và ra lò",
+     "summary": "Sau nứt lần 1 hạt nở và xốp hơn; ra lò ở khoảng 210°C, phút thứ 11.",
+     "explanation": "After first crack the bean expands and becomes more porous; development continues until the drop at about 210°C and eleven minutes.",
+     "kind": "step",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s7"
+       ],
+       "quote": "After first crack the bean expands and becomes more porous; development continues until the drop at about 210°C and eleven minutes."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "airflow",
+     "title": "Lưu lượng gió",
+     "summary": "Gió nhiều hơn làm tăng truyền nhiệt đối lưu và đưa ẩm, khói ra khỏi trống.",
+     "explanation": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum.",
+     "kind": "concept",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s8"
+       ],
+       "quote": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "exhaust",
+     "title": "Thoát ẩm và khói",
+     "summary": "Ẩm và khói được gió mang ra khỏi trống.",
+     "explanation": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum.",
+     "kind": "concept",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s8"
+       ],
+       "quote": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "convection",
+     "title": "Truyền nhiệt đối lưu",
+     "summary": "Nhiệt đối lưu nhiều hơn làm tốc độ tăng nhiệt cao hơn.",
+     "explanation": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s9"
+       ],
+       "quote": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "gas",
+     "title": "Công suất gas",
+     "summary": "Tăng gas cũng làm tốc độ tăng nhiệt cao hơn.",
+     "explanation": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too.",
+     "kind": "concept",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s9"
+       ],
+       "quote": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "ror",
+     "title": "Tốc độ tăng nhiệt (RoR)",
+     "summary": "Tốc độ tăng nhiệt độ hạt theo thời gian.",
+     "explanation": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too.",
+     "kind": "concept",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s9"
+       ],
+       "quote": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "first_crack_time",
+     "title": "Thời gian đến nứt lần 1",
+     "summary": "RoR cao hơn làm hạt đến nứt lần 1 sớm hơn.",
+     "explanation": "A higher rate of rise shortens the time to first crack.",
+     "kind": "concept",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s10"
+       ],
+       "quote": "A higher rate of rise shortens the time to first crack."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "pressure",
+     "title": "Áp suất 9 bar",
+     "summary": "Bơm tạo khoảng 9 bar, đẩy nước nóng qua bánh cà phê đã nén.",
+     "explanation": "In espresso, the pump builds about nine bar, which pushes hot water through the compacted coffee puck.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s11"
+       ],
+       "quote": "In espresso, the pump builds about nine bar, which pushes hot water through the compacted coffee puck."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "preinfusion",
+     "title": "Ngâm trước",
+     "summary": "Ngâm trước làm ướt bánh cà phê ở áp suất thấp khoảng 8 giây.",
+     "explanation": "Pre-infusion wets the puck at low pressure for about eight seconds before full pressure.",
+     "kind": "step",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s12"
+       ],
+       "quote": "Pre-infusion wets the puck at low pressure for about eight seconds before full pressure."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "dissolve",
+     "title": "Rửa bề mặt rồi khuếch tán",
+     "summary": "Nước rửa chất tan trên bề mặt hạt bột trước, rồi hòa tan chậm hơn từ bên trong.",
+     "explanation": "Water first washes solubles from particle surfaces, then dissolves them more slowly from inside the particles.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s13"
+       ],
+       "quote": "Water first washes solubles from particle surfaces, then dissolves them more slowly from inside the particles."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "channel",
+     "title": "Nước xuyên kênh",
+     "summary": "Nước tìm được kênh qua vết nứt sẽ chảy nhanh; phần lớn cà phê bị chiết thiếu.",
+     "explanation": "If water finds a channel through a crack in the puck, it rushes through and most of the coffee is under-extracted.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s14"
+       ],
+       "quote": "If water finds a channel through a crack in the puck, it rushes through and most of the coffee is under-extracted."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "shot",
+     "title": "Một shot 36 g trong 28 giây",
+     "summary": "Một shot khoảng 36 g thường chảy trong khoảng 28 giây.",
+     "explanation": "A shot of about 36 grams usually runs in about 28 seconds.",
+     "kind": "example",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s15"
+       ],
+       "quote": "A shot of about 36 grams usually runs in about 28 seconds."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "control_chart",
+     "title": "Biểu đồ kiểm soát pha",
+     "summary": "Mục tiêu thường là hiệu suất chiết 18–22% và nồng độ 1,15–1,35% TDS.",
+     "explanation": "Brewing control charts place extraction yields of about 18 to 22 percent and strength of about 1.15 to 1.35 percent as the usual target.",
+     "kind": "concept",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s16"
+       ],
+       "quote": "Brewing control charts place extraction yields of about 18 to 22 percent and strength of about 1.15 to 1.35 percent as the usual target."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    }
+   ],
+   "relationships": [
+    {
+     "id": "air_convection",
+     "source": "airflow",
+     "target": "convection",
+     "label": "tăng truyền nhiệt đối lưu",
+     "kind": "causes",
+     "explanation": "",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s8"
+       ],
+       "quote": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum."
+      }
+     ],
+     "caveats": []
+    },
+    {
+     "id": "air_exhaust",
+     "source": "airflow",
+     "target": "exhaust",
+     "label": "mang ẩm và khói ra",
+     "kind": "causes",
+     "explanation": "",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s8"
+       ],
+       "quote": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum."
+      }
+     ],
+     "caveats": []
+    },
+    {
+     "id": "convection_ror",
+     "source": "convection",
+     "target": "ror",
+     "label": "làm RoR tăng",
+     "kind": "causes",
+     "explanation": "",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s9"
+       ],
+       "quote": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too."
+      }
+     ],
+     "caveats": []
+    },
+    {
+     "id": "gas_ror",
+     "source": "gas",
+     "target": "ror",
+     "label": "làm RoR tăng",
+     "kind": "causes",
+     "explanation": "",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s9"
+       ],
+       "quote": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too."
+      }
+     ],
+     "caveats": []
+    },
+    {
+     "id": "ror_first_crack",
+     "source": "ror",
+     "target": "first_crack_time",
+     "label": "rút ngắn thời gian đến nứt lần 1",
+     "kind": "causes",
+     "explanation": "",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s10"
+       ],
+       "quote": "A higher rate of rise shortens the time to first crack."
+      }
+     ],
+     "caveats": []
+    }
+   ],
+   "sections": [
+    {
+     "id": "roasting",
+     "title": "Rang cà phê",
+     "snippet_ids": [
+      "s1",
+      "s2",
+      "s3",
+      "s4",
+      "s5",
+      "s6",
+      "s7",
+      "s8",
+      "s9",
+      "s10"
+     ],
+     "unit_ids": [
+      "charge",
+      "heat",
+      "drying",
+      "maillard",
+      "chemistry",
+      "crack",
+      "development",
+      "airflow",
+      "exhaust",
+      "convection",
+      "gas",
+      "ror",
+      "first_crack_time"
+     ],
+     "role": "substantive",
+     "depth": "intermediate"
+    },
+    {
+     "id": "extraction",
+     "title": "Chiết xuất espresso",
+     "snippet_ids": [
+      "s11",
+      "s12",
+      "s13",
+      "s14",
+      "s15",
+      "s16"
+     ],
+     "unit_ids": [
+      "pressure",
+      "preinfusion",
+      "dissolve",
+      "channel",
+      "shot",
+      "control_chart"
+     ],
+     "role": "substantive",
+     "depth": "intermediate"
+    }
+   ],
+   "chapters": [
+    {
+     "id": "chapter_01",
+     "title": "Rang cà phê",
+     "section_ids": [
+      "roasting"
+     ],
+     "unit_ids": [
+      "heat",
+      "crack",
+      "chemistry",
+      "airflow"
+     ],
+     "depth": "expert",
+     "substantive_share": 1.0,
+     "detail": "detailed"
+    },
+    {
+     "id": "chapter_02",
+     "title": "Chiết xuất espresso",
+     "section_ids": [
+      "extraction"
+     ],
+     "unit_ids": [
+      "pressure",
+      "dissolve",
+      "channel"
+     ],
+     "depth": "expert",
+     "substantive_share": 1.0,
+     "detail": "detailed"
+    }
+   ],
+   "source_coverage": [
+    "s1",
+    "s2",
+    "s3",
+    "s4",
+    "s5",
+    "s6",
+    "s7",
+    "s8",
+    "s9",
+    "s10",
+    "s11",
+    "s12",
+    "s13",
+    "s14",
+    "s15",
+    "s16"
+   ],
+   "limitations": [
+    "Authored fixture; numbers are teaching examples, not measurements."
+   ],
+   "learning_goal": "",
+   "knowledge_level": "balanced"
+  },
+  "presentation": {
+   "schema_version": "1.1",
+   "visuals": [
+    {
+     "id": "overview",
+     "type": "causal_graph",
+     "title": "Các thông số và tác động",
+     "reader_question": "Thông số nào ảnh hưởng đến RoR?",
+     "rationale": "Stated causes",
+     "node_ids": [
+      "airflow",
+      "convection",
+      "gas",
+      "ror",
+      "first_crack_time"
+     ],
+     "relationship_ids": [
+      "air_convection",
+      "convection_ror",
+      "gas_ror",
+      "ror_first_crack"
+     ],
+     "section_ids": []
+    }
+   ],
+   "reading_order": []
+  },
+  "lecture": {
+   "title": "Rang và chiết xuất cà phê",
+   "objectives": [
+    "Giải thích ba đường truyền nhiệt.",
+    "Mô tả dòng nước qua bánh cà phê."
+   ],
+   "takeaways": [
+    "Nhiệt và gió điều khiển các giai đoạn rang.",
+    "Áp suất đẩy nước qua bánh cà phê."
+   ],
+   "schema_version": "1.1",
+   "parts": [
+    {
+     "chapter_id": "chapter_01",
+     "slides": [
+      {
+       "layout": "points",
+       "title": "Nhiệt đến hạt theo ba đường",
+       "points": [
+        "Dẫn nhiệt",
+        "Đối lưu",
+        "Bức xạ"
+       ],
+       "columns": [],
+       "entries": [],
+       "unit_ids": [
+        "heat"
+       ],
+       "notes": "",
+       "hidden": false
+      }
+     ]
+    },
+    {
+     "chapter_id": "chapter_02",
+     "slides": [
+      {
+       "layout": "points",
+       "title": "Áp suất và dòng nước",
+       "points": [
+        "Khoảng 9 bar",
+        "Rửa bề mặt rồi khuếch tán"
+       ],
+       "columns": [],
+       "entries": [],
+       "unit_ids": [
+        "pressure",
+        "dissolve"
+       ],
+       "notes": "",
+       "hidden": false
+      }
+     ]
+    }
+   ],
+   "layout_seed": ""
+  },
+  "plans": {
+   "roast": {
+    "figures": [
+     {
+      "id": "roast_timeline",
+      "type": "process",
+      "title": "Một mẻ rang theo từng giai đoạn",
+      "reader_question": "Khi nhiệt độ hạt tăng, bên trong hạt và các hợp chất thay đổi ra sao?",
+      "caption": "Kéo thanh thời gian để xem hạt, nhiệt độ và hợp chất ở cùng một thời điểm.",
+      "unit_ids": [
+       "charge",
+       "drying",
+       "maillard",
+       "crack",
+       "development",
+       "chemistry"
+      ],
+      "process": {
+       "axis": "time",
+       "axis_label": "Thời gian rang",
+       "axis_unit": "",
+       "subject": "bean",
+       "subject_label": "Hạt cà phê",
+       "phases": [
+        {
+         "id": "drying",
+         "label": "Sấy",
+         "start": 0.0,
+         "end": 270.0,
+         "note": "Độ ẩm giảm từ khoảng 11% xuống gần 2%, thoát ra thành hơi nước.",
+         "unit_ids": [
+          "drying"
+         ]
+        },
+        {
+         "id": "maillard",
+         "label": "Maillard",
+         "start": 270.0,
+         "end": 540.0,
+         "note": "Hạt chuyển vàng ở khoảng 150°C; phản ứng Maillard tạo màu nâu.",
+         "unit_ids": [
+          "maillard"
+         ]
+        },
+        {
+         "id": "development",
+         "label": "Phát triển",
+         "start": 540.0,
+         "end": 660.0,
+         "note": "Sau nứt lần 1 hạt nở, xốp hơn; ra lò ở khoảng 210°C.",
+         "unit_ids": [
+          "development"
+         ]
+        }
+       ],
+       "events": [
+        {
+         "at": 90.0,
+         "label": "Điểm chuyển",
+         "unit_ids": [
+          "charge"
+         ]
+        },
+        {
+         "at": 270.0,
+         "label": "Vàng hạt",
+         "unit_ids": [
+          "maillard"
+         ]
+        },
+        {
+         "at": 540.0,
+         "label": "Nứt lần 1",
+         "unit_ids": [
+          "crack"
+         ]
+        },
+        {
+         "at": 660.0,
+         "label": "Ra lò",
+         "unit_ids": [
+          "development"
+         ]
+        }
+       ],
+       "series": [
+        {
+         "id": "bt",
+         "label": "Nhiệt độ hạt",
+         "unit": "°C",
+         "provenance": "source",
+         "points": [
+          {
+           "x": 90.0,
+           "y": 90.0
+          },
+          {
+           "x": 270.0,
+           "y": 150.0
+          },
+          {
+           "x": 540.0,
+           "y": 196.0
+          },
+          {
+           "x": 660.0,
+           "y": 210.0
+          }
+         ],
+         "unit_ids": [
+          "charge",
+          "maillard",
+          "crack",
+          "development"
+         ]
+        },
+        {
+         "id": "ror",
+         "label": "RoR",
+         "unit": "°C/min",
+         "provenance": "illustrative",
+         "points": [
+          {
+           "x": 90.0,
+           "y": 22.0
+          },
+          {
+           "x": 200.0,
+           "y": 17.0
+          },
+          {
+           "x": 330.0,
+           "y": 12.0
+          },
+          {
+           "x": 450.0,
+           "y": 9.0
+          },
+          {
+           "x": 560.0,
+           "y": 6.0
+          },
+          {
+           "x": 660.0,
+           "y": 4.0
+          }
+         ],
+         "unit_ids": [
+          "ror"
+         ]
+        }
+       ],
+       "states": [
+        {
+         "phase_id": "drying",
+         "caption": "Hạt xanh còn nhiều nước, đặc và nhỏ.",
+         "properties": [
+          {
+           "key": "moisture",
+           "label": "Độ ẩm",
+           "level": 3,
+           "text": "11% → 2%"
+          },
+          {
+           "key": "color",
+           "label": "Màu",
+           "level": 0,
+           "text": ""
+          },
+          {
+           "key": "volume",
+           "label": "Thể tích",
+           "level": 1,
+           "text": ""
+          }
+         ],
+         "unit_ids": [
+          "drying"
+         ]
+        },
+        {
+         "phase_id": "maillard",
+         "caption": "Hạt vàng rồi nâu dần, áp suất hơi nước tăng bên trong.",
+         "properties": [
+          {
+           "key": "moisture",
+           "label": "Độ ẩm",
+           "level": 1,
+           "text": ""
+          },
+          {
+           "key": "color",
+           "label": "Màu",
+           "level": 2,
+           "text": ""
+          },
+          {
+           "key": "pressure",
+           "label": "Áp suất trong hạt",
+           "level": 2,
+           "text": ""
+          }
+         ],
+         "unit_ids": [
+          "maillard",
+          "crack"
+         ]
+        },
+        {
+         "phase_id": "development",
+         "caption": "Thành tế bào nứt, hạt nở và xốp hơn.",
+         "properties": [
+          {
+           "key": "color",
+           "label": "Màu",
+           "level": 3,
+           "text": ""
+          },
+          {
+           "key": "volume",
+           "label": "Thể tích",
+           "level": 4,
+           "text": ""
+          },
+          {
+           "key": "cracks",
+           "label": "Vết nứt",
+           "level": 2,
+           "text": ""
+          },
+          {
+           "key": "porosity",
+           "label": "Độ xốp",
+           "level": 3,
+           "text": ""
+          }
+         ],
+         "unit_ids": [
+          "crack",
+          "development"
+         ]
+        }
+       ],
+       "compounds": [
+        {
+         "name": "Sucrose",
+         "levels": [
+          4,
+          3,
+          1
+         ],
+         "note": "",
+         "unit_ids": [
+          "chemistry"
+         ]
+        },
+        {
+         "name": "Axit chlorogenic",
+         "levels": [
+          4,
+          3,
+          2
+         ],
+         "note": "",
+         "unit_ids": [
+          "chemistry"
+         ]
+        },
+        {
+         "name": "Melanoidin",
+         "levels": [
+          0,
+          2,
+          4
+         ],
+         "note": "",
+         "unit_ids": [
+          "chemistry"
+         ]
+        },
+        {
+         "name": "CO₂",
+         "levels": [
+          0,
+          1,
+          4
+         ],
+         "note": "",
+         "unit_ids": [
+          "chemistry",
+          "crack"
+         ]
+        }
+       ]
+      },
+      "apparatus": null,
+      "region_map": null,
+      "what_if": null,
+      "scale_ladder": null
+     },
+     {
+      "id": "roaster",
+      "type": "apparatus",
+      "title": "Nhiệt và gió đi qua máy rang trống",
+      "reader_question": "Nhiệt đến hạt bằng những đường nào, và gió mang gì ra?",
+      "caption": "",
+      "unit_ids": [
+       "heat",
+       "airflow",
+       "exhaust"
+      ],
+      "process": null,
+      "apparatus": {
+       "template": "drum_roaster",
+       "parts": [
+        {
+         "slot": "drum",
+         "label": "Trống quay",
+         "note": "Thành trống nóng dẫn nhiệt vào hạt chạm vào nó.",
+         "unit_ids": [
+          "heat"
+         ]
+        },
+        {
+         "slot": "bean_mass",
+         "label": "Khối hạt",
+         "note": "",
+         "unit_ids": [
+          "heat"
+         ]
+        },
+        {
+         "slot": "burner",
+         "label": "Đầu đốt gas",
+         "note": "",
+         "unit_ids": [
+          "gas"
+         ]
+        },
+        {
+         "slot": "radiant_element",
+         "label": "Đèn halogen",
+         "note": "Bức xạ nhiệt trực tiếp lên hạt.",
+         "unit_ids": [
+          "heat"
+         ]
+        },
+        {
+         "slot": "air_inlet",
+         "label": "Cửa gió vào",
+         "note": "",
+         "unit_ids": [
+          "airflow"
+         ]
+        },
+        {
+         "slot": "damper",
+         "label": "Van gió",
+         "note": "Điều chỉnh lưu lượng gió qua trống.",
+         "unit_ids": [
+          "airflow"
+         ]
+        },
+        {
+         "slot": "bt_probe",
+         "label": "Đầu dò nhiệt độ hạt (BT)",
+         "note": "",
+         "unit_ids": [
+          "charge"
+         ]
+        },
+        {
+         "slot": "et_probe",
+         "label": "Đầu dò nhiệt độ khí (ET)",
+         "note": "",
+         "unit_ids": [
+          "heat"
+         ]
+        }
+       ],
+       "flows": [
+        {
+         "path": "flame_to_drum",
+         "kind": "conduction",
+         "label": "Lửa nung trống",
+         "unit_ids": [
+          "heat"
+         ]
+        },
+        {
+         "path": "drum_to_beans",
+         "kind": "conduction",
+         "label": "Trống dẫn nhiệt vào hạt",
+         "unit_ids": [
+          "heat"
+         ]
+        },
+        {
+         "path": "hot_air",
+         "kind": "convection",
+         "label": "Khí nóng đối lưu",
+         "unit_ids": [
+          "heat",
+          "airflow"
+         ]
+        },
+        {
+         "path": "radiant_heat",
+         "kind": "radiation",
+         "label": "Bức xạ từ đèn halogen",
+         "unit_ids": [
+          "heat"
+         ]
+        },
+        {
+         "path": "bean_moisture",
+         "kind": "gas",
+         "label": "Hơi nước rời hạt",
+         "unit_ids": [
+          "drying"
+         ]
+        },
+        {
+         "path": "exhaust_path",
+         "kind": "air",
+         "label": "Gió mang ẩm và khói ra",
+         "unit_ids": [
+          "exhaust"
+         ]
+        }
+       ]
+      },
+      "region_map": null,
+      "what_if": null,
+      "scale_ladder": null
+     },
+     {
+      "id": "roast_levers",
+      "type": "what_if",
+      "title": "Nếu chỉnh gió hoặc gas",
+      "reader_question": "Tăng gió hay tăng gas thì RoR và thời gian đến nứt lần 1 thay đổi theo chiều nào?",
+      "caption": "",
+      "unit_ids": [
+       "airflow",
+       "gas",
+       "ror",
+       "first_crack_time"
+      ],
+      "process": null,
+      "apparatus": null,
+      "region_map": null,
+      "what_if": {
+       "levers": [
+        {
+         "unit_id": "airflow",
+         "label": "Gió"
+        },
+        {
+         "unit_id": "gas",
+         "label": "Gas"
+        }
+       ],
+       "effects": [
+        {
+         "relationship_id": "air_convection",
+         "direction": "increases"
+        },
+        {
+         "relationship_id": "air_exhaust",
+         "direction": "increases"
+        },
+        {
+         "relationship_id": "convection_ror",
+         "direction": "increases"
+        },
+        {
+         "relationship_id": "gas_ror",
+         "direction": "increases"
+        },
+        {
+         "relationship_id": "ror_first_crack",
+         "direction": "decreases"
+        }
+       ]
+      },
+      "scale_ladder": null
+     },
+     {
+      "id": "scales",
+      "type": "scale_ladder",
+      "title": "Cùng một quá trình ở nhiều cỡ",
+      "reader_question": "Nhiệt và áp suất tác động ở những thang kích thước nào?",
+      "caption": "",
+      "unit_ids": [
+       "heat",
+       "crack",
+       "chemistry"
+      ],
+      "process": null,
+      "apparatus": null,
+      "region_map": null,
+      "what_if": null,
+      "scale_ladder": {
+       "levels": [
+        {
+         "scale": "Trống · khoảng 1 m",
+         "title": "Máy rang",
+         "summary": "Lửa, gió và trống quay truyền nhiệt vào cả mẻ.",
+         "unit_ids": [
+          "heat"
+         ]
+        },
+        {
+         "scale": "Hạt · khoảng 1 cm",
+         "title": "Hạt cà phê",
+         "summary": "Hạt mất nước, đổi màu và nở ra.",
+         "unit_ids": [
+          "drying",
+          "development"
+         ]
+        },
+        {
+         "scale": "Tế bào · micromet",
+         "title": "Thành tế bào",
+         "summary": "Áp suất hơi nước và CO₂ làm thành tế bào nứt.",
+         "unit_ids": [
+          "crack"
+         ]
+        },
+        {
+         "scale": "Phân tử · nanomet",
+         "title": "Hợp chất",
+         "summary": "Đường và axit phân hủy; melanoidin hình thành.",
+         "unit_ids": [
+          "chemistry"
+         ]
+        }
+       ]
+      }
+     }
+    ],
+    "schema_version": "1.1"
+   },
+   "extraction": {
+    "figures": [
+     {
+      "id": "shot",
+      "type": "process",
+      "title": "Một shot espresso theo giây",
+      "reader_question": "Áp suất và dòng nước thay đổi thế nào, và chất tan rời hạt bột ra sao?",
+      "caption": "",
+      "unit_ids": [
+       "pressure",
+       "preinfusion",
+       "dissolve",
+       "shot"
+      ],
+      "process": {
+       "axis": "time",
+       "axis_label": "Thời gian chiết",
+       "axis_unit": "",
+       "subject": "particle",
+       "subject_label": "Hạt bột cà phê",
+       "phases": [
+        {
+         "id": "pre",
+         "label": "Ngâm trước",
+         "start": 0.0,
+         "end": 8.0,
+         "note": "Làm ướt bánh cà phê ở áp suất thấp.",
+         "unit_ids": [
+          "preinfusion"
+         ]
+        },
+        {
+         "id": "full",
+         "label": "Áp suất đầy đủ",
+         "start": 8.0,
+         "end": 28.0,
+         "note": "Khoảng 9 bar đẩy nước qua bánh cà phê.",
+         "unit_ids": [
+          "pressure"
+         ]
+        }
+       ],
+       "events": [
+        {
+         "at": 28.0,
+         "label": "Dừng ở 36 g",
+         "unit_ids": [
+          "shot"
+         ]
+        }
+       ],
+       "series": [
+        {
+         "id": "pressure",
+         "label": "Áp suất",
+         "unit": "bar",
+         "provenance": "background",
+         "points": [
+          {
+           "x": 0.0,
+           "y": 0.0
+          },
+          {
+           "x": 2.0,
+           "y": 2.0
+          },
+          {
+           "x": 8.0,
+           "y": 2.5
+          },
+          {
+           "x": 11.0,
+           "y": 9.0
+          },
+          {
+           "x": 28.0,
+           "y": 9.0
+          }
+         ],
+         "unit_ids": [
+          "pressure",
+          "preinfusion"
+         ]
+        },
+        {
+         "id": "weight",
+         "label": "Khối lượng ly",
+         "unit": "g",
+         "provenance": "source",
+         "points": [
+          {
+           "x": 0.0,
+           "y": 0.0
+          },
+          {
+           "x": 28.0,
+           "y": 36.0
+          }
+         ],
+         "unit_ids": [
+          "shot"
+         ]
+        }
+       ],
+       "states": [
+        {
+         "phase_id": "pre",
+         "caption": "Nước thấm vào hạt bột; chất tan trên bề mặt bắt đầu rời ra.",
+         "properties": [
+          {
+           "key": "moisture",
+           "label": "Độ ướt",
+           "level": 3,
+           "text": ""
+          },
+          {
+           "key": "dissolved",
+           "label": "Đã hòa tan",
+           "level": 1,
+           "text": ""
+          }
+         ],
+         "unit_ids": [
+          "preinfusion",
+          "dissolve"
+         ]
+        },
+        {
+         "phase_id": "full",
+         "caption": "Bề mặt đã được rửa; chất tan khuếch tán chậm từ bên trong.",
+         "properties": [
+          {
+           "key": "moisture",
+           "label": "Độ ướt",
+           "level": 4,
+           "text": ""
+          },
+          {
+           "key": "dissolved",
+           "label": "Đã hòa tan",
+           "level": 3,
+           "text": ""
+          }
+         ],
+         "unit_ids": [
+          "dissolve"
+         ]
+        }
+       ],
+       "compounds": []
+      },
+      "apparatus": null,
+      "region_map": null,
+      "what_if": null,
+      "scale_ladder": null
+     },
+     {
+      "id": "machine",
+      "type": "apparatus",
+      "title": "Nước, nhiệt và áp suất trong máy espresso",
+      "reader_question": "Nước đi đường nào, và chuyện gì xảy ra khi có kênh?",
+      "caption": "",
+      "unit_ids": [
+       "pressure",
+       "channel",
+       "dissolve"
+      ],
+      "process": null,
+      "apparatus": {
+       "template": "espresso",
+       "parts": [
+        {
+         "slot": "pump",
+         "label": "Bơm",
+         "note": "Tạo khoảng 9 bar.",
+         "unit_ids": [
+          "pressure"
+         ]
+        },
+        {
+         "slot": "gauge",
+         "label": "Đồng hồ áp suất",
+         "note": "",
+         "unit_ids": [
+          "pressure"
+         ]
+        },
+        {
+         "slot": "boiler",
+         "label": "Nồi hơi",
+         "note": "",
+         "unit_ids": [
+          "pressure"
+         ]
+        },
+        {
+         "slot": "shower_screen",
+         "label": "Lưới chia nước",
+         "note": "",
+         "unit_ids": [
+          "pressure"
+         ]
+        },
+        {
+         "slot": "puck",
+         "label": "Bánh cà phê",
+         "note": "Nước rửa bề mặt rồi khuếch tán từ trong hạt bột.",
+         "unit_ids": [
+          "dissolve"
+         ]
+        },
+        {
+         "slot": "cup",
+         "label": "Ly espresso",
+         "note": "",
+         "unit_ids": [
+          "shot"
+         ]
+        }
+       ],
+       "flows": [
+        {
+         "path": "to_group",
+         "kind": "water",
+         "label": "Nước nóng tới group",
+         "unit_ids": [
+          "pressure"
+         ]
+        },
+        {
+         "path": "pressure_on_puck",
+         "kind": "pressure",
+         "label": "Áp suất khoảng 9 bar",
+         "unit_ids": [
+          "pressure"
+         ]
+        },
+        {
+         "path": "percolation",
+         "kind": "water",
+         "label": "Nước thấm qua bánh cà phê",
+         "unit_ids": [
+          "dissolve"
+         ]
+        },
+        {
+         "path": "channel",
+         "kind": "water",
+         "label": "Kênh: nước chảy tắt",
+         "unit_ids": [
+          "channel"
+         ]
+        },
+        {
+         "path": "dissolved_solids",
+         "kind": "material",
+         "label": "Chất tan rời bánh cà phê",
+         "unit_ids": [
+          "dissolve"
+         ]
+        },
+        {
+         "path": "to_cup",
+         "kind": "water",
+         "label": "Espresso xuống ly",
+         "unit_ids": [
+          "shot"
+         ]
+        }
+       ]
+      },
+      "region_map": null,
+      "what_if": null,
+      "scale_ladder": null
+     },
+     {
+      "id": "control",
+      "type": "region_map",
+      "title": "Biểu đồ kiểm soát pha",
+      "reader_question": "Ly cà phê nằm ở vùng nào giữa hiệu suất chiết và nồng độ?",
+      "caption": "",
+      "unit_ids": [
+       "control_chart"
+      ],
+      "process": null,
+      "apparatus": null,
+      "region_map": {
+       "x_label": "Hiệu suất chiết",
+       "x_unit": "%",
+       "y_label": "Nồng độ",
+       "y_unit": "% TDS",
+       "x_min": 14.0,
+       "x_max": 26.0,
+       "y_min": 0.9,
+       "y_max": 1.6,
+       "provenance": "source",
+       "regions": [
+        {
+         "label": "Mục tiêu thường gặp",
+         "x_min": 18.0,
+         "x_max": 22.0,
+         "y_min": 1.15,
+         "y_max": 1.35,
+         "note": "Hiệu suất 18–22%, nồng độ 1,15–1,35%.",
+         "emphasis": true,
+         "unit_ids": [
+          "control_chart"
+         ]
+        },
+        {
+         "label": "Chiết thiếu",
+         "x_min": 14.0,
+         "x_max": 18.0,
+         "y_min": 0.9,
+         "y_max": 1.6,
+         "note": "",
+         "emphasis": false,
+         "unit_ids": [
+          "control_chart"
+         ]
+        },
+        {
+         "label": "Chiết quá",
+         "x_min": 22.0,
+         "x_max": 26.0,
+         "y_min": 0.9,
+         "y_max": 1.6,
+         "note": "",
+         "emphasis": false,
+         "unit_ids": [
+          "control_chart"
+         ]
+        }
+       ],
+       "points": []
+      },
+      "what_if": null,
+      "scale_ladder": null
+     }
+    ],
+    "schema_version": "1.1"
+   }
+  }
+ },
+ "variants": {
+  "source": {
+   "schema_version": "1.1",
+   "source_id": "coffee-figures",
+   "video_id": "L_Guz73e6fw",
+   "url": null,
+   "title": "Coffee process fixture — authored test data",
+   "language": "en",
+   "origin": "authored_test_fixture",
+   "snippets": [
+    {
+     "id": "s1",
+     "text": "Green coffee is charged into the drum at about 200°C and the bean temperature falls to a turning point near 90°C after about one and a half minutes.",
+     "start": 0.0,
+     "end": 25.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s2",
+     "text": "The drum passes heat to beans that touch it by conduction, hot air carries heat by convection, and the hot drum wall or a halogen lamp adds radiant heat.",
+     "start": 30.0,
+     "end": 55.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s3",
+     "text": "During drying, moisture in the bean falls from about 11 percent toward 2 percent and leaves as steam through the exhaust.",
+     "start": 60.0,
+     "end": 85.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s4",
+     "text": "Around 150°C, at roughly four and a half minutes, the beans turn yellow and Maillard reactions begin.",
+     "start": 90.0,
+     "end": 115.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s5",
+     "text": "Sugars such as sucrose break down, chlorogenic acids degrade, and brown melanoidins and carbon dioxide form.",
+     "start": 120.0,
+     "end": 145.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s6",
+     "text": "Steam and carbon dioxide build pressure inside the bean until the cell walls crack: first crack, near 196°C at about nine minutes.",
+     "start": 150.0,
+     "end": 175.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s7",
+     "text": "After first crack the bean expands and becomes more porous; development continues until the drop at about 210°C and eleven minutes.",
+     "start": 180.0,
+     "end": 205.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s8",
+     "text": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum.",
+     "start": 210.0,
+     "end": 235.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s9",
+     "text": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too.",
+     "start": 240.0,
+     "end": 265.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s10",
+     "text": "A higher rate of rise shortens the time to first crack.",
+     "start": 270.0,
+     "end": 295.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s11",
+     "text": "In espresso, the pump builds about nine bar, which pushes hot water through the compacted coffee puck.",
+     "start": 300.0,
+     "end": 325.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s12",
+     "text": "Pre-infusion wets the puck at low pressure for about eight seconds before full pressure.",
+     "start": 330.0,
+     "end": 355.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s13",
+     "text": "Water first washes solubles from particle surfaces, then dissolves them more slowly from inside the particles.",
+     "start": 360.0,
+     "end": 385.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s14",
+     "text": "If water finds a channel through a crack in the puck, it rushes through and most of the coffee is under-extracted.",
+     "start": 390.0,
+     "end": 415.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s15",
+     "text": "A shot of about 36 grams usually runs in about 28 seconds.",
+     "start": 420.0,
+     "end": 445.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    },
+    {
+     "id": "s16",
+     "text": "Brewing control charts place extraction yields of about 18 to 22 percent and strength of about 1.15 to 1.35 percent as the usual target.",
+     "start": 450.0,
+     "end": 475.0,
+     "duration": null,
+     "timing_basis": "speech",
+     "speaker": null
+    }
+   ],
+   "metadata": {},
+   "retrieved_at": "2026-12-03T02:41:56.755447+00:00",
+   "content_hash": "94400cac4fc959bbff5a0d6d886c72de843e83791156a3ee78349b674e354c01"
+  },
+  "knowledge": {
+   "schema_version": "1.1",
+   "source_id": "coffee-figures",
+   "language": "vi",
+   "main_question": "Nhiệt, gió và áp suất làm thay đổi hạt cà phê và ly espresso thế nào?",
+   "main_conclusion": "Rang là chuỗi biến đổi theo pha do nhiệt và gió điều khiển; chiết xuất là dòng nước qua bánh cà phê dưới áp suất. Đây là dữ liệu kiểm thử được viết sẵn.",
+   "main_conclusion_status": "source",
+   "main_conclusion_caveats": [],
+   "main_conclusion_evidence": [
+    {
+     "snippet_ids": [
+      "s2"
+     ],
+     "quote": "The drum passes heat to beans that touch it by conduction, hot air carries heat by convection, and the hot drum wall or a halogen lamp adds radiant heat."
+    }
+   ],
+   "overview_ids": [
+    "heat",
+    "crack",
+    "chemistry",
+    "airflow",
+    "pressure",
+    "dissolve",
+    "channel"
+   ],
+   "units": [
+    {
+     "id": "charge",
+     "title": "Nạp hạt và điểm chuyển",
+     "summary": "Nạp hạt ở khoảng 200°C; nhiệt độ hạt xuống điểm chuyển gần 90°C sau khoảng 1 phút 30.",
+     "explanation": "Green coffee is charged into the drum at about 200°C and the bean temperature falls to a turning point near 90°C after about one and a half minutes.",
+     "kind": "step",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s1"
+       ],
+       "quote": "Green coffee is charged into the drum at about 200°C and the bean temperature falls to a turning point near 90°C after about one and a half minutes."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "heat",
+     "title": "Ba đường truyền nhiệt",
+     "summary": "Trống dẫn nhiệt, khí nóng đối lưu, thành trống hoặc đèn halogen bức xạ nhiệt vào hạt.",
+     "explanation": "The drum passes heat to beans that touch it by conduction, hot air carries heat by convection, and the hot drum wall or a halogen lamp adds radiant heat.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s2"
+       ],
+       "quote": "The drum passes heat to beans that touch it by conduction, hot air carries heat by convection, and the hot drum wall or a halogen lamp adds radiant heat."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "drying",
+     "title": "Giai đoạn sấy",
+     "summary": "Độ ẩm của hạt giảm từ khoảng 11% xuống gần 2% và thoát ra dưới dạng hơi nước.",
+     "explanation": "During drying, moisture in the bean falls from about 11 percent toward 2 percent and leaves as steam through the exhaust.",
+     "kind": "step",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s3"
+       ],
+       "quote": "During drying, moisture in the bean falls from about 11 percent toward 2 percent and leaves as steam through the exhaust."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "maillard",
+     "title": "Vàng hạt và phản ứng Maillard",
+     "summary": "Khoảng 150°C, ở phút thứ 4,5, hạt chuyển vàng và phản ứng Maillard bắt đầu.",
+     "explanation": "Around 150°C, at roughly four and a half minutes, the beans turn yellow and Maillard reactions begin.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s4"
+       ],
+       "quote": "Around 150°C, at roughly four and a half minutes, the beans turn yellow and Maillard reactions begin."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "chemistry",
+     "title": "Hợp chất mất đi và sinh ra",
+     "summary": "Sucrose phân hủy, axit chlorogenic suy giảm, melanoidin và CO₂ hình thành.",
+     "explanation": "Sugars such as sucrose break down, chlorogenic acids degrade, and brown melanoidins and carbon dioxide form.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s5"
+       ],
+       "quote": "Sugars such as sucrose break down, chlorogenic acids degrade, and brown melanoidins and carbon dioxide form."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "crack",
+     "title": "Áp suất trong hạt và nứt lần 1",
+     "summary": "Hơi nước và CO₂ tạo áp suất trong hạt đến khi thành tế bào nứt, gần 196°C ở phút thứ 9.",
+     "explanation": "Steam and carbon dioxide build pressure inside the bean until the cell walls crack: first crack, near 196°C at about nine minutes.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s6"
+       ],
+       "quote": "Steam and carbon dioxide build pressure inside the bean until the cell walls crack: first crack, near 196°C at about nine minutes."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "development",
+     "title": "Phát triển và ra lò",
+     "summary": "Sau nứt lần 1 hạt nở và xốp hơn; ra lò ở khoảng 210°C, phút thứ 11.",
+     "explanation": "After first crack the bean expands and becomes more porous; development continues until the drop at about 210°C and eleven minutes.",
+     "kind": "step",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s7"
+       ],
+       "quote": "After first crack the bean expands and becomes more porous; development continues until the drop at about 210°C and eleven minutes."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "airflow",
+     "title": "Lưu lượng gió",
+     "summary": "Gió nhiều hơn làm tăng truyền nhiệt đối lưu và đưa ẩm, khói ra khỏi trống.",
+     "explanation": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum.",
+     "kind": "concept",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s8"
+       ],
+       "quote": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "exhaust",
+     "title": "Thoát ẩm và khói",
+     "summary": "Ẩm và khói được gió mang ra khỏi trống.",
+     "explanation": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum.",
+     "kind": "concept",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s8"
+       ],
+       "quote": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "convection",
+     "title": "Truyền nhiệt đối lưu",
+     "summary": "Nhiệt đối lưu nhiều hơn làm tốc độ tăng nhiệt cao hơn.",
+     "explanation": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s9"
+       ],
+       "quote": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "gas",
+     "title": "Công suất gas",
+     "summary": "Tăng gas cũng làm tốc độ tăng nhiệt cao hơn.",
+     "explanation": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too.",
+     "kind": "concept",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s9"
+       ],
+       "quote": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "ror",
+     "title": "Tốc độ tăng nhiệt (RoR)",
+     "summary": "Tốc độ tăng nhiệt độ hạt theo thời gian.",
+     "explanation": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too.",
+     "kind": "concept",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s9"
+       ],
+       "quote": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "first_crack_time",
+     "title": "Thời gian đến nứt lần 1",
+     "summary": "RoR cao hơn làm hạt đến nứt lần 1 sớm hơn.",
+     "explanation": "A higher rate of rise shortens the time to first crack.",
+     "kind": "concept",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s10"
+       ],
+       "quote": "A higher rate of rise shortens the time to first crack."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "pressure",
+     "title": "Áp suất 9 bar",
+     "summary": "Bơm tạo khoảng 9 bar, đẩy nước nóng qua bánh cà phê đã nén.",
+     "explanation": "In espresso, the pump builds about nine bar, which pushes hot water through the compacted coffee puck.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s11"
+       ],
+       "quote": "In espresso, the pump builds about nine bar, which pushes hot water through the compacted coffee puck."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "preinfusion",
+     "title": "Ngâm trước",
+     "summary": "Ngâm trước làm ướt bánh cà phê ở áp suất thấp khoảng 8 giây.",
+     "explanation": "Pre-infusion wets the puck at low pressure for about eight seconds before full pressure.",
+     "kind": "step",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s12"
+       ],
+       "quote": "Pre-infusion wets the puck at low pressure for about eight seconds before full pressure."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "dissolve",
+     "title": "Rửa bề mặt rồi khuếch tán",
+     "summary": "Nước rửa chất tan trên bề mặt hạt bột trước, rồi hòa tan chậm hơn từ bên trong.",
+     "explanation": "Water first washes solubles from particle surfaces, then dissolves them more slowly from inside the particles.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s13"
+       ],
+       "quote": "Water first washes solubles from particle surfaces, then dissolves them more slowly from inside the particles."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "channel",
+     "title": "Nước xuyên kênh",
+     "summary": "Nước tìm được kênh qua vết nứt sẽ chảy nhanh; phần lớn cà phê bị chiết thiếu.",
+     "explanation": "If water finds a channel through a crack in the puck, it rushes through and most of the coffee is under-extracted.",
+     "kind": "mechanism",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s14"
+       ],
+       "quote": "If water finds a channel through a crack in the puck, it rushes through and most of the coffee is under-extracted."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "shot",
+     "title": "Một shot 36 g trong 28 giây",
+     "summary": "Một shot khoảng 36 g thường chảy trong khoảng 28 giây.",
+     "explanation": "A shot of about 36 grams usually runs in about 28 seconds.",
+     "kind": "example",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s15"
+       ],
+       "quote": "A shot of about 36 grams usually runs in about 28 seconds."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    },
+    {
+     "id": "control_chart",
+     "title": "Biểu đồ kiểm soát pha",
+     "summary": "Mục tiêu thường là hiệu suất chiết 18–22% và nồng độ 1,15–1,35% TDS.",
+     "explanation": "Brewing control charts place extraction yields of about 18 to 22 percent and strength of about 1.15 to 1.35 percent as the usual target.",
+     "kind": "concept",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s16"
+       ],
+       "quote": "Brewing control charts place extraction yields of about 18 to 22 percent and strength of about 1.15 to 1.35 percent as the usual target."
+      }
+     ],
+     "caveats": [],
+     "technical_terms": [],
+     "child_ids": [],
+     "needs_visual": false
+    }
+   ],
+   "relationships": [
+    {
+     "id": "air_convection",
+     "source": "airflow",
+     "target": "convection",
+     "label": "tăng truyền nhiệt đối lưu",
+     "kind": "causes",
+     "explanation": "",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s8"
+       ],
+       "quote": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum."
+      }
+     ],
+     "caveats": []
+    },
+    {
+     "id": "air_exhaust",
+     "source": "airflow",
+     "target": "exhaust",
+     "label": "mang ẩm và khói ra",
+     "kind": "causes",
+     "explanation": "",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s8"
+       ],
+       "quote": "More airflow increases convective heat transfer and carries moisture and smoke out of the drum."
+      }
+     ],
+     "caveats": []
+    },
+    {
+     "id": "convection_ror",
+     "source": "convection",
+     "target": "ror",
+     "label": "làm RoR tăng",
+     "kind": "causes",
+     "explanation": "",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s9"
+       ],
+       "quote": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too."
+      }
+     ],
+     "caveats": []
+    },
+    {
+     "id": "gas_ror",
+     "source": "gas",
+     "target": "ror",
+     "label": "làm RoR tăng",
+     "kind": "causes",
+     "explanation": "",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s9"
+       ],
+       "quote": "More convective heat raises the rate of rise, and more gas power raises the rate of rise too."
+      }
+     ],
+     "caveats": []
+    },
+    {
+     "id": "ror_first_crack",
+     "source": "ror",
+     "target": "first_crack_time",
+     "label": "rút ngắn thời gian đến nứt lần 1",
+     "kind": "causes",
+     "explanation": "",
+     "status": "source",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s10"
+       ],
+       "quote": "A higher rate of rise shortens the time to first crack."
+      }
+     ],
+     "caveats": []
+    }
+   ],
+   "sections": [
+    {
+     "id": "roasting",
+     "title": "Rang cà phê",
+     "snippet_ids": [
+      "s1",
+      "s2",
+      "s3",
+      "s4",
+      "s5",
+      "s6",
+      "s7",
+      "s8",
+      "s9",
+      "s10"
+     ],
+     "unit_ids": [
+      "charge",
+      "heat",
+      "drying",
+      "maillard",
+      "chemistry",
+      "crack",
+      "development",
+      "airflow",
+      "exhaust",
+      "convection",
+      "gas",
+      "ror",
+      "first_crack_time"
+     ],
+     "role": "substantive",
+     "depth": "intermediate"
+    },
+    {
+     "id": "extraction",
+     "title": "Chiết xuất espresso",
+     "snippet_ids": [
+      "s11",
+      "s12",
+      "s13",
+      "s14",
+      "s15",
+      "s16"
+     ],
+     "unit_ids": [
+      "pressure",
+      "preinfusion",
+      "dissolve",
+      "channel",
+      "shot",
+      "control_chart"
+     ],
+     "role": "substantive",
+     "depth": "intermediate"
+    }
+   ],
+   "chapters": [
+    {
+     "id": "heat_paths",
+     "title": "Nhiệt đi vào hạt",
+     "section_ids": [
+      "roasting"
+     ],
+     "unit_ids": [
+      "heat",
+      "airflow",
+      "convection"
+     ],
+     "depth": "expert",
+     "substantive_share": 1.0,
+     "detail": "detailed"
+    },
+    {
+     "id": "inside_bean",
+     "title": "Biến đổi bên trong hạt",
+     "section_ids": [
+      "roasting"
+     ],
+     "unit_ids": [
+      "crack",
+      "chemistry",
+      "maillard"
+     ],
+     "depth": "expert",
+     "substantive_share": 1.0,
+     "detail": "detailed"
+    },
+    {
+     "id": "water_flow",
+     "title": "Áp suất và dòng nước",
+     "section_ids": [
+      "extraction"
+     ],
+     "unit_ids": [
+      "pressure",
+      "dissolve",
+      "preinfusion"
+     ],
+     "depth": "expert",
+     "substantive_share": 1.0,
+     "detail": "detailed"
+    },
+    {
+     "id": "brew_targets",
+     "title": "Lỗi chiết và mục tiêu pha",
+     "section_ids": [
+      "extraction"
+     ],
+     "unit_ids": [
+      "channel",
+      "control_chart",
+      "shot"
+     ],
+     "depth": "expert",
+     "substantive_share": 1.0,
+     "detail": "detailed"
+    }
+   ],
+   "source_coverage": [
+    "s1",
+    "s2",
+    "s3",
+    "s4",
+    "s5",
+    "s6",
+    "s7",
+    "s8",
+    "s9",
+    "s10",
+    "s11",
+    "s12",
+    "s13",
+    "s14",
+    "s15",
+    "s16"
+   ],
+   "limitations": [
+    "Authored fixture; numbers are teaching examples, not measurements."
+   ],
+   "learning_goal": "",
+   "knowledge_level": "balanced"
+  },
+  "themes": [
+   "forest",
+   "maroon",
+   "navy",
+   "contrast",
+   "editorial",
+   "slate",
+   "workshop"
+  ],
+  "decks": [
+   {
+    "first": 0,
+    "lecture": {
+     "title": "Bốn phần về rang và pha cà phê",
+     "objectives": [
+      "Giải thích ba đường truyền nhiệt vào hạt.",
+      "Mô tả các pha của một mẻ rang.",
+      "Nhận ra dấu hiệu chiết thiếu."
+     ],
+     "takeaways": [
+      "Nhiệt và gió điều khiển các pha rang.",
+      "Áp suất đẩy nước qua bánh cà phê.",
+      "Kênh nước làm shot chiết thiếu."
+     ],
+     "schema_version": "1.1",
+     "parts": [
+      {
+       "chapter_id": "heat_paths",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Nhiệt đến hạt theo ba đường",
+         "points": [
+          "Dẫn nhiệt khi hạt chạm thành trống",
+          "Đối lưu qua dòng khí nóng",
+          "Bức xạ từ thành trống hoặc đèn halogen"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "heat"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Từ lúc nạp hạt đến điểm chuyển",
+         "points": [
+          "Nạp hạt vào trống ở khoảng 200°C",
+          "Nhiệt độ hạt tụt xuống",
+          "Chạm điểm chuyển gần 90°C",
+          "Hạt bắt đầu nóng lên đều"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "heat"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Gió ít và gió nhiều",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Gió ít",
+           "points": [
+            "Đối lưu yếu hơn",
+            "Ẩm và khói ở lại lâu"
+           ]
+          },
+          {
+           "heading": "Gió nhiều",
+           "points": [
+            "Đối lưu mạnh hơn",
+            "Ẩm và khói ra nhanh"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "airflow",
+          "convection"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Gió làm hai việc cùng lúc",
+         "points": [
+          "Gió vừa truyền nhiệt vừa làm sạch trống",
+          "Chỉnh gió là chỉnh cả hai"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "airflow"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "columns",
+         "title": "Ba đường truyền nhiệt",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Dẫn nhiệt",
+           "points": [
+            "Hạt chạm thành trống nóng"
+           ]
+          },
+          {
+           "heading": "Đối lưu",
+           "points": [
+            "Khí nóng thổi qua khối hạt"
+           ]
+          },
+          {
+           "heading": "Bức xạ",
+           "points": [
+            "Thành trống hoặc đèn halogen tỏa nhiệt"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "heat"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "points",
+         "title": "Những gì cần theo dõi khi tăng gió",
+         "points": [
+          "Tốc độ tăng nhiệt có thể tăng",
+          "Khói thoát nhanh hơn",
+          "Hạt khô nhanh hơn ở đầu mẻ",
+          "Nhiệt độ khí thải thay đổi",
+          "Cần ghi lại để so sánh giữa các mẻ"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "airflow",
+          "convection"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        }
+       ]
+      },
+      {
+       "chapter_id": "inside_bean",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Áp suất trong hạt dẫn đến nứt lần 1",
+         "points": [
+          "Hơi nước và CO₂ tích tụ bên trong hạt",
+          "Thành tế bào nứt khi áp suất đủ lớn, gần 196°C ở khoảng phút thứ 9 của mẻ rang"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "crack"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Ba pha của một mẻ rang",
+         "points": [
+          "Sấy: độ ẩm giảm từ khoảng 11% xuống gần 2%",
+          "Maillard: hạt chuyển vàng ở khoảng 150°C",
+          "Phát triển: sau nứt lần 1, ra lò ở khoảng 210°C"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "maillard",
+          "crack"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Hợp chất mất đi và sinh ra",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Mất đi",
+           "points": [
+            "Sucrose phân hủy",
+            "Axit chlorogenic suy giảm",
+            "Độ ẩm giảm mạnh"
+           ]
+          },
+          {
+           "heading": "Sinh ra",
+           "points": [
+            "Melanoidin màu nâu",
+            "CO₂ tích tụ trong hạt",
+            "Hương thơm mới"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "chemistry"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Nứt lần 1 là một mốc dễ nghe thấy",
+         "points": [
+          "Người rang dùng mốc này để tính thời gian phát triển"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "crack"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "timeline",
+         "title": "Các mốc của một mẻ rang",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "1:30",
+           "text": "Điểm chuyển gần 90°C"
+          },
+          {
+           "label": "4:30",
+           "text": "Hạt vàng, Maillard bắt đầu"
+          },
+          {
+           "label": "9:00",
+           "text": "Nứt lần 1 gần 196°C"
+          },
+          {
+           "label": "11:00",
+           "text": "Ra lò ở khoảng 210°C"
+          }
+         ],
+         "unit_ids": [
+          "maillard",
+          "crack"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "pyramid",
+         "title": "Hương vị dựng trên các phản ứng",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "Hương thơm",
+           "text": "Phần người uống nhận ra đầu tiên"
+          },
+          {
+           "label": "Melanoidin",
+           "text": "Màu nâu và vị đậm"
+          },
+          {
+           "label": "Maillard",
+           "text": "Đường và axit amin phản ứng"
+          },
+          {
+           "label": "Nhiệt đều",
+           "text": "Nền móng của mọi biến đổi"
+          }
+         ],
+         "unit_ids": [
+          "maillard",
+          "chemistry"
+         ],
+         "notes": "",
+         "hidden": false
+        }
+       ]
+      },
+      {
+       "chapter_id": "water_flow",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Áp suất đẩy nước qua bánh cà phê",
+         "points": [
+          "Bơm tạo khoảng 9 bar",
+          "Nước nóng đi qua bánh cà phê đã nén",
+          "Bánh cà phê cản dòng chảy và tạo thời gian tiếp xúc",
+          "Ngâm trước làm ướt bánh ở áp suất thấp khoảng 8 giây"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "pressure",
+          "preinfusion"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Nước hòa tan chất tan theo hai giai đoạn, rồi dòng chảy ổn định dần khi bánh cà phê đã ướt đều",
+         "points": [
+          "Ngâm trước làm ướt đều bánh cà phê ở áp suất thấp trong khoảng tám giây đầu tiên",
+          "Bơm đưa áp suất lên khoảng 9 bar và giữ ổn định trong suốt phần còn lại của shot",
+          "Nước rửa chất tan trên bề mặt hạt bột trước",
+          "Sau đó hòa tan chậm hơn từ bên trong hạt bột",
+          "Dòng chảy ổn định cho đến khi đạt khối lượng mục tiêu"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "dissolve",
+          "preinfusion"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Ngâm trước và vào áp ngay",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Có ngâm trước",
+           "points": [
+            "Bánh ướt đều trước khi chịu áp",
+            "Ít nguy cơ nước tìm kênh"
+           ]
+          },
+          {
+           "heading": "Vào áp ngay",
+           "points": [
+            "Bánh chịu áp khi còn khô một phần",
+            "Dễ có điểm chảy nhanh hơn"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "preinfusion",
+          "pressure"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Bề mặt trước, bên trong sau",
+         "points": [
+          "Hai tốc độ hòa tan giải thích vì sao vị thay đổi trong suốt shot",
+          "Phần đầu shot đậm hơn phần cuối"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "dissolve"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "funnel",
+         "title": "Từ bột đến ly",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "Bột cà phê",
+           "text": "Toàn bộ chất có thể hòa tan"
+          },
+          {
+           "label": "Bề mặt hạt",
+           "text": "Rửa trôi trước, rất nhanh"
+          },
+          {
+           "label": "Bên trong hạt",
+           "text": "Khuếch tán chậm hơn"
+          },
+          {
+           "label": "Ly espresso",
+           "text": "Phần chất tan được giữ lại"
+          }
+         ],
+         "unit_ids": [
+          "dissolve"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "stats",
+         "title": "Hai con số của máy pha",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "9 bar",
+           "text": "Áp suất bơm đẩy nước qua bánh cà phê"
+          },
+          {
+           "label": "8 giây",
+           "text": "Ngâm trước ở áp suất thấp"
+          }
+         ],
+         "unit_ids": [
+          "pressure",
+          "preinfusion"
+         ],
+         "notes": "",
+         "hidden": false
+        }
+       ]
+      },
+      {
+       "chapter_id": "brew_targets",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Một shot tham chiếu",
+         "points": [
+          "Khoảng 36 g trong khoảng 28 giây",
+          "Hiệu suất chiết mục tiêu 18–22%"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "shot",
+          "control_chart"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Kiểm tra một shot",
+         "points": [
+          "Cân bột",
+          "Bấm giờ",
+          "Cân shot",
+          "Nếm và ghi lại"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "shot"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Chiết thiếu và chiết đúng",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Chiết thiếu",
+           "points": [
+            "Nước xuyên kênh",
+            "Phần lớn bột ít được chiết",
+            "Vị chua và mỏng"
+           ]
+          },
+          {
+           "heading": "Chiết đúng",
+           "points": [
+            "Nước đi đều qua bánh",
+            "Hiệu suất trong khoảng 18–22%",
+            "Vị cân bằng hơn"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "channel",
+          "control_chart"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Kênh nước làm hỏng cả shot",
+         "points": [
+          "Một vết nứt nhỏ đủ để nước đi tắt",
+          "Phân bố bột và nén đều giúp tránh kênh"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "channel"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "table",
+         "title": "Ba kết quả chiết",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Kết quả",
+           "points": [
+            "Chiết thiếu",
+            "Chiết đúng",
+            "Chiết quá"
+           ]
+          },
+          {
+           "heading": "Dòng nước",
+           "points": [
+            "Đi tắt qua kênh",
+            "Đều qua bánh",
+            "Quá chậm"
+           ]
+          },
+          {
+           "heading": "Vị",
+           "points": [
+            "Chua, mỏng",
+            "Cân bằng",
+            "Đắng, khô"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "channel",
+          "control_chart"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "stats",
+         "title": "Một shot tham chiếu",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "36 g",
+           "text": "Khối lượng shot"
+          },
+          {
+           "label": "28 giây",
+           "text": "Thời gian chảy"
+          },
+          {
+           "label": "18–22%",
+           "text": "Hiệu suất chiết mục tiêu"
+          }
+         ],
+         "unit_ids": [
+          "shot",
+          "control_chart"
+         ],
+         "notes": "",
+         "hidden": false
+        }
+       ]
+      }
+     ],
+     "layout_seed": ""
+    }
+   },
+   {
+    "first": 1,
+    "lecture": {
+     "title": "Nhiệt, gió và áp suất trong một tách cà phê",
+     "objectives": [
+      "Giải thích ba đường truyền nhiệt vào hạt.",
+      "Mô tả các pha của một mẻ rang.",
+      "Nhận ra dấu hiệu chiết thiếu."
+     ],
+     "takeaways": [
+      "Nhiệt và gió điều khiển các pha rang.",
+      "Áp suất đẩy nước qua bánh cà phê.",
+      "Kênh nước làm shot chiết thiếu."
+     ],
+     "schema_version": "1.1",
+     "parts": [
+      {
+       "chapter_id": "heat_paths",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Nhiệt đến hạt theo ba đường",
+         "points": [
+          "Dẫn nhiệt khi hạt chạm thành trống",
+          "Đối lưu qua dòng khí nóng",
+          "Bức xạ từ thành trống hoặc đèn halogen"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "heat"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Từ lúc nạp hạt đến điểm chuyển",
+         "points": [
+          "Nạp hạt vào trống ở khoảng 200°C",
+          "Nhiệt độ hạt tụt xuống",
+          "Chạm điểm chuyển gần 90°C",
+          "Hạt bắt đầu nóng lên đều"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "heat"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Gió ít và gió nhiều",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Gió ít",
+           "points": [
+            "Đối lưu yếu hơn",
+            "Ẩm và khói ở lại lâu"
+           ]
+          },
+          {
+           "heading": "Gió nhiều",
+           "points": [
+            "Đối lưu mạnh hơn",
+            "Ẩm và khói ra nhanh"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "airflow",
+          "convection"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Gió làm hai việc cùng lúc",
+         "points": [
+          "Gió vừa truyền nhiệt vừa làm sạch trống",
+          "Chỉnh gió là chỉnh cả hai"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "airflow"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "columns",
+         "title": "Ba đường truyền nhiệt",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Dẫn nhiệt",
+           "points": [
+            "Hạt chạm thành trống nóng"
+           ]
+          },
+          {
+           "heading": "Đối lưu",
+           "points": [
+            "Khí nóng thổi qua khối hạt"
+           ]
+          },
+          {
+           "heading": "Bức xạ",
+           "points": [
+            "Thành trống hoặc đèn halogen tỏa nhiệt"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "heat"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "points",
+         "title": "Những gì cần theo dõi khi tăng gió",
+         "points": [
+          "Tốc độ tăng nhiệt có thể tăng",
+          "Khói thoát nhanh hơn",
+          "Hạt khô nhanh hơn ở đầu mẻ",
+          "Nhiệt độ khí thải thay đổi",
+          "Cần ghi lại để so sánh giữa các mẻ"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "airflow",
+          "convection"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        }
+       ]
+      },
+      {
+       "chapter_id": "inside_bean",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Áp suất trong hạt dẫn đến nứt lần 1",
+         "points": [
+          "Hơi nước và CO₂ tích tụ bên trong hạt",
+          "Thành tế bào nứt khi áp suất đủ lớn, gần 196°C ở khoảng phút thứ 9 của mẻ rang"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "crack"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Ba pha của một mẻ rang",
+         "points": [
+          "Sấy: độ ẩm giảm từ khoảng 11% xuống gần 2%",
+          "Maillard: hạt chuyển vàng ở khoảng 150°C",
+          "Phát triển: sau nứt lần 1, ra lò ở khoảng 210°C"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "maillard",
+          "crack"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Hợp chất mất đi và sinh ra",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Mất đi",
+           "points": [
+            "Sucrose phân hủy",
+            "Axit chlorogenic suy giảm",
+            "Độ ẩm giảm mạnh"
+           ]
+          },
+          {
+           "heading": "Sinh ra",
+           "points": [
+            "Melanoidin màu nâu",
+            "CO₂ tích tụ trong hạt",
+            "Hương thơm mới"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "chemistry"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Nứt lần 1 là một mốc dễ nghe thấy",
+         "points": [
+          "Người rang dùng mốc này để tính thời gian phát triển"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "crack"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "timeline",
+         "title": "Các mốc của một mẻ rang",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "1:30",
+           "text": "Điểm chuyển gần 90°C"
+          },
+          {
+           "label": "4:30",
+           "text": "Hạt vàng, Maillard bắt đầu"
+          },
+          {
+           "label": "9:00",
+           "text": "Nứt lần 1 gần 196°C"
+          },
+          {
+           "label": "11:00",
+           "text": "Ra lò ở khoảng 210°C"
+          }
+         ],
+         "unit_ids": [
+          "maillard",
+          "crack"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "pyramid",
+         "title": "Hương vị dựng trên các phản ứng",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "Hương thơm",
+           "text": "Phần người uống nhận ra đầu tiên"
+          },
+          {
+           "label": "Melanoidin",
+           "text": "Màu nâu và vị đậm"
+          },
+          {
+           "label": "Maillard",
+           "text": "Đường và axit amin phản ứng"
+          },
+          {
+           "label": "Nhiệt đều",
+           "text": "Nền móng của mọi biến đổi"
+          }
+         ],
+         "unit_ids": [
+          "maillard",
+          "chemistry"
+         ],
+         "notes": "",
+         "hidden": false
+        }
+       ]
+      },
+      {
+       "chapter_id": "water_flow",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Áp suất đẩy nước qua bánh cà phê",
+         "points": [
+          "Bơm tạo khoảng 9 bar",
+          "Nước nóng đi qua bánh cà phê đã nén",
+          "Bánh cà phê cản dòng chảy và tạo thời gian tiếp xúc",
+          "Ngâm trước làm ướt bánh ở áp suất thấp khoảng 8 giây"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "pressure",
+          "preinfusion"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Nước hòa tan chất tan theo hai giai đoạn, rồi dòng chảy ổn định dần khi bánh cà phê đã ướt đều",
+         "points": [
+          "Ngâm trước làm ướt đều bánh cà phê ở áp suất thấp trong khoảng tám giây đầu tiên",
+          "Bơm đưa áp suất lên khoảng 9 bar và giữ ổn định trong suốt phần còn lại của shot",
+          "Nước rửa chất tan trên bề mặt hạt bột trước",
+          "Sau đó hòa tan chậm hơn từ bên trong hạt bột",
+          "Dòng chảy ổn định cho đến khi đạt khối lượng mục tiêu"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "dissolve",
+          "preinfusion"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Ngâm trước và vào áp ngay",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Có ngâm trước",
+           "points": [
+            "Bánh ướt đều trước khi chịu áp",
+            "Ít nguy cơ nước tìm kênh"
+           ]
+          },
+          {
+           "heading": "Vào áp ngay",
+           "points": [
+            "Bánh chịu áp khi còn khô một phần",
+            "Dễ có điểm chảy nhanh hơn"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "preinfusion",
+          "pressure"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Bề mặt trước, bên trong sau",
+         "points": [
+          "Hai tốc độ hòa tan giải thích vì sao vị thay đổi trong suốt shot",
+          "Phần đầu shot đậm hơn phần cuối"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "dissolve"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "funnel",
+         "title": "Từ bột đến ly",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "Bột cà phê",
+           "text": "Toàn bộ chất có thể hòa tan"
+          },
+          {
+           "label": "Bề mặt hạt",
+           "text": "Rửa trôi trước, rất nhanh"
+          },
+          {
+           "label": "Bên trong hạt",
+           "text": "Khuếch tán chậm hơn"
+          },
+          {
+           "label": "Ly espresso",
+           "text": "Phần chất tan được giữ lại"
+          }
+         ],
+         "unit_ids": [
+          "dissolve"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "stats",
+         "title": "Hai con số của máy pha",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "9 bar",
+           "text": "Áp suất bơm đẩy nước qua bánh cà phê"
+          },
+          {
+           "label": "8 giây",
+           "text": "Ngâm trước ở áp suất thấp"
+          }
+         ],
+         "unit_ids": [
+          "pressure",
+          "preinfusion"
+         ],
+         "notes": "",
+         "hidden": false
+        }
+       ]
+      },
+      {
+       "chapter_id": "brew_targets",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Một shot tham chiếu",
+         "points": [
+          "Khoảng 36 g trong khoảng 28 giây",
+          "Hiệu suất chiết mục tiêu 18–22%"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "shot",
+          "control_chart"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Kiểm tra một shot",
+         "points": [
+          "Cân bột",
+          "Bấm giờ",
+          "Cân shot",
+          "Nếm và ghi lại"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "shot"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Chiết thiếu và chiết đúng",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Chiết thiếu",
+           "points": [
+            "Nước xuyên kênh",
+            "Phần lớn bột ít được chiết",
+            "Vị chua và mỏng"
+           ]
+          },
+          {
+           "heading": "Chiết đúng",
+           "points": [
+            "Nước đi đều qua bánh",
+            "Hiệu suất trong khoảng 18–22%",
+            "Vị cân bằng hơn"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "channel",
+          "control_chart"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Kênh nước làm hỏng cả shot",
+         "points": [
+          "Một vết nứt nhỏ đủ để nước đi tắt",
+          "Phân bố bột và nén đều giúp tránh kênh"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "channel"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "table",
+         "title": "Ba kết quả chiết",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Kết quả",
+           "points": [
+            "Chiết thiếu",
+            "Chiết đúng",
+            "Chiết quá"
+           ]
+          },
+          {
+           "heading": "Dòng nước",
+           "points": [
+            "Đi tắt qua kênh",
+            "Đều qua bánh",
+            "Quá chậm"
+           ]
+          },
+          {
+           "heading": "Vị",
+           "points": [
+            "Chua, mỏng",
+            "Cân bằng",
+            "Đắng, khô"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "channel",
+          "control_chart"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "stats",
+         "title": "Một shot tham chiếu",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "36 g",
+           "text": "Khối lượng shot"
+          },
+          {
+           "label": "28 giây",
+           "text": "Thời gian chảy"
+          },
+          {
+           "label": "18–22%",
+           "text": "Hiệu suất chiết mục tiêu"
+          }
+         ],
+         "unit_ids": [
+          "shot",
+          "control_chart"
+         ],
+         "notes": "",
+         "hidden": false
+        }
+       ]
+      }
+     ],
+     "layout_seed": ""
+    }
+   },
+   {
+    "first": 2,
+    "lecture": {
+     "title": "Hiểu rang và chiết xuất qua bốn câu hỏi",
+     "objectives": [
+      "Giải thích ba đường truyền nhiệt vào hạt.",
+      "Mô tả các pha của một mẻ rang.",
+      "Nhận ra dấu hiệu chiết thiếu."
+     ],
+     "takeaways": [
+      "Nhiệt và gió điều khiển các pha rang.",
+      "Áp suất đẩy nước qua bánh cà phê.",
+      "Kênh nước làm shot chiết thiếu."
+     ],
+     "schema_version": "1.1",
+     "parts": [
+      {
+       "chapter_id": "heat_paths",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Nhiệt đến hạt theo ba đường",
+         "points": [
+          "Dẫn nhiệt khi hạt chạm thành trống",
+          "Đối lưu qua dòng khí nóng",
+          "Bức xạ từ thành trống hoặc đèn halogen"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "heat"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Từ lúc nạp hạt đến điểm chuyển",
+         "points": [
+          "Nạp hạt vào trống ở khoảng 200°C",
+          "Nhiệt độ hạt tụt xuống",
+          "Chạm điểm chuyển gần 90°C",
+          "Hạt bắt đầu nóng lên đều"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "heat"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Gió ít và gió nhiều",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Gió ít",
+           "points": [
+            "Đối lưu yếu hơn",
+            "Ẩm và khói ở lại lâu"
+           ]
+          },
+          {
+           "heading": "Gió nhiều",
+           "points": [
+            "Đối lưu mạnh hơn",
+            "Ẩm và khói ra nhanh"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "airflow",
+          "convection"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Gió làm hai việc cùng lúc",
+         "points": [
+          "Gió vừa truyền nhiệt vừa làm sạch trống",
+          "Chỉnh gió là chỉnh cả hai"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "airflow"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "columns",
+         "title": "Ba đường truyền nhiệt",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Dẫn nhiệt",
+           "points": [
+            "Hạt chạm thành trống nóng"
+           ]
+          },
+          {
+           "heading": "Đối lưu",
+           "points": [
+            "Khí nóng thổi qua khối hạt"
+           ]
+          },
+          {
+           "heading": "Bức xạ",
+           "points": [
+            "Thành trống hoặc đèn halogen tỏa nhiệt"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "heat"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "points",
+         "title": "Những gì cần theo dõi khi tăng gió",
+         "points": [
+          "Tốc độ tăng nhiệt có thể tăng",
+          "Khói thoát nhanh hơn",
+          "Hạt khô nhanh hơn ở đầu mẻ",
+          "Nhiệt độ khí thải thay đổi",
+          "Cần ghi lại để so sánh giữa các mẻ"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "airflow",
+          "convection"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        }
+       ]
+      },
+      {
+       "chapter_id": "inside_bean",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Áp suất trong hạt dẫn đến nứt lần 1",
+         "points": [
+          "Hơi nước và CO₂ tích tụ bên trong hạt",
+          "Thành tế bào nứt khi áp suất đủ lớn, gần 196°C ở khoảng phút thứ 9 của mẻ rang"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "crack"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Ba pha của một mẻ rang",
+         "points": [
+          "Sấy: độ ẩm giảm từ khoảng 11% xuống gần 2%",
+          "Maillard: hạt chuyển vàng ở khoảng 150°C",
+          "Phát triển: sau nứt lần 1, ra lò ở khoảng 210°C"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "maillard",
+          "crack"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Hợp chất mất đi và sinh ra",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Mất đi",
+           "points": [
+            "Sucrose phân hủy",
+            "Axit chlorogenic suy giảm",
+            "Độ ẩm giảm mạnh"
+           ]
+          },
+          {
+           "heading": "Sinh ra",
+           "points": [
+            "Melanoidin màu nâu",
+            "CO₂ tích tụ trong hạt",
+            "Hương thơm mới"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "chemistry"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Nứt lần 1 là một mốc dễ nghe thấy",
+         "points": [
+          "Người rang dùng mốc này để tính thời gian phát triển"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "crack"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "timeline",
+         "title": "Các mốc của một mẻ rang",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "1:30",
+           "text": "Điểm chuyển gần 90°C"
+          },
+          {
+           "label": "4:30",
+           "text": "Hạt vàng, Maillard bắt đầu"
+          },
+          {
+           "label": "9:00",
+           "text": "Nứt lần 1 gần 196°C"
+          },
+          {
+           "label": "11:00",
+           "text": "Ra lò ở khoảng 210°C"
+          }
+         ],
+         "unit_ids": [
+          "maillard",
+          "crack"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "pyramid",
+         "title": "Hương vị dựng trên các phản ứng",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "Hương thơm",
+           "text": "Phần người uống nhận ra đầu tiên"
+          },
+          {
+           "label": "Melanoidin",
+           "text": "Màu nâu và vị đậm"
+          },
+          {
+           "label": "Maillard",
+           "text": "Đường và axit amin phản ứng"
+          },
+          {
+           "label": "Nhiệt đều",
+           "text": "Nền móng của mọi biến đổi"
+          }
+         ],
+         "unit_ids": [
+          "maillard",
+          "chemistry"
+         ],
+         "notes": "",
+         "hidden": false
+        }
+       ]
+      },
+      {
+       "chapter_id": "water_flow",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Áp suất đẩy nước qua bánh cà phê",
+         "points": [
+          "Bơm tạo khoảng 9 bar",
+          "Nước nóng đi qua bánh cà phê đã nén",
+          "Bánh cà phê cản dòng chảy và tạo thời gian tiếp xúc",
+          "Ngâm trước làm ướt bánh ở áp suất thấp khoảng 8 giây"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "pressure",
+          "preinfusion"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Nước hòa tan chất tan theo hai giai đoạn, rồi dòng chảy ổn định dần khi bánh cà phê đã ướt đều",
+         "points": [
+          "Ngâm trước làm ướt đều bánh cà phê ở áp suất thấp trong khoảng tám giây đầu tiên",
+          "Bơm đưa áp suất lên khoảng 9 bar và giữ ổn định trong suốt phần còn lại của shot",
+          "Nước rửa chất tan trên bề mặt hạt bột trước",
+          "Sau đó hòa tan chậm hơn từ bên trong hạt bột",
+          "Dòng chảy ổn định cho đến khi đạt khối lượng mục tiêu"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "dissolve",
+          "preinfusion"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Ngâm trước và vào áp ngay",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Có ngâm trước",
+           "points": [
+            "Bánh ướt đều trước khi chịu áp",
+            "Ít nguy cơ nước tìm kênh"
+           ]
+          },
+          {
+           "heading": "Vào áp ngay",
+           "points": [
+            "Bánh chịu áp khi còn khô một phần",
+            "Dễ có điểm chảy nhanh hơn"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "preinfusion",
+          "pressure"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Bề mặt trước, bên trong sau",
+         "points": [
+          "Hai tốc độ hòa tan giải thích vì sao vị thay đổi trong suốt shot",
+          "Phần đầu shot đậm hơn phần cuối"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "dissolve"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "funnel",
+         "title": "Từ bột đến ly",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "Bột cà phê",
+           "text": "Toàn bộ chất có thể hòa tan"
+          },
+          {
+           "label": "Bề mặt hạt",
+           "text": "Rửa trôi trước, rất nhanh"
+          },
+          {
+           "label": "Bên trong hạt",
+           "text": "Khuếch tán chậm hơn"
+          },
+          {
+           "label": "Ly espresso",
+           "text": "Phần chất tan được giữ lại"
+          }
+         ],
+         "unit_ids": [
+          "dissolve"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "stats",
+         "title": "Hai con số của máy pha",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "9 bar",
+           "text": "Áp suất bơm đẩy nước qua bánh cà phê"
+          },
+          {
+           "label": "8 giây",
+           "text": "Ngâm trước ở áp suất thấp"
+          }
+         ],
+         "unit_ids": [
+          "pressure",
+          "preinfusion"
+         ],
+         "notes": "",
+         "hidden": false
+        }
+       ]
+      },
+      {
+       "chapter_id": "brew_targets",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Một shot tham chiếu",
+         "points": [
+          "Khoảng 36 g trong khoảng 28 giây",
+          "Hiệu suất chiết mục tiêu 18–22%"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "shot",
+          "control_chart"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Kiểm tra một shot",
+         "points": [
+          "Cân bột",
+          "Bấm giờ",
+          "Cân shot",
+          "Nếm và ghi lại"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "shot"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Chiết thiếu và chiết đúng",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Chiết thiếu",
+           "points": [
+            "Nước xuyên kênh",
+            "Phần lớn bột ít được chiết",
+            "Vị chua và mỏng"
+           ]
+          },
+          {
+           "heading": "Chiết đúng",
+           "points": [
+            "Nước đi đều qua bánh",
+            "Hiệu suất trong khoảng 18–22%",
+            "Vị cân bằng hơn"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "channel",
+          "control_chart"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Kênh nước làm hỏng cả shot",
+         "points": [
+          "Một vết nứt nhỏ đủ để nước đi tắt",
+          "Phân bố bột và nén đều giúp tránh kênh"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "channel"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "table",
+         "title": "Ba kết quả chiết",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Kết quả",
+           "points": [
+            "Chiết thiếu",
+            "Chiết đúng",
+            "Chiết quá"
+           ]
+          },
+          {
+           "heading": "Dòng nước",
+           "points": [
+            "Đi tắt qua kênh",
+            "Đều qua bánh",
+            "Quá chậm"
+           ]
+          },
+          {
+           "heading": "Vị",
+           "points": [
+            "Chua, mỏng",
+            "Cân bằng",
+            "Đắng, khô"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "channel",
+          "control_chart"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "stats",
+         "title": "Một shot tham chiếu",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "36 g",
+           "text": "Khối lượng shot"
+          },
+          {
+           "label": "28 giây",
+           "text": "Thời gian chảy"
+          },
+          {
+           "label": "18–22%",
+           "text": "Hiệu suất chiết mục tiêu"
+          }
+         ],
+         "unit_ids": [
+          "shot",
+          "control_chart"
+         ],
+         "notes": "",
+         "hidden": false
+        }
+       ]
+      }
+     ],
+     "layout_seed": ""
+    }
+   },
+   {
+    "first": 3,
+    "lecture": {
+     "title": "Rang và chiết xuất cà phê: nhiệt, gió và áp suất",
+     "objectives": [
+      "Giải thích ba đường truyền nhiệt vào hạt.",
+      "Mô tả các pha của một mẻ rang.",
+      "Nhận ra dấu hiệu chiết thiếu."
+     ],
+     "takeaways": [
+      "Nhiệt và gió điều khiển các pha rang.",
+      "Áp suất đẩy nước qua bánh cà phê.",
+      "Kênh nước làm shot chiết thiếu."
+     ],
+     "schema_version": "1.1",
+     "parts": [
+      {
+       "chapter_id": "heat_paths",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Nhiệt đến hạt theo ba đường",
+         "points": [
+          "Dẫn nhiệt khi hạt chạm thành trống",
+          "Đối lưu qua dòng khí nóng",
+          "Bức xạ từ thành trống hoặc đèn halogen"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "heat"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Từ lúc nạp hạt đến điểm chuyển",
+         "points": [
+          "Nạp hạt vào trống ở khoảng 200°C",
+          "Nhiệt độ hạt tụt xuống",
+          "Chạm điểm chuyển gần 90°C",
+          "Hạt bắt đầu nóng lên đều"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "heat"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Gió ít và gió nhiều",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Gió ít",
+           "points": [
+            "Đối lưu yếu hơn",
+            "Ẩm và khói ở lại lâu"
+           ]
+          },
+          {
+           "heading": "Gió nhiều",
+           "points": [
+            "Đối lưu mạnh hơn",
+            "Ẩm và khói ra nhanh"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "airflow",
+          "convection"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Gió làm hai việc cùng lúc",
+         "points": [
+          "Gió vừa truyền nhiệt vừa làm sạch trống",
+          "Chỉnh gió là chỉnh cả hai"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "airflow"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "columns",
+         "title": "Ba đường truyền nhiệt",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Dẫn nhiệt",
+           "points": [
+            "Hạt chạm thành trống nóng"
+           ]
+          },
+          {
+           "heading": "Đối lưu",
+           "points": [
+            "Khí nóng thổi qua khối hạt"
+           ]
+          },
+          {
+           "heading": "Bức xạ",
+           "points": [
+            "Thành trống hoặc đèn halogen tỏa nhiệt"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "heat"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "points",
+         "title": "Những gì cần theo dõi khi tăng gió",
+         "points": [
+          "Tốc độ tăng nhiệt có thể tăng",
+          "Khói thoát nhanh hơn",
+          "Hạt khô nhanh hơn ở đầu mẻ",
+          "Nhiệt độ khí thải thay đổi",
+          "Cần ghi lại để so sánh giữa các mẻ"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "airflow",
+          "convection"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        }
+       ]
+      },
+      {
+       "chapter_id": "inside_bean",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Áp suất trong hạt dẫn đến nứt lần 1",
+         "points": [
+          "Hơi nước và CO₂ tích tụ bên trong hạt",
+          "Thành tế bào nứt khi áp suất đủ lớn, gần 196°C ở khoảng phút thứ 9 của mẻ rang"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "crack"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Ba pha của một mẻ rang",
+         "points": [
+          "Sấy: độ ẩm giảm từ khoảng 11% xuống gần 2%",
+          "Maillard: hạt chuyển vàng ở khoảng 150°C",
+          "Phát triển: sau nứt lần 1, ra lò ở khoảng 210°C"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "maillard",
+          "crack"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Hợp chất mất đi và sinh ra",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Mất đi",
+           "points": [
+            "Sucrose phân hủy",
+            "Axit chlorogenic suy giảm",
+            "Độ ẩm giảm mạnh"
+           ]
+          },
+          {
+           "heading": "Sinh ra",
+           "points": [
+            "Melanoidin màu nâu",
+            "CO₂ tích tụ trong hạt",
+            "Hương thơm mới"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "chemistry"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Nứt lần 1 là một mốc dễ nghe thấy",
+         "points": [
+          "Người rang dùng mốc này để tính thời gian phát triển"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "crack"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "timeline",
+         "title": "Các mốc của một mẻ rang",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "1:30",
+           "text": "Điểm chuyển gần 90°C"
+          },
+          {
+           "label": "4:30",
+           "text": "Hạt vàng, Maillard bắt đầu"
+          },
+          {
+           "label": "9:00",
+           "text": "Nứt lần 1 gần 196°C"
+          },
+          {
+           "label": "11:00",
+           "text": "Ra lò ở khoảng 210°C"
+          }
+         ],
+         "unit_ids": [
+          "maillard",
+          "crack"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "pyramid",
+         "title": "Hương vị dựng trên các phản ứng",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "Hương thơm",
+           "text": "Phần người uống nhận ra đầu tiên"
+          },
+          {
+           "label": "Melanoidin",
+           "text": "Màu nâu và vị đậm"
+          },
+          {
+           "label": "Maillard",
+           "text": "Đường và axit amin phản ứng"
+          },
+          {
+           "label": "Nhiệt đều",
+           "text": "Nền móng của mọi biến đổi"
+          }
+         ],
+         "unit_ids": [
+          "maillard",
+          "chemistry"
+         ],
+         "notes": "",
+         "hidden": false
+        }
+       ]
+      },
+      {
+       "chapter_id": "water_flow",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Áp suất đẩy nước qua bánh cà phê",
+         "points": [
+          "Bơm tạo khoảng 9 bar",
+          "Nước nóng đi qua bánh cà phê đã nén",
+          "Bánh cà phê cản dòng chảy và tạo thời gian tiếp xúc",
+          "Ngâm trước làm ướt bánh ở áp suất thấp khoảng 8 giây"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "pressure",
+          "preinfusion"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Nước hòa tan chất tan theo hai giai đoạn, rồi dòng chảy ổn định dần khi bánh cà phê đã ướt đều",
+         "points": [
+          "Ngâm trước làm ướt đều bánh cà phê ở áp suất thấp trong khoảng tám giây đầu tiên",
+          "Bơm đưa áp suất lên khoảng 9 bar và giữ ổn định trong suốt phần còn lại của shot",
+          "Nước rửa chất tan trên bề mặt hạt bột trước",
+          "Sau đó hòa tan chậm hơn từ bên trong hạt bột",
+          "Dòng chảy ổn định cho đến khi đạt khối lượng mục tiêu"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "dissolve",
+          "preinfusion"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Ngâm trước và vào áp ngay",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Có ngâm trước",
+           "points": [
+            "Bánh ướt đều trước khi chịu áp",
+            "Ít nguy cơ nước tìm kênh"
+           ]
+          },
+          {
+           "heading": "Vào áp ngay",
+           "points": [
+            "Bánh chịu áp khi còn khô một phần",
+            "Dễ có điểm chảy nhanh hơn"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "preinfusion",
+          "pressure"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Bề mặt trước, bên trong sau",
+         "points": [
+          "Hai tốc độ hòa tan giải thích vì sao vị thay đổi trong suốt shot",
+          "Phần đầu shot đậm hơn phần cuối"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "dissolve"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "funnel",
+         "title": "Từ bột đến ly",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "Bột cà phê",
+           "text": "Toàn bộ chất có thể hòa tan"
+          },
+          {
+           "label": "Bề mặt hạt",
+           "text": "Rửa trôi trước, rất nhanh"
+          },
+          {
+           "label": "Bên trong hạt",
+           "text": "Khuếch tán chậm hơn"
+          },
+          {
+           "label": "Ly espresso",
+           "text": "Phần chất tan được giữ lại"
+          }
+         ],
+         "unit_ids": [
+          "dissolve"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "stats",
+         "title": "Hai con số của máy pha",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "9 bar",
+           "text": "Áp suất bơm đẩy nước qua bánh cà phê"
+          },
+          {
+           "label": "8 giây",
+           "text": "Ngâm trước ở áp suất thấp"
+          }
+         ],
+         "unit_ids": [
+          "pressure",
+          "preinfusion"
+         ],
+         "notes": "",
+         "hidden": false
+        }
+       ]
+      },
+      {
+       "chapter_id": "brew_targets",
+       "slides": [
+        {
+         "layout": "points",
+         "title": "Một shot tham chiếu",
+         "points": [
+          "Khoảng 36 g trong khoảng 28 giây",
+          "Hiệu suất chiết mục tiêu 18–22%"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "shot",
+          "control_chart"
+         ],
+         "notes": "Giải thích từng ý theo thứ tự.",
+         "hidden": false
+        },
+        {
+         "layout": "steps",
+         "title": "Kiểm tra một shot",
+         "points": [
+          "Cân bột",
+          "Bấm giờ",
+          "Cân shot",
+          "Nếm và ghi lại"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "shot"
+         ],
+         "notes": "Đi qua từng bước.",
+         "hidden": false
+        },
+        {
+         "layout": "compare",
+         "title": "Chiết thiếu và chiết đúng",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Chiết thiếu",
+           "points": [
+            "Nước xuyên kênh",
+            "Phần lớn bột ít được chiết",
+            "Vị chua và mỏng"
+           ]
+          },
+          {
+           "heading": "Chiết đúng",
+           "points": [
+            "Nước đi đều qua bánh",
+            "Hiệu suất trong khoảng 18–22%",
+            "Vị cân bằng hơn"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "channel",
+          "control_chart"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "quote",
+         "title": "Kênh nước làm hỏng cả shot",
+         "points": [
+          "Một vết nứt nhỏ đủ để nước đi tắt",
+          "Phân bố bột và nén đều giúp tránh kênh"
+         ],
+         "columns": [],
+         "entries": [],
+         "unit_ids": [
+          "channel"
+         ],
+         "notes": "Đọc trích dẫn rồi giải thích.",
+         "hidden": false
+        },
+        {
+         "layout": "table",
+         "title": "Ba kết quả chiết",
+         "points": [],
+         "columns": [
+          {
+           "heading": "Kết quả",
+           "points": [
+            "Chiết thiếu",
+            "Chiết đúng",
+            "Chiết quá"
+           ]
+          },
+          {
+           "heading": "Dòng nước",
+           "points": [
+            "Đi tắt qua kênh",
+            "Đều qua bánh",
+            "Quá chậm"
+           ]
+          },
+          {
+           "heading": "Vị",
+           "points": [
+            "Chua, mỏng",
+            "Cân bằng",
+            "Đắng, khô"
+           ]
+          }
+         ],
+         "entries": [],
+         "unit_ids": [
+          "channel",
+          "control_chart"
+         ],
+         "notes": "",
+         "hidden": false
+        },
+        {
+         "layout": "stats",
+         "title": "Một shot tham chiếu",
+         "points": [],
+         "columns": [],
+         "entries": [
+          {
+           "label": "36 g",
+           "text": "Khối lượng shot"
+          },
+          {
+           "label": "28 giây",
+           "text": "Thời gian chảy"
+          },
+          {
+           "label": "18–22%",
+           "text": "Hiệu suất chiết mục tiêu"
+          }
+         ],
+         "unit_ids": [
+          "shot",
+          "control_chart"
+         ],
+         "notes": "",
+         "hidden": false
+        }
+       ]
+      }
+     ],
+     "layout_seed": ""
+    }
+   }
+  ]
+ },
+ "grammars": [
+  {
+   "name": "concept_map",
+   "source": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "video_id": "L_Guz73e6fw",
+    "url": null,
+    "title": "Authored concept_map fixture; not a real video summary",
+    "language": "en",
+    "origin": "authored_test_fixture",
+    "snippets": [
+     {
+      "id": "s1",
+      "text": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "start": 0.0,
+      "end": 50.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s2",
+      "text": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "start": 60.0,
+      "end": 110.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s3",
+      "text": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "start": 120.0,
+      "end": 170.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s4",
+      "text": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "start": 180.0,
+      "end": 230.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     }
+    ],
+    "metadata": {},
+    "retrieved_at": "2026-12-03T02:41:56.757555+00:00",
+    "content_hash": "ddd9ae4c40307909cdb91ea6980905647a72a0831f6ac761b4634bdc425c37ca"
+   },
+   "knowledge": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "language": "en",
+    "main_question": "What changes when we change coffee roasting?",
+    "main_conclusion": "Heat, time, and origin shape the result. This is authored test data.",
+    "main_conclusion_status": "source",
+    "main_conclusion_caveats": [],
+    "main_conclusion_evidence": [],
+    "overview_ids": [
+     "u1",
+     "u2",
+     "u3",
+     "u4"
+    ],
+    "units": [
+     {
+      "id": "u1",
+      "title": "Heat and reaction speed",
+      "summary": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "explanation": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [
+       "reaction speed"
+      ],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u2",
+      "title": "Development time",
+      "summary": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "explanation": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s2"
+        ],
+        "quote": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters."
+       }
+      ],
+      "caveats": [
+       "Coffee origin also matters."
+      ],
+      "technical_terms": [],
+      "child_ids": [
+       "example"
+      ],
+      "needs_visual": false
+     },
+     {
+      "id": "u3",
+      "title": "Roast choices",
+      "summary": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "explanation": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s3"
+        ],
+        "quote": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u4",
+      "title": "Observation process",
+      "summary": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "explanation": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s4"
+        ],
+        "quote": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "example",
+      "title": "Origin changes the result",
+      "summary": "Coffee origin can change the apparent acidity.",
+      "explanation": "",
+      "kind": "example",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s2"
+        ],
+        "quote": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     }
+    ],
+    "relationships": [
+     {
+      "id": "r1",
+      "source": "u1",
+      "target": "u2",
+      "label": "supports the roasting conditions",
+      "kind": "relates_to",
+      "explanation": "Heat and time are related process variables; the source does not give a universal formula.",
+      "status": "inference",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": []
+     }
+    ],
+    "sections": [
+     {
+      "id": "sec1",
+      "title": "Heat and reaction speed",
+      "snippet_ids": [
+       "s1"
+      ],
+      "unit_ids": [
+       "u1"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec2",
+      "title": "Development time",
+      "snippet_ids": [
+       "s2"
+      ],
+      "unit_ids": [
+       "u2"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec3",
+      "title": "Roast choices",
+      "snippet_ids": [
+       "s3"
+      ],
+      "unit_ids": [
+       "u3"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec4",
+      "title": "Observation process",
+      "snippet_ids": [
+       "s4"
+      ],
+      "unit_ids": [
+       "u4"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     }
+    ],
+    "chapters": [],
+    "source_coverage": [
+     "s1",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "limitations": [
+     "Authored fixture; citations do not describe the linked video."
+    ],
+    "learning_goal": "",
+    "knowledge_level": "balanced"
+   },
+   "presentation": {
+    "schema_version": "1.1",
+    "visuals": [
+     {
+      "id": "test-view",
+      "type": "concept_map",
+      "title": "Concept Map",
+      "reader_question": "Explore this authored example and inspect its source.",
+      "rationale": "Deterministic renderer verification",
+      "node_ids": [
+       "u1",
+       "u2",
+       "u3",
+       "u4"
+      ],
+      "relationship_ids": [
+       "r1"
+      ],
+      "section_ids": []
+     }
+    ],
+    "reading_order": [
+     "test-view"
+    ]
+   }
+  },
+  {
+   "name": "causal_graph",
+   "source": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "video_id": "L_Guz73e6fw",
+    "url": null,
+    "title": "Authored causal_graph fixture; not a real video summary",
+    "language": "en",
+    "origin": "authored_test_fixture",
+    "snippets": [
+     {
+      "id": "s1",
+      "text": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "start": 0.0,
+      "end": 50.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s2",
+      "text": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "start": 60.0,
+      "end": 110.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s3",
+      "text": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "start": 120.0,
+      "end": 170.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s4",
+      "text": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "start": 180.0,
+      "end": 230.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     }
+    ],
+    "metadata": {},
+    "retrieved_at": "2026-12-03T02:41:56.757748+00:00",
+    "content_hash": "ddd9ae4c40307909cdb91ea6980905647a72a0831f6ac761b4634bdc425c37ca"
+   },
+   "knowledge": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "language": "en",
+    "main_question": "What changes when we change coffee roasting?",
+    "main_conclusion": "Heat, time, and origin shape the result. This is authored test data.",
+    "main_conclusion_status": "source",
+    "main_conclusion_caveats": [],
+    "main_conclusion_evidence": [],
+    "overview_ids": [
+     "u1",
+     "u2",
+     "u3",
+     "u4"
+    ],
+    "units": [
+     {
+      "id": "u1",
+      "title": "Greater heat exposure",
+      "summary": "Heat exposure is a process input.",
+      "explanation": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [
+       "reaction speed"
+      ],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u2",
+      "title": "Reaction speed",
+      "summary": "Greater heat increases reaction speed.",
+      "explanation": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u3",
+      "title": "Roast choices",
+      "summary": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "explanation": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s3"
+        ],
+        "quote": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u4",
+      "title": "Observation process",
+      "summary": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "explanation": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s4"
+        ],
+        "quote": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "example",
+      "title": "Origin changes the result",
+      "summary": "Coffee origin can change the apparent acidity.",
+      "explanation": "",
+      "kind": "example",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s2"
+        ],
+        "quote": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     }
+    ],
+    "relationships": [
+     {
+      "id": "r1",
+      "source": "u1",
+      "target": "u2",
+      "label": "increases reaction speed",
+      "kind": "causes",
+      "explanation": "",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": []
+     }
+    ],
+    "sections": [
+     {
+      "id": "sec1",
+      "title": "Heat and reaction speed",
+      "snippet_ids": [
+       "s1"
+      ],
+      "unit_ids": [
+       "u1"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec2",
+      "title": "Development time",
+      "snippet_ids": [
+       "s2"
+      ],
+      "unit_ids": [
+       "u2"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec3",
+      "title": "Roast choices",
+      "snippet_ids": [
+       "s3"
+      ],
+      "unit_ids": [
+       "u3"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec4",
+      "title": "Observation process",
+      "snippet_ids": [
+       "s4"
+      ],
+      "unit_ids": [
+       "u4"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     }
+    ],
+    "chapters": [],
+    "source_coverage": [
+     "s1",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "limitations": [
+     "Authored fixture; citations do not describe the linked video."
+    ],
+    "learning_goal": "",
+    "knowledge_level": "balanced"
+   },
+   "presentation": {
+    "schema_version": "1.1",
+    "visuals": [
+     {
+      "id": "test-view",
+      "type": "causal_graph",
+      "title": "Causal Graph",
+      "reader_question": "Explore this authored example and inspect its source.",
+      "rationale": "Deterministic renderer verification",
+      "node_ids": [
+       "u1",
+       "u2"
+      ],
+      "relationship_ids": [
+       "r1"
+      ],
+      "section_ids": []
+     }
+    ],
+    "reading_order": [
+     "test-view"
+    ]
+   }
+  },
+  {
+   "name": "process",
+   "source": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "video_id": "L_Guz73e6fw",
+    "url": null,
+    "title": "Authored process fixture; not a real video summary",
+    "language": "en",
+    "origin": "authored_test_fixture",
+    "snippets": [
+     {
+      "id": "s1",
+      "text": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "start": 0.0,
+      "end": 50.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s2",
+      "text": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "start": 60.0,
+      "end": 110.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s3",
+      "text": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "start": 120.0,
+      "end": 170.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s4",
+      "text": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "start": 180.0,
+      "end": 230.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     }
+    ],
+    "metadata": {},
+    "retrieved_at": "2026-12-03T02:41:56.757893+00:00",
+    "content_hash": "ddd9ae4c40307909cdb91ea6980905647a72a0831f6ac761b4634bdc425c37ca"
+   },
+   "knowledge": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "language": "en",
+    "main_question": "What changes when we change coffee roasting?",
+    "main_conclusion": "Heat, time, and origin shape the result. This is authored test data.",
+    "main_conclusion_status": "source",
+    "main_conclusion_caveats": [],
+    "main_conclusion_evidence": [],
+    "overview_ids": [
+     "u1",
+     "u2",
+     "u3",
+     "u4"
+    ],
+    "units": [
+     {
+      "id": "u1",
+      "title": "Apply heat",
+      "summary": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "explanation": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [
+       "reaction speed"
+      ],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u2",
+      "title": "Development time",
+      "summary": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "explanation": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s2"
+        ],
+        "quote": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters."
+       }
+      ],
+      "caveats": [
+       "Coffee origin also matters."
+      ],
+      "technical_terms": [],
+      "child_ids": [
+       "example"
+      ],
+      "needs_visual": false
+     },
+     {
+      "id": "u3",
+      "title": "Roast choices",
+      "summary": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "explanation": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s3"
+        ],
+        "quote": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u4",
+      "title": "Observe color and stop",
+      "summary": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "explanation": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s4"
+        ],
+        "quote": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "example",
+      "title": "Origin changes the result",
+      "summary": "Coffee origin can change the apparent acidity.",
+      "explanation": "",
+      "kind": "example",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s2"
+        ],
+        "quote": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     }
+    ],
+    "relationships": [
+     {
+      "id": "r1",
+      "source": "u1",
+      "target": "u4",
+      "label": "before observation",
+      "kind": "precedes",
+      "explanation": "",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s4"
+        ],
+        "quote": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe."
+       }
+      ],
+      "caveats": []
+     }
+    ],
+    "sections": [
+     {
+      "id": "sec1",
+      "title": "Heat and reaction speed",
+      "snippet_ids": [
+       "s1"
+      ],
+      "unit_ids": [
+       "u1"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec2",
+      "title": "Development time",
+      "snippet_ids": [
+       "s2"
+      ],
+      "unit_ids": [
+       "u2"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec3",
+      "title": "Roast choices",
+      "snippet_ids": [
+       "s3"
+      ],
+      "unit_ids": [
+       "u3"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec4",
+      "title": "Observation process",
+      "snippet_ids": [
+       "s4"
+      ],
+      "unit_ids": [
+       "u4"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     }
+    ],
+    "chapters": [],
+    "source_coverage": [
+     "s1",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "limitations": [
+     "Authored fixture; citations do not describe the linked video."
+    ],
+    "learning_goal": "",
+    "knowledge_level": "balanced"
+   },
+   "presentation": {
+    "schema_version": "1.1",
+    "visuals": [
+     {
+      "id": "test-view",
+      "type": "process",
+      "title": "Process",
+      "reader_question": "Explore this authored example and inspect its source.",
+      "rationale": "Deterministic renderer verification",
+      "node_ids": [
+       "u4",
+       "u1"
+      ],
+      "relationship_ids": [
+       "r1"
+      ],
+      "section_ids": []
+     }
+    ],
+    "reading_order": [
+     "test-view"
+    ]
+   }
+  },
+  {
+   "name": "argument_map",
+   "source": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "video_id": "L_Guz73e6fw",
+    "url": null,
+    "title": "Authored argument_map fixture; not a real video summary",
+    "language": "en",
+    "origin": "authored_test_fixture",
+    "snippets": [
+     {
+      "id": "s1",
+      "text": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "start": 0.0,
+      "end": 50.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s2",
+      "text": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "start": 60.0,
+      "end": 110.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s3",
+      "text": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "start": 120.0,
+      "end": 170.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s4",
+      "text": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "start": 180.0,
+      "end": 230.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     }
+    ],
+    "metadata": {},
+    "retrieved_at": "2026-12-03T02:41:56.758008+00:00",
+    "content_hash": "ddd9ae4c40307909cdb91ea6980905647a72a0831f6ac761b4634bdc425c37ca"
+   },
+   "knowledge": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "language": "en",
+    "main_question": "What changes when we change coffee roasting?",
+    "main_conclusion": "Heat, time, and origin shape the result. This is authored test data.",
+    "main_conclusion_status": "source",
+    "main_conclusion_caveats": [],
+    "main_conclusion_evidence": [],
+    "overview_ids": [
+     "u1",
+     "u2",
+     "u3",
+     "u4"
+    ],
+    "units": [
+     {
+      "id": "u1",
+      "title": "Heat and reaction speed",
+      "summary": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "explanation": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [
+       "reaction speed"
+      ],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u2",
+      "title": "Development time",
+      "summary": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "explanation": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "kind": "claim",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s2"
+        ],
+        "quote": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters."
+       }
+      ],
+      "caveats": [
+       "Coffee origin also matters."
+      ],
+      "technical_terms": [],
+      "child_ids": [
+       "example"
+      ],
+      "needs_visual": false
+     },
+     {
+      "id": "u3",
+      "title": "Roast choices",
+      "summary": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "explanation": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s3"
+        ],
+        "quote": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u4",
+      "title": "Observation process",
+      "summary": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "explanation": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s4"
+        ],
+        "quote": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "example",
+      "title": "Origin changes the result",
+      "summary": "Coffee origin can change the apparent acidity.",
+      "explanation": "",
+      "kind": "objection",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s2"
+        ],
+        "quote": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     }
+    ],
+    "relationships": [
+     {
+      "id": "r1",
+      "source": "u1",
+      "target": "u2",
+      "label": "supports the roasting conditions",
+      "kind": "relates_to",
+      "explanation": "Heat and time are related process variables; the source does not give a universal formula.",
+      "status": "inference",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": []
+     }
+    ],
+    "sections": [
+     {
+      "id": "sec1",
+      "title": "Heat and reaction speed",
+      "snippet_ids": [
+       "s1"
+      ],
+      "unit_ids": [
+       "u1"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec2",
+      "title": "Development time",
+      "snippet_ids": [
+       "s2"
+      ],
+      "unit_ids": [
+       "u2"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec3",
+      "title": "Roast choices",
+      "snippet_ids": [
+       "s3"
+      ],
+      "unit_ids": [
+       "u3"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec4",
+      "title": "Observation process",
+      "snippet_ids": [
+       "s4"
+      ],
+      "unit_ids": [
+       "u4"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     }
+    ],
+    "chapters": [],
+    "source_coverage": [
+     "s1",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "limitations": [
+     "Authored fixture; citations do not describe the linked video."
+    ],
+    "learning_goal": "",
+    "knowledge_level": "balanced"
+   },
+   "presentation": {
+    "schema_version": "1.1",
+    "visuals": [
+     {
+      "id": "test-view",
+      "type": "argument_map",
+      "title": "Argument Map",
+      "reader_question": "Explore this authored example and inspect its source.",
+      "rationale": "Deterministic renderer verification",
+      "node_ids": [
+       "u2",
+       "example"
+      ],
+      "relationship_ids": [],
+      "section_ids": []
+     }
+    ],
+    "reading_order": [
+     "test-view"
+    ]
+   }
+  },
+  {
+   "name": "hierarchy",
+   "source": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "video_id": "L_Guz73e6fw",
+    "url": null,
+    "title": "Authored hierarchy fixture; not a real video summary",
+    "language": "en",
+    "origin": "authored_test_fixture",
+    "snippets": [
+     {
+      "id": "s1",
+      "text": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "start": 0.0,
+      "end": 50.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s2",
+      "text": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "start": 60.0,
+      "end": 110.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s3",
+      "text": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "start": 120.0,
+      "end": 170.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s4",
+      "text": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "start": 180.0,
+      "end": 230.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     }
+    ],
+    "metadata": {},
+    "retrieved_at": "2026-12-03T02:41:56.758110+00:00",
+    "content_hash": "ddd9ae4c40307909cdb91ea6980905647a72a0831f6ac761b4634bdc425c37ca"
+   },
+   "knowledge": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "language": "en",
+    "main_question": "What changes when we change coffee roasting?",
+    "main_conclusion": "Heat, time, and origin shape the result. This is authored test data.",
+    "main_conclusion_status": "source",
+    "main_conclusion_caveats": [],
+    "main_conclusion_evidence": [],
+    "overview_ids": [
+     "u1",
+     "u2",
+     "u3",
+     "u4"
+    ],
+    "units": [
+     {
+      "id": "u1",
+      "title": "Heat and reaction speed",
+      "summary": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "explanation": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [
+       "reaction speed"
+      ],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u2",
+      "title": "Development time",
+      "summary": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "explanation": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s2"
+        ],
+        "quote": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters."
+       }
+      ],
+      "caveats": [
+       "Coffee origin also matters."
+      ],
+      "technical_terms": [],
+      "child_ids": [
+       "example"
+      ],
+      "needs_visual": false
+     },
+     {
+      "id": "u3",
+      "title": "Roast choices",
+      "summary": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "explanation": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s3"
+        ],
+        "quote": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u4",
+      "title": "Observation process",
+      "summary": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "explanation": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s4"
+        ],
+        "quote": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "example",
+      "title": "Origin changes the result",
+      "summary": "Coffee origin can change the apparent acidity.",
+      "explanation": "",
+      "kind": "example",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s2"
+        ],
+        "quote": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     }
+    ],
+    "relationships": [
+     {
+      "id": "r1",
+      "source": "u1",
+      "target": "u2",
+      "label": "supports the roasting conditions",
+      "kind": "relates_to",
+      "explanation": "Heat and time are related process variables; the source does not give a universal formula.",
+      "status": "inference",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": []
+     }
+    ],
+    "sections": [
+     {
+      "id": "sec1",
+      "title": "Heat and reaction speed",
+      "snippet_ids": [
+       "s1"
+      ],
+      "unit_ids": [
+       "u1"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec2",
+      "title": "Development time",
+      "snippet_ids": [
+       "s2"
+      ],
+      "unit_ids": [
+       "u2"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec3",
+      "title": "Roast choices",
+      "snippet_ids": [
+       "s3"
+      ],
+      "unit_ids": [
+       "u3"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec4",
+      "title": "Observation process",
+      "snippet_ids": [
+       "s4"
+      ],
+      "unit_ids": [
+       "u4"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     }
+    ],
+    "chapters": [],
+    "source_coverage": [
+     "s1",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "limitations": [
+     "Authored fixture; citations do not describe the linked video."
+    ],
+    "learning_goal": "",
+    "knowledge_level": "balanced"
+   },
+   "presentation": {
+    "schema_version": "1.1",
+    "visuals": [
+     {
+      "id": "test-view",
+      "type": "hierarchy",
+      "title": "Hierarchy",
+      "reader_question": "Explore this authored example and inspect its source.",
+      "rationale": "Deterministic renderer verification",
+      "node_ids": [
+       "u2",
+       "example"
+      ],
+      "relationship_ids": [],
+      "section_ids": []
+     }
+    ],
+    "reading_order": [
+     "test-view"
+    ]
+   }
+  },
+  {
+   "name": "comparison",
+   "source": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "video_id": "L_Guz73e6fw",
+    "url": null,
+    "title": "Authored comparison fixture; not a real video summary",
+    "language": "en",
+    "origin": "authored_test_fixture",
+    "snippets": [
+     {
+      "id": "s1",
+      "text": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "start": 0.0,
+      "end": 50.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s2",
+      "text": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "start": 60.0,
+      "end": 110.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s3",
+      "text": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "start": 120.0,
+      "end": 170.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s4",
+      "text": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "start": 180.0,
+      "end": 230.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     }
+    ],
+    "metadata": {},
+    "retrieved_at": "2026-12-03T02:41:56.758205+00:00",
+    "content_hash": "ddd9ae4c40307909cdb91ea6980905647a72a0831f6ac761b4634bdc425c37ca"
+   },
+   "knowledge": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "language": "en",
+    "main_question": "What changes when we change coffee roasting?",
+    "main_conclusion": "Heat, time, and origin shape the result. This is authored test data.",
+    "main_conclusion_status": "source",
+    "main_conclusion_caveats": [],
+    "main_conclusion_evidence": [],
+    "overview_ids": [
+     "u1",
+     "u2",
+     "u3",
+     "u4"
+    ],
+    "units": [
+     {
+      "id": "u1",
+      "title": "Heat and reaction speed",
+      "summary": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "explanation": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [
+       "reaction speed"
+      ],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u2",
+      "title": "Development time",
+      "summary": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "explanation": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s2"
+        ],
+        "quote": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters."
+       }
+      ],
+      "caveats": [
+       "Coffee origin also matters."
+      ],
+      "technical_terms": [],
+      "child_ids": [
+       "example"
+      ],
+      "needs_visual": false
+     },
+     {
+      "id": "u3",
+      "title": "Roast choices",
+      "summary": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "explanation": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s3"
+        ],
+        "quote": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u4",
+      "title": "Observation process",
+      "summary": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "explanation": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s4"
+        ],
+        "quote": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "example",
+      "title": "Origin changes the result",
+      "summary": "Coffee origin can change the apparent acidity.",
+      "explanation": "",
+      "kind": "example",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s2"
+        ],
+        "quote": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     }
+    ],
+    "relationships": [
+     {
+      "id": "r1",
+      "source": "u1",
+      "target": "u2",
+      "label": "supports the roasting conditions",
+      "kind": "relates_to",
+      "explanation": "Heat and time are related process variables; the source does not give a universal formula.",
+      "status": "inference",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": []
+     }
+    ],
+    "sections": [
+     {
+      "id": "sec1",
+      "title": "Heat and reaction speed",
+      "snippet_ids": [
+       "s1"
+      ],
+      "unit_ids": [
+       "u1"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec2",
+      "title": "Development time",
+      "snippet_ids": [
+       "s2"
+      ],
+      "unit_ids": [
+       "u2"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec3",
+      "title": "Roast choices",
+      "snippet_ids": [
+       "s3"
+      ],
+      "unit_ids": [
+       "u3"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec4",
+      "title": "Observation process",
+      "snippet_ids": [
+       "s4"
+      ],
+      "unit_ids": [
+       "u4"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     }
+    ],
+    "chapters": [],
+    "source_coverage": [
+     "s1",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "limitations": [
+     "Authored fixture; citations do not describe the linked video."
+    ],
+    "learning_goal": "",
+    "knowledge_level": "balanced"
+   },
+   "presentation": {
+    "schema_version": "1.1",
+    "visuals": [
+     {
+      "id": "test-view",
+      "type": "comparison",
+      "title": "Comparison",
+      "reader_question": "Explore this authored example and inspect its source.",
+      "rationale": "Deterministic renderer verification",
+      "node_ids": [
+       "u2",
+       "u3"
+      ],
+      "relationship_ids": [],
+      "section_ids": []
+     }
+    ],
+    "reading_order": [
+     "test-view"
+    ]
+   }
+  },
+  {
+   "name": "timeline",
+   "source": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "video_id": "L_Guz73e6fw",
+    "url": null,
+    "title": "Authored timeline fixture; not a real video summary",
+    "language": "en",
+    "origin": "authored_test_fixture",
+    "snippets": [
+     {
+      "id": "s1",
+      "text": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "start": 0.0,
+      "end": 50.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s2",
+      "text": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "start": 60.0,
+      "end": 110.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s3",
+      "text": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "start": 120.0,
+      "end": 170.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     },
+     {
+      "id": "s4",
+      "text": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "start": 180.0,
+      "end": 230.0,
+      "duration": null,
+      "timing_basis": "speech",
+      "speaker": null
+     }
+    ],
+    "metadata": {},
+    "retrieved_at": "2026-12-03T02:41:56.758296+00:00",
+    "content_hash": "ddd9ae4c40307909cdb91ea6980905647a72a0831f6ac761b4634bdc425c37ca"
+   },
+   "knowledge": {
+    "schema_version": "1.1",
+    "source_id": "fixture",
+    "language": "en",
+    "main_question": "What changes when we change coffee roasting?",
+    "main_conclusion": "Heat, time, and origin shape the result. This is authored test data.",
+    "main_conclusion_status": "source",
+    "main_conclusion_caveats": [],
+    "main_conclusion_evidence": [],
+    "overview_ids": [
+     "u1",
+     "u2",
+     "u3",
+     "u4"
+    ],
+    "units": [
+     {
+      "id": "u1",
+      "title": "Heat and reaction speed",
+      "summary": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "explanation": "Heat starts the roasting process. Greater heat increases reaction speed.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [
+       "reaction speed"
+      ],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u2",
+      "title": "Development time",
+      "summary": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "explanation": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s2"
+        ],
+        "quote": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters."
+       }
+      ],
+      "caveats": [
+       "Coffee origin also matters."
+      ],
+      "technical_terms": [],
+      "child_ids": [
+       "example"
+      ],
+      "needs_visual": false
+     },
+     {
+      "id": "u3",
+      "title": "Roast choices",
+      "summary": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "explanation": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s3"
+        ],
+        "quote": "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "u4",
+      "title": "Observation process",
+      "summary": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "explanation": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+      "kind": "concept",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s4"
+        ],
+        "quote": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     },
+     {
+      "id": "example",
+      "title": "Origin changes the result",
+      "summary": "Coffee origin can change the apparent acidity.",
+      "explanation": "",
+      "kind": "example",
+      "status": "source",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s2"
+        ],
+        "quote": "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters."
+       }
+      ],
+      "caveats": [],
+      "technical_terms": [],
+      "child_ids": [],
+      "needs_visual": false
+     }
+    ],
+    "relationships": [
+     {
+      "id": "r1",
+      "source": "u1",
+      "target": "u2",
+      "label": "supports the roasting conditions",
+      "kind": "relates_to",
+      "explanation": "Heat and time are related process variables; the source does not give a universal formula.",
+      "status": "inference",
+      "evidence": [
+       {
+        "snippet_ids": [
+         "s1"
+        ],
+        "quote": "Heat starts the roasting process. Greater heat increases reaction speed."
+       }
+      ],
+      "caveats": []
+     }
+    ],
+    "sections": [
+     {
+      "id": "sec1",
+      "title": "Heat and reaction speed",
+      "snippet_ids": [
+       "s1"
+      ],
+      "unit_ids": [
+       "u1"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec2",
+      "title": "Development time",
+      "snippet_ids": [
+       "s2"
+      ],
+      "unit_ids": [
+       "u2"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec3",
+      "title": "Roast choices",
+      "snippet_ids": [
+       "s3"
+      ],
+      "unit_ids": [
+       "u3"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     },
+     {
+      "id": "sec4",
+      "title": "Observation process",
+      "snippet_ids": [
+       "s4"
+      ],
+      "unit_ids": [
+       "u4"
+      ],
+      "role": "substantive",
+      "depth": "intermediate"
+     }
+    ],
+    "chapters": [],
+    "source_coverage": [
+     "s1",
+     "s2",
+     "s3",
+     "s4"
+    ],
+    "limitations": [
+     "Authored fixture; citations do not describe the linked video."
+    ],
+    "learning_goal": "",
+    "knowledge_level": "balanced"
+   },
+   "presentation": {
+    "schema_version": "1.1",
+    "visuals": [
+     {
+      "id": "test-view",
+      "type": "timeline",
+      "title": "Timeline",
+      "reader_question": "Explore this authored example and inspect its source.",
+      "rationale": "Deterministic renderer verification",
+      "node_ids": [],
+      "relationship_ids": [],
+      "section_ids": [
+       "sec1",
+       "sec2",
+       "sec3",
+       "sec4"
+      ]
+     }
+    ],
+    "reading_order": [
+     "test-view"
+    ]
+   }
+  }
+ ]
+}

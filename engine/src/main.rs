@@ -39,6 +39,10 @@ mod skills;
 mod slide_export;
 #[cfg(feature = "test-fixtures")]
 mod test_hooks;
+#[cfg(feature = "test-fixtures")]
+mod test_pages;
+#[cfg(feature = "test-fixtures")]
+mod test_seed;
 mod worker;
 #[cfg(test)]
 mod api_tests;
@@ -5831,6 +5835,9 @@ async fn main() {
         exit_on_stdin_close,
         port,
     } = parse_options(std::env::args().skip(1));
+    // Test builds only: a one-shot that writes the spec pages and ends, before anything else starts.
+    #[cfg(feature = "test-fixtures")]
+    test_pages::run_if_requested();
     // Before any tool starts: tools end with the engine, shell or no shell.
     if let Err(error) = process_guard::contain_children() {
         eprintln!("tools may outlive the engine: {error}");
@@ -5856,6 +5863,9 @@ async fn main() {
     if pool.is_none() {
         eprintln!("library database unavailable at {}", storage.display());
     }
+    // Test builds only: fills an empty library before the worker or the server can use it.
+    #[cfg(feature = "test-fixtures")]
+    test_seed::run_if_requested(pool.as_ref(), &storage).await;
     let mut random = [0u8; 32];
     getrandom::getrandom(&mut random).expect("random token");
     let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
