@@ -72,16 +72,39 @@ def processes():
     return table
 
 
+kernel32.GetProcessTimes.argtypes = [wt.HANDLE] + [ctypes.POINTER(wt.FILETIME)] * 4
+
+
+def started(pid):
+    """When the process started (100 ns ticks), or None if it cannot be read."""
+    handle = kernel32.OpenProcess(0x1000, False, pid)  # QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    times = [wt.FILETIME() for _ in range(4)]
+    ok = kernel32.GetProcessTimes(handle, *(ctypes.byref(value) for value in times))
+    kernel32.CloseHandle(handle)
+    return (times[0].dwHighDateTime << 32 | times[0].dwLowDateTime) if ok else None
+
+
 def tree(root_pid):
-    """The live descendants of root_pid (not root itself) as {pid: exe}."""
+    """The live descendants of root_pid (not root itself) as {pid: exe}.
+
+    Windows reuses process IDs, and a process keeps the ID of a parent that has ended. A process that started
+    before its supposed parent therefore belongs to an earlier owner of that ID (once, a user's Discord looked
+    like a child of the shell's WebView2), so it is left out."""
     table = processes()
     found, frontier = {}, [root_pid]
     while frontier:
         parent = frontier.pop()
+        parent_start = started(parent)
         for pid, (ppid, exe) in table.items():
-            if ppid == parent and pid not in found and pid != root_pid:
-                found[pid] = exe
-                frontier.append(pid)
+            if ppid != parent or pid in found or pid == root_pid:
+                continue
+            child_start = started(pid)
+            if parent_start is not None and child_start is not None and child_start < parent_start:
+                continue
+            found[pid] = exe
+            frontier.append(pid)
     return found
 
 
