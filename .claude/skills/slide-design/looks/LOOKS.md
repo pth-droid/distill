@@ -264,7 +264,7 @@ from the Distill app, whose colours were not changed:
 - **M. Okabe and K. Ito**, *Color Universal Design* (2008). Source of the advice to separate series
   by lightness as well as hue, and to never rely on colour alone.
 - **forest and maroon** come unchanged from the Distill app's lecture deck
-  (`distill/reader_assets/lecture.css`). Its editorial slide system draws on the frontend-slides
+  (`engine/assets/reader/lecture.css`). Its editorial slide system draws on the frontend-slides
   principles (MIT).
 - The lit-room model (black raised to 15% of white) is a planning assumption, not a measurement.
   Measure the actual room if it matters.

@@ -1,7 +1,6 @@
-# Rust sources and their assets are byte-compared with Python output; keep LF.
+# Rust sources and the assets the engine embeds keep LF, so the embedded bytes do not depend on core.autocrlf.
 engine/** text=auto eol=lf
 src-tauri/** text=auto eol=lf
-rust/** text=auto eol=lf
 *.ico binary
 *.woff binary
 *.woff2 binary

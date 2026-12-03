@@ -1,14 +1,10 @@
 const {test, expect} = require('@playwright/test');
-const {execFileSync} = require('node:child_process');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 
-// Four authored decks start the layout rotation at each of the four variants (tests_app/variant_fixture.py).
+// Four authored decks start the layout rotation at each of the four variants. The browser server
+// writes them before the suite starts (tests_app/browser-server.js, tests_app/fixtures/spec-pages.json).
 const deck = name => pathToFileURL(path.resolve(`.feasibility/variant-fixtures/${name}.html`)).href;
-
-test.beforeAll(() => {
-  execFileSync(path.resolve('.venv/Scripts/python.exe'), ['-m', 'tests_app.variant_fixture'], {stdio: 'pipe'});
-});
 
 // Each look brings its own type (Bahnschrift, Palatino, Candara...), so every look is measured, not only its colours.
 const LOOKS = ['forest', 'maroon', 'navy', 'contrast', 'editorial', 'slate', 'workshop'];

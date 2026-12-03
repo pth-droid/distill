@@ -311,7 +311,7 @@ burst of clicks, and every keyframe in `a.effect.getKeyframes()` under reduced m
 
 ## 14. Worked review: the Distill lecture deck (October 2026)
 
-Reviewed `distill/reader_assets/lecture.css` and `lecture.js` against these rules, and measured in Chromium with
+Reviewed `engine/assets/reader/lecture.css` and `lecture.js` against these rules, and measured in Chromium with
 Playwright on a three-slide reproduction. *(Format: Emil's Before | After | Why table.)*
 
 | Before | After | Why |

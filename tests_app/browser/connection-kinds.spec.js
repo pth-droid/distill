@@ -40,9 +40,7 @@ test('add a connection: choose OpenAI-compatible, Google Gemini or Anthropic', a
   await expect(page.locator('#connection-compatible-options')).toBeHidden();
 });
 
-test('a Google Gemini connection saves with the native format', async ({page}, testInfo) => {
-  // The Python app gets no new features (delta G-P1): it refuses the Gemini format.
-  test.skip(!/playwright\.rust\.config/.test(testInfo.config.configFile || ''), 'Rust app only');
+test('a Google Gemini connection saves with the native format', async ({page}) => {
   await openEditor(page);
   const before = Object.keys((await readSettings(page)).api_connections || {});
   await page.getByRole('group', {name: 'Connection type'}).getByRole('button', {name: 'Google Gemini'}).click();

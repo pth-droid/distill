@@ -1,13 +1,13 @@
 ---
 version: 1
 slug: "distill-web-index-html"
-primary_target: "distill/web/index.html"
-related_targets: ["distill/web/app.css","distill/web/app.js"]
+primary_target: "ui/index.html"
+related_targets: ["ui/app.css","ui/app.js"]
 ---
 
 # Distill workspace
 
-Scope: the whole workspace in `distill/web` (Create, Library, Processing, reader shell, Settings, look editor, share dialog). Saved pages and decks inside the reader frame keep their own styles.
+Scope: the whole workspace in `ui` (Create, Library, Processing, reader shell, Settings, look editor, share dialog). Saved pages and decks inside the reader frame keep their own styles.
 
 Visitor mode: Operate. The owner makes a page or deck from a source, follows the job, then explores or presents from the library. Frequent, short visits; the link field is the most used control.
 

@@ -1,8 +1,8 @@
 const {test, expect} = require('@playwright/test');
-const {execFileSync} = require('node:child_process');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 
+// The browser server writes these pages before the suite starts (tests_app/browser-server.js).
 const fixture = name => pathToFileURL(path.resolve(`.feasibility/figure-fixtures/${name}.html`)).href;
 // An authored Artisan profile: a Python literal with seconds in timex, ET in temp1 and BT in temp2.
 const times = Array.from({length: 111}, (_, k) => k * 6);
@@ -21,10 +21,6 @@ function watch(page, context) {
   page.on('request', request => { if (/^https?:/.test(request.url())) problems.push(`remote request ${request.url()}`); });
   return context.setOffline(true).then(() => problems);
 }
-
-test.beforeAll(() => {
-  execFileSync(path.resolve('.venv/Scripts/python.exe'), ['-m', 'tests_app.figure_fixture'], {stdio: 'pipe'});
-});
 
 test('process figure: one scrubber moves the curves, phases and bean states', async ({page, context}) => {
   const problems = await watch(page, context);

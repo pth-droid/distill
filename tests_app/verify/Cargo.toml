@@ -1,0 +1,44 @@
+# The two process checks of the desktop app, written in Rust so that no Python is needed:
+#   verify-lifecycle    closing the window, killing the shell or running the engine alone leaves no process behind
+#   verify-child-stdin  a tool the engine starts does not wait on the engine's own stdin
+# Build: cargo build --release --offline   (from this folder; set CARGO_TARGET_DIR to keep the output off the repo drive)
+[package]
+name = "distill-verify"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "verify-lifecycle"
+path = "src/bin/verify_lifecycle.rs"
+
+[[bin]]
+name = "verify-child-stdin"
+path = "src/bin/verify_child_stdin.rs"
+
+# Tool stand-ins. They are native programs, never scripts, so the checks need no interpreter.
+[[bin]]
+name = "lifecycle-stub"
+path = "src/bin/lifecycle_stub.rs"
+
+[[bin]]
+name = "stdin-stub"
+path = "src/bin/stdin_stub.rs"
+
+[dependencies]
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_JobObjects",
+    "Win32_System_Threading",
+    "Win32_Networking_WinSock",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_UI_WindowsAndMessaging",
+] }

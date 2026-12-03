@@ -15,7 +15,7 @@ $engineTarget = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join
 $shellTarget = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $PSScriptRoot 'src-tauri\target' }
 $engineExe = Join-Path $engineTarget 'release\distill-engine.exe'
 $shellExe = Join-Path $shellTarget 'release\distill.exe'
-$webDir = Join-Path $PSScriptRoot 'distill\web'
+$webDir = Join-Path $PSScriptRoot 'ui'
 
 function Resolve-Tool([string]$override, [string]$envName, [string[]]$candidates, [string]$name) {
     if ($override) {

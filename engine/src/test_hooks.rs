@@ -1,4 +1,4 @@
-//! Hooks for the Rust browser-test server (`tests_app/rust_browser_server.py`).
+//! Hooks for the browser-test server (`tests_app/browser-server.js`).
 //!
 //! Decision D-02: this module exists only in builds with the `test-fixtures`
 //! feature, and even there it acts only when `DISTILL_TEST_FIXTURES=1`.

@@ -46,7 +46,7 @@ fn ui_dir() -> PathBuf {
             }
         }
     }
-    PathBuf::from("distill/web")
+    PathBuf::from("ui")
 }
 
 /// The engine runs its job worker in the desktop app; without it a submitted

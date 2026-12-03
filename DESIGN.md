@@ -404,7 +404,7 @@ Each slide look is shown as a miniature slide: its surface, a title "Aa" in its 
 - **Do** give every source a generated terrain cover: one of the six survey tints and an offset into `terrain.svg`, both from a hash of its id.
 - **Do** set all workspace text in Be Vietnam Pro and draw icons from the 1.6px stroke sprite.
 - **Do** move with a 180 to 220ms exponential ease-out (`cubic-bezier(.16,1,.3,1)`): 180ms for colour, 200ms for scale and nudges, an 8px rise on a view or section, and nothing at all under reduced motion.
-- **Do** respect the CSP: set per-item values (cover offsets, look swatch colours) through the CSSOM with `style.setProperty`, never inline style attributes; load masks and images only from `/static` or data URIs; serve fonts from `distill/web/fonts` with their provenance in its README.
+- **Do** respect the CSP: set per-item values (cover offsets, look swatch colours) through the CSSOM with `style.setProperty`, never inline style attributes; load masks and images only from `/static` or data URIs; serve fonts from `ui/fonts` with their provenance in its README.
 - **Do** keep the look swatch markup and its `--look-*` custom properties (surface, display, ink, accent, feature, on-feature, data-1 to data-5): the browser tests read the swatch's background, its statement panel and its accent bar.
 - **Do** keep theme.js's storage key and message types; saved pages embed a copy.
 

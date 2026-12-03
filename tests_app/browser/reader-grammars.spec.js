@@ -1,12 +1,8 @@
 const {test, expect} = require('@playwright/test');
-const {execFileSync} = require('node:child_process');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
+// The browser server writes one authored page for each grammar before the suite starts (tests_app/browser-server.js).
 const grammars = ['concept_map','causal_graph','process','argument_map','hierarchy','comparison','timeline'];
-
-test.beforeAll(() => {
-  execFileSync(path.resolve('.venv/Scripts/python.exe'), ['-m','tests_app.grammar_fixture'], {stdio:'pipe'});
-});
 
 for(const grammar of grammars) {
   test(`${grammar} preserves readable source navigation offline`, async ({page,context}) => {
