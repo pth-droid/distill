@@ -16,9 +16,33 @@
   const builds = frames.map(frame => [...frame.querySelectorAll('[data-build]')]);
   let current = 0, shown = 0;
 
+  // While presenting on a wide screen, the top and bottom bars float over the slide and fade out after
+  // 5 s without the pointer moving, so the slide can fill the screen. Edit mode, presenter notes and
+  // the phone copy (which has its own controls button) keep their bars as they are.
+  const CHROME_REST = 5000;
+  let chromeTimer = 0;
+  const autoChrome = () => presenting() && !phone && !root.classList.contains('editing') && !document.body.classList.contains('show-notes');
+  function wake() {
+    root.classList.remove('chrome-hidden');
+    clearTimeout(chromeTimer);
+    if (root.classList.contains('chrome-auto')) chromeTimer = setTimeout(rest, CHROME_REST);
+  }
+  function rest() {
+    // The pointer on a bar, a control reached by keyboard or the open slide list keeps the bars in view.
+    if (outline.open || document.querySelector('.deck-bar:hover, .deck-nav:hover, .deck-bar :focus-visible, .deck-nav :focus-visible')) return wake();
+    root.classList.add('chrome-hidden');
+  }
+  function chrome() {
+    const auto = autoChrome(), was = root.classList.contains('chrome-auto');
+    root.classList.toggle('chrome-auto', auto);
+    if (!auto) { root.classList.remove('chrome-hidden'); clearTimeout(chromeTimer); }
+    else if (!was) wake();
+  }
   function fit() {
+    chrome();
     if (!presenting()) return;
-    const notes = document.body.classList.contains('show-notes') ? innerHeight * .28 + 12 : 0, margin = phone ? 0 : 32;
+    const notes = document.body.classList.contains('show-notes') ? innerHeight * .28 + 12 : 0;
+    const margin = phone || root.classList.contains('chrome-auto') ? 0 : 32;
     const scale = Math.min((deck.clientWidth - margin) / 1280, (deck.clientHeight - margin - notes) / 720);
     deck.style.setProperty('--scale', Math.max(.1, scale).toFixed(4));
   }
@@ -201,6 +225,12 @@
     wheelLocked = true;
     if (!blank(false)) (wheelTravel > 0 ? advance : back)();
   }, {passive: false});
+  // A real pointer move brings the bars back; Chrome's synthetic moves after a layout change carry no movement.
+  addEventListener('pointermove', event => { if (event.movementX || event.movementY) wake(); }, {passive: true});
+  addEventListener('pointerdown', event => { if (event.pointerType !== 'mouse') wake(); }, {passive: true});
+  document.addEventListener('focusin', event => { if (event.target.closest?.('.deck-bar, .deck-nav')) wake(); });
+  document.addEventListener('keydown', event => { if (event.key === 'Tab') wake(); });
+  outline.addEventListener('close', wake);
   addEventListener('resize', fit);
   wide.addEventListener('change', () => { tighten(); show(current); });
   document.addEventListener('fullscreenchange', fit);

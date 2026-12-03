@@ -6,6 +6,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use tauri::webview::DownloadEvent;
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 #[cfg(windows)]
 mod job;
@@ -68,6 +69,69 @@ fn engine_command(engine: &Path, ui: &Path) -> Command {
     command
 }
 
+/// The wanted path, or the same name with " (1)", " (2)"... added, so a download never replaces an older file.
+fn free_path(wanted: &Path) -> PathBuf {
+    if !wanted.exists() {
+        return wanted.to_path_buf();
+    }
+    let folder = wanted.parent().unwrap_or(Path::new(""));
+    let stem = wanted.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = wanted.extension().map(|value| format!(".{}", value.to_string_lossy())).unwrap_or_default();
+    (1..)
+        .map(|number| folder.join(format!("{stem} ({number}){extension}")))
+        .find(|candidate| !candidate.exists())
+        .expect("an unused name")
+}
+
+/// Text as a JavaScript string literal that cannot close a script or break out of the string.
+fn js_string(text: &str) -> String {
+    let mut literal = String::from("\"");
+    for character in text.chars() {
+        match character {
+            '\\' => literal.push_str("\\\\"),
+            '"' => literal.push_str("\\\""),
+            '\n' => literal.push_str("\\n"),
+            '\r' => literal.push_str("\\r"),
+            '<' => literal.push_str("\\u003c"),
+            '>' => literal.push_str("\\u003e"),
+            '\u{2028}' => literal.push_str("\\u2028"),
+            '\u{2029}' => literal.push_str("\\u2029"),
+            other => literal.push(other),
+        }
+    }
+    literal.push('"');
+    literal
+}
+
+/// WebView2 alone keeps a download in its own small panel, which an app window does not show, and holds an
+/// .html file there for a "keep" check, so an export seemed to do nothing. The shell saves every download to
+/// the Downloads folder itself, tells the page where the file went and shows the file in File Explorer.
+fn on_download<R: tauri::Runtime>(webview: tauri::Webview<R>, event: DownloadEvent<'_>) -> bool {
+    match event {
+        DownloadEvent::Requested { destination, .. } => {
+            let name = destination.file_name().map(PathBuf::from).unwrap_or_else(|| "distill-download".into());
+            let folder = webview.path().download_dir().ok().or_else(|| destination.parent().map(Path::to_path_buf));
+            if let Some(folder) = folder {
+                *destination = free_path(&folder.join(name));
+            }
+        }
+        DownloadEvent::Finished { path, success, .. } => {
+            let message = match (success, path) {
+                (true, Some(path)) => {
+                    #[cfg(windows)]
+                    let _ = Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.display())).spawn();
+                    format!("Saved to {}", path.display())
+                }
+                (true, None) => "Saved to your Downloads folder.".to_string(),
+                (false, _) => "The download did not finish. Try again.".to_string(),
+            };
+            let _ = webview.eval(format!("typeof notice==='function'&&notice({},{})", js_string(&message), !success));
+        }
+        _ => {}
+    }
+    true
+}
+
 fn spawn_engine() -> Result<(RunningEngine, u16), String> {
     let mut command = engine_command(&engine_path(), &ui_dir());
     let mut child = command.spawn().map_err(|error| error.to_string())?;
@@ -122,6 +186,7 @@ fn main() {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("Distill")
                 .inner_size(1440.0, 920.0)
+                .on_download(on_download)
                 .build()?;
             Ok(())
         })
@@ -166,5 +231,24 @@ mod tests {
         assert_eq!(worker, Some(std::ffi::OsStr::new("1")));
         let args: Vec<_> = command.get_args().collect();
         assert_eq!(args, ["--ui", "ui", "--exit-on-stdin-close"]);
+    }
+
+    #[test]
+    fn a_download_never_replaces_an_older_file() {
+        let folder = std::env::temp_dir().join(format!("distill-free-path-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let wanted = folder.join("learning-page.html");
+        assert_eq!(free_path(&wanted), wanted);
+        std::fs::write(&wanted, "old").unwrap();
+        assert_eq!(free_path(&wanted), folder.join("learning-page (1).html"));
+        std::fs::write(folder.join("learning-page (1).html"), "old").unwrap();
+        assert_eq!(free_path(&wanted), folder.join("learning-page (2).html"));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn a_message_reaches_the_page_as_one_safe_string() {
+        assert_eq!(js_string(r#"C:\a "b"</script>"#), r#""C:\\a \"b\"\u003c/script\u003e""#);
+        assert_eq!(js_string("line\nnext"), r#""line\nnext""#);
     }
 }

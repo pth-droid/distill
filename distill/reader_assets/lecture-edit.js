@@ -188,6 +188,11 @@
     items[index].querySelector('.rail-shot').replaceChildren(copy);
   }
   frames.forEach((_, index) => draw(index));
+  // The 1280 px slide is scaled to the shot's real width, which the rail's scroll bar can narrow.
+  const firstShot = items[0]?.querySelector('.rail-shot');
+  if (firstShot) new ResizeObserver(() => {
+    if (firstShot.clientWidth) rail.style.setProperty('--rail-scale', (firstShot.clientWidth / 1280).toFixed(4));
+  }).observe(firstShot);
   let redraw = 0;
   document.addEventListener('input', event => {
     const index = frames.indexOf(event.target.closest?.('.slide-frame'));
