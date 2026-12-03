@@ -35,11 +35,16 @@ The repository holds only the Rust desktop app: no Python source, no Python pack
 | Task | Outcome | ACs | Owner | Status |
 | --- | --- | --- | --- | --- |
 | R1 | Change record, fixture JSON dump | — | lead | in progress |
-| R2 | Move UI and reader assets, update every path | AC-R2 | lead | pending |
-| R3 | Engine fixture seeding + Node web server + single Playwright config | AC-R3 | builder | pending |
-| R4 | Lifecycle and child-stdin checks in Rust | AC-R4 | builder | pending |
-| R5 | Delete Python app, tests, tools; UI wording; docs | AC-R1, AC-R5, AC-R6 | lead | pending |
-| R6 | Full verification | all | lead | pending |
+| R2 | Move UI and reader assets, update every path | AC-R2 | lead | done (4d13061) |
+| R3 | Engine fixture seeding + Node web server + single Playwright config | AC-R3 | builder (Sonnet) | done (c5c3c4b, 0cf426b; merged 4f54d46) |
+| R3b | Spec pages without Python: figures, layouts, reader-grammars built their pages with Python in `beforeAll` (43 tests, missed by the lead's first mapping, found by the builder) | AC-R3 | builder (Sonnet) | done (0cf426b) |
+| R4 | Lifecycle and child-stdin checks in Rust | AC-R4 | builder (Sonnet) | done (5620366; merged c390d5d) |
+| R5 | Delete Python app, tests, tools; UI wording; docs | AC-R1, AC-R5, AC-R6 | lead | done (6a02525, 8cbfd3c) |
+| R6 | Full verification | all | lead | done (gate on 8cbfd3c, Python removed from PATH) |
+
+## Builder results and review
+- R3: `--seed-test-library <json>` and `--write-test-pages <json> <dir>` (`engine/src/test_seed.rs`, `test_pages.rs`) exist only with the `test-fixtures` feature and act only with `DISTILL_TEST_FIXTURES=1`; 17 new engine tests, RED then GREEN. `tests_app/browser-server.js` builds, writes, seeds, serves and leaves a detached janitor; yt-dlp is a `.cmd` stub answering `--version` (only lecture.spec :241 reads it). Builder run with Python hidden from PATH: 65 passed, the 18 AdGuard failures. Lead review: spec diffs remove only the Python `beforeAll` blocks; every assertion unchanged.
+- R4: crate `tests_app/verify/` (verify-lifecycle, verify-child-stdin, lifecycle-stub, stdin-stub). The stdin stub makes the call Python's start-up makes (`SetFilePointerEx` on stdin), which blocks on a synchronous pipe with a pending read. RED: child-stdin FAIL without `take_stdin`; lifecycle `alone` FAIL without `contain_children`, `close` FAIL without `close_library`; close/kill have no RED from the containment revert because the shell's own job object covers them. GREEN: lifecycle all modes 3 runs (one without Python), child-stdin 5 runs. Lead review: PID-reuse guard kept (`procs.rs`). New test-tool dependency `rusqlite` 0.32 (bundled SQLite, from the local offline cache) for the integrity check; it is not part of the app.
 
 ## State
-IN_PROGRESS
+READY_FOR_PR (2026-12-03): gate on 8cbfd3c with Python removed from PATH: engine 102 passed (124 with test-fixtures), shell 5, package + installer 29.4 MB, smoke 27/27, lifecycle close/kill/alone PASS, child-stdin PASS, Playwright 65 passed + the 18 AdGuard parse errors (E-01), no *.py file left. Evidence: `D:Workingdistill.gitgent-workflow-stateemove-pythoninalsummary.txt`. Not verified: a clean-machine install; the 18 AdGuard-blocked tests.
