@@ -1,0 +1,5955 @@
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use axum::extract::{Multipart, Path as RoutePath, Query, Request, State};
+use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use serde_json::{json, Map, Value};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::{Column, Row, SqlitePool};
+use tower_http::services::ServeDir;
+
+mod audio;
+mod apparatus;
+mod chapters;
+mod credentials;
+mod deck;
+mod deck_convert;
+mod deck_edits;
+mod deck_structure;
+mod downloader;
+#[cfg(any(test, feature = "test-fixtures"))]
+mod fixture_provider;
+mod figures;
+mod metrics;
+mod model_profiles;
+mod models;
+mod pipeline;
+mod process_guard;
+mod provider_config;
+mod providers;
+mod pyjson;
+mod renderer;
+mod schemas;
+mod share;
+mod skills;
+mod slide_export;
+#[cfg(feature = "test-fixtures")]
+mod test_hooks;
+mod worker;
+#[cfg(test)]
+mod api_tests;
+#[cfg(test)]
+mod security_tests;
+
+#[derive(Clone)]
+struct AppState {
+    library: std::sync::Arc<std::sync::RwLock<(Option<SqlitePool>, PathBuf)>>,
+    /// Python's library gate: a library move or backup runs alone; other API
+    /// requests share it, so none writes to a library while it is copied away.
+    library_gate: std::sync::Arc<tokio::sync::RwLock<()>>,
+    token: String,
+    ytdlp_updating: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl AppState {
+    fn pool(&self) -> Option<SqlitePool> {
+        self.library.read().unwrap().0.clone()
+    }
+
+    fn storage(&self) -> PathBuf {
+        self.library.read().unwrap().1.clone()
+    }
+
+    fn set_library(&self, pool: Option<SqlitePool>, storage: PathBuf) {
+        *self.library.write().unwrap() = (pool, storage);
+    }
+}
+
+fn default_settings() -> Map<String, Value> {
+    let value = json!({
+        "provider": "codex",
+        "language": "vi",
+        "output_language": "vi",
+        "source_language": "",
+        "knowledge_level": "balanced",
+        "learning_goal": "",
+        "codex_model": "",
+        "claude_code_model": "",
+        "deepseek_model": "deepseek-flash",
+        "api_connections": {},
+        "output_format": "page",
+        "slide_theme": "forest",
+        "transcription_providers": {"video": "soniox", "meeting": "soniox", "lecture": "soniox"},
+        "soniox_model": "stt-async-v5",
+        "groq_model": "whisper-large-v3-turbo",
+        "groq_free_only": true,
+        "local_whisper_model": "large-v3-turbo",
+        "allow_paid_llm": false,
+        "retain_audio": false
+    });
+    value.as_object().cloned().unwrap_or_default()
+}
+
+fn app_config_dir() -> PathBuf {
+    if let Ok(configured) = std::env::var("DISTILL_CONFIG_DIR") {
+        return PathBuf::from(configured);
+    }
+    let base = std::env::var("LOCALAPPDATA").unwrap_or_default();
+    PathBuf::from(base).join("VisualLearningConfig")
+}
+
+fn data_dir() -> PathBuf {
+    if let Ok(configured) = std::env::var("DISTILL_DATA_DIR") {
+        return PathBuf::from(configured);
+    }
+    let selection = app_config_dir().join("library-location.json");
+    if let Ok(text) = std::fs::read_to_string(selection) {
+        if let Ok(value) = serde_json::from_str::<Value>(&text) {
+            if let Some(folder) = value.get("library_folder").and_then(Value::as_str) {
+                let path = PathBuf::from(folder);
+                if path.join("library.sqlite3").is_file() {
+                    return path;
+                }
+            }
+        }
+    }
+    let base = std::env::var("LOCALAPPDATA").unwrap_or_default();
+    PathBuf::from(base).join("VisualLearning")
+}
+
+/// Python's Store creates a fresh library on first run; a packaged app has no
+/// library folder until this runs.
+async fn create_library(root: &Path) -> Option<SqlitePool> {
+    std::fs::create_dir_all(root.join("jobs")).ok()?;
+    let options = SqliteConnectOptions::new()
+        .filename(root.join("library.sqlite3"))
+        .create_if_missing(true)
+        .foreign_keys(true)
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+        .busy_timeout(std::time::Duration::from_secs(15));
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .ok()?;
+    sqlx::raw_sql(
+        "CREATE TABLE IF NOT EXISTS migrations(version INTEGER PRIMARY KEY, applied_at TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS library_location(destination TEXT NOT NULL);
+         CREATE TABLE IF NOT EXISTS jobs(
+             id TEXT PRIMARY KEY, state TEXT NOT NULL, input TEXT NOT NULL,
+             progress TEXT NOT NULL DEFAULT '{}', error TEXT, approval TEXT,
+             created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+             lease_owner TEXT, lease_until REAL, heartbeat REAL,
+             cancel_requested INTEGER NOT NULL DEFAULT 0,
+             attempts INTEGER NOT NULL DEFAULT 0, next_run_at REAL NOT NULL DEFAULT 0,
+             generation_id TEXT);
+         CREATE INDEX IF NOT EXISTS jobs_queue ON jobs(state,next_run_at,created_at);
+         CREATE TABLE IF NOT EXISTS checkpoints(
+             job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
+             name TEXT NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL,
+             PRIMARY KEY(job_id,name));
+         CREATE TABLE IF NOT EXISTS generations(
+             id TEXT PRIMARY KEY, job_id TEXT NOT NULL UNIQUE REFERENCES jobs(id),
+             source_id TEXT NOT NULL, title TEXT NOT NULL, summary TEXT NOT NULL,
+             language TEXT NOT NULL, provider TEXT NOT NULL, model TEXT NOT NULL,
+             page_path TEXT NOT NULL, metadata TEXT NOT NULL, created_at TEXT NOT NULL);
+         CREATE INDEX IF NOT EXISTS generations_source ON generations(source_id,created_at);
+         CREATE TABLE IF NOT EXISTS looks(id TEXT PRIMARY KEY, changes TEXT NOT NULL, updated_at TEXT NOT NULL);",
+    )
+    .execute(&pool)
+    .await
+    .ok()?;
+    let _ = sqlx::query("INSERT OR IGNORE INTO migrations VALUES(1,?)")
+        .bind(utcnow())
+        .execute(&pool)
+        .await;
+    for (key, value) in default_settings() {
+        let _ = sqlx::query("INSERT OR IGNORE INTO settings VALUES(?,?)")
+            .bind(&key)
+            .bind(serde_json::to_string(&value).unwrap_or_default())
+            .execute(&pool)
+            .await;
+    }
+    Some(pool)
+}
+
+async fn open_pool(root: &Path) -> Option<SqlitePool> {
+    let mut path = root.join("library.sqlite3");
+    if !path.is_file() {
+        return create_library(root).await;
+    }
+    // Follow a moved library once; the old folder keeps a pointer row.
+    if let Some(pool) = try_connect(&path).await {
+        let moved = sqlx::query("SELECT destination FROM library_location LIMIT 1")
+            .fetch_optional(&pool)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|row| row.try_get::<String, _>("destination").ok());
+        if let Some(destination) = moved {
+            let next = PathBuf::from(destination).join("library.sqlite3");
+            if next.is_file() {
+                path = next;
+            }
+        }
+        pool.close().await;
+    }
+    try_connect(&path).await
+}
+
+async fn try_connect(path: &Path) -> Option<SqlitePool> {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(false)
+        .foreign_keys(true)
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
+        .busy_timeout(std::time::Duration::from_secs(15));
+    SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
+        .await
+        .ok()
+}
+
+async fn load_settings(pool: Option<&SqlitePool>) -> Map<String, Value> {
+    let mut settings = default_settings();
+    let Some(pool) = pool else {
+        return settings;
+    };
+    let rows = match sqlx::query("SELECT key, value FROM settings").fetch_all(pool).await {
+        Ok(rows) => rows,
+        Err(_) => return settings,
+    };
+    for row in rows {
+        let key: String = row.try_get("key").unwrap_or_default();
+        let raw: String = row.try_get("value").unwrap_or_default();
+        if let Ok(value) = serde_json::from_str::<Value>(&raw) {
+            settings.insert(key, value);
+        }
+    }
+    if let Some(connections) = settings.get_mut("api_connections").and_then(Value::as_object_mut) {
+        for (name, connection) in connections.iter_mut() {
+            if let Some(connection) = connection.as_object_mut() {
+                connection
+                    .entry("requires_key")
+                    .or_insert(Value::Bool(name != "selfhost"));
+            }
+        }
+    }
+    settings
+}
+
+pub(crate) fn on_path(name: &str) -> bool {
+    let extensions = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+    let Some(paths) = std::env::var_os("PATH") else {
+        return false;
+    };
+    for folder in std::env::split_paths(&paths) {
+        let direct = folder.join(name);
+        if direct.is_file() {
+            return true;
+        }
+        for extension in extensions.split(';') {
+            if folder.join(format!("{name}{extension}")).is_file() {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub(crate) fn locate(name: &str) -> Option<PathBuf> {
+    let extensions = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD".into());
+    let mut folders: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            folders.push(parent.to_path_buf());
+        }
+    }
+    if let Some(paths) = std::env::var_os("PATH") {
+        folders.extend(std::env::split_paths(&paths));
+    }
+    for folder in folders {
+        for extension in extensions.split(';') {
+            let candidate = folder.join(format!("{name}{extension}"));
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+        let direct = folder.join(name);
+        if direct.is_file() {
+            return Some(direct);
+        }
+    }
+    None
+}
+
+/// Like Python's package check, Settings only asks whether yt-dlp is present.
+/// Running `yt-dlp --version` here made every Settings load wait for a process.
+fn ytdlp_installed() -> bool {
+    downloader::executable().is_some()
+}
+
+fn directory_size(root: &Path) -> u64 {
+    let mut total = 0;
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return 0;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            total += directory_size(&path);
+        } else if let Ok(metadata) = entry.metadata() {
+            total += metadata.len();
+        }
+    }
+    total
+}
+
+fn host_name(host: &str) -> String {
+    let host = host.trim();
+    if host.starts_with('[') {
+        if let Some(end) = host.find(']') {
+            return host[1..end].to_ascii_lowercase();
+        }
+    }
+    if host.matches(':').count() == 1 {
+        if let Some((name, _)) = host.rsplit_once(':') {
+            return name.to_ascii_lowercase();
+        }
+    }
+    host.to_ascii_lowercase()
+}
+
+fn request_port(headers: &HeaderMap) -> u16 {
+    headers
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|host| {
+            if host.starts_with('[') {
+                let end = host.find(']')?;
+                let rest = &host[end + 1..];
+                return rest.strip_prefix(':')?.parse().ok();
+            }
+            if host.matches(':').count() == 1 {
+                return host.rsplit_once(':')?.1.parse().ok();
+            }
+            None
+        })
+        .unwrap_or(80)
+}
+
+/// Compares the page token without stopping at the first different byte, as
+/// Python's `secrets.compare_digest` does.
+fn token_matches(supplied: &str, expected: &str) -> bool {
+    let (supplied, expected) = (supplied.as_bytes(), expected.as_bytes());
+    let mut difference = (supplied.len() != expected.len()) as u8;
+    for (index, byte) in expected.iter().enumerate() {
+        difference |= byte ^ supplied.get(index).copied().unwrap_or(!byte);
+    }
+    difference == 0
+}
+
+/// Python's `local_boundary` checks, in its order. A refusal is the response to send.
+fn local_check(state: &AppState, request: &Request) -> Result<(), Response> {
+    let path = request.uri().path();
+    let shared = path.starts_with("/share/")
+        && (request.method() == Method::GET || request.method() == Method::HEAD);
+    let host = request
+        .headers()
+        .get(header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default();
+    let hostname = host_name(host);
+    if !shared && !matches!(hostname.as_str(), "127.0.0.1" | "localhost" | "::1") {
+        return Err(detail_error(StatusCode::FORBIDDEN, "This app accepts local requests only."));
+    }
+    if let Some(origin) = request.headers().get(header::ORIGIN) {
+        if origin.to_str().ok() != Some(format!("http://{host}").as_str()) {
+            return Err(detail_error(StatusCode::FORBIDDEN, "This request came from a different site."));
+        }
+    }
+    if request.method() != Method::GET && request.method() != Method::HEAD && request.method() != Method::OPTIONS {
+        let supplied = request.headers().get("x-distill").and_then(|value| value.to_str().ok()).unwrap_or_default();
+        if !token_matches(supplied, &state.token) {
+            return Err(detail_error(StatusCode::FORBIDDEN, "Refresh the app and try again."));
+        }
+    }
+    if let Some(length) = request.headers().get(header::CONTENT_LENGTH).and_then(|value| value.to_str().ok()) {
+        let limit: u64 = if path.starts_with("/api/audio-import") {
+            AUDIO_LIMIT + IMPORT_LIMIT as u64
+        } else {
+            IMPORT_LIMIT as u64 + 1024 * 1024
+        };
+        match length.parse::<i64>() {
+            Ok(value) if value >= 0 && (value as u64) <= limit => {}
+            Ok(_) => return Err(detail_error(StatusCode::PAYLOAD_TOO_LARGE, "This file is too large.")),
+            Err(_) => return Err(detail_error(StatusCode::BAD_REQUEST, "Invalid request length.")),
+        }
+    }
+    Ok(())
+}
+
+async fn local_guard(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let mut response = match local_check(&state, &request) {
+        Err(refusal) => refusal,
+        Ok(()) => {
+            let path = request.uri().path();
+            let exclusive = (request.method() == Method::PUT && path == "/api/library/location")
+                || (request.method() == Method::POST && path == "/api/backup");
+            // Drawing slides for export takes seconds and changes nothing, so it does not wait.
+            if exclusive {
+                let _alone = state.library_gate.write().await;
+                next.run(request).await
+            } else if path.starts_with("/api/") && !path.ends_with("/slides/export") {
+                let _shared = state.library_gate.read().await;
+                next.run(request).await
+            } else {
+                next.run(request).await
+            }
+        }
+    };
+    // Python sets these after the route; a refusal gets them as well here.
+    let headers = response.headers_mut();
+    headers.insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    headers.insert(header::REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if !headers.contains_key(header::CONTENT_SECURITY_POLICY) {
+        headers.insert(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(
+                "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; frame-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+            ),
+        );
+    }
+    response
+}
+
+static WORKER_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+async fn health(State(state): State<AppState>) -> impl IntoResponse {
+    Json(json!({
+        "status": "ok",
+        // Same words as Python: "external" when this process runs no worker.
+        "worker": if WORKER_ON.load(std::sync::atomic::Ordering::Relaxed) { "running" } else { "external" },
+        "storage": state.storage().display().to_string(),
+    }))
+}
+
+const SWATCH_TOKENS: [&str; 14] = [
+    "surface", "ink", "muted", "line", "accent", "tint", "feature", "on-feature", "data-1", "data-2", "data-3",
+    "data-4", "data-5", "display",
+];
+
+fn look_assets() -> &'static Value {
+    static ASSETS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+    ASSETS.get_or_init(|| serde_json::from_str(include_str!("look_details.json")).unwrap_or(Value::Null))
+}
+
+async fn look_rows(pool: Option<&SqlitePool>) -> Map<String, Value> {
+    let mut custom = Map::new();
+    let Some(pool) = pool else {
+        return custom;
+    };
+    let Ok(rows) = sqlx::query("SELECT id, changes FROM looks").fetch_all(pool).await else {
+        return custom;
+    };
+    for row in rows {
+        let id: String = row.try_get("id").unwrap_or_default();
+        let raw: String = row.try_get("changes").unwrap_or_default();
+        if let Ok(changes) = serde_json::from_str::<Value>(&raw) {
+            if changes.as_object().map_or(false, |object| !object.is_empty()) {
+                custom.insert(id, changes);
+            }
+        }
+    }
+    custom
+}
+
+fn font_stack<'a>(details: &'a Value, kind: &str, font: &str) -> Option<&'a str> {
+    let fonts = details.get("fonts")?.get(kind)?;
+    if let Some(list) = fonts.as_array() {
+        return list
+            .iter()
+            .find(|entry| entry.get("id").and_then(Value::as_str) == Some(font))?
+            .get("stack")?
+            .as_str();
+    }
+    fonts.get(font)?.as_str()
+}
+
+async fn looks_value(pool: Option<&SqlitePool>) -> Value {
+    let custom = look_rows(pool).await;
+    let details = look_assets();
+    let Some(looks) = details.get("looks").and_then(Value::as_array) else {
+        return json!([]);
+    };
+    let mut swatches = Vec::new();
+    for look in looks {
+        let Some(id) = look.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let designed = look.get("designed").cloned().unwrap_or(Value::Null);
+        let changes = custom.get(id).cloned().unwrap_or_else(|| json!({}));
+        let mut light = designed.get("light").and_then(Value::as_object).cloned().unwrap_or_default();
+        if let Some(overrides) = changes.get("light").and_then(Value::as_object) {
+            for (key, value) in overrides {
+                if light.contains_key(key) {
+                    light.insert(key.clone(), value.clone());
+                }
+            }
+        }
+        let display = changes
+            .get("display")
+            .and_then(Value::as_str)
+            .and_then(|font| font_stack(details, "display", font))
+            .or_else(|| designed.get("display").and_then(Value::as_str))
+            .unwrap_or_default();
+        let mut tokens = Map::new();
+        for key in SWATCH_TOKENS {
+            if key == "display" {
+                tokens.insert(key.to_string(), json!(display));
+            } else if let Some(value) = light.get(key) {
+                tokens.insert(key.to_string(), value.clone());
+            }
+        }
+        swatches.push(json!({
+            "id": id,
+            "name": look.get("name").cloned().unwrap_or(Value::Null),
+            "hint": look.get("hint").cloned().unwrap_or(Value::Null),
+            "custom": changes.as_object().map_or(false, |object| !object.is_empty()),
+            "tokens": tokens,
+        }));
+    }
+    json!(swatches)
+}
+
+async fn look_details_value(pool: Option<&SqlitePool>) -> Value {
+    let custom = look_rows(pool).await;
+    let mut details = look_assets().clone();
+    if let Some(looks) = details.get_mut("looks").and_then(Value::as_array_mut) {
+        for look in looks {
+            let id = look.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+            look["changes"] = custom.get(&id).cloned().unwrap_or_else(|| json!({}));
+        }
+    }
+    details
+}
+
+fn row_value(
+    row: &sqlx::sqlite::SqliteRow,
+    json_fields: &[&str],
+    bool_fields: &[&str],
+    skip: &[&str],
+) -> Value {
+    let mut item = Map::new();
+    for (index, column) in row.columns().iter().enumerate() {
+        let name = column.name();
+        if skip.contains(&name) {
+            continue;
+        }
+        let is_null = row
+            .try_get_raw(index)
+            .map(|value| sqlx::ValueRef::is_null(&value))
+            .unwrap_or(true);
+        let value: Value = if is_null {
+            Value::Null
+        } else {
+            match row.try_get::<String, _>(index) {
+            Ok(text) => {
+                if json_fields.contains(&name) {
+                    if text.is_empty() {
+                        Value::Null
+                    } else {
+                        serde_json::from_str(&text).unwrap_or(Value::Null)
+                    }
+                } else {
+                    Value::String(text)
+                }
+            }
+            Err(_) => match row.try_get::<i64, _>(index) {
+                Ok(number) => {
+                    if bool_fields.contains(&name) {
+                        Value::Bool(number != 0)
+                    } else {
+                        json!(number)
+                    }
+                }
+                Err(_) => match row.try_get::<f64, _>(index) {
+                    Ok(number) => json!(number),
+                    Err(_) => Value::Null,
+                },
+            },
+            }
+        };
+        item.insert(name.to_string(), value);
+    }
+    Value::Object(item)
+}
+
+async fn jobs(State(state): State<AppState>) -> impl IntoResponse {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return Json(json!({"jobs": []}));
+    };
+    let rows = sqlx::query("SELECT * FROM jobs ORDER BY created_at DESC LIMIT 100")
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
+    let jobs: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            row_value(
+                row,
+                &["input", "progress", "error", "approval"],
+                &["cancel_requested"],
+                &["lease_owner", "lease_until", "heartbeat"],
+            )
+        })
+        .collect();
+    Json(json!({"jobs": jobs}))
+}
+
+pub(crate) const ACTIVE_STATES: [&str; 6] = ["retrieving", "transcribing", "analyzing", "selecting_visuals", "validating", "rendering"];
+const API_PROVIDERS: [&str; 6] = ["openai_compatible", "claude", "grok", "muse", "glm", "selfhost"];
+const SUBSCRIPTION_PROVIDERS: [&str; 2] = ["codex", "claude_code"];
+const BUILT_IN_PROVIDERS: [&str; 3] = ["codex", "claude_code", "deepseek"];
+
+fn is_api_provider(settings: &Map<String, Value>, provider: &str) -> bool {
+    settings
+        .get("api_connections")
+        .and_then(Value::as_object)
+        .map_or(false, |connections| connections.contains_key(provider))
+        || API_PROVIDERS.contains(&provider)
+}
+
+fn selected_model(settings: &Map<String, Value>, provider: &str) -> String {
+    if is_api_provider(settings, provider) {
+        settings
+            .get("api_connections")
+            .and_then(|connections| connections.get(provider))
+            .and_then(|connection| connection.get("model"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    } else {
+        settings
+            .get(&format!("{provider}_model"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    }
+}
+
+async fn job_row(pool: &SqlitePool, id: &str) -> Result<Option<Value>, sqlx::Error> {
+    let row = sqlx::query("SELECT * FROM jobs WHERE id = ?")
+        .bind(id)
+        .fetch_optional(pool)
+        .await?;
+    Ok(row.as_ref().map(|row| {
+        row_value(
+            row,
+            &["input", "progress", "error", "approval"],
+            &["cancel_requested"],
+            &["lease_owner", "lease_until", "heartbeat"],
+        )
+    }))
+}
+
+fn job_not_found() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(json!({"detail": "This job was not found."})),
+    )
+        .into_response()
+}
+
+async fn read_job(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> Response {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    match job_row(pool, &id).await {
+        Ok(Some(job)) => Json(job).into_response(),
+        Ok(None) => job_not_found(),
+        Err(_) => missing(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+async fn cancel_job(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> Response {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let job = match job_row(pool, &id).await {
+        Ok(Some(job)) => job,
+        Ok(None) => return job_not_found(),
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let state_name = job.get("state").and_then(Value::as_str).unwrap_or_default();
+    if state_name == "complete" {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "A saved page cannot be cancelled. Delete it from the library instead."})),
+        )
+            .into_response();
+    }
+    let immediate = !ACTIVE_STATES.contains(&state_name);
+    let result = if immediate {
+        sqlx::query("UPDATE jobs SET cancel_requested=1, state='cancelled', updated_at=? WHERE id=?")
+            .bind(utcnow())
+            .bind(&id)
+            .execute(pool)
+            .await
+    } else {
+        sqlx::query("UPDATE jobs SET cancel_requested=1, updated_at=? WHERE id=?")
+            .bind(utcnow())
+            .bind(&id)
+            .execute(pool)
+            .await
+    };
+    if result.is_err() {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    match job_row(pool, &id).await {
+        Ok(Some(job)) => Json(job).into_response(),
+        _ => missing(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+async fn clear_checkpoints(pool: &SqlitePool, id: &str, preserve: &[&str]) {
+    let result = if preserve.is_empty() {
+        sqlx::query("DELETE FROM checkpoints WHERE job_id=?").bind(id).execute(pool).await
+    } else {
+        let marks = preserve.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+        let sql = format!("DELETE FROM checkpoints WHERE job_id=? AND name NOT IN ({marks})");
+        let mut query = sqlx::query(&sql).bind(id);
+        for name in preserve {
+            query = query.bind(*name);
+        }
+        query.execute(pool).await
+    };
+    let _ = result;
+}
+
+fn invalid_body(field: &str) -> Response {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(json!({"detail": "Check the form values and try again.", "fields": [field]})),
+    )
+        .into_response()
+}
+
+async fn retry_job(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let job = match job_row(pool, &id).await {
+        Ok(Some(job)) => job,
+        Ok(None) => return job_not_found(),
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let state_name = job.get("state").and_then(Value::as_str).unwrap_or_default();
+    if ACTIVE_STATES.contains(&state_name) || state_name == "queued" || state_name == "complete" {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "This job is already running or complete."})),
+        )
+            .into_response();
+    }
+    let object = match body.as_object() {
+        Some(object) => object,
+        None => return invalid_body("body"),
+    };
+    let provider = match object.get("provider") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) => {
+            let valid = value.len() <= 64
+                && value.starts_with(|c: char| c.is_ascii_lowercase())
+                && value.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '-');
+            if !valid {
+                return invalid_body("body.provider");
+            }
+            Some(value.clone())
+        }
+        Some(_) => {
+            return invalid_body("body.provider");
+        }
+    };
+    let paid_usage_approved = object.get("paid_usage_approved").and_then(Value::as_bool).unwrap_or(false);
+    let source_language = match object.get("source_language") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) if value.chars().count() <= 40 => Some(value.clone()),
+        Some(_) => {
+            return invalid_body("body.source_language");
+        }
+    };
+    let settings = load_settings(Some(pool)).await;
+    let mut job_input = job.get("input").cloned().unwrap_or_else(|| json!({}));
+    let Some(input) = job_input.as_object_mut() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let mut selected = input
+        .get("preferences")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    let mut changed = match provider.as_deref() {
+        Some(provider) => selected.get("provider").and_then(Value::as_str) != Some(provider),
+        None => false,
+    };
+    if changed {
+        let provider = provider.clone().unwrap_or_default();
+        selected.insert("provider".into(), json!(provider));
+        selected.insert(
+            "api_connections".into(),
+            settings.get("api_connections").cloned().unwrap_or_else(|| json!({})),
+        );
+        selected.insert("model".into(), json!(selected_model(&settings, &provider)));
+    }
+    let selected_provider = selected.get("provider").and_then(Value::as_str).unwrap_or_default().to_string();
+    if !BUILT_IN_PROVIDERS.contains(&selected_provider.as_str())
+        && !settings
+            .get("api_connections")
+            .and_then(Value::as_object)
+            .map_or(false, |connections| connections.contains_key(&selected_provider))
+    {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "This connection is unavailable. Add it in Provider access or select another connection."})),
+        )
+            .into_response();
+    }
+    if is_api_provider(&settings, &selected_provider) {
+        let current = settings.get("api_connections").cloned().unwrap_or_else(|| json!({}));
+        let before = selected.get("api_connections").and_then(|connections| connections.get(&selected_provider));
+        let after = current.get(&selected_provider);
+        changed = changed || before != after;
+        selected.insert("api_connections".into(), current);
+        selected.insert("model".into(), json!(selected_model(&settings, &selected_provider)));
+    }
+    let language_changed = source_language.is_some()
+        && source_language.as_deref() != selected.get("source_language").and_then(Value::as_str);
+    let mut approval = job.get("approval").cloned().unwrap_or(Value::Null);
+    if language_changed {
+        if input.get("kind").and_then(Value::as_str) != Some("youtube") {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({"detail": "Import a new source to change its transcription language. Saved imported text stays attached to its original source."})),
+            )
+                .into_response();
+        }
+        selected.insert("source_language".into(), json!(source_language.clone().unwrap_or_default()));
+        approval = Value::Null;
+    }
+    let allow_paid = settings.get("allow_paid_llm").and_then(Value::as_bool).unwrap_or(false);
+    let already_approved = !changed && selected.get("paid_usage_approved").and_then(Value::as_bool).unwrap_or(false);
+    if !SUBSCRIPTION_PROVIDERS.contains(&selected_provider.as_str()) && !(paid_usage_approved || already_approved || allow_paid) {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "Approve API use before retrying with this provider."})),
+        )
+            .into_response();
+    }
+    selected.insert("paid_usage_approved".into(), json!(paid_usage_approved || already_approved || allow_paid));
+    if language_changed {
+        clear_checkpoints(pool, &id, &[]).await;
+    } else if changed {
+        clear_checkpoints(pool, &id, &["source"]).await;
+    }
+    input.insert("preferences".into(), Value::Object(selected));
+    let progress = json!({"stage": "queued", "message": "Queued. Completed work will be reused where compatible."});
+    let result = sqlx::query(
+        "UPDATE jobs SET input=?, state='queued', approval=?, cancel_requested=0, error=NULL, lease_owner=NULL, lease_until=NULL, next_run_at=0, progress=?, updated_at=? WHERE id=?",
+    )
+    .bind(serde_json::to_string(&job_input).unwrap_or_else(|_| "{}".into()))
+    .bind(if approval.is_null() { None } else { Some(serde_json::to_string(&approval).unwrap_or_else(|_| "{}".into())) })
+    .bind(serde_json::to_string(&progress).unwrap_or_else(|_| "{}".into()))
+    .bind(utcnow())
+    .bind(&id)
+    .execute(pool)
+    .await;
+    if result.is_err() {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    match job_row(pool, &id).await {
+        Ok(Some(job)) => Json(job).into_response(),
+        _ => missing(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+async fn approve_job(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    if body.get("approved") != Some(&Value::Bool(true)) {
+        return invalid_body("body.approved");
+    }
+    let job = match job_row(pool, &id).await {
+        Ok(Some(job)) => job,
+        Ok(None) => return job_not_found(),
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let state_name = job.get("state").and_then(Value::as_str).unwrap_or_default();
+    let approval = job.get("approval").cloned().unwrap_or(Value::Null);
+    if state_name != "awaiting_approval" || approval.as_object().map_or(true, |object| object.is_empty()) {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "This job is not waiting for audio approval."})),
+        )
+            .into_response();
+    }
+    let mut approval = approval;
+    let provider = approval.get("provider").and_then(Value::as_str).unwrap_or_default().to_string();
+    let free_account_confirmed = body.get("free_account_confirmed").and_then(Value::as_bool).unwrap_or(false);
+    let paid_usage_approved = body.get("paid_usage_approved").and_then(Value::as_bool).unwrap_or(false);
+    if provider != "local" {
+        let free_only = approval.get("free_only").and_then(Value::as_bool).unwrap_or(true);
+        if free_only && !free_account_confirmed {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({"detail": "Confirm that this Groq account has no paid billing before using the free-only route."})),
+            )
+                .into_response();
+        }
+        if !free_only && !paid_usage_approved {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({"detail": "Approve paid transcription before continuing."})),
+            )
+                .into_response();
+        }
+    }
+    if let Some(object) = approval.as_object_mut() {
+        object.insert("approved".into(), json!(true));
+        if provider != "local" {
+            object.insert("free_account_confirmed".into(), json!(free_account_confirmed));
+            object.insert("paid_usage_approved".into(), json!(paid_usage_approved));
+        }
+    }
+    let progress = json!({"stage": "queued", "message": "Audio approved. Waiting for the worker."});
+    let result = sqlx::query(
+        "UPDATE jobs SET approval=?, state='queued', error=NULL, next_run_at=0, progress=?, updated_at=? WHERE id=?",
+    )
+    .bind(serde_json::to_string(&approval).unwrap_or_else(|_| "{}".into()))
+    .bind(serde_json::to_string(&progress).unwrap_or_else(|_| "{}".into()))
+    .bind(utcnow())
+    .bind(&id)
+    .execute(pool)
+    .await;
+    if result.is_err() {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    match job_row(pool, &id).await {
+        Ok(Some(job)) => Json(job).into_response(),
+        _ => missing(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+fn artifact_dir(storage: &Path, job_id: &str) -> Option<PathBuf> {
+    let valid = job_id.len() == 32 && job_id.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte));
+    valid.then(|| storage.join("jobs").join(job_id))
+}
+
+async fn delete_job_audio(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> Response {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let job = match job_row(pool, &id).await {
+        Ok(Some(job)) => job,
+        Ok(None) => return job_not_found(),
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let state_name = job.get("state").and_then(Value::as_str).unwrap_or_default();
+    if ACTIVE_STATES.contains(&state_name) || state_name == "queued" {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "Cancel processing and wait for it to stop before deleting temporary audio."})),
+        )
+            .into_response();
+    }
+    let Some(folder) = artifact_dir(&state.storage(), &id) else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let remove = |path: &Path| {
+        let _ = std::fs::remove_file(path);
+    };
+    if let Ok(entries) = std::fs::read_dir(&folder) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("imported-audio.") || name.starts_with("source-audio.") {
+                remove(&entry.path());
+            }
+        }
+    }
+    let chunks = folder.join("chunks");
+    if let Ok(entries) = std::fs::read_dir(&chunks) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            if name.ends_with(".wav") || name.ends_with(".flac") {
+                remove(&entry.path());
+            }
+        }
+    }
+    Json(json!({"deleted": true})).into_response()
+}
+
+async fn delete_generation(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> Response {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let row = match sqlx::query("SELECT job_id FROM generations WHERE id = ?").bind(&id).fetch_optional(pool).await {
+        Ok(Some(row)) => row,
+        Ok(None) => return missing(StatusCode::NOT_FOUND),
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let job_id: String = row.try_get("job_id").unwrap_or_default();
+    let result = async {
+        let mut transaction = pool.begin().await?;
+        sqlx::query("DELETE FROM generations WHERE id = ?").bind(&id).execute(&mut *transaction).await?;
+        sqlx::query("DELETE FROM jobs WHERE id = ?").bind(&job_id).execute(&mut *transaction).await?;
+        transaction.commit().await
+    }
+    .await;
+    if result.is_err() {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    if let Some(folder) = artifact_dir(&state.storage(), &job_id) {
+        if folder.exists() {
+            let _ = std::fs::remove_dir_all(folder);
+        }
+    }
+    Json(json!({"deleted": true})).into_response()
+}
+
+fn add_backup_folder(
+    writer: &mut zip::ZipWriter<std::fs::File>,
+    folder: &Path,
+    root: &Path,
+    options: zip::write::SimpleFileOptions,
+) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let entries = match std::fs::read_dir(folder) {
+        Ok(entries) => entries,
+        Err(_) => return Ok(()),
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            add_backup_folder(writer, &path, root, options)?;
+        } else if path.is_file()
+            && !path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .map_or(false, |name| name.starts_with(".writing-"))
+        {
+            let name = path
+                .strip_prefix(root)
+                .unwrap_or(&path)
+                .to_string_lossy()
+                .to_string();
+            writer
+                .start_file(name, options)
+                .map_err(std::io::Error::other)?;
+            writer.write_all(&std::fs::read(&path)?)?;
+        }
+    }
+    Ok(())
+}
+
+async fn backup_library(State(state): State<AppState>) -> Response {
+    use std::io::Write as _;
+    use sqlx::ConnectOptions as _;
+
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let root = state.storage();
+    let backups = root.join("backups");
+    if std::fs::create_dir_all(&backups).is_err() {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let stamp = sqlx::query("SELECT strftime('%Y%m%d-%H%M%S','now') AS stamp")
+        .fetch_one(pool)
+        .await
+        .ok()
+        .and_then(|row| row.try_get::<String, _>("stamp").ok())
+        .unwrap_or_else(|| "00000000-000000".into());
+    let name = format!("distill-{stamp}-{}.zip", random_hex(3));
+    let target = backups.join(&name);
+    let snapshot = std::env::temp_dir().join(format!("vl-backup-{}.sqlite3", random_hex(8)));
+    let mut gate = match pool.acquire().await {
+        Ok(gate) => gate,
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    if sqlx::query("BEGIN IMMEDIATE").execute(&mut *gate).await.is_err() {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let rows = match sqlx::query("SELECT state, approval FROM jobs").fetch_all(&mut *gate).await {
+        Ok(rows) => rows,
+        Err(_) => {
+            let _ = sqlx::query("ROLLBACK").execute(&mut *gate).await;
+            return missing(StatusCode::SERVICE_UNAVAILABLE);
+        }
+    };
+    let blocked = rows.iter().any(|row| {
+        let state: String = row.try_get("state").unwrap_or_default();
+        let approval: Option<String> = row.try_get("approval").ok().flatten();
+        ACTIVE_STATES.contains(&state.as_str())
+            || state == "queued"
+            || (state == "awaiting_approval" && approval.map_or(true, |value| value.is_empty()))
+    });
+    if blocked {
+        let _ = sqlx::query("ROLLBACK").execute(&mut *gate).await;
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "Wait for processing to finish or cancel it before making a library backup."})),
+        )
+            .into_response();
+    }
+    let job_ids: Vec<String> = sqlx::query("SELECT id FROM jobs")
+        .fetch_all(&mut *gate)
+        .await
+        .map(|rows| {
+            rows.iter()
+                .filter_map(|row| row.try_get::<String, _>("id").ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    let options = SqliteConnectOptions::new()
+        .filename(root.join("library.sqlite3"))
+        .create_if_missing(false)
+        .busy_timeout(std::time::Duration::from_secs(15));
+    let snapshot_path = snapshot.to_string_lossy().to_string();
+    let copied = match options.connect().await {
+        Ok(mut source) => sqlx::query("VACUUM INTO ?")
+            .bind(&snapshot_path)
+            .execute(&mut source)
+            .await
+            .is_ok(),
+        Err(_) => false,
+    };
+    let _ = sqlx::query("COMMIT").execute(&mut *gate).await;
+    drop(gate);
+    if !copied {
+        let _ = std::fs::remove_file(&snapshot);
+        return missing(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    let zip_root = root.clone();
+    let zip_target = target.clone();
+    let zip_snapshot = snapshot.clone();
+    let zipped = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+        let file = std::fs::File::create(&zip_target)?;
+        let mut writer = zip::ZipWriter::new(file);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        writer
+            .start_file("library.sqlite3", options)
+            .map_err(std::io::Error::other)?;
+        writer.write_all(&std::fs::read(&zip_snapshot)?)?;
+        writer
+            .start_file("BACKUP_README.txt", options)
+            .map_err(std::io::Error::other)?;
+        writer.write_all(
+            b"Distill backup. Stop the app and worker before restoring library.sqlite3 and jobs/ into an empty data folder. API keys are not included.\n",
+        )?;
+        for job_id in job_ids {
+            let folder = zip_root.join("jobs").join(&job_id);
+            let _ = std::fs::create_dir_all(&folder);
+            add_backup_folder(&mut writer, &folder, &zip_root, options)?;
+        }
+        writer.finish().map_err(std::io::Error::other)?;
+        Ok(())
+    })
+    .await;
+    let _ = std::fs::remove_file(&snapshot);
+    if !matches!(zipped, Ok(Ok(()))) {
+        return missing(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    match tokio::fs::read(&target).await {
+        Ok(bytes) => Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/zip")
+            .header(
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            )
+            .body(axum::body::Body::from(bytes))
+            .unwrap_or_else(|_| missing(StatusCode::INTERNAL_SERVER_ERROR)),
+        Err(_) => missing(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+fn credential_env(provider: &str) -> Option<&'static str> {
+    Some(match provider {
+        "deepseek" => "DEEPSEEK_API_KEY",
+        "groq" => "GROQ_API_KEY",
+        "soniox" => "SONIOX_API_KEY",
+        "openai_compatible" => "OPENAI_API_KEY",
+        "claude" => "ANTHROPIC_API_KEY",
+        "grok" => "XAI_API_KEY",
+        "muse" => "MUSE_API_KEY",
+        "glm" => "GLM_API_KEY",
+        "selfhost" => "DISTILL_SELFHOST_API_KEY",
+        _ => return None,
+    })
+}
+
+fn credential_value(provider: &str) -> Option<String> {
+    if let Some(name) = credential_env(provider) {
+        if let Ok(value) = std::env::var(name) {
+            let value = value.trim();
+            if !value.is_empty() {
+                return Some(value.to_string());
+            }
+        }
+    }
+    credentials::get(provider)
+}
+
+fn credential_status(provider: &str) -> Value {
+    let environment = credential_env(provider)
+        .and_then(|name| std::env::var(name).ok())
+        .map(|value| !value.is_empty())
+        .unwrap_or(false);
+    let configured = credential_value(provider).is_some();
+    json!({
+        "configured": configured,
+        "source": if environment { "environment" } else { "credential_store" },
+    })
+}
+
+fn provider_id(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 64
+        && bytes[0].is_ascii_lowercase()
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || *byte == b'_' || *byte == b'-')
+}
+
+fn random_hex(bytes: usize) -> String {
+    let mut random = vec![0u8; bytes];
+    getrandom::getrandom(&mut random).expect("random");
+    random.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+fn as_bool(value: &Value) -> Option<bool> {
+    match value {
+        Value::Bool(value) => Some(*value),
+        Value::Number(number) => match number.as_f64() {
+            Some(number) if number == 0.0 => Some(false),
+            Some(number) if number == 1.0 => Some(true),
+            _ => None,
+        },
+        Value::String(text) => match text.to_ascii_lowercase().as_str() {
+            "0" | "false" | "no" | "off" => Some(false),
+            "1" | "true" | "yes" | "on" => Some(true),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+fn made_as(values: &Value) -> (String, String) {
+    if values.get("output_format").and_then(Value::as_str).unwrap_or("page") != "lecture" {
+        return ("page".into(), String::new());
+    }
+    let theme = values
+        .get("slide_theme")
+        .and_then(Value::as_str)
+        .filter(|theme| !theme.is_empty())
+        .unwrap_or("forest");
+    ("lecture".into(), theme.to_string())
+}
+
+fn api_connection_value(value: &Value, parent: &str) -> Result<Map<String, Value>, Vec<String>> {
+    let Some(object) = value.as_object() else {
+        return Err(vec![parent.to_string()]);
+    };
+    let allowed = [
+        "name",
+        "endpoint",
+        "model",
+        "protocol",
+        "json_mode",
+        "token_parameter",
+        "requires_key",
+    ];
+    let mut errors = Vec::new();
+    let mut connection = Map::new();
+    let name = match object.get("name") {
+        None => "",
+        Some(Value::String(text)) if text.chars().count() <= 120 => text.as_str(),
+        _ => {
+            errors.push(format!("{parent}.name"));
+            ""
+        }
+    };
+    connection.insert("name".into(), json!(name));
+    let endpoint = match object.get("endpoint") {
+        None => Some(String::new()),
+        Some(Value::String(text)) if text.chars().count() <= 2000 => validate_endpoint(text),
+        _ => None,
+    };
+    match endpoint {
+        Some(endpoint) => {
+            connection.insert("endpoint".into(), json!(endpoint));
+        }
+        None => {
+            errors.push(format!("{parent}.endpoint"));
+            connection.insert("endpoint".into(), json!(""));
+        }
+    }
+    let model = match object.get("model") {
+        None => "",
+        Some(Value::String(text)) if text.chars().count() <= 100 => text.as_str(),
+        _ => {
+            errors.push(format!("{parent}.model"));
+            ""
+        }
+    };
+    connection.insert("model".into(), json!(model));
+    let protocol = match object.get("protocol") {
+        None => "openai",
+        Some(Value::String(text)) if matches!(text.as_str(), "openai" | "anthropic" | "gemini") => text.as_str(),
+        _ => {
+            errors.push(format!("{parent}.protocol"));
+            "openai"
+        }
+    };
+    connection.insert("protocol".into(), json!(protocol));
+    let json_mode = match object.get("json_mode") {
+        None => true,
+        Some(value) => match as_bool(value) {
+            Some(value) => value,
+            None => {
+                errors.push(format!("{parent}.json_mode"));
+                true
+            }
+        },
+    };
+    connection.insert("json_mode".into(), json!(json_mode));
+    let token_parameter = match object.get("token_parameter") {
+        None => "max_tokens",
+        Some(Value::String(text))
+            if text == "max_tokens" || text == "max_completion_tokens" =>
+        {
+            text.as_str()
+        }
+        _ => {
+            errors.push(format!("{parent}.token_parameter"));
+            "max_tokens"
+        }
+    };
+    connection.insert("token_parameter".into(), json!(token_parameter));
+    let requires_key = match object.get("requires_key") {
+        None => true,
+        Some(value) => match as_bool(value) {
+            Some(value) => value,
+            None => {
+                errors.push(format!("{parent}.requires_key"));
+                true
+            }
+        },
+    };
+    connection.insert("requires_key".into(), json!(requires_key));
+    for key in object.keys() {
+        if !allowed.contains(&key.as_str()) {
+            errors.push(format!("{parent}.{key}"));
+        }
+    }
+    if errors.is_empty() {
+        Ok(connection)
+    } else {
+        Err(errors)
+    }
+}
+
+fn preferences_value(value: &Value) -> Result<Map<String, Value>, Response> {
+    preference_fields(value, "body.preferences")
+}
+
+/// Pydantic's `Preferences` model: each field checked, unknown fields refused. `prefix` names the
+/// place of the preferences in the request, as FastAPI reports it in `fields`.
+fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, Response> {
+    let Some(object) = value.as_object() else {
+        return Err(invalid_body(prefix));
+    };
+    let themes: Vec<String> = look_assets()
+        .get("looks")
+        .and_then(Value::as_array)
+        .map(|looks| {
+            looks
+                .iter()
+                .filter_map(|look| look.get("id").and_then(Value::as_str).map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut fields: Vec<String> = Vec::new();
+    let mut preferences = Map::new();
+    let mut reserved = false;
+    const PREF_KEYS: [&str; 19] = [
+        "provider", "language", "output_language", "source_language", "knowledge_level",
+        "learning_goal", "codex_model", "claude_code_model", "deepseek_model", "api_connections",
+        "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
+        "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
+    ];
+    for (key, item) in object {
+        // Pydantic accepts null for every optional field; exclude_none then drops it.
+        if item.is_null() && PREF_KEYS.contains(&key.as_str()) {
+            continue;
+        }
+        let field = format!("{prefix}.{key}");
+        match key.as_str() {
+            "provider" => match item {
+                Value::String(text) if provider_id(text) => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "language" | "output_language" => match item {
+                Value::String(text) if text == "vi" || text == "en" => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "source_language" => match item {
+                Value::String(text) if text.chars().count() <= 40 => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "knowledge_level" => match item {
+                Value::String(text)
+                    if ["beginner", "balanced", "advanced"].contains(&text.as_str()) =>
+                {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "learning_goal" => match item {
+                Value::String(text) if text.chars().count() <= 2000 => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "codex_model" | "claude_code_model" | "deepseek_model" => match item {
+                Value::String(text) if text.chars().count() <= 100 => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "api_connections" => match item.as_object() {
+                Some(connections) => {
+                    let mut kept = Map::new();
+                    for (name, connection) in connections {
+                        if !provider_id(name) {
+                            fields.push(format!("{field}.{name}"));
+                            continue;
+                        }
+                        if ["codex", "claude_code", "deepseek", "groq", "soniox"]
+                            .contains(&name.as_str())
+                        {
+                            reserved = true;
+                            continue;
+                        }
+                        match api_connection_value(connection, &format!("{field}.{name}")) {
+                            Ok(connection) => {
+                                kept.insert(name.clone(), Value::Object(connection));
+                            }
+                            Err(errors) => fields.extend(errors),
+                        }
+                    }
+                    preferences.insert(key.clone(), Value::Object(kept));
+                }
+                None => fields.push(field),
+            },
+            "output_format" => match item {
+                Value::String(text) if text == "page" || text == "lecture" => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "slide_theme" => match item {
+                Value::String(text) if themes.contains(text) => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "transcription_providers" => match item.as_object() {
+                Some(providers) => {
+                    let mut kept = Map::new();
+                    for (kind, provider) in providers {
+                        let valid_kind = ["video", "meeting", "lecture"].contains(&kind.as_str());
+                        let valid_provider = matches!(
+                            provider.as_str(),
+                            Some("soniox") | Some("groq") | Some("local")
+                        );
+                        if valid_kind && valid_provider {
+                            kept.insert(kind.clone(), provider.clone());
+                        } else {
+                            fields.push(format!("{field}.{kind}"));
+                        }
+                    }
+                    preferences.insert(key.clone(), Value::Object(kept));
+                }
+                None => fields.push(field),
+            },
+            "soniox_model" => match item {
+                Value::String(text)
+                    if text
+                        .strip_prefix("stt-async-")
+                        .map_or(false, |rest| {
+                            (1..=40).contains(&rest.chars().count())
+                                && rest.chars().all(|c| {
+                                    c.is_ascii_lowercase()
+                                        || c.is_ascii_digit()
+                                        || c == '.'
+                                        || c == '-'
+                                })
+                        }) =>
+                {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "groq_model" => match item {
+                Value::String(text)
+                    if text == "whisper-large-v3" || text == "whisper-large-v3-turbo" =>
+                {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "local_whisper_model" => match item {
+                Value::String(text) if text == "large-v3-turbo" || text == "small" => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "groq_free_only" | "allow_paid_llm" | "retain_audio" => match as_bool(item) {
+                Some(value) => {
+                    preferences.insert(key.clone(), Value::Bool(value));
+                }
+                None => fields.push(field),
+            },
+            _ => fields.push(field),
+        }
+    }
+    if reserved {
+        fields.push(format!("{prefix}.api_connections"));
+    }
+    if !fields.is_empty() {
+        return Err(invalid_fields(&fields));
+    }
+    Ok(preferences)
+}
+
+async fn resolve_preferences(
+    state: &AppState,
+    values: Map<String, Value>,
+    paid_usage_approved: bool,
+) -> Result<Map<String, Value>, Response> {
+    let defaults = load_settings(state.pool().as_ref()).await;
+    let allow_paid = defaults
+        .get("allow_paid_llm")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let has_language = values.contains_key("language");
+    let output_language = values.get("output_language").cloned();
+    let mut merged = defaults;
+    for (key, value) in values {
+        merged.insert(key, value);
+    }
+    if !has_language {
+        if let Some(language) = output_language {
+            merged.insert("language".into(), language);
+        }
+    }
+    let language = merged.get("language").cloned().unwrap_or(json!("vi"));
+    merged.insert("output_language".into(), language);
+    let provider = merged
+        .get("provider")
+        .and_then(Value::as_str)
+        .unwrap_or("codex")
+        .to_string();
+    let known = BUILT_IN_PROVIDERS.contains(&provider.as_str())
+        || merged
+            .get("api_connections")
+            .and_then(Value::as_object)
+            .map_or(false, |connections| connections.contains_key(&provider));
+    if !known {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "This connection is unavailable. Add it in Provider access or select another connection."})),
+        )
+            .into_response());
+    }
+    let model = selected_model(&merged, &provider);
+    merged.insert("model".into(), json!(model));
+    if !SUBSCRIPTION_PROVIDERS.contains(&provider.as_str()) && !(paid_usage_approved || allow_paid) {
+        return Err((
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "Approve API use for this page before continuing. Hosted providers may charge."})),
+        )
+            .into_response());
+    }
+    merged.insert(
+        "paid_usage_approved".into(),
+        json!(paid_usage_approved || allow_paid),
+    );
+    Ok(merged)
+}
+
+pub(crate) fn parse_youtube_id(value: &str) -> Result<String, &'static str> {
+    const INVALID: &str = "Enter a valid YouTube video link.";
+    const INVALID_PATH: &str = "Enter a YouTube watch, short, or shared video link.";
+    let value = value.trim();
+    if value.len() == 11
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    {
+        return Ok(value.to_string());
+    }
+    let text = if value.contains("://") {
+        value.to_string()
+    } else {
+        format!("https://{value}")
+    };
+    let Some((scheme, rest)) = text.split_once("://") else {
+        return Err(INVALID);
+    };
+    if scheme != "http" && scheme != "https" {
+        return Err(INVALID);
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return Err(INVALID);
+    }
+    let (host, port) = if let Some(rest) = authority.strip_prefix('[') {
+        let Some(end) = rest.find(']') else {
+            return Err(INVALID);
+        };
+        let after = &rest[end + 1..];
+        let port = match after.strip_prefix(':') {
+            Some(port) => Some(port),
+            None if after.is_empty() => None,
+            None => return Err(INVALID),
+        };
+        (rest[..end].to_string(), port)
+    } else {
+        match authority.split_once(':') {
+            Some((host, port)) => (host.to_string(), Some(port)),
+            None => (authority.to_string(), None),
+        }
+    };
+    if let Some(port) = port {
+        if !port.is_empty() && port != "80" && port != "443" {
+            return Err(INVALID);
+        }
+    }
+    let host = host.to_ascii_lowercase();
+    let after_authority = rest[authority.len()..].to_string();
+    let path = after_authority
+        .split(['?', '#'])
+        .next()
+        .unwrap_or_default();
+    let query = after_authority
+        .split_once('?')
+        .map(|(_, query)| query.split('#').next().unwrap_or_default())
+        .unwrap_or_default();
+    let candidate = if host == "youtu.be" {
+        path.trim_matches('/').to_string()
+    } else if [
+        "youtube.com",
+        "www.youtube.com",
+        "m.youtube.com",
+        "music.youtube.com",
+    ]
+    .contains(&host.as_str())
+    {
+        if path == "/watch" {
+            query
+                .split('&')
+                .find_map(|pair| {
+                    let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+                    (key == "v").then(|| percent_decode(value))
+                })
+                .unwrap_or_default()
+        } else {
+            let trimmed = path.strip_prefix('/').unwrap_or(path);
+            let parts: Vec<&str> = trimmed.split('/').collect();
+            match parts.as_slice() {
+                [kind, id] if ["shorts", "embed", "live"].contains(kind) => id.to_string(),
+                [kind, id, ""] if ["shorts", "embed", "live"].contains(kind) => id.to_string(),
+                _ => String::new(),
+            }
+        }
+    } else {
+        String::new()
+    };
+    if candidate.len() == 11
+        && candidate
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
+    {
+        Ok(candidate)
+    } else {
+        Err(INVALID_PATH)
+    }
+}
+
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut index = 0;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'+' => out.push(b' '),
+            b'%' if index + 2 < bytes.len() => {
+                let hex = std::str::from_utf8(&bytes[index + 1..index + 3]).ok();
+                match hex.and_then(|hex| u8::from_str_radix(hex, 16).ok()) {
+                    Some(byte) => {
+                        out.push(byte);
+                        index += 2;
+                    }
+                    None => out.push(b'%'),
+                }
+            }
+            byte => out.push(byte),
+        }
+        index += 1;
+    }
+    String::from_utf8_lossy(&out).to_string()
+}
+
+async fn find_existing(pool: &SqlitePool, video_id: &str) -> Result<Vec<Value>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT g.* FROM generations g JOIN jobs j ON j.id=g.job_id WHERE json_extract(j.input,'$.video_id')=? ORDER BY g.created_at DESC",
+    )
+    .bind(video_id)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|row| row_value(row, &["metadata"], &[], &[]))
+        .collect())
+}
+
+async fn create_job_row(pool: &SqlitePool, input: &Value, state: &str) -> Result<String, sqlx::Error> {
+    let id = random_hex(16);
+    let raw = serde_json::to_string(input).unwrap_or_else(|_| "{}".into());
+    let stamp = utcnow();
+    sqlx::query("INSERT INTO jobs(id,state,input,created_at,updated_at) VALUES(?,?,?,?,?)")
+        .bind(&id)
+        .bind(state)
+        .bind(raw)
+        .bind(&stamp)
+        .bind(&stamp)
+        .execute(pool)
+        .await?;
+    Ok(id)
+}
+
+async fn load_checkpoint_value(pool: &SqlitePool, job_id: &str, name: &str) -> Option<Value> {
+    let row = sqlx::query("SELECT value FROM checkpoints WHERE job_id=? AND name=?")
+        .bind(job_id)
+        .bind(name)
+        .fetch_optional(pool)
+        .await
+        .ok()??;
+    let raw: String = row.try_get("value").unwrap_or_default();
+    serde_json::from_str(&raw).ok()
+}
+
+async fn copy_named_checkpoint(pool: &SqlitePool, from_job: &str, to_job: &str, name: &str) {
+    let _ = sqlx::query(
+        "INSERT INTO checkpoints SELECT ?,name,value,updated_at FROM checkpoints WHERE job_id=? AND name=? ON CONFLICT(job_id,name) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",
+    )
+    .bind(to_job)
+    .bind(from_job)
+    .bind(name)
+    .execute(pool)
+    .await;
+}
+
+async fn copy_checkpoint_rows(pool: &SqlitePool, from_job: &str, to_job: &str) {
+    let _ = sqlx::query(
+        "INSERT INTO checkpoints SELECT ?,name,value,updated_at FROM checkpoints WHERE job_id=? ON CONFLICT(job_id,name) DO NOTHING",
+    )
+    .bind(to_job)
+    .bind(from_job)
+    .execute(pool)
+    .await;
+}
+
+fn write_job_json(storage: &Path, job_id: &str, name: &str, value: &Value) {
+    if let Some(folder) = artifact_dir(storage, job_id) {
+        if std::fs::create_dir_all(&folder).is_ok() {
+            let raw = serde_json::to_string(value).unwrap_or_else(|_| "{}".into());
+            let _ = std::fs::write(folder.join(name), raw);
+        }
+    }
+}
+
+async fn new_job(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let Some(object) = body.as_object() else {
+        return invalid_body("body");
+    };
+    let allowed = ["url", "preferences", "paid_usage_approved", "regenerate"];
+    let mut fields: Vec<String> = Vec::new();
+    for key in object.keys() {
+        if !allowed.contains(&key.as_str()) {
+            fields.push(format!("body.{key}"));
+        }
+    }
+    let url = match object.get("url") {
+        Some(Value::String(value)) if !value.is_empty() && value.chars().count() <= 2000 => {
+            value.clone()
+        }
+        _ => {
+            fields.push("body.url".into());
+            String::new()
+        }
+    };
+    let preferences = match object.get("preferences") {
+        None => Map::new(),
+        Some(value) => match preferences_value(value) {
+            Ok(preferences) => preferences,
+            Err(response) => return response,
+        },
+    };
+    let paid_usage_approved = match object.get("paid_usage_approved") {
+        None => false,
+        Some(value) => match as_bool(value) {
+            Some(value) => value,
+            None => {
+                fields.push("body.paid_usage_approved".into());
+                false
+            }
+        },
+    };
+    let regenerate = match object.get("regenerate") {
+        None => false,
+        Some(value) => match as_bool(value) {
+            Some(value) => value,
+            None => {
+                fields.push("body.regenerate".into());
+                false
+            }
+        },
+    };
+    if !fields.is_empty() {
+        return invalid_fields(&fields);
+    }
+    let video_id = match parse_youtube_id(&url) {
+        Ok(video_id) => video_id,
+        Err(message) => {
+            return (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({"detail": message})),
+            )
+                .into_response()
+        }
+    };
+    let existing = match find_existing(pool, &video_id).await {
+        Ok(existing) => existing,
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    if !existing.is_empty() && !regenerate {
+        return (
+            StatusCode::CREATED,
+            Json(json!({"existing": existing, "job": null})),
+        )
+            .into_response();
+    }
+    let selected = match resolve_preferences(&state, preferences, paid_usage_approved).await {
+        Ok(selected) => selected,
+        Err(response) => return response,
+    };
+    let input = json!({
+        "kind": "youtube",
+        "video_id": video_id,
+        "url": format!("https://www.youtube.com/watch?v={video_id}"),
+        "preferences": Value::Object(selected.clone()),
+    });
+    let job_id = match create_job_row(pool, &input, "awaiting_approval").await {
+        Ok(job_id) => job_id,
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    if let Some(first) = existing.first() {
+        let donor_job = first
+            .get("job_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        if let Some(source) = load_checkpoint_value(pool, &donor_job, "source").await {
+            let source_language = selected
+                .get("source_language")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            let language = source
+                .get("language")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
+            if source_language.is_empty() || language.to_lowercase() == source_language.to_lowercase()
+            {
+                copy_named_checkpoint(pool, &donor_job, &job_id, "source").await;
+                write_job_json(&state.storage(), &job_id, "source.json", &source);
+                let wanted = made_as(&Value::Object(selected.clone()));
+                let present = existing.iter().any(|generation| {
+                    made_as(generation.get("metadata").unwrap_or(&Value::Null)) == wanted
+                });
+                if !present {
+                    let format = selected
+                        .get("output_format")
+                        .and_then(Value::as_str)
+                        .unwrap_or("page");
+                    let donor = existing
+                        .iter()
+                        .find(|generation| {
+                            generation
+                                .get("metadata")
+                                .and_then(|metadata| metadata.get("output_format"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("page")
+                                == format
+                        })
+                        .unwrap_or(first);
+                    if let Some(donor) = donor.get("job_id").and_then(Value::as_str) {
+                        copy_checkpoint_rows(pool, donor, &job_id).await;
+                    }
+                }
+            }
+        }
+    }
+    let _ = sqlx::query(
+        "UPDATE jobs SET state='queued', updated_at=? WHERE id=?",
+    )
+    .bind(utcnow())
+    .bind(&job_id)
+    .execute(pool)
+    .await;
+    match job_row(pool, &job_id).await {
+        Ok(Some(job)) => (
+            StatusCode::CREATED,
+            Json(json!({"job": job, "existing": []})),
+        )
+            .into_response(),
+        _ => missing(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+const IMPORT_LIMIT: usize = 20 * 1024 * 1024;
+const AUDIO_LIMIT: u64 = 1024 * 1024 * 1024;
+const AUDIO_EXTENSIONS: [&str; 8] = [".wav", ".mp3", ".m4a", ".webm", ".ogg", ".opus", ".flac", ".mp4"];
+
+fn utcnow() -> String {
+    chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, false)
+}
+
+fn hash_text(text: &str) -> String {
+    use sha2::Digest as _;
+
+    let mut hasher = sha2::Sha256::new();
+    hasher.update(text.as_bytes());
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn server_error() -> Response {
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        "Internal Server Error",
+    )
+        .into_response()
+}
+
+fn detail_error(status: StatusCode, detail: &str) -> Response {
+    (status, Json(json!({"detail": detail}))).into_response()
+}
+
+fn parse_body_error() -> Response {
+    detail_error(StatusCode::BAD_REQUEST, "There was an error parsing the body")
+}
+
+pub(crate) fn http_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(std::time::Duration::from_secs(15))
+        .build()
+        .expect("http client")
+}
+
+struct UploadForm(Multipart);
+
+impl axum::extract::FromRequest<AppState> for UploadForm {
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &AppState) -> Result<Self, Self::Rejection> {
+        let multipart = request
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .map_or(false, |value| {
+                value.to_ascii_lowercase().starts_with("multipart/form-data")
+            });
+        match Multipart::from_request(request, state).await {
+            Ok(value) => Ok(UploadForm(value)),
+            // FastAPI reports a non-multipart form as a missing file field.
+            Err(_) if !multipart => Err(invalid_body("body.file")),
+            Err(_) => Err(parse_body_error()),
+        }
+    }
+}
+
+fn form_text(fields: &Map<String, Value>, key: &str, default: &str) -> String {
+    fields
+        .get(key)
+        .and_then(Value::as_str)
+        .unwrap_or(default)
+        .to_string()
+}
+
+fn form_bool(fields: &Map<String, Value>, key: &str) -> Result<bool, Response> {
+    match fields.get(key) {
+        None => Ok(false),
+        Some(value) => as_bool(value).ok_or_else(|| {
+            (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                Json(json!({"detail": "Check the form values and try again.", "fields": [format!("body.{key}")]})),
+            )
+                .into_response()
+        }),
+    }
+}
+
+async fn read_transcript_form(mut multipart: Multipart) -> Result<(Map<String, Value>, String, Vec<u8>), Response> {
+    let mut fields = Map::new();
+    let mut filename = None;
+    let mut data = None;
+    loop {
+        let next = multipart.next_field().await;
+        let field = match next {
+            Ok(Some(field)) => field,
+            Ok(None) => break,
+            Err(_) => return Err(parse_body_error()),
+        };
+        let name = field.name().unwrap_or_default().to_string();
+        if name == "file" {
+            let file_name = field.file_name().unwrap_or("transcript.txt").to_string();
+            let mut field = field;
+            let mut bytes = Vec::new();
+            loop {
+                match field.chunk().await {
+                    Ok(Some(chunk)) => {
+                        bytes.extend_from_slice(&chunk);
+                        if bytes.len() > IMPORT_LIMIT {
+                            return Err(detail_error(
+                                StatusCode::PAYLOAD_TOO_LARGE,
+                                "This transcript is too large. The limit is 20 MB.",
+                            ));
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(_) => return Err(parse_body_error()),
+                }
+            }
+            filename = Some(file_name);
+            data = Some(bytes);
+        } else {
+            match field.text().await {
+                Ok(text) => {
+                    fields.insert(name, Value::String(text));
+                }
+                Err(_) => return Err(parse_body_error()),
+            }
+        }
+    }
+    let Some(data) = data else {
+        return Err(invalid_body("body.file"));
+    };
+    if data.is_empty() {
+        return Err(detail_error(StatusCode::UNPROCESSABLE_ENTITY, "This file is empty."));
+    }
+    Ok((fields, filename.unwrap_or_else(|| "transcript.txt".into()), data))
+}
+
+struct AudioUpload {
+    fields: Map<String, Value>,
+    filename: String,
+    temporary: PathBuf,
+    size: u64,
+    digest: String,
+    oversize: bool,
+}
+
+async fn read_audio_form(mut multipart: Multipart) -> Result<AudioUpload, Response> {
+    use sha2::Digest as _;
+    use std::io::Write as _;
+
+    let mut fields = Map::new();
+    let mut filename = None;
+    let mut temporary = None;
+    let mut size = 0u64;
+    let mut digest = String::new();
+    let mut oversize = false;
+    loop {
+        let next = multipart.next_field().await;
+        let field = match next {
+            Ok(Some(field)) => field,
+            Ok(None) => break,
+            Err(_) => return Err(parse_body_error()),
+        };
+        let name = field.name().unwrap_or_default().to_string();
+        if name == "file" {
+            let file_name = field.file_name().unwrap_or("").to_string();
+            let path = std::env::temp_dir().join(format!("distill-upload-{}", random_hex(8)));
+            let mut file = match std::fs::File::create(&path) {
+                Ok(file) => file,
+                Err(_) => return Err(missing(StatusCode::SERVICE_UNAVAILABLE)),
+            };
+            let mut hasher = sha2::Sha256::new();
+            let mut field = field;
+            loop {
+                match field.chunk().await {
+                    Ok(Some(chunk)) => {
+                        size += chunk.len() as u64;
+                        hasher.update(&chunk);
+                        if size > AUDIO_LIMIT {
+                            oversize = true;
+                        } else if file.write_all(&chunk).is_err() {
+                            let _ = std::fs::remove_file(&path);
+                            return Err(missing(StatusCode::SERVICE_UNAVAILABLE));
+                        }
+                    }
+                    Ok(None) => break,
+                    Err(_) => {
+                        let _ = std::fs::remove_file(&path);
+                        return Err(parse_body_error());
+                    }
+                }
+            }
+            if let Err(error) = file.flush() {
+                let _ = std::fs::remove_file(&path);
+                let _ = error;
+                return Err(missing(StatusCode::SERVICE_UNAVAILABLE));
+            }
+            digest = hasher
+                .finalize()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            filename = Some(file_name);
+            temporary = Some(path);
+        } else {
+            match field.text().await {
+                Ok(text) => {
+                    fields.insert(name, Value::String(text));
+                }
+                Err(_) => return Err(parse_body_error()),
+            }
+        }
+    }
+    let Some(temporary) = temporary else {
+        return Err(invalid_body("body.file"));
+    };
+    Ok(AudioUpload {
+        fields,
+        filename: filename.unwrap_or_default(),
+        temporary,
+        size,
+        digest,
+        oversize,
+    })
+}
+
+fn file_stem(filename: &str) -> String {
+    Path::new(filename)
+        .file_stem()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn import_title(title: &str, filename: &str) -> String {
+    let trimmed: String = title.trim().chars().take(500).collect();
+    if trimmed.is_empty() {
+        file_stem(filename)
+    } else {
+        trimmed
+    }
+}
+
+fn import_preferences(text: &str) -> Result<Map<String, Value>, Response> {
+    let value: Value = serde_json::from_str(text).map_err(|_| {
+        detail_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Check the import preferences.",
+        )
+    })?;
+    preferences_value(&value).map_err(|_| {
+        detail_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Check the import preferences.",
+        )
+    })
+}
+
+fn as_float(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(number) => number.as_f64().filter(|value| value.is_finite()),
+        Value::String(text) => text.trim().parse::<f64>().ok().filter(|value| value.is_finite()),
+        _ => None,
+    }
+}
+
+fn snippet_float(row: &Map<String, Value>, key: &str) -> Result<Option<f64>, ()> {
+    match row.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => match as_float(value) {
+            Some(number) if number >= 0.0 => Ok(Some(number)),
+            _ => Err(()),
+        },
+    }
+}
+
+fn import_snippet(
+    id: &str,
+    text: &str,
+    start: Option<f64>,
+    end: Option<f64>,
+    duration: Option<f64>,
+    timing_basis: &str,
+    speaker: Option<&str>,
+) -> Result<Value, ()> {
+    let id = id.trim();
+    let text = text.trim();
+    if id.is_empty() || text.is_empty() || !["caption", "speech", "unknown"].contains(&timing_basis) {
+        return Err(());
+    }
+    if start.is_none() && (end.is_some() || duration.is_some()) {
+        return Err(());
+    }
+    let mut end = end;
+    if start.is_some() && end.is_none() {
+        if let Some(duration) = duration {
+            end = Some(start.unwrap_or_default() + duration);
+        }
+    }
+    if let (Some(start), Some(end)) = (start, end) {
+        if end < start {
+            return Err(());
+        }
+    }
+    for number in [start, end, duration].into_iter().flatten() {
+        if !number.is_finite() || number < 0.0 {
+            return Err(());
+        }
+    }
+    let mut snippet = Map::new();
+    snippet.insert("id".into(), json!(id));
+    snippet.insert("text".into(), json!(text));
+    snippet.insert("start".into(), start.map_or(Value::Null, Value::from));
+    snippet.insert("end".into(), end.map_or(Value::Null, Value::from));
+    snippet.insert("duration".into(), duration.map_or(Value::Null, Value::from));
+    snippet.insert("timing_basis".into(), json!(timing_basis));
+    snippet.insert(
+        "speaker".into(),
+        speaker.map_or(Value::Null, |value| json!(value.trim())),
+    );
+    Ok(Value::Object(snippet))
+}
+
+fn python_json(value: &Value) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "null".into())
+}
+
+fn content_hash(snippets: &[Value]) -> String {
+    use sha2::Digest as _;
+
+    let mut payload = String::from("[");
+    for (index, snippet) in snippets.iter().enumerate() {
+        if index > 0 {
+            payload.push_str(", ");
+        }
+        payload.push_str("{\"end\": ");
+        payload.push_str(&python_json(snippet.get("end").unwrap_or(&Value::Null)));
+        payload.push_str(", \"id\": ");
+        payload.push_str(&python_json(snippet.get("id").unwrap_or(&Value::Null)));
+        payload.push_str(", \"start\": ");
+        payload.push_str(&python_json(snippet.get("start").unwrap_or(&Value::Null)));
+        payload.push_str(", \"text\": ");
+        payload.push_str(&python_json(snippet.get("text").unwrap_or(&Value::Null)));
+        payload.push('}');
+    }
+    payload.push(']');
+    let mut hasher = sha2::Sha256::new();
+    hasher.update(payload.as_bytes());
+    hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn valid_import_url(url: &str) -> bool {
+    let Some((scheme, rest)) = url.split_once("://") else {
+        return false;
+    };
+    if !["http", "https"].contains(&scheme.to_ascii_lowercase().as_str()) {
+        return false;
+    }
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return false;
+    }
+    let host = authority
+        .rsplit_once(':')
+        .map(|(host, port)| {
+            if port.chars().all(|character| character.is_ascii_digit()) {
+                host
+            } else {
+                authority
+            }
+        })
+        .unwrap_or(authority);
+    !host.is_empty()
+}
+
+pub(crate) fn transcript_value(
+    source_id: &str,
+    video_id: Option<&str>,
+    url: Option<&str>,
+    title: &str,
+    language: &str,
+    origin: &str,
+    snippets: Vec<Value>,
+    metadata: Map<String, Value>,
+    retrieved_at: Option<&str>,
+    declared_hash: Option<&str>,
+) -> Result<Value, ()> {
+    if snippets.is_empty() {
+        return Err(());
+    }
+    let mut seen = std::collections::HashSet::new();
+    for snippet in &snippets {
+        let id = snippet.get("id").and_then(Value::as_str).unwrap_or_default();
+        if !seen.insert(id.to_string()) {
+            return Err(());
+        }
+    }
+    if let Some(video_id) = video_id {
+        if video_id.chars().count() != 11
+            || !video_id
+                .chars()
+                .all(|character| character.is_ascii_alphanumeric() || character == '_' || character == '-')
+        {
+            return Err(());
+        }
+    } else if let Some(url) = url {
+        if !valid_import_url(url) {
+            return Err(());
+        }
+    }
+    let actual = content_hash(&snippets);
+    if let Some(declared) = declared_hash {
+        if !declared.is_empty() && declared != actual {
+            return Err(());
+        }
+    }
+    let mut transcript = Map::new();
+    transcript.insert("schema_version".into(), json!("1.1"));
+    transcript.insert("source_id".into(), json!(source_id.trim()));
+    transcript.insert(
+        "video_id".into(),
+        video_id.map_or(Value::Null, |value| json!(value)),
+    );
+    transcript.insert("url".into(), url.map_or(Value::Null, |value| json!(value)));
+    transcript.insert("title".into(), json!(title.trim()));
+    transcript.insert("language".into(), json!(language.trim()));
+    transcript.insert("origin".into(), json!(origin));
+    transcript.insert("snippets".into(), Value::Array(snippets));
+    transcript.insert("metadata".into(), Value::Object(metadata));
+    transcript.insert(
+        "retrieved_at".into(),
+        json!(retrieved_at.map(str::to_string).unwrap_or_else(utcnow)),
+    );
+    transcript.insert("content_hash".into(), json!(actual));
+    Ok(Value::Object(transcript))
+}
+
+fn timestamp_value(text: &str) -> Result<f64, ()> {
+    let normalized = text.replace(',', ".");
+    let parts: Vec<&str> = normalized.split(':').collect();
+    if parts.len() != 2 && parts.len() != 3 {
+        return Err(());
+    }
+    let seconds: f64 = parts[parts.len() - 1].trim().parse().map_err(|_| ())?;
+    let minutes: i64 = parts[parts.len() - 2].trim().parse().map_err(|_| ())?;
+    let hours: i64 = if parts.len() == 3 {
+        parts[0].trim().parse().map_err(|_| ())?
+    } else {
+        0
+    };
+    if !(0.0..60.0).contains(&seconds) || !(0..60).contains(&minutes) || hours < 0 {
+        return Err(());
+    }
+    Ok(hours as f64 * 3600.0 + minutes as f64 * 60.0 + seconds)
+}
+
+fn strip_tags(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('<') {
+        out.push_str(&rest[..start]);
+        match rest[start..].find('>') {
+            Some(end) => rest = &rest[start + end + 1..],
+            None => return out,
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+fn subtitle_speaker(text: &str) -> Option<String> {
+    let start = text.find("<v")?;
+    let after = &text[start + 2..];
+    if !after.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let rest = after.trim_start();
+    let end = rest.find('>')?;
+    Some(rest[..end].to_string())
+}
+
+fn subtitle_snippets(text: &str) -> Result<Vec<Value>, ()> {
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<&str> = normalized.split('\n').collect();
+    let mut snippets = Vec::new();
+    let mut index = 0;
+    while index < lines.len() {
+        let line = lines[index].trim();
+        let skip_block = line == "STYLE"
+            || line == "REGION"
+            || line == "NOTE"
+            || line.starts_with("NOTE ")
+            || line.starts_with("NOTE\t");
+        if skip_block {
+            while index < lines.len() && !lines[index].trim().is_empty() {
+                index += 1;
+            }
+            continue;
+        }
+        if !line.contains("-->") {
+            index += 1;
+            continue;
+        }
+        let (left, right) = line.split_once("-->").ok_or(())?;
+        let start = timestamp_value(left.trim())?;
+        let first = right.trim().split_whitespace().next().ok_or(())?;
+        let end = timestamp_value(first)?;
+        index += 1;
+        let mut contents = Vec::new();
+        while index < lines.len() && !lines[index].trim().is_empty() {
+            contents.push(lines[index].trim());
+            index += 1;
+        }
+        let content = contents.join(" ");
+        let speaker = subtitle_speaker(&content);
+        let cleaned = html_escape::decode_html_entities(&strip_tags(&content))
+            .trim()
+            .to_string();
+        if !cleaned.is_empty() {
+            let id = format!("s{:06}", snippets.len() + 1);
+            snippets.push(import_snippet(
+                &id,
+                &cleaned,
+                Some(start),
+                Some(end),
+                Some(end - start),
+                "caption",
+                speaker.as_deref(),
+            )?);
+        }
+    }
+    Ok(snippets)
+}
+
+fn transcript_from_body(body: &Map<String, Value>, now: &str) -> Result<Value, ()> {
+    let allowed = [
+        "schema_version",
+        "source_id",
+        "video_id",
+        "url",
+        "title",
+        "language",
+        "origin",
+        "snippets",
+        "metadata",
+        "retrieved_at",
+        "content_hash",
+    ];
+    if body.keys().any(|key| !allowed.contains(&key.as_str())) {
+        return Err(());
+    }
+    let source_id = body.get("source_id").and_then(Value::as_str).ok_or(())?;
+    let rows = body.get("snippets").and_then(Value::as_array).ok_or(())?;
+    let mut snippets = Vec::new();
+    for row in rows {
+        let row = row.as_object().ok_or(())?;
+        let allowed = ["id", "text", "start", "end", "duration", "timing_basis", "speaker"];
+        if row.keys().any(|key| !allowed.contains(&key.as_str())) {
+            return Err(());
+        }
+        let id = row.get("id").and_then(Value::as_str).ok_or(())?;
+        let text = row.get("text").and_then(Value::as_str).ok_or(())?;
+        let start = snippet_float(row, "start")?;
+        let end = snippet_float(row, "end")?;
+        let duration = snippet_float(row, "duration")?;
+        let timing = match row.get("timing_basis") {
+            None => "unknown",
+            Some(Value::String(value)) => value.as_str(),
+            _ => return Err(()),
+        };
+        let speaker = match row.get("speaker") {
+            None | Some(Value::Null) => None,
+            Some(Value::String(value)) => Some(value.as_str()),
+            _ => return Err(()),
+        };
+        snippets.push(import_snippet(id, text, start, end, duration, timing, speaker)?);
+    }
+    let video_id = match body.get("video_id") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) => Some(value.as_str()),
+        _ => return Err(()),
+    };
+    let url = match body.get("url") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(value)) => Some(value.as_str()),
+        _ => return Err(()),
+    };
+    let string_field = |key: &str, default: &str| -> Result<String, ()> {
+        match body.get(key) {
+            None => Ok(default.to_string()),
+            Some(Value::String(value)) => Ok(value.clone()),
+            _ => Err(()),
+        }
+    };
+    let title = string_field("title", "Imported transcript")?;
+    let language = string_field("language", "unknown")?;
+    let _origin = string_field("origin", "import")?;
+    let _schema = string_field("schema_version", "1.1")?;
+    let metadata = match body.get("metadata") {
+        None => Map::new(),
+        Some(Value::Object(value)) => value.clone(),
+        _ => return Err(()),
+    };
+    let retrieved = match body.get("retrieved_at") {
+        None => now.to_string(),
+        Some(Value::String(value)) => value.clone(),
+        _ => return Err(()),
+    };
+    let declared = match body.get("content_hash") {
+        None => None,
+        Some(Value::String(value)) => Some(value.as_str()),
+        _ => return Err(()),
+    };
+    transcript_value(
+        source_id,
+        video_id,
+        url,
+        &title,
+        &language,
+        "import",
+        snippets,
+        metadata,
+        Some(&retrieved),
+        declared,
+    )
+    .map(|mut transcript| {
+        // Pydantic keeps the supplied origin and schema version on a direct transcript.
+        transcript["origin"] = json!(_origin);
+        transcript["schema_version"] = json!(_schema);
+        transcript
+    })
+}
+
+fn parse_import(data: &[u8], filename: &str, mut meta: Map<String, Value>) -> Result<Value, ()> {
+    let bytes = data.strip_prefix(&[0xEF, 0xBB, 0xBF][..]).unwrap_or(data);
+    let text = std::str::from_utf8(bytes).map_err(|_| ())?.to_string();
+    if text.trim().is_empty() {
+        return Err(());
+    }
+    let extension = Path::new(filename)
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(|value| format!(".{}", value.to_lowercase()))
+        .unwrap_or_default();
+    let mut video_id = match meta.get("video_id").and_then(Value::as_str) {
+        Some(value) => Some(parse_youtube_id(value).map_err(|_| ())?),
+        None => match meta.get("url").and_then(Value::as_str) {
+            Some(value) => Some(parse_youtube_id(value).map_err(|_| ())?),
+            None => None,
+        },
+    };
+    let mut source_id = video_id
+        .clone()
+        .unwrap_or_else(|| format!("import-{}", random_hex(16)));
+    let now = utcnow();
+    let (snippets, direct) = if extension == ".json" {
+        let body: Value = serde_json::from_str(&text).map_err(|_| ())?;
+        if let Some(object) = body.as_object() {
+            if let Some(declared) = object.get("video_id").and_then(Value::as_str) {
+                if let Some(video_id) = video_id.as_deref() {
+                    if parse_youtube_id(declared).map_err(|_| ())? != video_id {
+                        return Err(());
+                    }
+                }
+            }
+            if object.contains_key("source_id") && object.contains_key("snippets") {
+                let mut transcript = transcript_from_body(object, &now)?;
+                if let Some(video_id) = video_id.as_deref() {
+                    transcript["video_id"] = json!(video_id);
+                    transcript["source_id"] = json!(video_id);
+                    transcript["url"] = json!(format!("https://www.youtube.com/watch?v={video_id}"));
+                }
+                return Ok(transcript);
+            }
+        }
+        let rows_value = if let Some(object) = body.as_object() {
+            for key in ["title", "language", "video_id"] {
+                if let Some(value) = object.get(key) {
+                    if !meta.contains_key(key) {
+                        meta.insert(key.to_string(), value.clone());
+                    }
+                }
+            }
+            if video_id.is_none() {
+                if let Some(value) = object.get("video_id").filter(|value| is_truthy(value)) {
+                    let text = match value {
+                        Value::String(value) => value.clone(),
+                        other => other.to_string(),
+                    };
+                    let parsed = parse_youtube_id(&text).map_err(|_| ())?;
+                    source_id = parsed.clone();
+                    meta.insert("video_id".into(), json!(parsed.clone()));
+                    video_id = Some(parsed);
+                }
+            }
+            object
+                .get("snippets")
+                .or_else(|| object.get("segments"))
+                .or_else(|| object.get("transcript"))
+                .cloned()
+                .unwrap_or_else(|| Value::Array(Vec::new()))
+        } else {
+            body
+        };
+        let rows = rows_value.as_array().ok_or(())?;
+        let mut snippets = Vec::new();
+        for (index, row) in rows.iter().enumerate() {
+            let row = row.as_object().ok_or(())?;
+            let text = row.get("text").and_then(Value::as_str).ok_or(())?;
+            if text.trim().is_empty() {
+                continue;
+            }
+            let id = match row.get("id") {
+                None => format!("s{:06}", index + 1),
+                Some(Value::String(value)) => value.clone(),
+                _ => return Err(()),
+            };
+            let start = snippet_float(row, "start")?;
+            let duration = snippet_float(row, "duration")?;
+            let mut end = snippet_float(row, "end")?;
+            if end.is_none() {
+                if let (Some(start), Some(duration)) = (start, duration) {
+                    end = Some(start + duration);
+                }
+            }
+            let timing = match row.get("timing_basis") {
+                None => {
+                    if start.is_some() {
+                        "caption"
+                    } else {
+                        "unknown"
+                    }
+                }
+                Some(Value::String(value)) => value.as_str(),
+                _ => return Err(()),
+            };
+            let speaker = match row.get("speaker") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(value)) => Some(value.as_str()),
+                _ => return Err(()),
+            };
+            snippets.push(import_snippet(
+                &id, text, start, end, duration, timing, speaker,
+            )?);
+        }
+        (snippets, false)
+    } else if extension == ".srt" || extension == ".vtt" {
+        (subtitle_snippets(&text)?, false)
+    } else if extension == ".txt" {
+        let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+        let mut paragraphs: Vec<String> = Vec::new();
+        let mut current: Vec<&str> = Vec::new();
+        for line in normalized.split('\n') {
+            if line.trim().is_empty() {
+                if !current.is_empty() {
+                    paragraphs.push(current.join("\n").trim().to_string());
+                    current.clear();
+                }
+            } else {
+                current.push(line);
+            }
+        }
+        if !current.is_empty() {
+            paragraphs.push(current.join("\n").trim().to_string());
+        }
+        let snippets = paragraphs
+            .into_iter()
+            .enumerate()
+            .map(|(index, paragraph)| {
+                import_snippet(
+                    &format!("s{:06}", index + 1),
+                    &paragraph,
+                    None,
+                    None,
+                    None,
+                    "unknown",
+                    None,
+                )
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        meta.insert(
+            "timing_note".into(),
+            json!("Plain text has no verified timestamps."),
+        );
+        (snippets, false)
+    } else {
+        return Err(());
+    };
+    if direct {
+        return Err(());
+    }
+    let file_name = Path::new(filename)
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or(filename)
+        .to_string();
+    meta.insert("filename".into(), json!(file_name));
+    let title = meta
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("Imported transcript")
+        .to_string();
+    let language = meta
+        .get("language")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown")
+        .to_string();
+    let url = video_id
+        .as_ref()
+        .map(|video_id| format!("https://www.youtube.com/watch?v={video_id}"));
+    transcript_value(
+        &source_id,
+        video_id.as_deref(),
+        url.as_deref(),
+        &title,
+        &language,
+        "import",
+        snippets,
+        meta,
+        None,
+        None,
+    )
+}
+
+fn is_truthy(value: &Value) -> bool {
+    match value {
+        Value::Null => false,
+        Value::Bool(value) => *value,
+        Value::Number(number) => number.as_f64().map_or(true, |value| value != 0.0),
+        Value::String(value) => !value.is_empty(),
+        Value::Array(value) => !value.is_empty(),
+        Value::Object(value) => !value.is_empty(),
+    }
+}
+
+async fn import_transcript(State(state): State<AppState>, UploadForm(multipart): UploadForm) -> Response {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let (fields, filename, data) = match read_transcript_form(multipart).await {
+        Ok(form) => form,
+        Err(response) => return response,
+    };
+    let paid_usage_approved = match form_bool(&fields, "paid_usage_approved") {
+        Ok(value) => value,
+        Err(response) => return response,
+    };
+    let mut metadata = Map::new();
+    metadata.insert(
+        "title".into(),
+        json!(import_title(&form_text(&fields, "title", ""), &filename)),
+    );
+    metadata.insert("language".into(), json!(form_text(&fields, "language", "unknown")));
+    let url = form_text(&fields, "url", "");
+    if !url.trim().is_empty() {
+        match parse_youtube_id(&url) {
+            Ok(video_id) => {
+                metadata.insert("video_id".into(), json!(video_id));
+                metadata.insert(
+                    "url".into(),
+                    json!(format!("https://www.youtube.com/watch?v={video_id}")),
+                );
+            }
+            Err(message) => {
+                return detail_error(StatusCode::UNPROCESSABLE_ENTITY, message);
+            }
+        }
+    }
+    let source = match parse_import(&data, &filename, metadata) {
+        Ok(source) => source,
+        Err(_) => return server_error(),
+    };
+    let values = match import_preferences(&form_text(&fields, "preference_json", "{}")) {
+        Ok(values) => values,
+        Err(response) => return response,
+    };
+    let selected = match resolve_preferences(&state, values, paid_usage_approved).await {
+        Ok(selected) => selected,
+        Err(response) => return response,
+    };
+    let mut input = Map::new();
+    input.insert("kind".into(), json!("import"));
+    input.insert(
+        "video_id".into(),
+        source.get("video_id").cloned().unwrap_or(Value::Null),
+    );
+    input.insert(
+        "url".into(),
+        source.get("url").cloned().unwrap_or(Value::Null),
+    );
+    input.insert("preferences".into(), Value::Object(selected));
+    input.insert(
+        "title".into(),
+        source.get("title").cloned().unwrap_or(Value::Null),
+    );
+    let job_id = match create_job_row(pool, &Value::Object(input), "awaiting_approval").await {
+        Ok(job_id) => job_id,
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let raw = serde_json::to_string(&source).unwrap_or_else(|_| "{}".into());
+    if sqlx::query("INSERT INTO checkpoints(job_id,name,value,updated_at) VALUES(?,?,?,?)")
+        .bind(&job_id)
+        .bind("source")
+        .bind(&raw)
+        .bind(utcnow())
+        .execute(pool)
+        .await
+        .is_err()
+    {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    write_job_json(&state.storage(), &job_id, "source.json", &source);
+    let _ = sqlx::query("UPDATE jobs SET state='queued', updated_at=? WHERE id=?")
+        .bind(utcnow())
+        .bind(&job_id)
+        .execute(pool)
+        .await;
+    match job_row(pool, &job_id).await {
+        Ok(Some(job)) => (StatusCode::CREATED, Json(json!({"job": job}))).into_response(),
+        _ => missing(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+async fn recover_import(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+    UploadForm(multipart): UploadForm,
+) -> Response {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let job = match job_row(pool, &id).await {
+        Ok(Some(job)) => job,
+        Ok(None) => return job_not_found(),
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let job_state = job.get("state").and_then(Value::as_str).unwrap_or_default();
+    if ACTIVE_STATES.contains(&job_state) || job_state == "queued" || job_state == "complete" {
+        return detail_error(
+            StatusCode::CONFLICT,
+            "Wait for processing to stop before importing a replacement transcript.",
+        );
+    }
+    let (_, filename, data) = match read_transcript_form(multipart).await {
+        Ok(form) => form,
+        Err(response) => return response,
+    };
+    let input = job.get("input").cloned().unwrap_or_else(|| json!({}));
+    let title = input
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("Imported transcript");
+    let url = input.get("url").and_then(Value::as_str).unwrap_or("");
+    let language = input
+        .get("preferences")
+        .and_then(|value| value.get("source_language"))
+        .and_then(Value::as_str)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("unknown");
+    let mut metadata = Map::new();
+    metadata.insert("title".into(), json!(import_title(title, &filename)));
+    metadata.insert("language".into(), json!(language));
+    if !url.trim().is_empty() {
+        match parse_youtube_id(url) {
+            Ok(video_id) => {
+                metadata.insert("video_id".into(), json!(video_id));
+                metadata.insert(
+                    "url".into(),
+                    json!(format!("https://www.youtube.com/watch?v={video_id}")),
+                );
+            }
+            Err(message) => return detail_error(StatusCode::UNPROCESSABLE_ENTITY, message),
+        }
+    }
+    let source = match parse_import(&data, &filename, metadata) {
+        Ok(source) => source,
+        Err(_) => return server_error(),
+    };
+    if sqlx::query("DELETE FROM checkpoints WHERE job_id=?")
+        .bind(&id)
+        .execute(pool)
+        .await
+        .is_err()
+    {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let raw = serde_json::to_string(&source).unwrap_or_else(|_| "{}".into());
+    if sqlx::query("INSERT INTO checkpoints(job_id,name,value,updated_at) VALUES(?,?,?,?)")
+        .bind(&id)
+        .bind("source")
+        .bind(&raw)
+        .bind(utcnow())
+        .execute(pool)
+        .await
+        .is_err()
+    {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    write_job_json(&state.storage(), &id, "source.json", &source);
+    let progress = serde_json::to_string(&json!({
+        "stage": "queued",
+        "message": "Transcript imported. Waiting for analysis.",
+    }))
+    .unwrap_or_else(|_| "{}".into());
+    let _ = sqlx::query(
+        "UPDATE jobs SET state='queued', error=NULL, cancel_requested=0, next_run_at=0, approval=NULL, progress=?, updated_at=? WHERE id=?",
+    )
+    .bind(progress)
+    .bind(utcnow())
+    .bind(&id)
+    .execute(pool)
+    .await;
+    match job_row(pool, &id).await {
+        Ok(Some(job)) => Json(job).into_response(),
+        _ => missing(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+fn approval_request(
+    preferences: &Map<String, Value>,
+    job_id: &str,
+    source: &str,
+    reason: &str,
+    workflow: &str,
+) -> Value {
+    let provider = preferences
+        .get("transcription_providers")
+        .and_then(|value| value.get(workflow))
+        .and_then(Value::as_str)
+        .filter(|value| ["soniox", "groq", "local"].contains(value))
+        .unwrap_or("soniox");
+    let mut request = Map::new();
+    request.insert("approved".into(), json!(false));
+    request.insert("job_id".into(), json!(job_id));
+    request.insert("source".into(), json!(source));
+    request.insert("provider".into(), json!(provider));
+    request.insert("workflow".into(), json!(workflow));
+    request.insert("free_account_confirmed".into(), json!(false));
+    request.insert(
+        "retain_audio".into(),
+        json!(preferences
+            .get("retain_audio")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)),
+    );
+    request.insert(
+        "source_language".into(),
+        preferences
+            .get("source_language")
+            .and_then(Value::as_str)
+            .filter(|value| !value.is_empty())
+            .map_or(Value::Null, |value| json!(value)),
+    );
+    request.insert("reason".into(), json!(reason));
+    request.insert("duration".into(), Value::Null);
+    match provider {
+        "soniox" => {
+            request.insert(
+                "model".into(),
+                preferences
+                    .get("soniox_model")
+                    .cloned()
+                    .unwrap_or_else(|| json!("stt-async-v5")),
+            );
+            request.insert("free_only".into(), json!(false));
+            request.insert("speaker_labels".into(), json!(true));
+            request.insert(
+                "quota".into(),
+                json!("Soniox bills transcribed audio by duration. The account balance is unknown."),
+            );
+        }
+        "local" => {
+            request.insert("model".into(), json!(audio::LOCAL_MODEL));
+            request.insert("free_only".into(), json!(false));
+            request.insert("local".into(), json!(true));
+            request.insert(
+                "quota".into(),
+                json!("Free. Runs on this computer's processor with Qwen3-ASR; the audio is not uploaded. Takes a few minutes for each hour of audio."),
+            );
+        }
+        _ => {
+            request.insert(
+                "model".into(),
+                preferences
+                    .get("groq_model")
+                    .cloned()
+                    .unwrap_or_else(|| json!("whisper-large-v3-turbo")),
+            );
+            request.insert(
+                "free_only".into(),
+                json!(preferences
+                    .get("groq_free_only")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(true)),
+            );
+            request.insert(
+                "quota".into(),
+                json!("Remaining Groq account quota is unknown."),
+            );
+        }
+    }
+    Value::Object(request)
+}
+
+async fn audio_import(State(state): State<AppState>, UploadForm(multipart): UploadForm) -> Response {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let upload = match read_audio_form(multipart).await {
+        Ok(upload) => upload,
+        Err(response) => return response,
+    };
+    let cleanup = |upload: &AudioUpload| {
+        let _ = std::fs::remove_file(&upload.temporary);
+    };
+    let suffix = Path::new(&upload.filename)
+        .extension()
+        .and_then(|value| value.to_str())
+        .map(|value| format!(".{}", value.to_lowercase()))
+        .unwrap_or_default();
+    if !AUDIO_EXTENSIONS.contains(&suffix.as_str()) {
+        cleanup(&upload);
+        return detail_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Choose a WAV, MP3, M4A, WebM, OGG, Opus, FLAC, or MP4 audio file.",
+        );
+    }
+    let recording_type = form_text(&upload.fields, "recording_type", "meeting");
+    if recording_type != "meeting" && recording_type != "lecture" {
+        cleanup(&upload);
+        return detail_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "Choose whether this recording is a meeting or a lecture.",
+        );
+    }
+    let paid_usage_approved = match form_bool(&upload.fields, "paid_usage_approved") {
+        Ok(value) => value,
+        Err(response) => {
+            cleanup(&upload);
+            return response;
+        }
+    };
+    let values = match import_preferences(&form_text(&upload.fields, "preference_json", "{}")) {
+        Ok(values) => values,
+        Err(response) => {
+            cleanup(&upload);
+            return response;
+        }
+    };
+    let selected = match resolve_preferences(&state, values, paid_usage_approved).await {
+        Ok(selected) => selected,
+        Err(response) => {
+            cleanup(&upload);
+            return response;
+        }
+    };
+    let mut input = Map::new();
+    input.insert("kind".into(), json!("audio_import"));
+    input.insert(
+        "title".into(),
+        json!(import_title(&form_text(&upload.fields, "title", ""), &upload.filename)),
+    );
+    input.insert("recording_type".into(), json!(recording_type));
+    input.insert("preferences".into(), Value::Object(selected.clone()));
+    let job_id = match create_job_row(pool, &Value::Object(input), "awaiting_approval").await {
+        Ok(job_id) => job_id,
+        Err(_) => {
+            cleanup(&upload);
+            return missing(StatusCode::SERVICE_UNAVAILABLE);
+        }
+    };
+    let cancel_job = |job_id: String| async move {
+        let _ = sqlx::query("UPDATE jobs SET state='cancelled', cancel_requested=1, updated_at=? WHERE id=?")
+            .bind(utcnow())
+            .bind(&job_id)
+            .execute(pool)
+            .await;
+    };
+    if upload.oversize {
+        cleanup(&upload);
+        cancel_job(job_id.clone()).await;
+        return detail_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "This audio file is too large. The limit is 1 GB.",
+        );
+    }
+    if upload.size == 0 {
+        cleanup(&upload);
+        cancel_job(job_id.clone()).await;
+        return detail_error(StatusCode::UNPROCESSABLE_ENTITY, "This audio file is empty.");
+    }
+    let Some(folder) = artifact_dir(&state.storage(), &job_id) else {
+        cleanup(&upload);
+        cancel_job(job_id.clone()).await;
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    if std::fs::create_dir_all(&folder).is_err() {
+        cleanup(&upload);
+        cancel_job(job_id.clone()).await;
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let audio_path = folder.join(format!("imported-audio{suffix}"));
+    if std::fs::rename(&upload.temporary, &audio_path).is_err() {
+        if std::fs::copy(&upload.temporary, &audio_path).is_err() {
+            cleanup(&upload);
+            cancel_job(job_id.clone()).await;
+            return missing(StatusCode::SERVICE_UNAVAILABLE);
+        }
+        let _ = std::fs::remove_file(&upload.temporary);
+    }
+    let source_id = format!("import:{}", upload.digest);
+    let relative = audio_path
+        .strip_prefix(state.storage())
+        .unwrap_or(&audio_path)
+        .to_string_lossy()
+        .to_string();
+    let mut updated_input = Map::new();
+    updated_input.insert("kind".into(), json!("audio_import"));
+    updated_input.insert(
+        "title".into(),
+        json!(import_title(&form_text(&upload.fields, "title", ""), &upload.filename)),
+    );
+    updated_input.insert("recording_type".into(), json!(recording_type));
+    updated_input.insert("preferences".into(), Value::Object(selected.clone()));
+    updated_input.insert("audio_source".into(), json!(source_id));
+    updated_input.insert("audio_path".into(), json!(relative));
+    let approval = approval_request(
+        &selected,
+        &job_id,
+        &source_id,
+        "Audio import needs cloud speech transcription.",
+        &recording_type,
+    );
+    let provider = approval
+        .get("provider")
+        .and_then(Value::as_str)
+        .unwrap_or("soniox");
+    let message = if provider == "local" {
+        "Audio is saved locally. Approve transcribing it on this computer with Qwen3-ASR.".to_string()
+    } else {
+        let label = match provider {
+            "soniox" => "Soniox",
+            "groq" => "Groq",
+            _ => "Qwen3-ASR",
+        };
+        format!("Audio is saved locally. Approve sending it to {label} before processing.")
+    };
+    let input_text = serde_json::to_string(&Value::Object(updated_input)).unwrap_or_else(|_| "{}".into());
+    let approval_text = serde_json::to_string(&approval).unwrap_or_else(|_| "{}".into());
+    let progress = serde_json::to_string(&json!({
+        "stage": "awaiting_approval",
+        "message": message,
+    }))
+    .unwrap_or_else(|_| "{}".into());
+    let _ = sqlx::query(
+        "UPDATE jobs SET input=?, approval=?, state='awaiting_approval', progress=?, updated_at=? WHERE id=?",
+    )
+    .bind(input_text)
+    .bind(approval_text)
+    .bind(progress)
+    .bind(utcnow())
+    .bind(&job_id)
+    .execute(pool)
+    .await;
+    match job_row(pool, &job_id).await {
+        Ok(Some(job)) => (StatusCode::CREATED, Json(json!({"job": job}))).into_response(),
+        _ => missing(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+fn tool_status() -> Value {
+    json!({
+        "codex": on_path("codex"),
+        "claude": on_path("claude"),
+        "ffmpeg": on_path("ffmpeg"),
+        "deno": on_path("deno"),
+        "yt-dlp": ytdlp_installed(),
+        "local-whisper": audio::model_ready(),
+    })
+}
+
+async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
+    let preferences = load_settings(state.pool().as_ref()).await;
+    let mut credentials = Map::new();
+    for name in [
+        "deepseek",
+        "groq",
+        "soniox",
+        "openai_compatible",
+        "claude",
+        "grok",
+        "muse",
+        "glm",
+        "selfhost",
+    ] {
+        credentials.insert(name.to_string(), credential_status(name));
+    }
+    if let Some(connections) = preferences.get("api_connections").and_then(Value::as_object) {
+        for name in connections.keys() {
+            credentials
+                .entry(name.clone())
+                .or_insert_with(|| credential_status(name));
+        }
+    }
+    let tools = tool_status();
+    let storage = state.storage().clone();
+    let info = tokio::task::spawn_blocking(move || {
+        json!({
+            "path": storage.display().to_string(),
+            "size_bytes": directory_size(&storage),
+            "database": "SQLite (no separate server)",
+        })
+    })
+    .await
+    .unwrap_or_else(|_| json!({"path": state.storage().display().to_string(), "size_bytes": 0, "database": "SQLite (no separate server)"}));
+
+    Json(json!({
+        "preferences": preferences,
+        "credentials": credentials,
+        "tools": tools,
+        "storage": info,
+        "looks": looks_value(state.pool().as_ref()).await,
+    }))
+}
+
+async fn settings_put(State(state): State<AppState>, Json(body): Json<Value>) -> impl IntoResponse {
+    // Python: `update_settings(value: Preferences)`, then `check_provider` on the settings as they would be.
+    let mut values = match preference_fields(&body, "body") {
+        Ok(values) => values,
+        Err(response) => return response,
+    };
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "The library database is unavailable.").into_response();
+    };
+    let mut merged = load_settings(Some(pool)).await;
+    merged.extend(values.clone());
+    let provider = merged.get("provider").and_then(Value::as_str).unwrap_or_default();
+    let available = BUILT_IN_PROVIDERS.contains(&provider)
+        || merged
+            .get("api_connections")
+            .and_then(Value::as_object)
+            .map_or(false, |connections| connections.contains_key(provider));
+    if !available {
+        return detail_error(
+            StatusCode::CONFLICT,
+            "This connection is unavailable. Add it in Provider access or select another connection.",
+        );
+    }
+    if let Some(language) = values.get("language").cloned() {
+        values.insert("output_language".into(), language);
+    } else if let Some(language) = values.get("output_language").cloned() {
+        values.insert("language".into(), language);
+    }
+    for (key, value) in values {
+        let raw = value.to_string();
+        if let Err(error) = sqlx::query(
+            "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        )
+        .bind(&key)
+        .bind(&raw)
+        .execute(pool)
+        .await
+        {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response();
+        }
+    }
+    Json(json!({"preferences": load_settings(Some(pool)).await})).into_response()
+}
+
+fn credential_body(body: &Value) -> Result<String, Response> {
+    let Some(object) = body.as_object() else {
+        return Err(invalid_body("body"));
+    };
+    for key in object.keys() {
+        if key != "key" {
+            return Err(invalid_body(&format!("body.{key}")));
+        }
+    }
+    match object.get("key") {
+        Some(Value::String(value)) if !value.is_empty() && value.chars().count() <= 4096 => {
+            Ok(value.clone())
+        }
+        _ => Err(invalid_body("body.key")),
+    }
+}
+
+async fn key_provider_known(state: &AppState, provider: &str) -> bool {
+    credential_env(provider).is_some()
+        || load_settings(state.pool().as_ref())
+            .await
+            .get("api_connections")
+            .and_then(Value::as_object)
+            .map_or(false, |connections| connections.contains_key(provider))
+}
+
+fn connection_not_found() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        Json(json!({"detail": "This connection was not found."})),
+    )
+        .into_response()
+}
+
+fn credential_store_error(message: &str) -> Response {
+    (
+        StatusCode::BAD_REQUEST,
+        Json(json!({"detail": message})),
+    )
+        .into_response()
+}
+
+async fn save_credential(
+    State(state): State<AppState>,
+    RoutePath(provider): RoutePath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    if !provider_id(&provider) {
+        return invalid_body("path.provider");
+    }
+    let key = match credential_body(&body) {
+        Ok(key) => key,
+        Err(response) => return response,
+    };
+    if !key_provider_known(&state, &provider).await {
+        return connection_not_found();
+    }
+    let value = key.trim().to_string();
+    if value.is_empty() || value.chars().count() > 4096 || value.contains('\n') {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({"detail": "Enter a valid API key."})),
+        )
+            .into_response();
+    }
+    let saved = tokio::task::spawn_blocking({
+        let provider = provider.clone();
+        move || credentials::set(&provider, &value)
+    })
+    .await
+    .unwrap_or(Err(()));
+    if saved.is_err() {
+        return credential_store_error(
+            "The operating-system credential store is unavailable. Use a protected service environment variable.",
+        );
+    }
+    Json(credential_status(&provider)).into_response()
+}
+
+async fn remove_credential(
+    State(state): State<AppState>,
+    RoutePath(provider): RoutePath<String>,
+) -> Response {
+    if !provider_id(&provider) {
+        return invalid_body("path.provider");
+    }
+    if !key_provider_known(&state, &provider).await {
+        return connection_not_found();
+    }
+    let removed = tokio::task::spawn_blocking({
+        let provider = provider.clone();
+        move || credentials::delete(&provider)
+    })
+    .await
+    .unwrap_or(Err(()));
+    if removed.is_err() {
+        return credential_store_error(
+            "The operating-system credential store could not remove this key.",
+        );
+    }
+    Json(credential_status(&provider)).into_response()
+}
+
+struct ConnectionBody {
+    name: String,
+    endpoint: String,
+    model: String,
+    protocol: String,
+    json_mode: bool,
+    token_parameter: String,
+    requires_key: bool,
+    api_key: String,
+}
+
+fn endpoint_host(endpoint: &str) -> Option<String> {
+    let (scheme, rest) = endpoint.split_once("://")?;
+    if scheme != "http" && scheme != "https" {
+        return None;
+    }
+    if rest.contains('?') || rest.contains('#') {
+        return None;
+    }
+    let authority = rest.split('/').next().unwrap_or_default();
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    if let Some(rest) = authority.strip_prefix('[') {
+        let end = rest.find(']')?;
+        let after = &rest[end + 1..];
+        if let Some(port) = after.strip_prefix(':') {
+            if !port.is_empty() && port.parse::<u16>().is_err() {
+                return None;
+            }
+        } else if !after.is_empty() {
+            return None;
+        }
+        Some(rest[..end].to_string())
+    } else {
+        let (host, port) = match authority.split_once(':') {
+            Some((host, port)) => (host, Some(port)),
+            None => (authority, None),
+        };
+        if let Some(port) = port {
+            if !port.is_empty() && port.parse::<u16>().is_err() {
+                return None;
+            }
+        }
+        Some(host.to_string())
+    }
+}
+
+fn validate_endpoint(value: &str) -> Option<String> {
+    let value = value.trim().trim_end_matches('/').to_string();
+    if value.is_empty() {
+        return Some(value);
+    }
+    let host = endpoint_host(&value)?;
+    if value.starts_with("http://")
+        && !["localhost", "127.0.0.1", "::1"].contains(&host.to_ascii_lowercase().as_str())
+    {
+        return None;
+    }
+    Some(value)
+}
+
+fn invalid_fields(fields: &[String]) -> Response {
+    (
+        StatusCode::UNPROCESSABLE_ENTITY,
+        Json(json!({"detail": "Check the form values and try again.", "fields": fields})),
+    )
+        .into_response()
+}
+
+fn connection_body(body: &Value) -> Result<ConnectionBody, Response> {
+    let Some(object) = body.as_object() else {
+        return Err(invalid_body("body"));
+    };
+    let allowed = [
+        "name",
+        "endpoint",
+        "model",
+        "protocol",
+        "json_mode",
+        "token_parameter",
+        "requires_key",
+        "api_key",
+    ];
+    let mut fields: Vec<String> = Vec::new();
+    let name = match object.get("name") {
+        Some(Value::String(value)) if value.chars().count() <= 120 && !value.trim().is_empty() => {
+            value.trim().to_string()
+        }
+        _ => {
+            fields.push("body.name".into());
+            String::new()
+        }
+    };
+    let endpoint = match object.get("endpoint") {
+        Some(Value::String(value)) if !value.is_empty() && value.chars().count() <= 2000 => {
+            match validate_endpoint(value) {
+                Some(endpoint) if !endpoint.is_empty() => endpoint,
+                _ => {
+                    fields.push("body.endpoint".into());
+                    String::new()
+                }
+            }
+        }
+        _ => {
+            fields.push("body.endpoint".into());
+            String::new()
+        }
+    };
+    let model = match object.get("model") {
+        Some(Value::String(value)) if value.chars().count() <= 100 && !value.trim().is_empty() => {
+            value.trim().to_string()
+        }
+        _ => {
+            fields.push("body.model".into());
+            String::new()
+        }
+    };
+    let protocol = match object.get("protocol") {
+        None => "openai".to_string(),
+        Some(Value::String(value)) if matches!(value.as_str(), "openai" | "anthropic" | "gemini") => value.clone(),
+        _ => {
+            fields.push("body.protocol".into());
+            String::new()
+        }
+    };
+    let json_mode = match object.get("json_mode") {
+        None => true,
+        Some(value) => match as_bool(value) {
+            Some(value) => value,
+            None => {
+                fields.push("body.json_mode".into());
+                true
+            }
+        },
+    };
+    let token_parameter = match object.get("token_parameter") {
+        None => "max_tokens".to_string(),
+        Some(Value::String(value))
+            if value == "max_tokens" || value == "max_completion_tokens" =>
+        {
+            value.clone()
+        }
+        _ => {
+            fields.push("body.token_parameter".into());
+            String::new()
+        }
+    };
+    let requires_key = match object.get("requires_key") {
+        None => true,
+        Some(value) => match as_bool(value) {
+            Some(value) => value,
+            None => {
+                fields.push("body.requires_key".into());
+                true
+            }
+        },
+    };
+    let api_key = match object.get("api_key") {
+        None => String::new(),
+        Some(Value::String(value)) if value.chars().count() <= 4096 => value.clone(),
+        _ => {
+            fields.push("body.api_key".into());
+            String::new()
+        }
+    };
+    for key in object.keys() {
+        if !allowed.contains(&key.as_str()) {
+            fields.push(format!("body.{key}"));
+        }
+    }
+    if !fields.is_empty() {
+        return Err(invalid_fields(&fields));
+    }
+    Ok(ConnectionBody {
+        name,
+        endpoint,
+        model,
+        protocol,
+        json_mode,
+        token_parameter,
+        requires_key,
+        api_key,
+    })
+}
+
+async fn connection_in_use(pool: &SqlitePool, connection_id: &str) -> bool {
+    let rows = match sqlx::query("SELECT state, input FROM jobs ORDER BY created_at DESC LIMIT 100")
+        .fetch_all(pool)
+        .await
+    {
+        Ok(rows) => rows,
+        Err(_) => return false,
+    };
+    for row in rows {
+        let state: String = row.try_get("state").unwrap_or_default();
+        if ["complete", "failed", "cancelled"].contains(&state.as_str()) {
+            continue;
+        }
+        let raw: String = row.try_get("input").unwrap_or_default();
+        let input: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+        if input
+            .get("preferences")
+            .and_then(|preferences| preferences.get("provider"))
+            .and_then(Value::as_str)
+            == Some(connection_id)
+        {
+            return true;
+        }
+    }
+    false
+}
+
+async fn save_connection(
+    pool: &SqlitePool,
+    connection_id: &str,
+    body: ConnectionBody,
+    status: StatusCode,
+) -> Response {
+    if !body.api_key.is_empty() {
+        let value = body.api_key.trim().to_string();
+        if value.is_empty() || value.contains('\n') {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({"detail": "Enter a valid API key."})),
+            )
+                .into_response();
+        }
+        let connection = connection_id.to_string();
+        let saved = tokio::task::spawn_blocking(move || credentials::set(&connection, &value))
+            .await
+            .unwrap_or(Err(()));
+        if saved.is_err() {
+            return credential_store_error(
+                "The operating-system credential store is unavailable. Use a protected service environment variable.",
+            );
+        }
+    }
+    let connection = json!({
+        "name": body.name,
+        "endpoint": body.endpoint,
+        "model": body.model,
+        "protocol": body.protocol,
+        "json_mode": body.json_mode,
+        "token_parameter": body.token_parameter,
+        "requires_key": body.requires_key,
+    });
+    let mut connections = load_settings(Some(pool))
+        .await
+        .get("api_connections")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    connections.insert(connection_id.to_string(), connection.clone());
+    let raw = serde_json::to_string(&Value::Object(connections)).unwrap_or_else(|_| "{}".into());
+    let result = sqlx::query(
+        "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+    )
+    .bind("api_connections")
+    .bind(raw)
+    .execute(pool)
+    .await;
+    if result.is_err() {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    (
+        status,
+        Json(json!({"id": connection_id, "connection": connection})),
+    )
+        .into_response()
+}
+
+async fn add_connection(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let connection = match connection_body(&body) {
+        Ok(connection) => connection,
+        Err(response) => return response,
+    };
+    let connection_id = format!("api_{}", random_hex(16));
+    save_connection(pool, &connection_id, connection, StatusCode::CREATED).await
+}
+
+async fn edit_connection(
+    State(state): State<AppState>,
+    RoutePath(connection_id): RoutePath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    if !provider_id(&connection_id) {
+        return invalid_body("path.connection_id");
+    }
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let settings = load_settings(Some(pool)).await;
+    if !settings
+        .get("api_connections")
+        .and_then(Value::as_object)
+        .map_or(false, |connections| connections.contains_key(&connection_id))
+    {
+        return connection_not_found();
+    }
+    if connection_in_use(pool, &connection_id).await {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "Finish or cancel jobs using this connection before changing or removing it."})),
+        )
+            .into_response();
+    }
+    let connection = match connection_body(&body) {
+        Ok(connection) => connection,
+        Err(response) => return response,
+    };
+    save_connection(pool, &connection_id, connection, StatusCode::OK).await
+}
+
+async fn delete_connection(
+    State(state): State<AppState>,
+    RoutePath(connection_id): RoutePath<String>,
+) -> Response {
+    if !provider_id(&connection_id) {
+        return invalid_body("path.connection_id");
+    }
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let settings = load_settings(Some(pool)).await;
+    let Some(mut connections) = settings.get("api_connections").and_then(Value::as_object).cloned() else {
+        return connection_not_found();
+    };
+    if !connections.contains_key(&connection_id) {
+        return connection_not_found();
+    }
+    if connection_in_use(pool, &connection_id).await {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "Finish or cancel jobs using this connection before changing or removing it."})),
+        )
+            .into_response();
+    }
+    let removed = tokio::task::spawn_blocking({
+        let connection_id = connection_id.clone();
+        move || credentials::delete(&connection_id)
+    })
+    .await
+    .unwrap_or(Err(()));
+    if removed.is_err() {
+        return credential_store_error(
+            "The operating-system credential store could not remove this key.",
+        );
+    }
+    connections.remove(&connection_id);
+    let default_provider = if settings.get("provider").and_then(Value::as_str) == Some(connection_id.as_str()) {
+        "codex".to_string()
+    } else {
+        settings
+            .get("provider")
+            .and_then(Value::as_str)
+            .unwrap_or("codex")
+            .to_string()
+    };
+    let mut values = Map::new();
+    values.insert("api_connections".into(), Value::Object(connections));
+    if default_provider != settings.get("provider").and_then(Value::as_str).unwrap_or_default() {
+        values.insert("provider".into(), json!(default_provider));
+    }
+    for (key, value) in values {
+        let raw = value.to_string();
+        if let Err(error) = sqlx::query(
+            "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        )
+        .bind(&key)
+        .bind(&raw)
+        .execute(pool)
+        .await
+        {
+            return (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response();
+        }
+    }
+    Json(json!({"deleted": true, "default_provider": default_provider})).into_response()
+}
+
+fn path_key(path: &Path) -> String {
+    let text = path.to_string_lossy().to_string();
+    if cfg!(windows) {
+        text.to_lowercase()
+    } else {
+        text
+    }
+}
+
+fn path_within(child: &Path, parent: &Path) -> bool {
+    let child = path_key(child);
+    let parent = path_key(parent);
+    if child == parent {
+        return true;
+    }
+    let prefix = if parent.ends_with('\\') || parent.ends_with('/') {
+        parent
+    } else {
+        format!("{parent}{}", std::path::MAIN_SEPARATOR)
+    };
+    child.starts_with(&prefix)
+}
+
+fn home_dir() -> Option<PathBuf> {
+    std::env::var_os("USERPROFILE")
+        .or_else(|| std::env::var_os("HOME"))
+        .map(PathBuf::from)
+}
+
+fn expand_user(raw: &str) -> PathBuf {
+    if raw == "~" {
+        if let Some(home) = home_dir() {
+            return home;
+        }
+    }
+    if let Some(rest) = raw.strip_prefix("~/").or_else(|| raw.strip_prefix("~\\")) {
+        if let Some(home) = home_dir() {
+            return home.join(rest);
+        }
+    }
+    PathBuf::from(raw)
+}
+
+fn resolve_path(raw: &str) -> Option<PathBuf> {
+    let expanded = expand_user(raw);
+    let full = if expanded.is_absolute() {
+        expanded
+    } else {
+        std::env::current_dir().ok()?.join(expanded)
+    };
+    let mut out = PathBuf::new();
+    for component in full.components() {
+        match component {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    Some(out)
+}
+
+fn windows_path_ok(raw: &str) -> bool {
+    if raw.starts_with("\\\\") || raw.starts_with("//") {
+        return false;
+    }
+    if raw
+        .chars()
+        .skip(2)
+        .any(|character| matches!(character, '<' | '>' | ':' | '"' | '|' | '?' | '*'))
+    {
+        return false;
+    }
+    for part in Path::new(raw).components().skip(1) {
+        let text = part.as_os_str().to_string_lossy();
+        if text.ends_with('.') || text.ends_with(' ') {
+            return false;
+        }
+        let stem = text.split('.').next().unwrap_or("").to_ascii_uppercase();
+        let reserved = matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+            || (stem.len() == 4
+                && (stem.starts_with("COM") || stem.starts_with("LPT"))
+                && stem.as_bytes()[3].is_ascii_digit()
+                && stem.as_bytes()[3] != b'0');
+        if reserved {
+            return false;
+        }
+    }
+    true
+}
+
+fn is_link(metadata: &std::fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_type().is_symlink() || metadata.file_attributes() & 0x400 != 0
+    }
+    #[cfg(not(windows))]
+    {
+        metadata.file_type().is_symlink()
+    }
+}
+
+fn copy_library_folder(source: &Path, destination: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(destination).map_err(|error| error.to_string())?;
+    let entries = std::fs::read_dir(source).map_err(|error| error.to_string())?;
+    for entry in entries {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if ["library.sqlite3", "library.sqlite3-wal", "library.sqlite3-shm"]
+            .contains(&name.as_str())
+            || name.starts_with(".writing-")
+        {
+            continue;
+        }
+        let path = entry.path();
+        let metadata = std::fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
+        if is_link(&metadata) {
+            return Err(
+                "The library contains a linked folder or file. Remove the link before changing folders."
+                    .into(),
+            );
+        }
+        let target = destination.join(&name);
+        if metadata.is_dir() {
+            copy_library_folder(&path, &target)?;
+        } else if metadata.is_file() {
+            std::fs::copy(&path, &target).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+fn rewrite_paths(value: &Value, old: &str, new: &str) -> Value {
+    match value {
+        Value::String(text) => {
+            let prefix = format!("{old}\\");
+            if text == old {
+                Value::String(new.to_string())
+            } else if let Some(rest) = text.strip_prefix(&prefix) {
+                Value::String(format!("{new}\\{rest}"))
+            } else {
+                value.clone()
+            }
+        }
+        Value::Array(items) => {
+            Value::Array(items.iter().map(|item| rewrite_paths(item, old, new)).collect())
+        }
+        Value::Object(map) => Value::Object(
+            map.iter()
+                .map(|(key, item)| (key.clone(), rewrite_paths(item, old, new)))
+                .collect(),
+        ),
+        _ => value.clone(),
+    }
+}
+
+fn rewrite_json_folder(folder: &Path, old: &str, new: &str) -> Result<(), String> {
+    if !folder.is_dir() {
+        return Ok(());
+    }
+    for entry in std::fs::read_dir(folder).map_err(|error| error.to_string())? {
+        let entry = entry.map_err(|error| error.to_string())?;
+        let path = entry.path();
+        if path.is_dir() {
+            rewrite_json_folder(&path, old, new)?;
+        } else if path.extension().and_then(|value| value.to_str()) == Some("json") {
+            let text = std::fs::read_to_string(&path).map_err(|error| error.to_string())?;
+            let value: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+            let rewritten = rewrite_paths(&value, old, new);
+            std::fs::write(
+                &path,
+                serde_json::to_string(&rewritten).map_err(|error| error.to_string())?,
+            )
+            .map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+async fn rewrite_database(path: &Path, old: &str, new: &str) -> Result<(), String> {
+    use sqlx::ConnectOptions as _;
+
+    let mut connection = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(false)
+        .journal_mode(sqlx::sqlite::SqliteJournalMode::Delete)
+        .busy_timeout(std::time::Duration::from_secs(15))
+        .connect()
+        .await
+        .map_err(|error| error.to_string())?;
+    let updated = async {
+        sqlx::query("BEGIN IMMEDIATE")
+            .execute(&mut connection)
+            .await
+            .map_err(|error| error.to_string())?;
+        for (table, columns, key) in [
+            ("jobs", ["input", "approval"].as_slice(), "id"),
+            ("checkpoints", ["value"].as_slice(), "rowid"),
+            ("generations", ["metadata"].as_slice(), "id"),
+        ] {
+            let select = format!("SELECT {key} AS key_value,{} FROM {table}", columns.join(","));
+            let rows = sqlx::query(&select)
+                .fetch_all(&mut connection)
+                .await
+                .map_err(|error| error.to_string())?;
+            for row in rows {
+                for column in columns {
+                    let raw: Option<String> = row
+                        .try_get::<Option<String>, _>(*column)
+                        .ok()
+                        .flatten();
+                    let Some(raw) = raw else {
+                        continue;
+                    };
+                    let value: Value =
+                        serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+                    let rewritten = rewrite_paths(&value, old, new);
+                    let text =
+                        serde_json::to_string(&rewritten).map_err(|error| error.to_string())?;
+                    let sql = format!("UPDATE {table} SET {column}=? WHERE {key}=?");
+                    let query = sqlx::query(&sql).bind(text);
+                    let query = if key == "rowid" {
+                        query.bind(row.try_get::<i64, _>("key_value").unwrap_or_default())
+                    } else {
+                        query.bind(row.try_get::<String, _>("key_value").unwrap_or_default())
+                    };
+                    query
+                        .execute(&mut connection)
+                        .await
+                        .map_err(|error| error.to_string())?;
+                }
+            }
+        }
+        sqlx::query("COMMIT")
+            .execute(&mut connection)
+            .await
+            .map_err(|error| error.to_string())?;
+        Ok::<(), String>(())
+    }
+    .await;
+    if updated.is_err() {
+        let _ = sqlx::query("ROLLBACK").execute(&mut connection).await;
+    }
+    updated
+}
+
+fn remember_data_dir(folder: &Path) -> std::io::Result<()> {
+    let directory = app_config_dir();
+    std::fs::create_dir_all(&directory)?;
+    let temporary = directory.join(format!(".library-{}", random_hex(8)));
+    let text = serde_json::to_string(&json!({"library_folder": folder.display().to_string()}))
+        .unwrap_or_else(|_| "{}".into());
+    std::fs::write(&temporary, text)?;
+    std::fs::rename(temporary, directory.join("library-location.json"))
+}
+
+async fn relocate_locked(
+    gate: &mut sqlx::SqliteConnection,
+    old_root: &Path,
+    target: &Path,
+    temporary: &Path,
+) -> Result<(), String> {
+    use sqlx::ConnectOptions as _;
+
+    let rows = sqlx::query("SELECT state, lease_owner FROM jobs")
+        .fetch_all(&mut *gate)
+        .await
+        .map_err(|error| error.to_string())?;
+    for row in rows {
+        let state: String = row.try_get("state").unwrap_or_default();
+        let lease: Option<String> = row.try_get("lease_owner").ok().flatten();
+        if ACTIVE_STATES.contains(&state.as_str())
+            || state == "queued"
+            || state == "waiting_for_quota"
+            || lease.is_some()
+        {
+            return Err(
+                "Wait for processing to finish, or cancel running and queued jobs before changing the library folder."
+                    .into(),
+            );
+        }
+    }
+    copy_library_folder(old_root, temporary)?;
+    let snapshot = temporary.join("library.sqlite3");
+    let mut source = SqliteConnectOptions::new()
+        .filename(old_root.join("library.sqlite3"))
+        .create_if_missing(false)
+        .busy_timeout(std::time::Duration::from_secs(15))
+        .connect()
+        .await
+        .map_err(|error| error.to_string())?;
+    sqlx::query("VACUUM INTO ?")
+        .bind(snapshot.to_string_lossy().to_string())
+        .execute(&mut source)
+        .await
+        .map_err(|error| error.to_string())?;
+    drop(source);
+    let original_snapshot =
+        old_root.join(format!("library-before-move-{}.sqlite3", random_hex(4)));
+    std::fs::copy(&snapshot, &original_snapshot).map_err(|error| error.to_string())?;
+    std::fs::write(
+        old_root.join("LIBRARY_MOVED.txt"),
+        format!(
+            "Original library backup. To restore this copy, stop the app and worker, copy {} plus jobs/ into a new empty folder, rename the copied database library.sqlite3, then start with --data-dir pointing to that folder. The active library is now {}. API keys are stored separately.\n",
+            original_snapshot
+                .file_name()
+                .map(|name| name.to_string_lossy().to_string())
+                .unwrap_or_default(),
+            target.display()
+        ),
+    )
+    .map_err(|error| error.to_string())?;
+    let old = old_root.to_string_lossy().to_string();
+    let new = target.to_string_lossy().to_string();
+    rewrite_database(&snapshot, &old, &new).await?;
+    rewrite_json_folder(&temporary.join("jobs"), &old, &new)?;
+    let mut check = SqliteConnectOptions::new()
+        .filename(&snapshot)
+        .create_if_missing(false)
+        .connect()
+        .await
+        .map_err(|error| error.to_string())?;
+    let integrity: String = sqlx::query_scalar("PRAGMA integrity_check")
+        .fetch_one(&mut check)
+        .await
+        .map_err(|error| error.to_string())?;
+    drop(check);
+    if integrity != "ok" {
+        return Err("The copied library did not pass its integrity check.".into());
+    }
+    if target.exists() {
+        std::fs::remove_dir(target).map_err(|_| {
+            "Choose a new or empty folder. Existing files will not be replaced.".to_string()
+        })?;
+    }
+    std::fs::rename(temporary, target).map_err(|error| error.to_string())?;
+    sqlx::query("INSERT INTO library_location VALUES(?)")
+        .bind(&new)
+        .execute(&mut *gate)
+        .await
+        .map_err(|error| error.to_string())?;
+    remember_data_dir(target).map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+async fn change_library_location(
+    State(state): State<AppState>,
+    Json(body): Json<Value>,
+) -> Response {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let Some(object) = body.as_object() else {
+        return invalid_body("body");
+    };
+    let mut fields: Vec<String> = Vec::new();
+    for key in object.keys() {
+        if key != "path" {
+            fields.push(format!("body.{key}"));
+        }
+    }
+    let path = match object.get("path") {
+        Some(Value::String(value)) if !value.is_empty() && value.chars().count() <= 4096 => {
+            value.clone()
+        }
+        _ => {
+            fields.push("body.path".into());
+            String::new()
+        }
+    };
+    if !fields.is_empty() {
+        return invalid_fields(&fields);
+    }
+    let old_root = state.storage();
+    let raw = path.trim();
+    let conflict = |message: String| {
+        (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": message.chars().take(500).collect::<String>()})),
+        )
+            .into_response()
+    };
+    if raw.is_empty() || !expand_user(raw).is_absolute() {
+        return conflict("Enter a full folder path, such as D:\\MyLearningLibrary.".into());
+    }
+    if cfg!(windows) && !windows_path_ok(raw) {
+        return conflict("Choose a valid local Windows folder path.".into());
+    }
+    let Some(target) = resolve_path(raw) else {
+        return conflict("Choose a valid local Windows folder path.".into());
+    };
+    if path_key(&target) == path_key(&old_root) {
+        let _ = remember_data_dir(&target);
+        let storage = storage_info_value(&target);
+        return Json(json!({
+            "storage": storage,
+            "previous_path": old_root.display().to_string(),
+            "message": "Library folder saved. The original folder is kept as a backup. New pages use the selected folder.",
+        }))
+        .into_response();
+    }
+    if path_within(&target, &old_root) || path_within(&old_root, &target) {
+        return conflict("Choose a separate folder outside the current library.".into());
+    }
+    let mut protected: Vec<PathBuf> = vec![
+        app_config_dir(),
+        home_dir().unwrap_or_default().join(".codex"),
+        home_dir().unwrap_or_default().join(".ssh"),
+    ];
+    if let Ok(codex_home) = std::env::var("CODEX_HOME") {
+        protected.push(PathBuf::from(codex_home));
+    }
+    if cfg!(windows) {
+        for name in ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramData"] {
+            if let Ok(value) = std::env::var(name) {
+                protected.push(PathBuf::from(value));
+            }
+        }
+        protected.push(
+            std::env::var("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_default()
+                .join("Microsoft")
+                .join("Credentials"),
+        );
+        protected.push(
+            home_dir()
+                .unwrap_or_default()
+                .join("AppData")
+                .join("Roaming")
+                .join("Microsoft")
+                .join("Credentials"),
+        );
+    }
+    let anchor = target.parent().is_none();
+    let blocked = anchor
+        || home_dir().map_or(false, |home| path_key(&home) == path_key(&target))
+        || protected.iter().any(|folder| {
+            path_within(&target, folder) || path_within(folder, &target)
+        });
+    if blocked {
+        return conflict(
+            "Choose a dedicated library folder outside system, app configuration, and credential folders."
+                .into(),
+        );
+    }
+    if target.exists() {
+        let empty = target
+            .is_dir()
+            && std::fs::read_dir(&target)
+                .map(|mut entries| entries.next().is_none())
+                .unwrap_or(false);
+        if !empty {
+            return conflict(
+                "Choose a new or empty folder. Existing files will not be replaced.".into(),
+            );
+        }
+    }
+    let Some(parent) = target.parent() else {
+        return conflict("Choose a valid local Windows folder path.".into());
+    };
+    if std::fs::create_dir_all(parent).is_err() {
+        return conflict("Choose a valid local Windows folder path.".into());
+    }
+    let temporary = parent.join(format!(".distill-copy-{}", random_hex(8)));
+    if std::fs::create_dir(&temporary).is_err() {
+        return conflict("Choose a new or empty folder. Existing files will not be replaced.".into());
+    }
+    let mut gate = match pool.acquire().await {
+        Ok(gate) => gate,
+        Err(_) => {
+            let _ = std::fs::remove_dir_all(&temporary);
+            return missing(StatusCode::SERVICE_UNAVAILABLE);
+        }
+    };
+    if sqlx::query("BEGIN IMMEDIATE")
+        .execute(&mut *gate)
+        .await
+        .is_err()
+    {
+        let _ = std::fs::remove_dir_all(&temporary);
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let outcome = relocate_locked(&mut gate, &old_root, &target, &temporary).await;
+    if let Err(message) = outcome {
+        let _ = sqlx::query("ROLLBACK").execute(&mut *gate).await;
+        let _ = std::fs::remove_dir_all(&temporary);
+        drop(gate);
+        return conflict(message);
+    }
+    if sqlx::query("COMMIT").execute(&mut *gate).await.is_err() {
+        drop(gate);
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    drop(gate);
+    let Some(new_pool) = try_connect(&target.join("library.sqlite3")).await else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    state.set_library(Some(new_pool), target.clone());
+    Json(json!({
+        "storage": storage_info_value(&target),
+        "previous_path": old_root.display().to_string(),
+        "message": "Library folder saved. The original folder is kept as a backup. New pages use the selected folder.",
+    }))
+    .into_response()
+}
+
+async fn browse_library(State(state): State<AppState>) -> Response {
+    static PICKER: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
+    if !cfg!(windows) {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "Folder browsing is available in the Windows local app. Enter a path here."})),
+        )
+            .into_response();
+    }
+    {
+        let mut open = PICKER.lock().unwrap();
+        if *open {
+            return (
+                StatusCode::CONFLICT,
+                Json(json!({"detail": "A folder picker is already open."})),
+            )
+                .into_response();
+        }
+        *open = true;
+    }
+    let root = state.storage();
+    let picked = tokio::task::spawn_blocking(move || {
+        rfd::FileDialog::new()
+            .set_title("Choose your Distill library folder")
+            .set_directory(&root)
+            .pick_folder()
+    })
+    .await;
+    *PICKER.lock().unwrap() = false;
+    match picked {
+        Ok(Some(path)) => Json(json!({"path": path.display().to_string()})).into_response(),
+        Ok(None) => Json(json!({"path": null})).into_response(),
+        Err(_) => (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "Folder browsing did not finish. Enter the folder path instead."})),
+        )
+            .into_response(),
+    }
+}
+
+fn storage_info_value(root: &Path) -> Value {
+    json!({
+        "path": root.display().to_string(),
+        "size_bytes": directory_size(root),
+        "database": "SQLite (no separate server)",
+    })
+}
+
+async fn library(State(state): State<AppState>, Query(params): Query<BTreeMap<String, String>>) -> impl IntoResponse {
+    let query = params.get("q").cloned().unwrap_or_default();
+    let language = params.get("language").cloned().unwrap_or_default();
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return Json(json!({"generations": []}));
+    };
+    let rows = sqlx::query(
+        "SELECT * FROM generations WHERE (?1='' OR language=?1) AND (?2='' OR title LIKE ?3 OR summary LIKE ?3) ORDER BY created_at DESC",
+    )
+    .bind(&language)
+    .bind(&query)
+    .bind(format!("%{query}%"))
+    .fetch_all(pool)
+    .await;
+    let Ok(rows) = rows else {
+        return Json(json!({"generations": []}));
+    };
+    let mut generations = Vec::new();
+    for row in rows {
+        generations.push(row_value(&row, &["metadata"], &[], &[]));
+    }
+    Json(json!({"generations": generations}))
+}
+
+const PREVIEW_SCRIPT: &str = "<script>addEventListener('message',event=>{const data=event.data;if(event.source!==parent||data?.type!=='distill-look')return;for(const[key,value]of Object.entries(data.colours||{}))if(/^[a-z0-9-]{1,20}$/.test(key)&&/^#[0-9a-f]{6}$/i.test(value))document.documentElement.style.setProperty('--'+key,value);});</script>";
+
+const READER_POLICY: &str = "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; font-src data:; object-src 'none'; base-uri 'none'";
+
+fn page_look(page: &str) -> Option<&str> {
+    let start = page.find("<html")?;
+    let end = page[start..].find('>')? + start;
+    let tag = &page[start..end];
+    let mark = tag.find("data-look=\"")? + "data-look=\"".len();
+    let rest = &tag[mark..];
+    Some(&rest[..rest.find('"')?])
+}
+
+fn managed_path(root: &Path, relative: &str) -> Result<PathBuf, StatusCode> {
+    let root = root.canonicalize().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let candidate = PathBuf::from(relative);
+    let candidate = if candidate.is_absolute() { candidate } else { root.join(candidate) };
+    let candidate = candidate.canonicalize().map_err(|_| StatusCode::GONE)?;
+    if !candidate.starts_with(&root) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(candidate)
+}
+
+fn normalized_path(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Python `Path.resolve()` accepts a missing file, so canonicalize the nearest
+/// existing ancestor and append the rest.
+pub(crate) fn managed_target(root: &Path, relative: &str) -> Result<PathBuf, StatusCode> {
+    let root = root.canonicalize().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let candidate = PathBuf::from(relative);
+    let candidate = if candidate.is_absolute() { candidate } else { root.join(candidate) };
+    let mut existing = candidate;
+    let mut rest = Vec::new();
+    while !existing.exists() {
+        let Some(parent) = existing.parent().map(Path::to_path_buf) else {
+            break;
+        };
+        if let Some(name) = existing.file_name() {
+            rest.push(name.to_os_string());
+        }
+        existing = parent;
+    }
+    let mut resolved = existing.canonicalize().unwrap_or(existing);
+    for name in rest.into_iter().rev() {
+        resolved.push(name);
+    }
+    let resolved = normalized_path(&resolved);
+    if !resolved.starts_with(&root) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(resolved)
+}
+
+async fn saved_page(pool: &SqlitePool, storage: &Path, id: &str) -> Result<(String, Value), StatusCode> {
+    let row = sqlx::query("SELECT page_path, metadata FROM generations WHERE id = ?")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let relative: String = row.try_get("page_path").map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let metadata: String = row.try_get("metadata").map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let path = managed_path(storage, &relative)?;
+    let bytes = std::fs::read(&path).map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => StatusCode::GONE,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    })?;
+    let page = String::from_utf8(bytes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok((page, serde_json::from_str(&metadata).unwrap_or(Value::Null)))
+}
+
+fn replace_page_look(page: &str, name: &str) -> String {
+    let Some(start) = page.find("<html") else {
+        return page.to_string();
+    };
+    let Some(end) = page[start..].find('>') else {
+        return page.to_string();
+    };
+    let end = start + end;
+    let Some(mark) = page[start..end].find("data-look=\"") else {
+        return page.to_string();
+    };
+    let value_start = start + mark + "data-look=\"".len();
+    let Some(close) = page[value_start..end].find('"') else {
+        return page.to_string();
+    };
+    let mut out = String::with_capacity(page.len());
+    out.push_str(&page[..value_start]);
+    out.push_str(name);
+    out.push_str(&page[value_start + close..]);
+    out
+}
+
+pub(crate) async fn with_custom_look(pool: Option<&SqlitePool>, page: String) -> String {
+    render_look(pool, page, None, None).await
+}
+
+async fn render_look(
+    pool: Option<&SqlitePool>,
+    mut page: String,
+    forced: Option<&str>,
+    fonts: Option<&BTreeMap<String, String>>,
+) -> String {
+    let Some(deck_look) = page_look(&page).map(str::to_string) else {
+        return page;
+    };
+    let name = forced.unwrap_or(&deck_look).to_string();
+    if name != deck_look {
+        page = replace_page_look(&page, &name);
+    }
+    let assets: Value = serde_json::from_str(include_str!("look-assets.json")).unwrap_or(Value::Null);
+    let Some(block) = assets.get("blocks").and_then(|blocks| blocks.get(&name)).and_then(Value::as_str) else {
+        return page;
+    };
+    let mut changes = match pool {
+        Some(pool) => sqlx::query("SELECT changes FROM looks WHERE id = ?")
+            .bind(&name)
+            .fetch_optional(pool)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|row| row.try_get::<String, _>("changes").ok())
+            .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+            .unwrap_or(Value::Null),
+        None => Value::Null,
+    };
+    if let Some(fonts) = fonts {
+        if !changes.is_object() {
+            changes = json!({});
+        }
+        if let Some(object) = changes.as_object_mut() {
+            for kind in fonts.keys() {
+                object.shift_remove(kind);
+            }
+            for (kind, font) in fonts {
+                if !font.is_empty() {
+                    object.insert(kind.clone(), json!(font));
+                }
+            }
+        }
+    }
+    let mut light = changes.get("light").and_then(Value::as_object).cloned().unwrap_or_default();
+    let dark = changes.get("dark").and_then(Value::as_object).cloned().unwrap_or_default();
+    let mut selected = Vec::new();
+    for kind in ["display", "sans"] {
+        let designed = assets
+            .get("designed")
+            .and_then(|looks| looks.get(&name))
+            .and_then(|look| look.get(kind))
+            .and_then(Value::as_str);
+        let stack = match changes.get(kind).and_then(Value::as_str) {
+            Some(font) => {
+                let Some(stack) = font_stack(&assets, kind, font) else {
+                    return page;
+                };
+                light.insert(kind.to_string(), Value::String(stack.to_string()));
+                stack
+            }
+            None => match designed {
+                Some(stack) => stack,
+                None => return page,
+            },
+        };
+        selected.push(stack.to_string());
+    }
+    let declarations = |tokens: &Map<String, Value>| -> Option<String> {
+        let mut parts = Vec::new();
+        for (key, value) in tokens {
+            let value = value.as_str()?;
+            if key != "display" && key != "sans" {
+                let valid_key = assets
+                    .get("designed")
+                    .and_then(|looks| looks.get(&name))
+                    .and_then(|look| look.get("light"))
+                    .and_then(|light| light.get(key))
+                    .is_some();
+                let valid_color =
+                    value.len() == 7 && value.starts_with('#') && value[1..].bytes().all(|byte| byte.is_ascii_hexdigit());
+                if !valid_key || !valid_color {
+                    return None;
+                }
+            }
+            parts.push(format!("--{key}:{value}"));
+        }
+        Some(parts.join(";"))
+    };
+    let mut css = String::new();
+    let family = "Bricolage Grotesque";
+    if selected.iter().any(|stack| stack.contains(&format!("\"{family}\"")))
+        && !page.contains(&format!("font-family:\"{family}\";src:"))
+    {
+        if let Some(face) = assets.get("embedded").and_then(|fonts| fonts.get(family)).and_then(Value::as_str) {
+            css.push_str(face);
+        }
+    }
+    css.push_str(block);
+    if !light.is_empty() {
+        let Some(body) = declarations(&light) else {
+            return page;
+        };
+        css.push_str(&format!(":root[data-look={name}]{{{body}}}"));
+    }
+    if !dark.is_empty() {
+        let Some(body) = declarations(&dark) else {
+            return page;
+        };
+        css.push_str(&format!("@media screen{{:root[data-look={name}][data-theme=dark]{{{body}}}}}"));
+    }
+    css.push_str("@media print{:root[data-look]{--paper:var(--surface)}}");
+    page.replacen("</head>", &format!("<style id=\"look\">{css}</style></head>"), 1)
+}
+
+fn missing(status: StatusCode) -> axum::response::Response {
+    let message = match status {
+        StatusCode::NOT_FOUND => "This saved page was not found.",
+        StatusCode::GONE => "The saved page file is missing. Restore a backup or generate a new page.",
+        StatusCode::FORBIDDEN => "Artifact path is outside managed storage",
+        _ => "The library database is unavailable.",
+    };
+    (status, Json(json!({"detail": message}))).into_response()
+}
+
+/// Python's `LookChange` model, then `look_changes`: only what differs from the look as designed is
+/// kept. A refused change lists every failing field, as FastAPI does.
+fn look_change_value(look: &str, body: &Value) -> Result<Value, Vec<String>> {
+    let details = look_assets();
+    let designed = details
+        .get("looks")
+        .and_then(Value::as_array)
+        .and_then(|looks| looks.iter().find(|entry| entry.get("id").and_then(Value::as_str) == Some(look)))
+        .and_then(|entry| entry.get("designed"))
+        .ok_or_else(|| vec!["path.look".to_string()])?;
+    let object = body.as_object().ok_or_else(|| vec!["body".to_string()])?;
+    let mut fields = Vec::new();
+    for key in object.keys() {
+        if !["light", "dark", "display", "sans"].contains(&key.as_str()) {
+            fields.push(format!("body.{key}"));
+        }
+    }
+    let mut changes = Map::new();
+    for mode in ["light", "dark"] {
+        let Some(values) = object.get(mode) else {
+            continue;
+        };
+        let Some(values) = values.as_object() else {
+            fields.push(format!("body.{mode}"));
+            continue;
+        };
+        let designed_mode = designed.get(mode).and_then(Value::as_object).cloned().unwrap_or_default();
+        let mut kept = Map::new();
+        for (key, value) in values {
+            if !designed_mode.contains_key(key) {
+                fields.push(format!("body.{mode}.{key}.[key]"));
+            }
+            let text = value.as_str().unwrap_or_default();
+            let valid = text.len() == 7 && text.starts_with('#') && text[1..].bytes().all(|byte| byte.is_ascii_hexdigit());
+            if !valid {
+                fields.push(format!("body.{mode}.{key}"));
+                continue;
+            }
+            let designed_value = designed_mode.get(key).and_then(Value::as_str).unwrap_or_default();
+            if !text.eq_ignore_ascii_case(designed_value) {
+                kept.insert(key.clone(), json!(text.to_lowercase()));
+            }
+        }
+        if !kept.is_empty() {
+            changes.insert(mode.into(), Value::Object(kept));
+        }
+    }
+    for kind in ["display", "sans"] {
+        let Some(value) = object.get(kind) else {
+            continue;
+        };
+        if value.is_null() {
+            continue;
+        }
+        let Some(stack) = value.as_str().and_then(|font| font_stack(details, kind, font)) else {
+            fields.push(format!("body.{kind}"));
+            continue;
+        };
+        if Some(stack) != designed.get(kind).and_then(Value::as_str) {
+            changes.insert(kind.into(), value.clone());
+        }
+    }
+    if !fields.is_empty() {
+        return Err(fields);
+    }
+    Ok(Value::Object(changes))
+}
+
+async fn read_looks(State(state): State<AppState>) -> impl IntoResponse {
+    Json(look_details_value(state.pool().as_ref()).await)
+}
+
+async fn save_look(State(state): State<AppState>, RoutePath(look): RoutePath<String>, Json(body): Json<Value>) -> impl IntoResponse {
+    let known = look_assets()
+        .get("looks")
+        .and_then(Value::as_array)
+        .map_or(false, |looks| looks.iter().any(|entry| entry.get("id").and_then(Value::as_str) == Some(look.as_str())));
+    if !known {
+        return (StatusCode::NOT_FOUND, Json(json!({"detail": "This slide look was not found."}))).into_response();
+    }
+    let changes = match look_change_value(&look, &body) {
+        Ok(value) => value,
+        Err(fields) => return invalid_fields(&fields),
+    };
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let result = if changes.as_object().map_or(true, |object| object.is_empty()) {
+        sqlx::query("DELETE FROM looks WHERE id = ?").bind(&look).execute(pool).await
+    } else {
+        let raw = serde_json::to_string(&changes).unwrap_or_else(|_| "{}".into());
+        sqlx::query(
+            "INSERT INTO looks(id, changes, updated_at) VALUES(?, ?, ?) ON CONFLICT(id) DO UPDATE SET changes=excluded.changes, updated_at=excluded.updated_at",
+        )
+        .bind(&look)
+        .bind(raw)
+        .bind(utcnow())
+        .execute(pool)
+        .await
+    };
+    if result.is_err() {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let mut response = look_details_value(Some(pool)).await;
+    response["swatches"] = looks_value(Some(pool)).await;
+    Json(response).into_response()
+}
+
+async fn reset_look(State(state): State<AppState>, RoutePath(look): RoutePath<String>) -> impl IntoResponse {
+    let known = look_assets()
+        .get("looks")
+        .and_then(Value::as_array)
+        .map_or(false, |looks| looks.iter().any(|entry| entry.get("id").and_then(Value::as_str) == Some(look.as_str())));
+    if !known {
+        return (StatusCode::NOT_FOUND, Json(json!({"detail": "This slide look was not found."}))).into_response();
+    }
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    if sqlx::query("DELETE FROM looks WHERE id = ?").bind(&look).execute(pool).await.is_err() {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let mut response = look_details_value(Some(pool)).await;
+    response["swatches"] = looks_value(Some(pool)).await;
+    Json(response).into_response()
+}
+
+async fn generation_metadata(pool: &SqlitePool, id: &str) -> Result<Value, StatusCode> {
+    let row = sqlx::query("SELECT metadata FROM generations WHERE id = ?")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let metadata: String = row.try_get("metadata").map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(serde_json::from_str(&metadata).unwrap_or(Value::Null))
+}
+
+async fn preview_look(
+    State(state): State<AppState>,
+    RoutePath((look, id)): RoutePath<(String, String)>,
+    Query(params): Query<BTreeMap<String, String>>,
+) -> impl IntoResponse {
+    let known = look_assets()
+        .get("looks")
+        .and_then(Value::as_array)
+        .map_or(false, |looks| looks.iter().any(|entry| entry.get("id").and_then(Value::as_str) == Some(look.as_str())));
+    if !known {
+        return (StatusCode::NOT_FOUND, Json(json!({"detail": "This slide look was not found."}))).into_response();
+    }
+    let mut fonts = BTreeMap::new();
+    for kind in ["display", "sans"] {
+        if let Some(value) = params.get(kind) {
+            if !value.is_empty() && font_stack(look_assets(), kind, value).is_none() {
+                return (
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    Json(json!({"detail": "Check the form values and try again.", "fields": [format!("query.{kind}")]})),
+                )
+                    .into_response();
+            }
+            fonts.insert(kind.to_string(), value.clone());
+        }
+    }
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let metadata = match generation_metadata(pool, &id).await {
+        Ok(value) => value,
+        Err(status) => return missing(status),
+    };
+    if metadata.get("output_format").and_then(Value::as_str) != Some("lecture") {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "Only lecture slides can preview a look."})),
+        )
+            .into_response();
+    }
+    let page = match saved_page(pool, &state.storage(), &id).await {
+        Ok((page, _)) => page,
+        Err(status) => return missing(status),
+    };
+    let page = render_look(Some(pool), page, Some(&look), Some(&fonts)).await;
+    let page = page.replacen("</body>", &format!("{PREVIEW_SCRIPT}</body>"), 1);
+    ([(header::CONTENT_SECURITY_POLICY, READER_POLICY)], Html(page)).into_response()
+}
+
+async fn generation_page(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> impl IntoResponse {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    match saved_page(pool, &state.storage(), &id).await {
+        Ok((page, _)) => {
+            let page = with_custom_look(Some(pool), page).await;
+            ([(header::CONTENT_SECURITY_POLICY, READER_POLICY)], Html(page)).into_response()
+        }
+        Err(status) => missing(status),
+    }
+}
+
+async fn generation_export(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> impl IntoResponse {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    match saved_page(pool, &state.storage(), &id).await {
+        Ok((page, metadata)) => {
+            let page = with_custom_look(Some(pool), page).await;
+            let lecture = metadata.get("output_format").and_then(Value::as_str) == Some("lecture");
+            let prefix = if lecture { "lecture-slides-" } else { "learning-page-" };
+            let safe: String = id.chars().take(8).collect();
+            let name = format!("attachment; filename=\"{prefix}{safe}.html\"");
+            ([(header::CONTENT_DISPOSITION, name)], Html(page)).into_response()
+        }
+        Err(status) => missing(status),
+    }
+}
+
+async fn generation_record(pool: &SqlitePool, id: &str) -> Result<Value, StatusCode> {
+    let row = sqlx::query("SELECT title, page_path, metadata FROM generations WHERE id = ?")
+        .bind(id)
+        .fetch_optional(pool)
+        .await
+        .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
+        .ok_or(StatusCode::NOT_FOUND)?;
+    let title: String = row.try_get("title").map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let page_path: String = row.try_get("page_path").map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    let metadata: String = row.try_get("metadata").map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    Ok(json!({
+        "id": id,
+        "title": title,
+        "page_path": page_path,
+        "metadata": serde_json::from_str(&metadata).unwrap_or(Value::Null),
+    }))
+}
+
+async fn lecture_generation(
+    state: &AppState,
+    id: &str,
+    message: &str,
+) -> Result<(SqlitePool, Value), Response> {
+    let Some(pool) = state.pool() else {
+        return Err(missing(StatusCode::SERVICE_UNAVAILABLE));
+    };
+    let generation = generation_record(&pool, id).await.map_err(missing)?;
+    if generation
+        .get("metadata")
+        .and_then(|metadata| metadata.get("output_format"))
+        .and_then(Value::as_str)
+        != Some("lecture")
+    {
+        return Err(detail_error(StatusCode::CONFLICT, message));
+    }
+    Ok((pool, generation))
+}
+
+fn deck_route_error(error: deck_edits::DeckFailure, read: &str) -> Response {
+    match error {
+        deck_edits::DeckFailure::Edit(error) => detail_error(
+            StatusCode::from_u16(error.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            &error.message,
+        ),
+        deck_edits::DeckFailure::Read(_) => detail_error(StatusCode::GONE, read),
+    }
+}
+
+fn valid_version(value: &str) -> bool {
+    value.len() == 16
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn valid_span(value: &str) -> bool {
+    if value.is_empty() {
+        return true;
+    }
+    let Some((start, end)) = value.split_once(':') else {
+        return false;
+    };
+    (1..=5).contains(&start.chars().count())
+        && start.bytes().all(|byte| byte.is_ascii_digit())
+        && (1..=5).contains(&end.chars().count())
+        && end.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+fn slide_changes(
+    value: Option<&Value>,
+    path: &str,
+    required: bool,
+) -> Result<Vec<Value>, Response> {
+    let Some(value) = value else {
+        if required {
+            return Err(invalid_fields(&[path.to_string()]));
+        }
+        return Ok(Vec::new());
+    };
+    let Some(items) = value.as_array() else {
+        return Err(invalid_fields(&[path.to_string()]));
+    };
+    if (required && items.is_empty()) || items.len() > 600 {
+        return Err(invalid_fields(&[path.to_string()]));
+    }
+    for (index, item) in items.iter().enumerate() {
+        let item_path = format!("{path}.{index}");
+        let Some(map) = item.as_object() else {
+            return Err(invalid_fields(&[item_path]));
+        };
+        for key in map.keys() {
+            if !["field", "span", "text"].contains(&key.as_str()) {
+                return Err(invalid_fields(&[format!("{item_path}.{key}")]));
+            }
+        }
+        match map.get("field").and_then(Value::as_str) {
+            Some(field) if !field.is_empty() && field.chars().count() <= 80 => {}
+            _ => return Err(invalid_fields(&[format!("{item_path}.field")])),
+        }
+        if let Some(span) = map.get("span") {
+            match span.as_str() {
+                Some(span) if valid_span(span) => {}
+                _ => return Err(invalid_fields(&[format!("{item_path}.span")])),
+            }
+        }
+        match map.get("text").and_then(Value::as_str) {
+            Some(text) if text.chars().count() <= 4000 => {}
+            _ => return Err(invalid_fields(&[format!("{item_path}.text")])),
+        }
+    }
+    Ok(items.clone())
+}
+
+fn number_in(value: &Value, low: i64, high: i64) -> bool {
+    value
+        .as_i64()
+        .map(|number| number >= low && number <= high)
+        .unwrap_or(false)
+}
+
+fn pair_of_numbers(value: &Value) -> bool {
+    value
+        .as_array()
+        .map(|items| {
+            items.len() == 2
+                && items
+                    .iter()
+                    .all(|item| item.as_i64().is_some() || item.as_u64().is_some())
+        })
+        .unwrap_or(false)
+}
+
+fn slide_op(value: &Value) -> Result<Value, Response> {
+    let Some(map) = value.as_object() else {
+        return Err(invalid_fields(&["body.op".into()]));
+    };
+    let mut fields = Vec::new();
+    for key in map.keys() {
+        if !["type", "slide", "to", "part", "index", "layout"].contains(&key.as_str()) {
+            fields.push(format!("body.op.{key}"));
+        }
+    }
+    if map.get("type").and_then(Value::as_str).map_or(true, |kind| {
+        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo"]
+            .contains(&kind)
+    }) {
+        fields.push("body.op.type".into());
+    }
+    for key in ["slide", "to"] {
+        if let Some(value) = map.get(key) {
+            if !value.is_null() && !pair_of_numbers(value) {
+                fields.push(format!("body.op.{key}"));
+            }
+        }
+    }
+    for key in ["part", "index"] {
+        if let Some(value) = map.get(key) {
+            if !value.is_null() && !number_in(value, 0, 99) {
+                fields.push(format!("body.op.{key}"));
+            }
+        }
+    }
+    if let Some(value) = map.get("layout") {
+        if !value.is_null()
+            && !value.as_str().map_or(false, |layout| {
+                ["points", "steps", "compare", "columns", "table", "timeline", "pyramid", "funnel", "stats", "quote"]
+                    .contains(&layout)
+            })
+        {
+            fields.push("body.op.layout".into());
+        }
+    }
+    if !fields.is_empty() {
+        return Err(invalid_fields(&fields));
+    }
+    Ok(Value::Object(map.clone()))
+}
+
+fn edits_body(body: &Value) -> Result<(String, Vec<Value>), Response> {
+    let Some(map) = body.as_object() else {
+        return Err(invalid_body("body"));
+    };
+    let mut fields = Vec::new();
+    for key in map.keys() {
+        if !["version", "changes"].contains(&key.as_str()) {
+            fields.push(format!("body.{key}"));
+        }
+    }
+    let version = match map.get("version").and_then(Value::as_str) {
+        Some(value) if valid_version(value) => value.to_string(),
+        _ => {
+            fields.push("body.version".into());
+            String::new()
+        }
+    };
+    let changes = match slide_changes(map.get("changes"), "body.changes", true) {
+        Ok(changes) => changes,
+        Err(response) => return Err(response),
+    };
+    if !fields.is_empty() {
+        return Err(invalid_fields(&fields));
+    }
+    Ok((version, changes))
+}
+
+fn structure_body(body: &Value) -> Result<(String, Vec<Value>, Value), Response> {
+    let Some(map) = body.as_object() else {
+        return Err(invalid_body("body"));
+    };
+    let mut fields = Vec::new();
+    for key in map.keys() {
+        if !["version", "changes", "op"].contains(&key.as_str()) {
+            fields.push(format!("body.{key}"));
+        }
+    }
+    let version = match map.get("version").and_then(Value::as_str) {
+        Some(value) if valid_version(value) => value.to_string(),
+        _ => {
+            fields.push("body.version".into());
+            String::new()
+        }
+    };
+    let changes = match slide_changes(map.get("changes"), "body.changes", false) {
+        Ok(changes) => changes,
+        Err(response) => return Err(response),
+    };
+    let op = match map.get("op") {
+        Some(value) => match slide_op(value) {
+            Ok(op) => op,
+            Err(response) => return Err(response),
+        },
+        None => {
+            fields.push("body.op".into());
+            Value::Null
+        }
+    };
+    if !fields.is_empty() {
+        return Err(invalid_fields(&fields));
+    }
+    Ok((version, changes, op))
+}
+
+fn slide_query(value: &str) -> bool {
+    let Some((part, place)) = value.split_once('.') else {
+        return false;
+    };
+    (1..=2).contains(&part.chars().count())
+        && part.bytes().all(|byte| byte.is_ascii_digit())
+        && (1..=2).contains(&place.chars().count())
+        && place.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+async fn slides_edit(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> Response {
+    let (pool, generation) = match lecture_generation(
+        &state,
+        &id,
+        "Only lecture slides can be edited.",
+    )
+    .await
+    {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    match deck_edits::edit_page(Some(&pool), &state.storage(), &generation).await {
+        Ok(page) => (
+            [(header::CONTENT_SECURITY_POLICY, READER_POLICY)],
+            Html(page),
+        )
+            .into_response(),
+        Err(error) => deck_route_error(
+            error,
+            "The saved slides cannot be read again, so they cannot be edited.",
+        ),
+    }
+}
+
+async fn save_slides(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let (pool, generation) = match lecture_generation(
+        &state,
+        &id,
+        "Only lecture slides can be edited.",
+    )
+    .await
+    {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let (version, changes) = match edits_body(&body) {
+        Ok(values) => values,
+        Err(response) => return response,
+    };
+    match deck_edits::save_edits(
+        Some(&pool),
+        &state.storage(),
+        &generation,
+        &version,
+        &changes,
+    )
+    .await
+    {
+        Ok(()) => Json(json!({"saved": changes.len()})).into_response(),
+        Err(error) => deck_route_error(
+            error,
+            "The saved slides cannot be read again, so they cannot be edited.",
+        ),
+    }
+}
+
+async fn edit_structure(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let (pool, generation) = match lecture_generation(
+        &state,
+        &id,
+        "Only lecture slides can be edited.",
+    )
+    .await
+    {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let (version, changes, op) = match structure_body(&body) {
+        Ok(values) => values,
+        Err(response) => return response,
+    };
+    match deck_structure::structure(
+        Some(&pool),
+        &state.storage(),
+        &generation,
+        &version,
+        &changes,
+        &op,
+    )
+    .await
+    {
+        Ok(result) => Json(result).into_response(),
+        Err(error) => deck_route_error(
+            error,
+            "The saved slides cannot be read again, so they cannot be edited.",
+        ),
+    }
+}
+
+async fn slide_layout_options(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+    Query(params): Query<BTreeMap<String, String>>,
+) -> Response {
+    let (_, generation) = match lecture_generation(
+        &state,
+        &id,
+        "Only lecture slides can be edited.",
+    )
+    .await
+    {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let Some(slide) = params.get("slide") else {
+        return invalid_fields(&["query.slide".into()]);
+    };
+    if !slide_query(slide) {
+        return invalid_fields(&["query.slide".into()]);
+    }
+    match deck_structure::layout_options(&state.storage(), &generation, slide) {
+        Ok(options) => Json(json!({"slide": slide, "options": options})).into_response(),
+        Err(error) => deck_route_error(
+            error,
+            "The saved slides cannot be read again, so they cannot be edited.",
+        ),
+    }
+}
+
+async fn slide_layout_preview(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+    Query(params): Query<BTreeMap<String, String>>,
+) -> Response {
+    let (pool, generation) = match lecture_generation(
+        &state,
+        &id,
+        "Only lecture slides can be edited.",
+    )
+    .await
+    {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let Some(slide) = params.get("slide") else {
+        return invalid_fields(&["query.slide".into()]);
+    };
+    if !slide_query(slide) {
+        return invalid_fields(&["query.slide".into()]);
+    }
+    let Some(layout) = params.get("layout") else {
+        return invalid_fields(&["query.layout".into()]);
+    };
+    if ![
+        "points", "steps", "compare", "columns", "table", "timeline", "pyramid", "funnel",
+        "stats", "quote",
+    ]
+    .contains(&layout.as_str())
+    {
+        return invalid_fields(&["query.layout".into()]);
+    }
+    match deck_structure::layout_preview(&state.storage(), &generation, slide, layout) {
+        Ok(page) => {
+            let page = with_custom_look(Some(&pool), page).await;
+            (
+                [(header::CONTENT_SECURITY_POLICY, READER_POLICY)],
+                Html(page),
+            )
+                .into_response()
+        }
+        Err(error) => deck_route_error(
+            error,
+            "The saved slides cannot be read again, so they cannot be previewed.",
+        ),
+    }
+}
+
+async fn export_slides(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+    Query(params): Query<BTreeMap<String, String>>,
+) -> Response {
+    let (pool, generation) = match lecture_generation(
+        &state,
+        &id,
+        "Only lecture slides can be exported as PDF or pictures.",
+    )
+    .await
+    {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let Some(format) = params.get("format") else {
+        return invalid_fields(&["query.format".into()]);
+    };
+    if format != "pdf" && format != "png" {
+        return invalid_fields(&["query.format".into()]);
+    }
+    let slide = params.get("slide").map(String::as_str).unwrap_or("all");
+    if slide != "all"
+        && !((1..=3).contains(&slide.chars().count())
+            && slide.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return invalid_fields(&["query.slide".into()]);
+    }
+    let scale = match params.get("scale") {
+        None => 1,
+        Some(value) => match value.parse::<u32>() {
+            Ok(number) if (1..=3).contains(&number) => number,
+            _ => return invalid_fields(&["query.scale".into()]),
+        },
+    };
+    let theme = params.get("theme").map(String::as_str).unwrap_or("light");
+    if theme != "light" && theme != "dark" {
+        return invalid_fields(&["query.theme".into()]);
+    }
+    let relative = generation
+        .get("page_path")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let path = match managed_target(&state.storage(), relative) {
+        Ok(path) => path,
+        Err(status) => return missing(status),
+    };
+    if !path.is_file() {
+        return detail_error(
+            StatusCode::GONE,
+            "The saved slides are missing. Make them again to export them.",
+        );
+    }
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(_) => {
+            return detail_error(
+                StatusCode::GONE,
+                "The saved slides are missing. Make them again to export them.",
+            )
+        }
+    };
+    let page = match String::from_utf8(bytes) {
+        Ok(page) => page,
+        Err(_) => return missing(StatusCode::INTERNAL_SERVER_ERROR),
+    };
+    let page = with_custom_look(Some(&pool), page).await;
+    let count = slide_export::slide_count(&page);
+    let wanted: Vec<usize> = if slide == "all" {
+        (1..=count).collect()
+    } else {
+        vec![slide.parse::<usize>().unwrap_or(0)]
+    };
+    if wanted.iter().any(|number| *number < 1 || *number > count) {
+        return detail_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &format!("This deck has {count} slides shown; slide {slide} is not one of them."),
+        );
+    }
+    let name = slide_export::file_name(
+        generation
+            .get("title")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+    );
+    let rendered = if format == "pdf" {
+        let one = if slide == "all" { None } else { wanted.first().copied() };
+        match slide_export::render_pdf(&page, one, theme, None).await {
+            Ok(data) => {
+                let filename = match one {
+                    Some(number) => format!("{name}-slide-{number:02}.pdf"),
+                    None => format!("{name}.pdf"),
+                };
+                Ok(("application/pdf", filename, data))
+            }
+            Err(error) => Err(error),
+        }
+    } else {
+        match slide_export::render_png(&page, &wanted, scale, theme, None).await {
+            Ok(pictures) if pictures.len() == 1 => {
+                let number = wanted[0];
+                Ok((
+                    "image/png",
+                    format!("{name}-slide-{number:02}.png"),
+                    pictures[0].1.clone(),
+                ))
+            }
+            Ok(pictures) => match slide_export::pictures_zip(&pictures, &name) {
+                Ok(data) => Ok(("application/zip", format!("{name}-slides.zip"), data)),
+                Err(error) => Err(error),
+            },
+            Err(error) => Err(error),
+        }
+    };
+    match rendered {
+        Ok((kind, filename, data)) => (
+            StatusCode::OK,
+            [
+                (header::CONTENT_TYPE, kind.to_string()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{filename}\""),
+                ),
+            ],
+            data,
+        )
+            .into_response(),
+        Err(error) => detail_error(
+            StatusCode::from_u16(error.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
+            &error.message,
+        ),
+    }
+}
+
+async fn share_to_phone(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+    headers: HeaderMap,
+) -> Response {
+    let (pool, generation) = match lecture_generation(
+        &state,
+        &id,
+        "Only lecture slides can be shared to a phone.",
+    )
+    .await
+    {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    if let Err(message) = share::render_phone(Some(&pool), &state.storage(), &generation).await {
+        return detail_error(
+            StatusCode::GONE,
+            &format!(
+                "The saved slides cannot be read again. Make these slides again to share them. ({message})"
+            ),
+        );
+    }
+    let tailnet = share::tailscale_link(request_port(&headers)).await;
+    let url = tailnet
+        .get("url")
+        .and_then(Value::as_str)
+        .map(|base| format!("{base}/{id}"));
+    let qr = match &url {
+        Some(url) => match share::qr_image(url) {
+            Ok(qr) => Some(qr),
+            Err(_) => return missing(StatusCode::INTERNAL_SERVER_ERROR),
+        },
+        None => None,
+    };
+    Json(json!({
+        "url": url,
+        "qr": qr,
+        "download": format!("/api/generations/{id}/share/download"),
+        "tailscale": tailnet,
+    }))
+    .into_response()
+}
+
+async fn download_phone_copy(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+) -> Response {
+    let (pool, generation) = match lecture_generation(
+        &state,
+        &id,
+        "Only lecture slides can be shared to a phone.",
+    )
+    .await
+    {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let path = match share::render_phone(Some(&pool), &state.storage(), &generation).await {
+        Ok(path) => path,
+        Err(_) => {
+            return detail_error(
+                StatusCode::GONE,
+                "The saved slides cannot be read again. Make these slides again to share them.",
+            )
+        }
+    };
+    let data = match std::fs::read(&path) {
+        Ok(data) => data,
+        Err(_) => {
+            return detail_error(
+                StatusCode::GONE,
+                "The saved slides cannot be read again. Make these slides again to share them.",
+            )
+        }
+    };
+    (
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                &format!("attachment; filename=\"lecture-slides-phone-{}.html\"", id.chars().take(8).collect::<String>()) as &str,
+            ),
+        ],
+        data,
+    )
+        .into_response()
+}
+
+async fn shared_phone_copy(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+) -> Response {
+    let message = "These slides are not shared. Share them again from Distill.";
+    if !share::share_id(&id) {
+        return detail_error(StatusCode::NOT_FOUND, message);
+    }
+    let Some(pool) = state.pool() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let Ok(generation) = generation_record(&pool, &id).await else {
+        return detail_error(StatusCode::NOT_FOUND, message);
+    };
+    let Ok(path) = share::phone_page(&state.storage(), &generation) else {
+        return detail_error(StatusCode::NOT_FOUND, message);
+    };
+    if !path.is_file() {
+        return detail_error(StatusCode::NOT_FOUND, message);
+    }
+    match std::fs::read(&path) {
+        Ok(data) => (
+            [
+                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+                (header::CONTENT_SECURITY_POLICY, READER_POLICY),
+            ],
+            data,
+        )
+            .into_response(),
+        Err(_) => detail_error(StatusCode::NOT_FOUND, message),
+    }
+}
+
+fn sum_tokens(entries: &[Value], primary: &str, fallback: &str) -> Option<Value> {
+    let mut total = 0f64;
+    let mut found = false;
+    for entry in entries {
+        let Some(value) = entry.get(primary).or_else(|| entry.get(fallback)) else {
+            continue;
+        };
+        let Some(number) = value.as_f64() else {
+            continue;
+        };
+        if number >= 0.0 {
+            total += number;
+            found = true;
+        }
+    }
+    found.then(|| {
+        if total.fract() == 0.0 {
+            json!(total as i64)
+        } else {
+            json!(total)
+        }
+    })
+}
+
+async fn generation_details(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> impl IntoResponse {
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let row = match sqlx::query("SELECT provider, model, metadata FROM generations WHERE id = ?")
+        .bind(&id)
+        .fetch_optional(pool)
+        .await
+    {
+        Ok(Some(row)) => row,
+        Ok(None) => return missing(StatusCode::NOT_FOUND),
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let provider: String = row.try_get("provider").unwrap_or_default();
+    let model: String = row.try_get("model").unwrap_or_default();
+    let metadata: String = row.try_get("metadata").unwrap_or_default();
+    let metadata: Value = serde_json::from_str(&metadata).unwrap_or(Value::Null);
+    let record = metadata
+        .get("generation_path")
+        .and_then(Value::as_str)
+        .and_then(|path| managed_path(&state.storage(), path).ok())
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .unwrap_or(Value::Null);
+    let entries: Vec<Value> = record
+        .get("usage")
+        .and_then(Value::as_array)
+        .map(|usage| usage.iter().filter(|entry| entry.is_object()).cloned().collect())
+        .unwrap_or_default();
+    let record_model = record.get("model").and_then(Value::as_str).filter(|value| !value.is_empty());
+    let selected_model = record_model
+        .map(str::to_string)
+        .or_else(|| (!model.is_empty()).then(|| model.clone()))
+        .unwrap_or_else(|| "Provider default".into());
+    Json(json!({
+        "provider": provider,
+        "provider_name": metadata.get("provider_name").cloned().unwrap_or(Value::Null),
+        "model": selected_model,
+        "duration_seconds": record.get("duration_seconds").cloned().unwrap_or(Value::Null),
+        "usage_records": entries.len(),
+        "input_tokens": sum_tokens(&entries, "input_tokens", "prompt_tokens"),
+        "output_tokens": sum_tokens(&entries, "output_tokens", "completion_tokens"),
+        "usage_scope": "Available usage records from the latest processing run. Earlier checkpoint work may not be included.",
+        "subscription_allowance": "Unknown",
+        "billed_cost": "Unavailable",
+    }))
+    .into_response()
+}
+
+async fn ytdlp_status(
+    Query(query): Query<std::collections::HashMap<String, String>>,
+) -> impl IntoResponse {
+    let check = query
+        .get("check")
+        .map(|value| matches!(value.to_ascii_lowercase().as_str(), "true" | "1" | "yes" | "on"))
+        .unwrap_or(false);
+    Json(downloader::status(check).await)
+}
+
+async fn ytdlp_update(State(state): State<AppState>) -> Response {
+    if let Some(pool) = state.pool() {
+        let rows = sqlx::query("SELECT state FROM jobs")
+            .fetch_all(&pool)
+            .await
+            .unwrap_or_default();
+        let busy = rows.iter().any(|row| {
+            matches!(
+                row.try_get::<String, _>("state").as_deref(),
+                Ok("retrieving") | Ok("transcribing")
+            )
+        });
+        if busy {
+            return detail_error(
+                StatusCode::CONFLICT,
+                "Wait for the current caption or audio download to finish, then update yt-dlp.",
+            );
+        }
+    }
+    if state
+        .ytdlp_updating
+        .swap(true, std::sync::atomic::Ordering::SeqCst)
+    {
+        return detail_error(StatusCode::CONFLICT, "An update of yt-dlp is already running.");
+    }
+    let result = downloader::update().await;
+    state
+        .ytdlp_updating
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    match result {
+        Ok(extra) => {
+            let mut status = downloader::status(false).await;
+            if let (Some(status), Some(extra)) = (status.as_object_mut(), extra.as_object()) {
+                for (key, value) in extra {
+                    status.insert(key.clone(), value.clone());
+                }
+            }
+            Json(status).into_response()
+        }
+        Err(error) => {
+            let suffix = error
+                .diagnostics
+                .get("error_lines")
+                .and_then(Value::as_array)
+                .and_then(|lines| lines.last())
+                .and_then(Value::as_str)
+                .map(|line| format!(" {line}"))
+                .unwrap_or_default();
+            detail_error(
+                StatusCode::BAD_GATEWAY,
+                &format!("{}{}", error.message, suffix),
+            )
+        }
+    }
+}
+
+struct Options {
+    ui_dir: PathBuf,
+    exit_on_stdin_close: bool,
+    /// 0 lets the system choose; the desktop shell reads it from `READY <port>`.
+    port: u16,
+}
+
+fn parse_options(mut args: impl Iterator<Item = String>) -> Options {
+    let mut options = Options {
+        ui_dir: PathBuf::from("distill/web"),
+        exit_on_stdin_close: false,
+        port: 0,
+    };
+    while let Some(arg) = args.next() {
+        if arg == "--ui" {
+            if let Some(value) = args.next() {
+                options.ui_dir = PathBuf::from(value);
+            }
+        } else if arg == "--exit-on-stdin-close" {
+            options.exit_on_stdin_close = true;
+        } else if arg == "--port" {
+            options.port = args.next().and_then(|value| value.parse().ok()).unwrap_or(0);
+        }
+    }
+    options
+}
+
+/// Closing the last connection folds the write-ahead log into library.sqlite3,
+/// as Python leaves it (brief risk 20.5). The shell waits 3 s, so this is bounded.
+/// A running job keeps its lease and is claimed again when the lease ends.
+async fn close_library(state: &AppState) {
+    if let Some(pool) = state.pool() {
+        let _ = tokio::time::timeout(std::time::Duration::from_millis(1500), pool.close()).await;
+    }
+}
+
+/// Every route behind the local guard. Tests drive this same router.
+fn build_router(state: AppState, ui_dir: &Path) -> Router {
+    let index = ui_dir.join("index.html");
+    let index_token = state.token.clone();
+    Router::new()
+        .route("/api/health", get(health))
+        .route("/api/settings", get(settings_get).put(settings_put))
+        .route("/api/looks", get(read_looks))
+        .route("/api/looks/{look}", put(save_look).delete(reset_look))
+        .route("/api/looks/{look}/preview/{id}", get(preview_look))
+        .route("/api/library", get(library))
+        .route("/api/library/browse", post(browse_library))
+        .route("/api/library/location", put(change_library_location))
+        .route("/api/credentials/{provider}", put(save_credential).delete(remove_credential))
+        .route("/api/connections", post(add_connection))
+        .route("/api/connections/{connection_id}", put(edit_connection).delete(delete_connection))
+        .route("/api/jobs", get(jobs).post(new_job))
+        .route("/api/import", post(import_transcript).layer(axum::extract::DefaultBodyLimit::disable()))
+        .route("/api/jobs/{id}/import", post(recover_import).layer(axum::extract::DefaultBodyLimit::disable()))
+        .route("/api/audio-import", post(audio_import).layer(axum::extract::DefaultBodyLimit::disable()))
+        .route("/api/jobs/{id}", get(read_job))
+        .route("/api/jobs/{id}/cancel", post(cancel_job))
+        .route("/api/jobs/{id}/retry", post(retry_job))
+        .route("/api/jobs/{id}/approve", post(approve_job))
+        .route("/api/jobs/{id}/audio", axum::routing::delete(delete_job_audio))
+        .route("/api/generations/{id}", axum::routing::delete(delete_generation))
+        .route("/api/backup", post(backup_library))
+        .route("/api/generations/{id}/page", get(generation_page))
+        .route("/api/generations/{id}/export", get(generation_export))
+        .route("/api/generations/{id}/details", get(generation_details))
+        .route("/api/generations/{id}/slides/edit", get(slides_edit))
+        .route("/api/generations/{id}/slides", put(save_slides))
+        .route("/api/generations/{id}/slides/structure", post(edit_structure))
+        .route("/api/generations/{id}/slides/layout-options", get(slide_layout_options))
+        .route("/api/generations/{id}/slides/layout-preview", get(slide_layout_preview))
+        .route("/api/generations/{id}/slides/export", get(export_slides))
+        .route("/api/generations/{id}/share", post(share_to_phone))
+        .route("/api/generations/{id}/share/download", get(download_phone_copy))
+        .route("/share/{id}", get(shared_phone_copy))
+        .route("/api/tools/yt-dlp", get(ytdlp_status))
+        .route("/api/tools/yt-dlp/update", post(ytdlp_update))
+        .route(
+            "/",
+            get(move || {
+                let index = index.clone();
+                let token = index_token.clone();
+                async move {
+                    match std::fs::read_to_string(&index) {
+                        Ok(html) => Html(html.replace("__CSRF_TOKEN__", &token)).into_response(),
+                        Err(error) => (StatusCode::INTERNAL_SERVER_ERROR, error.to_string()).into_response(),
+                    }
+                }
+            }),
+        )
+        .nest_service("/static", ServeDir::new(&ui_dir))
+        .layer(middleware::from_fn_with_state(state.clone(), local_guard))
+        .with_state(state)
+}
+
+/// Takes the engine's stdin for the stop watcher and gives the process NUL as stdin.
+/// A tool started later inherits NUL: on Windows a child that shares a pipe on which
+/// this process keeps a blocking read can itself block at start-up until that read
+/// ends, which made every yt-dlp call time out in the desktop app (T5).
+#[cfg(windows)]
+fn take_stdin() -> Box<dyn std::io::Read + Send> {
+    use std::os::windows::io::{FromRawHandle, IntoRawHandle};
+    use windows_sys::Win32::System::Console::{GetStdHandle, SetStdHandle, STD_INPUT_HANDLE};
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE};
+    let Ok(null) = std::fs::File::open("NUL") else {
+        eprintln!("tools share the engine's stdin: NUL could not be opened");
+        return Box::new(std::io::stdin());
+    };
+    unsafe {
+        let original = GetStdHandle(STD_INPUT_HANDLE);
+        if original.is_null() || original == INVALID_HANDLE_VALUE {
+            return Box::new(std::io::stdin());
+        }
+        let null = null.into_raw_handle();
+        if SetStdHandle(STD_INPUT_HANDLE, null as _) == 0 {
+            eprintln!("tools share the engine's stdin: {}", std::io::Error::last_os_error());
+            drop(std::fs::File::from_raw_handle(null));
+            return Box::new(std::io::stdin());
+        }
+        // Tools must not even hold a copy of the watched pipe in their handle table.
+        SetHandleInformation(original, HANDLE_FLAG_INHERIT, 0);
+        Box::new(std::fs::File::from_raw_handle(original as _))
+    }
+}
+
+#[cfg(not(windows))]
+fn take_stdin() -> Box<dyn std::io::Read + Send> {
+    Box::new(std::io::stdin())
+}
+
+#[tokio::main]
+async fn main() {
+    let Options {
+        ui_dir,
+        exit_on_stdin_close,
+        port,
+    } = parse_options(std::env::args().skip(1));
+    // Before any tool starts: tools end with the engine, shell or no shell.
+    if let Err(error) = process_guard::contain_children() {
+        eprintln!("tools may outlive the engine: {error}");
+    }
+    // Before any tool starts: tools must not share the stdin we watch (T5).
+    let stop_signal = exit_on_stdin_close.then(take_stdin);
+
+    let mut storage = data_dir();
+    let pool = open_pool(&storage).await;
+    if let Some(active) = pool.as_ref() {
+        let moved = sqlx::query("SELECT destination FROM library_location LIMIT 1")
+            .fetch_optional(active)
+            .await
+            .ok()
+            .flatten()
+            .and_then(|row| row.try_get::<String, _>("destination").ok());
+        if let Some(destination) = moved {
+            if Path::new(&destination).join("library.sqlite3").is_file() {
+                storage = PathBuf::from(destination);
+            }
+        }
+    }
+    if pool.is_none() {
+        eprintln!("library database unavailable at {}", storage.display());
+    }
+    let mut random = [0u8; 32];
+    getrandom::getrandom(&mut random).expect("random token");
+    let token: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+    let state = AppState {
+        library: std::sync::Arc::new(std::sync::RwLock::new((pool, storage))),
+        library_gate: Default::default(),
+        token,
+        ytdlp_updating: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+    };
+    // The worker stays off until the analysis pipeline is ported; the desktop
+    // shell turns it on when that ships.
+    let worker_enabled = std::env::var("DISTILL_WORKER")
+        .map(|value| matches!(value.to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
+    if worker_enabled {
+        WORKER_ON.store(true, std::sync::atomic::Ordering::Relaxed);
+        worker::start(state.clone());
+    }
+
+    let app = build_router(state.clone(), &ui_dir);
+
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.expect("bind");
+    let port = listener.local_addr().unwrap().port();
+    println!("READY {port}");
+    use std::io::Write;
+    std::io::stdout().flush().ok();
+
+    if let Some(mut stop_signal) = stop_signal {
+        // The desktop shell holds our stdin open and drops it to ask for a clean stop.
+        let (closed, stdin_closed) = tokio::sync::oneshot::channel::<()>();
+        std::thread::spawn(move || {
+            use std::io::Read;
+            let mut byte = [0u8; 1];
+            while stop_signal.read(&mut byte).map(|count| count > 0).unwrap_or(false) {}
+            let _ = closed.send(());
+        });
+        let state = state.clone();
+        tokio::spawn(async move {
+            let _ = stdin_closed.await;
+            close_library(&state).await;
+            std::process::exit(0);
+        });
+    }
+
+    axum::serve(listener, app).await.expect("serve");
+}
+
+
+#[cfg(test)]
+mod startup_tests {
+    use super::*;
+
+    fn options(args: &[&str]) -> Options {
+        parse_options(args.iter().map(|arg| arg.to_string()))
+    }
+
+    #[test]
+    fn defaults_to_any_free_port() {
+        let parsed = options(&[]);
+        assert_eq!(parsed.port, 0);
+        assert_eq!(parsed.ui_dir, PathBuf::from("distill/web"));
+        assert!(!parsed.exit_on_stdin_close);
+    }
+
+    #[test]
+    fn reads_the_port_ui_and_stdin_switches() {
+        let parsed = options(&["--ui", "web", "--port", "18791", "--exit-on-stdin-close"]);
+        assert_eq!(parsed.port, 18791);
+        assert_eq!(parsed.ui_dir, PathBuf::from("web"));
+        assert!(parsed.exit_on_stdin_close);
+    }
+
+    /// Settings must not start yt-dlp: a load would wait for the process (T1).
+    #[test]
+    fn settings_find_ytdlp_without_running_it() {
+        let folder = std::env::temp_dir().join(format!("distill-ytdlp-{}", random_hex(6)));
+        std::fs::create_dir_all(&folder).unwrap();
+        let marker = folder.join("ran.txt");
+        let launcher = folder.join("yt-dlp.cmd");
+        std::fs::write(&launcher, format!("@echo ran> \"{}\"
+@exit /b 1
+", marker.display())).unwrap();
+        std::env::set_var("DISTILL_YTDLP", &launcher);
+        let tools = tool_status();
+        std::env::remove_var("DISTILL_YTDLP");
+        let ran = marker.exists();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(tools["yt-dlp"], true);
+        assert!(!ran, "Settings started yt-dlp");
+    }
+
+    #[test]
+    fn ignores_an_invalid_port() {
+        assert_eq!(options(&["--port", "x"]).port, 0);
+        assert_eq!(options(&["--port"]).port, 0);
+    }
+}

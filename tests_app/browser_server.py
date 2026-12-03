@@ -25,6 +25,23 @@ def no_captions(*_a, **_k):
     raise CaptionError("no_captions", "Authored browser fixture: no captions. No network request was made.")
 
 
+def populate(store):
+    """The saved pages every browser run starts with; the Rust server reuses it."""
+    saved_page(store)
+    # A page with process figures, served under the reader's sandbox policy like any saved page.
+    job = store.create_job({"kind": "import", "preferences": DEFAULT_SETTINGS})
+    source, knowledge, presentation = figure_fixture()
+    target = render_page(source, knowledge, presentation, store.artifact_dir(job["id"]) / "page.html", figure_plans()[0])
+    store.publish_generation(job["id"], {"page_path": target, "source_id": source.source_id, "title": "Coffee process figures", "summary": knowledge.main_conclusion})
+    # Include the genuine subscription-generated artifact when available.
+    real = Path(".feasibility/pipeline-short/page.html")
+    if real.is_file():
+        job = store.create_job({"kind": "import", "preferences": DEFAULT_SETTINGS})
+        target = store.artifact_dir(job["id"]) / "page.html"
+        shutil.copyfile(real, target)
+        store.publish_generation(job["id"], {"page_path": target, "source_id": "real-short", "title": "Real Codex source sample", "summary": "Source-grounded Vietnamese output generated with the subscription connector."})
+
+
 def main():
     with tempfile.TemporaryDirectory(prefix="distill-browser-") as workspace:
         data_dir = str(Path(workspace) / "library")
@@ -36,19 +53,7 @@ def main():
         keyring.get_password = lambda service, name: test_keys.get((service, name))
         keyring.set_password = lambda service, name, value: test_keys.__setitem__((service, name), value)
         keyring.delete_password = lambda service, name: test_keys.pop((service, name), None)
-        saved_page(store)
-        # A page with process figures, served under the reader's sandbox policy like any saved page.
-        job = store.create_job({"kind": "import", "preferences": DEFAULT_SETTINGS})
-        source, knowledge, presentation = figure_fixture()
-        target = render_page(source, knowledge, presentation, store.artifact_dir(job["id"]) / "page.html", figure_plans()[0])
-        store.publish_generation(job["id"], {"page_path": target, "source_id": source.source_id, "title": "Coffee process figures", "summary": knowledge.main_conclusion})
-        # Include the genuine subscription-generated artifact when available.
-        real = Path(".feasibility/pipeline-short/page.html")
-        if real.is_file():
-            job = store.create_job({"kind": "import", "preferences": DEFAULT_SETTINGS})
-            target = store.artifact_dir(job["id"]) / "page.html"
-            shutil.copyfile(real, target)
-            store.publish_generation(job["id"], {"page_path": target, "source_id": "real-short", "title": "Real Codex source sample", "summary": "Source-grounded Vietnamese output generated with the subscription connector."})
+        populate(store)
         providers.make_provider = lambda *_a, **_k: SemanticFixtureProvider()
         ingest.fetch_youtube = no_captions
         worker = Worker(store)

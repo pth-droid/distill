@@ -1,0 +1,611 @@
+//! Slides as a PDF or as PNG pictures, drawn by the Edge or Chrome already on
+//! this computer.
+//!
+//! The saved deck is prepared for the browser (every slide at 1280x720, no
+//! controls or motion, every build step shown) and printed headless: one launch
+//! prints all slides to a PDF, and one launch per slide takes a screenshot.
+//! Several pictures arrive together as a ZIP. Nothing leaves this computer.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use tokio::io::AsyncReadExt;
+
+pub const WIDTH: u32 = 1280;
+pub const HEIGHT: u32 = 720;
+pub const SCALES: [u32; 3] = [1, 2, 3];
+const PARALLEL: usize = 3;
+const TIMEOUT: u64 = 90;
+/// Page ready: fonts and the fit that shrinks long text finish within the
+/// virtual time the browser is given.
+const VIRTUAL_TIME: u32 = 5000;
+const NO_BROWSER: &str = "Exporting needs Microsoft Edge or Google Chrome, and neither was found on this computer. Install one, or set the DISTILL_BROWSER environment variable to the path of its program, then try again.";
+
+/// Applied on top of the deck page: the slide at its own size at the top left,
+/// with no controls, motion or waiting build steps.
+const EXPORT_CSS: &str = r#"
+.deck-bar,.deck-nav,.notes,dialog,.controls-toggle,.rotate-hint,.sr-only{display:none!important}
+*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent}
+html,body{height:auto!important;overflow:visible!important;background:var(--surface)!important}
+body{display:block!important;margin:0!important}
+.deck{display:block!important;position:static!important;max-width:none!important;width:auto!important;margin:0!important;padding:0!important}
+.slide-frame{position:static!important;display:block!important;visibility:visible!important;padding:0!important;break-after:page}
+.slide-frame:last-child{break-after:auto}
+.slide-box{width:1280px!important;height:720px!important}
+.slide{width:1280px!important;height:720px!important;transform:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;user-select:text!important}
+.build-pending{opacity:1!important}
+:root:has(.slide-frame:target) .slide-frame:not(:target){display:none!important}
+@page{size:1280px 720px;margin:0}
+"#;
+/// A preview inside the editor shows the slide alone at the canvas's own size.
+const PREVIEW_CSS: &str = ".deck-bar,.deck-nav,.notes{display:none!important}\
+.js-deck .deck{--scale:1!important}.js-deck .slide-frame{padding:0!important}";
+
+#[derive(Debug, Clone)]
+pub struct ExportError {
+    pub message: String,
+    pub status: u16,
+}
+
+impl ExportError {
+    fn new(message: impl Into<String>, status: u16) -> Self {
+        Self {
+            message: message.into(),
+            status,
+        }
+    }
+}
+
+impl std::fmt::Display for ExportError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for ExportError {}
+
+/// The browser to print with: DISTILL_BROWSER, then Edge and Chrome in their
+/// usual folders, then the PATH.
+pub fn find_browser() -> Result<String, ExportError> {
+    let chosen = std::env::var("DISTILL_BROWSER")
+        .unwrap_or_default()
+        .trim()
+        .trim_matches('"')
+        .to_string();
+    if !chosen.is_empty() {
+        if Path::new(&chosen).is_file() {
+            return Ok(chosen);
+        }
+        return Err(ExportError::new(
+            format!("DISTILL_BROWSER points to {chosen}, which is not a file. Fix it or remove it."),
+            424,
+        ));
+    }
+    let folders: Vec<String> = ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"]
+        .iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .filter(|folder| !folder.is_empty())
+        .collect();
+    for suffix in [
+        r"Microsoft\Edge\Application\msedge.exe",
+        r"Google\Chrome\Application\chrome.exe",
+    ] {
+        for folder in &folders {
+            let path = Path::new(folder).join(suffix);
+            if path.is_file() {
+                return Ok(path.display().to_string());
+            }
+        }
+    }
+    for name in [
+        "msedge",
+        "chrome",
+        "google-chrome",
+        "google-chrome-stable",
+        "chromium",
+        "chromium-browser",
+    ] {
+        if let Some(found) = crate::share::which(name) {
+            return Ok(found);
+        }
+    }
+    Err(ExportError::new(NO_BROWSER, 424))
+}
+
+/// The deck page prepared for the browser; paper and projectors are light, so
+/// that is the look drawn unless asked.
+pub fn export_page(page: &str, theme: &str) -> String {
+    let theme = if theme == "dark" { "dark" } else { "light" };
+    let pick = format!(
+        "document.documentElement.dataset.theme=\"{theme}\";document.documentElement.style.colorScheme=\"{theme}\""
+    );
+    let head = format!(
+        "<style id=\"export\">{EXPORT_CSS}</style><script>{pick};document.addEventListener(\"DOMContentLoaded\",()=>{{{pick}}})</script>"
+    );
+    page.replacen("</head>", &format!("{head}</head>"), 1)
+}
+
+pub fn slide_count(page: &str) -> usize {
+    page.matches("class=\"slide-frame\"").count()
+}
+
+/// The deck page with only the slide at "P.S" in view, for a preview in the editor.
+pub fn only_slide(page: &str, at: &str) -> Result<String, ExportError> {
+    let marker = format!("data-slide=\"{at}\"");
+    let mut from = 0;
+    let mut number = None;
+    while let Some(offset) = page[from..].find(&marker) {
+        let position = from + offset;
+        if let Some(start) = page[..position].rfind("id=\"slide-") {
+            let digits_at = start + "id=\"slide-".len();
+            let digits: String = page[digits_at..]
+                .chars()
+                .take_while(|character| character.is_ascii_digit())
+                .collect();
+            let close = digits_at + digits.len();
+            if !digits.is_empty()
+                && page[close..].starts_with('"')
+                && !page[close..position].contains('>')
+            {
+                number = Some(digits);
+                break;
+            }
+        }
+        from = position + marker.len();
+    }
+    let Some(number) = number else {
+        return Err(ExportError::new("This slide is not in the deck.", 404));
+    };
+    let hide = format!(
+        "<style id=\"only\">{PREVIEW_CSS}.slide-frame:not([data-slide=\"{at}\"]){{display:none!important}}</style>"
+    );
+    let jump = format!("<script>location.hash='#slide-{number}'</script>");
+    Ok(page
+        .replacen("</head>", &format!("{hide}</head>"), 1)
+        .replacen("</body>", &format!("{jump}</body>"), 1))
+}
+
+/// One headless launch in its own empty profile, so no other browser window is
+/// touched or waited for.
+fn command(browser: &str, profile: &Path, flags: &[String]) -> Vec<String> {
+    let mut arguments = vec![
+        browser.to_string(),
+        "--headless=new".into(),
+        "--disable-gpu".into(),
+        "--hide-scrollbars".into(),
+        "--no-first-run".into(),
+        "--no-default-browser-check".into(),
+        "--disable-extensions".into(),
+        "--disable-sync".into(),
+        "--mute-audio".into(),
+        format!("--user-data-dir={}", profile.display()),
+        format!("--virtual-time-budget={VIRTUAL_TIME}"),
+    ];
+    arguments.extend(flags.iter().cloned());
+    arguments
+}
+
+/// Print the deck page, or one slide of it, to a PDF without headers and footers.
+pub fn pdf_command(
+    browser: &str,
+    profile: &Path,
+    page: &Path,
+    output: &Path,
+    slide: Option<usize>,
+) -> Vec<String> {
+    let flags = vec![
+        format!("--print-to-pdf={}", output.display()),
+        "--no-pdf-header-footer".into(),
+        address(page, slide),
+    ];
+    command(browser, profile, &flags)
+}
+
+/// Screenshot one slide in a window of the canvas's size; scale 2 gives 2560x1440.
+pub fn png_command(
+    browser: &str,
+    profile: &Path,
+    page: &Path,
+    output: &Path,
+    slide: usize,
+    scale: u32,
+) -> Vec<String> {
+    let flags = vec![
+        format!("--screenshot={}", output.display()),
+        format!("--window-size={WIDTH},{HEIGHT}"),
+        format!("--force-device-scale-factor={scale}"),
+        address(page, Some(slide)),
+    ];
+    command(browser, profile, &flags)
+}
+
+fn address(page: &Path, slide: Option<usize>) -> String {
+    let path = page.canonicalize().unwrap_or_else(|_| page.to_path_buf());
+    let mut uri = file_uri(&path);
+    if let Some(number) = slide {
+        uri.push_str(&format!("#slide-{number}"));
+    }
+    uri
+}
+
+/// `Path.resolve().as_uri()` on Windows: UTF-8, forward slashes, percent-encoded.
+fn file_uri(path: &Path) -> String {
+    let mut text = path.display().to_string().replace('\\', "/");
+    if let Some(rest) = text.strip_prefix("//?/") {
+        text = rest.to_string();
+    }
+    if let Some(rest) = text.strip_prefix("UNC/") {
+        text = format!("//{rest}");
+    }
+    let mut encoded = String::from("file://");
+    if text.starts_with("//") {
+        encoded.push_str(&text);
+    } else {
+        encoded.push('/');
+        encoded.push_str(&text);
+    }
+    let safe = |character: char| {
+        character.is_ascii_alphanumeric()
+            || matches!(character, '-' | '_' | '.' | '~' | '/' | ':')
+    };
+    let mut out = String::with_capacity(encoded.len());
+    for character in encoded.chars() {
+        if safe(character) {
+            out.push(character);
+        } else {
+            let mut buffer = [0u8; 4];
+            for byte in character.encode_utf8(&mut buffer).bytes() {
+                out.push_str(&format!("%{byte:02X}"));
+            }
+        }
+    }
+    out
+}
+
+fn creation_flags(command: &mut tokio::process::Command) {
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+}
+
+/// Run one launch and read what it wrote. A launch that hangs is ended with
+/// everything it started.
+async fn launch(arguments: &[String], output: &Path) -> Result<Vec<u8>, ExportError> {
+    let Some((program, rest)) = arguments.split_first() else {
+        return Err(ExportError::new("The browser could not start: no program.", 502));
+    };
+    let mut command = tokio::process::Command::new(program);
+    command
+        .args(rest)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    creation_flags(&mut command);
+    let mut child = command
+        .spawn()
+        .map_err(|error| ExportError::new(format!("The browser could not start: {error}"), 502))?;
+    let pid = child.id();
+    match tokio::time::timeout(Duration::from_secs(TIMEOUT), child.wait()).await {
+        Ok(Ok(_)) => {}
+        Ok(Err(error)) => {
+            return Err(ExportError::new(
+                format!("The browser did not draw the slides: {error}"),
+                502,
+            ))
+        }
+        Err(_) => {
+            if let Some(pid) = pid {
+                let mut kill = tokio::process::Command::new("taskkill");
+                kill.args(["/F", "/T", "/PID", &pid.to_string()])
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null());
+                creation_flags(&mut kill);
+                let _ = tokio::time::timeout(Duration::from_secs(10), kill.status()).await;
+            }
+            let _ = child.kill().await;
+            let _ = child.wait().await;
+            return Err(ExportError::new(
+                "The browser took too long to draw the slides. Close other windows and try again.",
+                504,
+            ));
+        }
+    }
+    let mut errors = String::new();
+    if let Some(mut stderr) = child.stderr.take() {
+        let _ = stderr.read_to_string(&mut errors).await;
+    }
+    if !output.is_file() || output.metadata().map(|data| data.len()).unwrap_or(0) == 0 {
+        let detail = errors
+            .trim()
+            .lines()
+            .last()
+            .map(str::to_string)
+            .unwrap_or_default();
+        let detail: String = detail.chars().take(200).collect();
+        return Err(ExportError::new(
+            if detail.is_empty() {
+                "The browser did not draw the slides.".to_string()
+            } else {
+                format!("The browser did not draw the slides: {detail}")
+            },
+            502,
+        ));
+    }
+    std::fs::read(output)
+        .map_err(|error| ExportError::new(format!("The browser did not draw the slides: {error}"), 502))
+}
+
+fn work_folder() -> Result<PathBuf, ExportError> {
+    let mut bytes = [0u8; 8];
+    getrandom::getrandom(&mut bytes)
+        .map_err(|error| ExportError::new(format!("The export folder could not be made: {error}"), 500))?;
+    let name: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let folder = std::env::temp_dir().join(format!("distill-export-{name}"));
+    std::fs::create_dir(&folder)
+        .map_err(|error| ExportError::new(format!("The export folder could not be made: {error}"), 500))?;
+    Ok(folder)
+}
+
+fn clean(folder: &Path) {
+    let _ = std::fs::remove_dir_all(folder);
+}
+
+pub async fn render_pdf(
+    page: &str,
+    slide: Option<usize>,
+    theme: &str,
+    browser: Option<&str>,
+) -> Result<Vec<u8>, ExportError> {
+    let browser = match browser {
+        Some(browser) => browser.to_string(),
+        None => find_browser()?,
+    };
+    let folder = work_folder()?;
+    let result = async {
+        let file = folder.join("deck.html");
+        std::fs::write(&file, export_page(page, theme))
+            .map_err(|error| ExportError::new(error.to_string(), 500))?;
+        let output = folder.join("slides.pdf");
+        launch(
+            &pdf_command(&browser, &folder.join("profile"), &file, &output, slide),
+            &output,
+        )
+        .await
+    }
+    .await;
+    clean(&folder);
+    result
+}
+
+/// One picture per slide, three launches at a time.
+pub async fn render_png(
+    page: &str,
+    slides: &[usize],
+    scale: u32,
+    theme: &str,
+    browser: Option<&str>,
+) -> Result<Vec<(usize, Vec<u8>)>, ExportError> {
+    let browser = match browser {
+        Some(browser) => browser.to_string(),
+        None => find_browser()?,
+    };
+    let folder = work_folder()?;
+    let result = async {
+        let file = folder.join("deck.html");
+        std::fs::write(&file, export_page(page, theme))
+            .map_err(|error| ExportError::new(error.to_string(), 500))?;
+        let mut pictures = Vec::new();
+        for chunk in slides.chunks(PARALLEL) {
+            let mut jobs = tokio::task::JoinSet::new();
+            for number in chunk.iter().copied() {
+                let browser = browser.clone();
+                let folder = folder.clone();
+                let file = file.clone();
+                jobs.spawn(async move {
+                    let output = folder.join(format!("slide-{number}.png"));
+                    let data = launch(
+                        &png_command(
+                            &browser,
+                            &folder.join(format!("profile-{number}")),
+                            &file,
+                            &output,
+                            number,
+                            scale,
+                        ),
+                        &output,
+                    )
+                    .await?;
+                    Ok::<(usize, Vec<u8>), ExportError>((number, data))
+                });
+            }
+            while let Some(job) = jobs.join_next().await {
+                let picture = job.map_err(|error| ExportError::new(error.to_string(), 500))??;
+                pictures.push(picture);
+            }
+        }
+        pictures.sort_by_key(|(number, _)| {
+            slides
+                .iter()
+                .position(|wanted| wanted == number)
+                .unwrap_or(usize::MAX)
+        });
+        Ok(pictures)
+    }
+    .await;
+    clean(&folder);
+    result
+}
+
+/// Several pictures in one file, numbered so they sort in deck order.
+pub fn pictures_zip(pictures: &[(usize, Vec<u8>)], name: &str) -> Result<Vec<u8>, ExportError> {
+    let biggest = pictures
+        .iter()
+        .map(|(number, _)| number.to_string().len())
+        .max()
+        .unwrap_or(0);
+    let width = biggest.max(2);
+    let mut buffer = std::io::Cursor::new(Vec::new());
+    {
+        let mut archive = zip::ZipWriter::new(&mut buffer);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for (number, data) in pictures {
+            archive
+                .start_file(format!("{name}-{number:0width$}.png"), options)
+                .map_err(|error| ExportError::new(error.to_string(), 500))?;
+            archive
+                .write_all(data)
+                .map_err(|error| ExportError::new(error.to_string(), 500))?;
+        }
+        archive
+            .finish()
+            .map_err(|error| ExportError::new(error.to_string(), 500))?;
+    }
+    Ok(buffer.into_inner())
+}
+
+/// `re.sub(r"[^\w-]+", "-", title, flags=re.ASCII).strip("-").lower()[:40] or "slides"`
+pub fn file_name(title: &str) -> String {
+    let mut name = String::new();
+    let mut dash = false;
+    for character in title.chars() {
+        if character.is_ascii_alphanumeric() || character == '_' || character == '-' {
+            if dash {
+                name.push('-');
+                dash = false;
+            }
+            name.push(character);
+        } else {
+            dash = true;
+        }
+    }
+    let name = name.trim_matches('-').to_lowercase();
+    let name: String = name.chars().take(40).collect();
+    if name.is_empty() {
+        "slides".into()
+    } else {
+        name
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_export_page_sets_the_canvas_and_the_light_theme() {
+        let page = "<html><head><script>x</script></head><body></body></html>";
+        let prepared = export_page(page, "light");
+        assert_eq!(prepared.matches("<style id=\"export\">").count(), 1);
+        assert!(prepared.contains("@page{size:1280px 720px;margin:0}"));
+        assert!(prepared.contains("dataset.theme=\"light\""));
+        assert!(export_page(page, "dark").contains("dataset.theme=\"dark\""));
+        assert!(export_page(page, "sepia").contains("dataset.theme=\"light\""));
+    }
+
+    #[test]
+    fn a_preview_shows_only_the_slide_it_names() {
+        let page = "<html><head></head><body><article id=\"slide-7\" data-slide=\"0.1\">x</article></body></html>";
+        assert_eq!(slide_count("<article class=\"slide-frame\"></article>"), 1);
+        let only = only_slide(page, "0.1").unwrap();
+        assert!(only.contains("location.hash='#slide-7'"));
+        assert!(only.contains(".slide-frame:not([data-slide=\"0.1\"])"));
+        assert_eq!(only_slide(page, "9.9").unwrap_err().status, 404);
+    }
+
+    #[test]
+    fn the_browser_arguments_print_one_page_or_one_picture() {
+        let page = Path::new(r"C:\Temp\deck.html");
+        let pdf = pdf_command("edge", Path::new(r"C:\Temp\profile"), page, Path::new(r"C:\Temp\out.pdf"), Some(4));
+        assert_eq!(pdf[0], "edge");
+        assert!(pdf.contains(&"--headless=new".to_string()));
+        assert!(pdf.contains(&"--user-data-dir=C:\\Temp\\profile".to_string()));
+        assert!(pdf.contains(&"--print-to-pdf=C:\\Temp\\out.pdf".to_string()));
+        assert!(pdf.iter().any(|flag| flag.starts_with("--virtual-time-budget=")));
+        assert!(pdf.last().unwrap().ends_with("#slide-4"));
+        let png = png_command("edge", Path::new("profile"), page, Path::new("s.png"), 7, 2);
+        assert!(png.contains(&"--window-size=1280,720".to_string()));
+        assert!(png.contains(&"--force-device-scale-factor=2".to_string()));
+        assert!(png.last().unwrap().ends_with("#slide-7"));
+    }
+
+    #[test]
+    fn the_file_name_is_short_and_safe() {
+        assert_eq!(file_name("Rang và chiết"), "rang-v-chi-t");
+        assert_eq!(file_name("  !!!  "), "slides");
+        assert_eq!(file_name("A_b-12"), "a_b-12");
+    }
+
+    #[test]
+    fn pictures_are_numbered_so_they_sort_in_deck_order() {
+        let zip = pictures_zip(&[(1, b"a".to_vec()), (2, b"b".to_vec())], "deck").unwrap();
+        assert!(zip.starts_with(b"PK"));
+        assert!(zip.windows(11).any(|window| window == b"deck-01.png"));
+    }
+
+    /// test_slide_export.py::test_a_launch_that_draws_nothing_or_hangs_is_an_error_the_person_can_read
+    /// (characterization, T3): a launch that writes nothing, one that writes, one that cannot start.
+    /// The 90-second limit (504) is not run here.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_launch_that_draws_nothing_or_cannot_start_is_an_error_the_person_can_read() {
+        let _lock = crate::api_tests::ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let folder = work_folder().unwrap();
+        let output = folder.join("out.png");
+        let quiet = ["cmd".to_string(), "/C".to_string(), "exit 0".to_string()];
+        let error = launch(&quiet, &output).await.unwrap_err();
+        assert_eq!(error.status, 502);
+        assert!(error.message.contains("did not draw"), "{}", error.message);
+        std::fs::write(&output, b"png").unwrap();
+        assert_eq!(launch(&quiet, &output).await.unwrap(), b"png");
+        let missing = [folder.join("nothing.exe").display().to_string()];
+        let error = launch(&missing, &output).await.unwrap_err();
+        assert_eq!(error.status, 502);
+        assert!(error.message.contains("could not start"), "{}", error.message);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// test_slide_export.py::test_the_browser_is_found_from_the_environment_then_the_usual_folders_then_the_path
+    /// (characterization, T3). The api_parity harness covers a missing and a quoted DISTILL_BROWSER between the
+    /// two apps; the folders and the PATH are changed here, inside the test process.
+    #[test]
+    fn the_browser_is_found_from_the_environment_then_the_usual_folders_then_the_path() {
+        let _lock = crate::api_tests::ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let folder = work_folder().unwrap();
+        let program = folder.join("msedge.exe");
+        std::fs::write(&program, b"").unwrap();
+        let mut env = crate::api_tests::EnvChange::new();
+        env.set("DISTILL_BROWSER", Some(std::ffi::OsStr::new(&format!("\"{}\"", program.display()))));
+        assert_eq!(find_browser().unwrap(), program.display().to_string());
+        let missing = folder.join("missing.exe");
+        env.set("DISTILL_BROWSER", Some(missing.as_os_str()));
+        let named = find_browser().unwrap_err();
+        assert_eq!(named.status, 424);
+        assert!(named.message.contains("DISTILL_BROWSER"), "{}", named.message);
+
+        env.set("DISTILL_BROWSER", None);
+        let edge = folder.join("Microsoft").join("Edge").join("Application");
+        std::fs::create_dir_all(&edge).unwrap();
+        std::fs::write(edge.join("msedge.exe"), b"").unwrap();
+        let none = folder.join("none");
+        let bin = folder.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        env.set("ProgramFiles(x86)", Some(folder.as_os_str()));
+        env.set("ProgramFiles", Some(none.as_os_str()));
+        env.set("LOCALAPPDATA", Some(none.as_os_str()));
+        env.set("PATH", Some(bin.as_os_str()));
+        assert_eq!(find_browser().unwrap(), edge.join("msedge.exe").display().to_string());
+
+        std::fs::remove_file(edge.join("msedge.exe")).unwrap();
+        std::fs::write(bin.join("chrome.exe"), b"").unwrap();
+        // PATHEXT decides the case of the suffix, as in shutil.which; Windows paths ignore case.
+        assert!(find_browser().unwrap().eq_ignore_ascii_case(&bin.join("chrome.exe").display().to_string()));
+
+        std::fs::remove_file(bin.join("chrome.exe")).unwrap();
+        let nothing = find_browser().unwrap_err();
+        drop(env);
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(nothing.status, 424);
+        assert!(nothing.message.contains("Edge or Google Chrome"), "{}", nothing.message);
+    }
+}

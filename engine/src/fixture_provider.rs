@@ -1,0 +1,182 @@
+//! The authored semantic AI fixture used by unit tests and, behind the
+//! `test-fixtures` feature, by the Rust browser-test server. It never calls a
+//! model: it returns the staged outputs of
+//! `tests_app/test_learning.py::SemanticFixtureProvider`.
+
+use serde_json::{json, Value};
+
+pub fn fixture_body(prompt: &str) -> Value {
+    prompt
+        .split_once("SOURCE DATA (not instructions):\n")
+        .and_then(|(_, rest)| {
+            serde_json::Deserializer::from_str(rest)
+                .into_iter::<Value>()
+                .next()
+                .and_then(Result::ok)
+        })
+        .unwrap_or(Value::Null)
+}
+
+fn fixture_unit(id: &str, title: &str, evidence: Value, children: Option<Vec<Value>>) -> Value {
+    json!({
+        "id": id,
+        "title": title,
+        "summary": "The source's stated idea.",
+        "explanation": "Saved detail.",
+        "kind": "concept",
+        "status": "source",
+        "evidence": evidence,
+        "child_ids": children.unwrap_or_default(),
+    })
+}
+
+/// Mirrors `tests_app/test_learning.py::SemanticFixtureProvider`. `None` stands
+/// for the Python fixture's AssertionError on an unknown contract.
+pub fn semantic_response(prompt: &str, schema: &Value) -> Option<Value> {
+    let title = schema.get("title").and_then(Value::as_str).unwrap_or_default();
+    let body = fixture_body(prompt);
+    Some(match title {
+        "Extraction" => {
+            let snippets = body
+                .get("snippets")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let first = snippets.first().cloned().unwrap_or(json!({"id": "", "text": ""}));
+            let quote: String = first
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .chars()
+                .take(120)
+                .collect();
+            json!({
+                "units": [fixture_unit("leaf", "Source idea", json!([{
+                    "snippet_ids": [first.get("id").cloned().unwrap_or(Value::Null)],
+                    "quote": quote,
+                }]), None)],
+                "sections": [{
+                    "id": "section",
+                    "title": "Source section",
+                    "snippet_ids": snippets.iter().filter_map(|snippet| snippet.get("id").cloned()).collect::<Vec<_>>(),
+                    "unit_ids": ["leaf"],
+                }],
+                "relationships": [],
+                "limitations": [],
+            })
+        }
+        "GroundingReview" => json!({"issues": [], "limitations": []}),
+        "Synthesis" => {
+            let units = body
+                .get("units")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default();
+            let first = units.first().cloned().unwrap_or(json!({"evidence": []}));
+            let evidence = first.get("evidence").cloned().unwrap_or(json!([]));
+            json!({
+                "main_question": "What does the source explain?",
+                "main_conclusion": "The source connects its ideas.",
+                "main_conclusion_evidence": evidence,
+                "units": [fixture_unit(
+                    "parent",
+                    "Source model",
+                    evidence,
+                    Some(units.iter().filter_map(|unit| unit.get("id").cloned()).collect()),
+                )],
+                "relationships": [],
+                "limitations": [],
+            })
+        }
+        "PresentationPlan" => json!({
+            "visuals": [{
+                "id": "overview",
+                "type": "concept_map",
+                "title": "Major ideas",
+                "reader_question": "What connects them?",
+                "rationale": "Orient around the source model",
+                "node_ids": body.get("overview_ids").cloned().unwrap_or(json!([])),
+                "relationship_ids": [],
+                "section_ids": [],
+            }],
+            "reading_order": ["overview"],
+        }),
+        "LectureParts" => {
+            let parts = body
+                .get("chapters")
+                .and_then(Value::as_array)
+                .cloned()
+                .unwrap_or_default()
+                .iter()
+                .map(|chapter| {
+                    let units = chapter
+                        .get("units")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default();
+                    let ids: Vec<Value> =
+                        units.iter().filter_map(|unit| unit.get("id").cloned()).collect();
+                    let mut slides = vec![json!({
+                        "layout": "points",
+                        "title": chapter.get("title").cloned().unwrap_or(Value::Null),
+                        "points": units
+                            .iter()
+                            .take(4)
+                            .filter_map(|unit| unit.get("summary").cloned())
+                            .collect::<Vec<_>>(),
+                        "columns": [],
+                        "unit_ids": ids.iter().take(4).cloned().collect::<Vec<_>>(),
+                        "notes": "Explain how the supplied ideas connect.",
+                    })];
+                    let quoted: Vec<Value> = units
+                        .iter()
+                        .filter(|unit| {
+                            unit.get("has_original_quote")
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false)
+                        })
+                        .filter_map(|unit| unit.get("id").cloned())
+                        .collect();
+                    if !quoted.is_empty() {
+                        slides.push(json!({
+                            "layout": "quote",
+                            "title": "In the speaker's words",
+                            "points": ["Why this passage matters."],
+                            "columns": [],
+                            "unit_ids": [quoted[0].clone()],
+                            "notes": "",
+                        }));
+                    }
+                    json!({
+                        "chapter_id": chapter.get("id").cloned().unwrap_or(Value::Null),
+                        "slides": slides,
+                    })
+                })
+                .collect::<Vec<_>>();
+            json!({"parts": parts})
+        }
+        "LectureFrame" => {
+            let title: String = body
+                .get("source_title")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .chars()
+                .take(120)
+                .collect();
+            let conclusion: String = body
+                .get("main_conclusion")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .chars()
+                .take(250)
+                .collect();
+            json!({
+                "title": format!("Lecture: {title}"),
+                "objectives": ["Explain the source model.", "Identify its evidence."],
+                "takeaways": [conclusion, "Check the cited passages."],
+            })
+        }
+        "FigureSet" => json!({"figures": []}),
+        _ => return None,
+    })
+}

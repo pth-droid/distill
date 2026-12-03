@@ -578,9 +578,9 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .provider-access{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:start;gap:4px 12px;padding:16px;border:1px solid var(--line);border-radius:var(--r-tile);background:var(--sheet-2);font-size:.875rem}
 .provider-access p{margin:4px 0 0;font-size:.8125rem;line-height:1.5;color:var(--muted)}
 .provider-access .badge{grid-column:2;justify-self:start;margin-top:8px}
-.connection-empty{margin:14px 0;padding:18px 20px;border:1.5px dashed var(--line-strong);border-radius:var(--r-tile);color:var(--muted);font-size:.875rem}
 .connection-editor{margin:22px 0;padding:22px;border:1px solid var(--line);border-radius:24px;background:var(--sheet-2)}
 .connection-editor h3{margin:0;font-size:1.0625rem}
+.connection-kind-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:16px 0 4px}
 .connection-editor input:not([type=checkbox]),.connection-editor select{background-color:var(--sheet)}
 .connection-editor>.button-row{margin-top:22px}
 .connection-list{display:grid;gap:10px;margin-top:14px}
@@ -591,7 +591,6 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .connection-actions{display:flex;flex-wrap:wrap;gap:8px;padding:4px 0 14px}
 .connection-actions .button{min-height:38px;font-size:.8125rem;padding:0 14px}
 #legacy-deepseek{margin-top:18px}
-.credentials-panel .subhead+.connection-empty{margin-top:12px}
 .key-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
 .key-grid .credential-form{margin:0;padding:2px 16px 16px;border:1px solid var(--line);border-radius:var(--r-tile);background:var(--sheet-2)}
 .key-grid .credential-form input{background-color:var(--sheet)}

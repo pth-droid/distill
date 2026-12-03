@@ -1,0 +1,41 @@
+//! Embedded visual-synthesis guidance and its fingerprint.
+//!
+//! These files feed prompts and the analysis fingerprint. They are compiled in
+//! so a packaged build has no external dependency on the repository layout.
+
+pub const SKILL_VERSION: &str = "1.1.0";
+/// sha256 of "\n".join(sorted visual-synthesis *.md files), as Python computes it.
+pub const SKILL_DIGEST: &str =
+    "e32032a76c9145a14c9e7d8564c016ac5d5c238399d253ef1d29f17c14786bc6";
+
+const SKILL: &str = include_str!("../../skills/visual-synthesis/SKILL.md");
+const SOURCE_GROUNDING: &str =
+    include_str!("../../skills/visual-synthesis/references/source-grounding.md");
+const LEARNING_DEPTH: &str =
+    include_str!("../../skills/visual-synthesis/references/learning-depth.md");
+const TRANSCRIPT_ANALYSIS: &str =
+    include_str!("../../skills/visual-synthesis/references/transcript-analysis.md");
+const VISUAL_SELECTION: &str =
+    include_str!("../../skills/visual-synthesis/references/visual-selection.md");
+const LECTURE_SKILL: &str = include_str!("../../skills/lecture-slides/SKILL.md");
+const FIGURE_SKILL: &str = include_str!("../../skills/process-figures/SKILL.md");
+
+pub fn instructions(stage: &str) -> String {
+    if stage == "lecture" {
+        return [LECTURE_SKILL, SOURCE_GROUNDING, LEARNING_DEPTH]
+            .join("\n\n")
+            .replace("\r\n", "\n");
+    }
+    if stage == "figures" {
+        return [FIGURE_SKILL, SOURCE_GROUNDING, LEARNING_DEPTH]
+            .join("\n\n")
+            .replace("\r\n", "\n");
+    }
+    let mut files = vec![SKILL, SOURCE_GROUNDING, LEARNING_DEPTH];
+    if stage == "presentation" {
+        files.push(VISUAL_SELECTION);
+    } else {
+        files.push(TRANSCRIPT_ANALYSIS);
+    }
+    files.join("\n\n").replace("\r\n", "\n")
+}

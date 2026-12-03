@@ -1,0 +1,7 @@
+# Rust sources and their assets are byte-compared with Python output; keep LF.
+engine/** text=auto eol=lf
+src-tauri/** text=auto eol=lf
+rust/** text=auto eol=lf
+*.ico binary
+*.woff binary
+*.woff2 binary

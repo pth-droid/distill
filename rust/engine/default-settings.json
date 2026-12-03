@@ -1,0 +1,25 @@
+{
+  "provider": "codex",
+  "language": "vi",
+  "output_language": "vi",
+  "source_language": "",
+  "knowledge_level": "balanced",
+  "learning_goal": "",
+  "codex_model": "",
+  "claude_code_model": "",
+  "deepseek_model": "deepseek-flash",
+  "api_connections": {},
+  "output_format": "page",
+  "slide_theme": "forest",
+  "transcription_providers": {
+    "video": "soniox",
+    "meeting": "soniox",
+    "lecture": "soniox"
+  },
+  "soniox_model": "stt-async-v5",
+  "groq_model": "whisper-large-v3-turbo",
+  "groq_free_only": true,
+  "local_whisper_model": "large-v3-turbo",
+  "allow_paid_llm": false,
+  "retain_audio": false
+}

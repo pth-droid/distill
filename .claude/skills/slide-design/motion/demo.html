@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Deck Motion Demo</title>
+<!-- No external dependencies. It loads its sibling motion.css so the demo exercises the real file. -->
+<link rel="stylesheet" href="motion.css">
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #eceff3; --surface: #ffffff; --ink: #1d2433; --muted: #5b6475; --line: #d5dae2;
+    --accent: #2f4b8a; --on-accent: #ffffff; --tint: #e6ecf7; --focus: #2f6fd6;
+    --serif: "Iowan Old Style", "Sitka Heading", Cambria, Georgia, serif;
+    --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Cascadia Mono", "SF Mono", Consolas, monospace;
+  }
+  /* Demo only: slow motion multiplies every token in motion.css. */
+  :root[data-slowmo] { --motion-scale: 4; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.45 var(--sans); }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+  /* Demo chrome */
+  .demo-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 16px;
+    background: var(--surface); border-bottom: 1px solid var(--line); }
+  .demo-title { font-weight: 700; margin-right: 8px; }
+  .deck-control { font: inherit; font-size: 14px; color: var(--ink); background: var(--surface);
+    border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; cursor: pointer; }
+  .deck-control:hover { background: var(--tint); border-color: var(--accent); }
+  .deck-control[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .deck-control:disabled { opacity: .5; cursor: default; }
+  .readout { margin-left: auto; font: 500 13px/1.3 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .hint { padding: 6px 16px; font-size: 13px; color: var(--muted); background: var(--surface); border-bottom: 1px solid var(--line); }
+  .deck-progress { position: relative; height: 4px; background: var(--line); overflow: hidden; }
+  .deck-progress-fill { position: absolute; inset: 0; background: var(--accent); transform: scaleX(0); }
+  html:not(.deck-presenting) .presenting-only { display: none; }
+  .deck-presenting .stacked-only { display: none; }
+
+  /* Deck: stacked by default (phone width, no script), one slide at a time when presenting */
+  #deck { display: grid; gap: 16px; padding: 16px; justify-content: center; }
+  .slide { width: calc(1280px * var(--scale, .25)); height: calc(720px * var(--scale, .25)); overflow: hidden; }
+  .deck-presenting body { height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  .deck-presenting #deck { flex: 1; min-height: 0; position: relative; display: block; padding: 0; }
+  .deck-presenting .slide { position: absolute; inset: 0; margin: auto; visibility: hidden;
+    box-shadow: 0 8px 30px rgb(0 0 0 / .16); }
+  .deck-presenting .slide.is-current { visibility: visible; }
+
+  /* The 1280x720 canvas */
+  .canvas { position: relative; width: 1280px; height: 720px; transform: scale(var(--scale, .25)); transform-origin: 0 0;
+    display: flex; flex-direction: column; gap: 22px; padding: 44px 72px 34px; overflow: hidden;
+    background: var(--surface); color: var(--ink); font: 400 27px/1.38 var(--sans); user-select: none; }
+  .slide-title .canvas { background: var(--accent); color: var(--on-accent); }
+  .chrome-head { display: flex; justify-content: space-between; font: 600 15px/1.3 var(--mono);
+    letter-spacing: .16em; text-transform: uppercase; color: var(--accent); }
+  .chrome-foot { display: flex; justify-content: space-between; padding-top: 10px; border-top: 2px solid var(--line);
+    font: 500 15px/1.3 var(--mono); letter-spacing: .06em; color: var(--muted); }
+  .slide-title :is(.chrome-head, .chrome-foot) { color: inherit; opacity: .8; border-color: rgb(255 255 255 / .3); }
+  .content { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 22px; }
+  .slide-title .content { justify-content: center; }
+  h1 { margin: 0; font: 600 84px/1 var(--serif); letter-spacing: -.02em; max-width: 15ch; }
+  h2 { margin: 0; font: 600 50px/1.06 var(--serif); letter-spacing: -.018em; }
+  .lead { margin: 0; font: 500 18px/1.5 var(--mono); letter-spacing: .12em; text-transform: uppercase; opacity: .85; }
+  .kicker { margin: 0; max-width: 34ch; }
+  .points { list-style: none; margin: 0; padding: 0; counter-reset: row; }
+  .points li { counter-increment: row; display: grid; grid-template-columns: 2.6em 1fr; gap: .5em; padding: .5em 0; border-top: 2px solid var(--line); }
+  .points li::before { content: counter(row, decimal-leading-zero); padding-top: .32em; font: 600 .62em/1.4 var(--mono);
+    letter-spacing: .12em; color: var(--accent); }
+
+  /* Figure: the built ("after") state is the default; the pre-step state exists only while presenting. */
+  .chart { margin: 0; display: grid; gap: 14px; }
+  .bars { display: grid; grid-template-columns: repeat(4, 1fr); gap: 48px; height: 300px; }
+  .bar { display: grid; grid-template-rows: 1fr auto auto; gap: 8px; min-height: 0; }
+  .track { position: relative; border-bottom: 2px solid var(--line); }
+  .fill { position: absolute; inset: 0; background: var(--accent); transform-origin: 50% 100%; transform: scaleY(var(--after)); }
+  .val, .legend { display: grid; } .val > *, .legend > * { grid-area: 1 / 1; }
+  .val { font: 600 22px/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+  .cat { font: 500 15px/1.2 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+  .legend { font-size: 20px; color: var(--muted); }
+  .v-before { opacity: 0; }
+  @media screen {
+    .deck-presenting .chart:not([data-on]) .fill { transform: scaleY(var(--before)); }
+    .deck-presenting .chart:not([data-on]) .v-before { opacity: 1; }
+    .deck-presenting .chart:not([data-on]) .v-after { opacity: 0; }
+    /* Text swaps in sequence, never crossfades: the old label leaves, then the new one arrives,
+       so the room never sees two numbers on top of each other. */
+    .deck-presenting .chart :is(.v-before, .v-after) { transition-duration: var(--dur-1); }
+    .deck-presenting .chart[data-on] .v-after,
+    .deck-presenting .chart:not([data-on]) .v-before { transition-delay: var(--dur-1); }
+  }
+  .caption { margin: 0; font-size: 24px; color: var(--muted); }
+
+  @page { size: 1280px 720px; margin: 0; }
+  @media print {
+    .demo-bar, .hint, .deck-progress { display: none !important; }
+    body { display: block !important; height: auto !important; overflow: visible !important; }
+    #deck { display: block !important; padding: 0 !important; }
+    .slide { position: static !important; visibility: visible !important; width: 1280px !important; height: 720px !important;
+      box-shadow: none !important; break-after: page; }
+    .slide:last-child { break-after: auto; }
+    .canvas { transform: none !important; }
+  }
+</style>
+</head>
+<body>
+<header class="demo-bar">
+  <span class="demo-title">Deck motion</span>
+  <button class="deck-control presenting-only" id="back" type="button">&lsaquo; Back</button>
+  <button class="deck-control presenting-only" id="next" type="button">Next &rsaquo;</button>
+  <button class="deck-control presenting-only" id="rapid" type="button" title="Three advances 30 ms apart">Rapid &times;3</button>
+  <button class="deck-control" id="reduce" type="button" aria-pressed="false">Reduced motion</button>
+  <button class="deck-control presenting-only" id="slowmo" type="button" aria-pressed="false">Slow motion &times;4</button>
+  <span class="readout presenting-only" id="readout" aria-hidden="true"></span>
+  <span class="readout stacked-only">Stacked view: every slide built, no motion.</span>
+</header>
+<div class="deck-progress presenting-only" aria-hidden="true"><span class="deck-progress-fill" id="progress"></span></div>
+<p class="hint presenting-only" id="hint">Next: &rarr;, Space, Page Down, a click on the slide or one wheel step. Back: &larr; or Page Up. Clicking fast lands every step at once.</p>
+<p class="sr-only" id="live" role="status" aria-live="polite" style="position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)"></p>
+
+<main id="deck" aria-label="Sample slides">
+  <section class="slide slide-title" aria-label="1 of 3: Motion for a room">
+    <div class="canvas">
+      <header class="chrome-head"><span>Slide design</span><span>01 / 03</span></header>
+      <div class="content">
+        <p class="lead" data-part="0">Motion reference &middot; three sample slides</p>
+        <h1 data-part="1">Motion for a room</h1>
+        <p class="kicker" data-part="2">One short entrance per slide, one build per click, and nothing the presenter has to wait for.</p>
+      </div>
+      <footer class="chrome-foot"><span>Distilled from emilkowalski/skills (MIT)</span><span>Demo deck</span></footer>
+    </div>
+  </section>
+
+  <section class="slide" aria-label="2 of 3: What motion is for in a talk">
+    <div class="canvas">
+      <header class="chrome-head"><span>Purpose</span><span>02 / 03</span></header>
+      <div class="content">
+        <h2 data-part="0">What motion is for in a talk</h2>
+        <ul class="points">
+          <li data-part="1">Point the room at what the presenter says next</li>
+          <li data-part="2" data-step>Show a change the presenter is explaining</li>
+          <li data-part="3" data-step>Mark a boundary: a new slide, a new part</li>
+          <li data-part="4" data-step>Never make the presenter wait for it</li>
+        </ul>
+      </div>
+      <footer class="chrome-foot"><span>Builds: 200 ms, 8 px</span><span>Demo deck</span></footer>
+    </div>
+  </section>
+
+  <section class="slide" aria-label="3 of 3: Time until the room sees the whole slide">
+    <div class="canvas">
+      <header class="chrome-head"><span>Figure</span><span>03 / 03</span></header>
+      <div class="content">
+        <h2 data-part="0">Time until the room sees the whole slide</h2>
+        <figure class="chart" data-part="1" data-step="state">
+          <div class="bars">
+            <div class="bar" style="--before:.975;--after:.5"><div class="track"><div class="fill state-change is-explained"></div></div>
+              <span class="val"><span class="v-before state-change">1170 ms</span><span class="v-after state-change">600 ms</span></span><span class="cat">Arrival</span></div>
+            <div class="bar" style="--before:.375;--after:.167"><div class="track"><div class="fill state-change is-explained"></div></div>
+              <span class="val"><span class="v-before state-change">450 ms</span><span class="v-after state-change">200 ms</span></span><span class="cat">Build</span></div>
+            <div class="bar" style="--before:.917;--after:.1"><div class="track"><div class="fill state-change is-explained"></div></div>
+              <span class="val"><span class="v-before state-change">1100 ms</span><span class="v-after state-change">120 ms</span></span><span class="cat">Going back</span></div>
+            <div class="bar" style="--before:.975;--after:.01"><div class="track"><div class="fill state-change is-explained"></div></div>
+              <span class="val"><span class="v-before state-change">1170 ms</span><span class="v-after state-change">0 ms</span></span><span class="cat">Skimming</span></div>
+          </div>
+          <figcaption class="legend"><span class="v-before state-change">Before: a deck with 620 ms parts and a 70 ms stagger</span><span class="v-after state-change">After: the motion.css timings</span></figcaption>
+        </figure>
+        <p class="caption" data-part="2" data-step>Builds answer in 200 ms. Arrivals land by 600 ms. Going back takes 120 ms; skimming takes none.</p>
+      </div>
+      <footer class="chrome-foot"><span>Figure change: 450 ms ease-in-out</span><span>Demo deck</span></footer>
+    </div>
+  </section>
+</main>
+
+<script>
+/* Reference deck script for the motion contract in MOTION.md. The rules it shows:
+   1. Input changes state at once; motion is decoration on top and never gates the next step.
+   2. Before any step, finish the slide's running entrances (arrival, builds), so order holds and nothing stays
+      half-visible. Figure states are transitions and are left running, so stepping back retargets them mid-way.
+   3. Input within SKIM_MS of the last one lands on the end state of everything (no arrival, no build motion).
+   4. Leaving a slide is a cut. Arriving shows figure states already settled; only the entrance plays.
+   5. Going back always shows the slide fully built, however it arrives. */
+(() => {
+  'use strict';
+  const root = document.documentElement;
+  const deck = document.getElementById('deck');
+  const slides = [...deck.querySelectorAll('.slide')];
+  const steps = slides.map(slide => [...slide.querySelectorAll('[data-step]')]);
+  const wide = matchMedia('screen and (min-width: 761px)');
+  const systemReduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const $ = id => document.getElementById(id);
+  const SKIM_MS = 400;
+  let current = 0, done = 0, lastInput = -Infinity;
+
+  const presenting = () => root.classList.contains('deck-presenting');
+
+  // Jump running motion under a node to its end state. kind: 'entrances' (keyframes: arrival, builds),
+  // 'states' (transitions: figure states) or 'all'.
+  function settle(node, kind = 'all') {
+    for (const animation of node.getAnimations({subtree: true})) {
+      const state = animation instanceof CSSTransition;
+      if ((kind === 'entrances' && state) || (kind === 'states' && !state)) continue;
+      try { animation.finish(); } catch { /* an infinite animation cannot finish; a deck should have none */ }
+    }
+  }
+  function setStep(element, on, revealed) {
+    if (element.dataset.step === 'state') element.toggleAttribute('data-on', on);
+    else {
+      element.classList.toggle('build-pending', !on);
+      element.classList.toggle('build-shown', on && revealed);
+    }
+  }
+  // arrival: forward (staggered entrance), back (short fade) or instant (no motion). built is separate:
+  // going back always shows the slide fully built, even when skimming makes the arrival instant.
+  function show(index, arrival, built = false) {
+    current = Math.max(0, Math.min(slides.length - 1, index));
+    done = built ? steps[current].length : 0;
+    slides.forEach((slide, position) => {
+      const on = position === current;
+      slide.classList.toggle('is-current', on);
+      if (on) slide.dataset.arrival = arrival; else delete slide.dataset.arrival;
+      slide.inert = presenting() && !on;
+    });
+    steps[current].forEach((element, k) => setStep(element, k < done, false));
+    settle(slides[current], 'states');
+    $('live').textContent = slides[current].getAttribute('aria-label');
+    update();
+  }
+  function step(direction) {
+    if (!presenting()) return;
+    const now = performance.now(), skimming = now - lastInput < SKIM_MS;
+    lastInput = now;
+    settle(slides[current], 'entrances');
+    const list = steps[current];
+    if (direction > 0) {
+      if (done < list.length) setStep(list[done++], true, true);
+      else if (current < slides.length - 1) show(current + 1, skimming ? 'instant' : 'forward');
+    } else if (done > 0) setStep(list[--done], false, false);
+    else if (current > 0) show(current - 1, skimming ? 'instant' : 'back', true);
+    if (skimming) settle(slides[current]);
+    update();
+  }
+
+  function fit() {
+    const width = deck.clientWidth - 32, height = deck.clientHeight - 32;
+    const scale = presenting() ? Math.min(width / 1280, height / 720) : width / 1280;
+    deck.style.setProperty('--scale', Math.max(.1, Math.min(scale, presenting() ? 4 : 1)).toFixed(4));
+  }
+  function update() {
+    $('progress').style.transform = `scaleX(${(current + 1) / slides.length})`;
+    $('back').disabled = current === 0 && done === 0;
+    $('next').disabled = current === slides.length - 1 && done === steps[current].length;
+    readout();
+  }
+  function readout() {
+    const moving = document.getAnimations().filter(animation => animation.playState === 'running').length;
+    const arrival = slides[current].dataset.arrival;
+    $('readout').textContent = `slide ${current + 1}/${slides.length} · step ${done}/${steps[current].length} · ${arrival} · moving ${moving}`;
+  }
+  setInterval(readout, 100);
+
+  function setMode() {
+    root.classList.toggle('deck-presenting', wide.matches);
+    fit();
+    show(current, 'instant');
+    if (!presenting()) slides.forEach((slide, i) => { slide.inert = false; steps[i].forEach(element => setStep(element, true, false)); });
+  }
+  function syncReduce() {
+    const forced = root.dataset.motion === 'reduce';
+    $('reduce').setAttribute('aria-pressed', String(forced || systemReduce.matches));
+    $('reduce').title = systemReduce.matches ? 'Your system asks for reduced motion' : '';
+  }
+
+  $('next').addEventListener('click', () => step(1));
+  $('back').addEventListener('click', () => step(-1));
+  $('rapid').addEventListener('click', () => { step(1); setTimeout(() => step(1), 30); setTimeout(() => step(1), 60); });
+  $('reduce').addEventListener('click', () => {
+    if (root.dataset.motion === 'reduce') delete root.dataset.motion; else root.dataset.motion = 'reduce';
+    syncReduce();
+  });
+  $('slowmo').addEventListener('click', event => {
+    const on = !root.hasAttribute('data-slowmo');
+    root.toggleAttribute('data-slowmo', on);
+    event.currentTarget.setAttribute('aria-pressed', String(on));
+  });
+  document.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || !presenting()) return;
+    const onControl = event.target.closest?.('button, a, input, select, textarea');
+    const direction = {ArrowRight: 1, ArrowDown: 1, PageDown: 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1}[event.key]
+      ?? (event.key === ' ' && !onControl ? (event.shiftKey ? -1 : 1) : 0);
+    if (!direction) return;
+    event.preventDefault();
+    if (!event.repeat) step(direction);   // a held key never runs through the deck
+  });
+  deck.addEventListener('click', event => {
+    if (event.button === 0 && !event.target.closest('a, button, input, select, textarea')) step(1);
+  });
+  // One wheel gesture is one step; trackpad inertia must rest 250 ms before the next.
+  let wheelTravel = 0, wheelLocked = false, wheelTimer = 0;
+  deck.addEventListener('wheel', event => {
+    if (!presenting() || event.ctrlKey) return;
+    event.preventDefault();
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => { wheelLocked = false; wheelTravel = 0; }, 250);
+    if (wheelLocked) return;
+    wheelTravel += event.deltaMode ? event.deltaY * 40 : event.deltaY;
+    if (Math.abs(wheelTravel) < 50) return;
+    wheelLocked = true;
+    step(wheelTravel > 0 ? 1 : -1);
+  }, {passive: false});
+  addEventListener('resize', fit);
+  wide.addEventListener('change', setMode);
+  systemReduce.addEventListener('change', syncReduce);
+
+  root.classList.toggle('deck-presenting', wide.matches);
+  fit();
+  syncReduce();
+  show(0, 'forward');
+  if (!presenting()) setMode();
+})();
+</script>
+</body>
+</html>

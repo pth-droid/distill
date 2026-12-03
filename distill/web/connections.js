@@ -27,14 +27,40 @@ function renderConnections(preferences, credentials) {
   $('settings-provider').innerHTML=providerOptions(preferences.provider);
   const expanded=new Set([...$('api-connection-list').querySelectorAll('details[open]')].map(item=>item.dataset.connection));
   const connections=Object.entries(preferences.api_connections||{});
-  $('connection-empty').hidden=connections.length>0;
   $('api-connection-list').innerHTML=connections.map(([id,value])=>{
     const key=credentials?.[id]?.configured;
     const requiresKey=value.requires_key??id!=='selfhost';
     return `<details class="api-connection" data-connection="${id}" ${expanded.has(id)?'open':''}><summary><span>${escapeHTML(providerName(id))}</span><span class="badge">${preferences.provider===id?'Default':key?'Key saved':requiresKey?'Add a key':'No key needed'}</span><small>${escapeHTML(value.model)} · ${escapeHTML(value.endpoint)}</small></summary><div class="connection-actions"><button type="button" class="button secondary" data-edit-connection="${id}">Edit</button><button type="button" class="button secondary" data-default-connection="${id}" ${preferences.provider===id?'disabled':''}>Use as default</button><button type="button" class="button quiet" data-remove-key="${id}" ${key?'':'hidden'}>Remove saved key</button><button type="button" class="button quiet" data-delete-connection="${id}">Remove connection</button></div></details>`;
   }).join('');
-  $('legacy-deepseek').hidden=!(credentials?.deepseek?.configured||preferences.provider==='deepseek');
+  const legacy=Boolean(credentials?.deepseek?.configured||preferences.provider==='deepseek');
+  $('legacy-deepseek').hidden=!legacy;
+  // The section lists what is saved; with nothing saved it is left out.
+  $('your-connections').hidden=!connections.length&&!legacy;
   paidRow();
+}
+
+// Each connection type: what choosing it fills in. Only values the type filled in are cleared when the type
+// changes, so a name, address or model the person typed stays.
+const CONNECTION_KINDS={
+  openai:{name:'',endpoint:'',model:'The exact model name from your provider',key:'Enter an API key, if required',hint:'Enter the base URL or the full request URL.'},
+  gemini:{name:'Google Gemini',endpoint:'https://generativelanguage.googleapis.com/v1beta',model:'For example: gemini-2.5-flash',key:'Your Gemini API key from Google AI Studio',hint:'Google\'s API address is filled in. Change it only for a Gemini-compatible gateway.'},
+  anthropic:{name:'',endpoint:'',model:'For example: claude-sonnet-4-5',key:'Enter an API key, if required',hint:'Enter the base URL or the full request URL.'},
+};
+
+function connectionKind(kind, editing=false) {
+  const before=CONNECTION_KINDS[$('connection-protocol').value]||CONNECTION_KINDS.openai, after=CONNECTION_KINDS[kind]||CONNECTION_KINDS.openai;
+  $('connection-protocol').value=kind;
+  document.querySelectorAll('[data-connection-kind]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.connectionKind===kind)));
+  if(!editing){
+    for(const field of ['name','endpoint']){const input=$(`connection-${field}`);if(!input.value.trim()||input.value.trim()===before[field])input.value=after[field];}
+    $('connection-key').placeholder=after.key;
+  }
+  $('connection-model').placeholder=after.model;
+  $('connection-endpoint-hint').textContent=after.hint;
+  // JSON mode applies to OpenAI-compatible and Gemini; the output limit field only to OpenAI-compatible chat.
+  $('connection-compatible-options').hidden=kind==='anthropic';
+  $('connection-token-row').hidden=kind!=='openai';
+  $('connection-key-optional').hidden=kind==='gemini';
 }
 
 function openConnectionEditor(id='') {
@@ -45,12 +71,12 @@ function openConnectionEditor(id='') {
   $('connection-name').value=value.name|| (id?providerName(id):'');
   $('connection-endpoint').value=value.endpoint||'';
   $('connection-model').value=value.model||'';
-  $('connection-protocol').value=value.protocol||'openai';
+  $('connection-protocol').value='openai';
+  connectionKind(value.protocol||'openai',Boolean(id));
   $('connection-json-mode').checked=value.json_mode!==false;
   $('connection-token-parameter').value=value.token_parameter||'max_tokens';
   $('connection-no-key').checked=value.requires_key===false||id==='selfhost'&&value.requires_key===undefined;
-  $('connection-key').placeholder=id?'Leave blank to keep the saved key':'Enter an API key, if required';
-  $('connection-compatible-options').hidden=value.protocol==='anthropic';
+  if(id)$('connection-key').placeholder='Leave blank to keep the saved key';
   $('connection-error').hidden=true;
   form.hidden=false;$('add-connection').hidden=true;
   $('connection-name').focus();

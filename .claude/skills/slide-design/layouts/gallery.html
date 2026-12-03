@@ -1,0 +1,1748 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Slide Layout Gallery</title>
+<meta name="description" content="Every slide layout in layouts.css in all four variants, with forest/maroon and light/dark looks.">
+<link rel="stylesheet" href="layouts.css">
+<style>
+:root{--paper:#f6f5f1;--surface:#fff;--ink:#222b30;--muted:#59666d;--line:#d9ddd9;--accent:#205e5b;--on-accent:#fff;--tint:#e8f1ed;--feature:#205e5b;--on-feature:#fff;--warning:#76501c;--warning-bg:#f6ecd9;--focus:#237f85}
+:root[data-deck-theme=maroon]{--paper:#ece2d3;--surface:#fbf6ee;--ink:#2f1418;--muted:#6e5650;--line:#e3d5c2;--accent:#7a1c2a;--on-accent:#fbf6ee;--tint:#f3e7d6;--feature:#7a1c2a;--on-feature:#f7eedf;--warning:#8a5410;--warning-bg:#f6e5c8;--focus:#b0283f}
+@media screen{
+  :root[data-theme=dark]{color-scheme:dark;--paper:#111a18;--surface:#1b2925;--ink:#e5eee9;--muted:#a9bdb4;--line:#3b4d45;--accent:#94d8c9;--on-accent:#10201c;--tint:#293f35;--feature:#94d8c9;--on-feature:#10201c;--warning:#e9c48a;--warning-bg:#372f23;--focus:#94d8c9}
+  :root[data-deck-theme=maroon][data-theme=dark]{--paper:#190b0e;--surface:#2a1217;--ink:#f2e7d7;--muted:#cfb9a8;--line:#4e2a31;--accent:#e6c99a;--on-accent:#2a1217;--tint:#3b1b22;--feature:#7a1f2d;--on-feature:#f4e9d9;--warning:#f3a96b;--warning-bg:#43231a;--focus:#f0c98a}
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.5 var(--sans)}
+a{color:var(--accent)}
+.bar{position:sticky;top:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:12px 24px;background:var(--surface);border-bottom:2px solid var(--line)}
+.bar h1{margin:0 auto 0 0;font:600 22px/1.2 var(--display);letter-spacing:-.01em}
+.seg{display:inline-flex;align-items:center;gap:6px}
+.seg span{font:600 12px/1 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted);margin-right:2px}
+.seg button{font:600 14px/1 var(--sans);color:var(--ink);background:var(--surface);border:2px solid var(--line);border-radius:8px;padding:8px 12px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.seg button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.intro{max-width:1100px;padding:24px 24px 0}
+.intro p{margin:.4em 0;color:var(--muted)}
+.toc{display:flex;flex-wrap:wrap;gap:6px 14px;padding:10px 24px 0;font:500 13px/1.6 var(--mono);letter-spacing:.04em}
+.group-title{margin:40px 24px 0;font:600 13px/1.3 var(--mono);letter-spacing:.18em;text-transform:uppercase;color:var(--accent)}
+.layout-sec{padding:18px 24px 8px;border-bottom:2px solid var(--line)}
+.layout-sec>h2{margin:0;font:600 30px/1.15 var(--display);letter-spacing:-.015em}
+.layout-sec>h2 code{font:500 14px/1 var(--mono);color:var(--muted);margin-left:10px;letter-spacing:.02em}
+.layout-sec>.use{margin:4px 0 14px;color:var(--muted)}
+.form-label{margin:18px 0 10px;font:600 12px/1 var(--mono);letter-spacing:.16em;text-transform:uppercase;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:22px 24px}
+.frame{margin:0;min-width:0}
+.box{--s:.42;width:100%;aspect-ratio:16/9;overflow:hidden;border:1px solid var(--line);border-radius:6px;background:var(--surface)}
+.box>.slide{transform:scale(var(--s));transform-origin:0 0}
+.frame>figcaption{display:flex;gap:10px;align-items:baseline;margin-top:8px;font:500 13px/1.4 var(--mono);color:var(--muted);letter-spacing:.04em}
+.frame>figcaption b{color:var(--ink);font-weight:600}
+.frame>figcaption i{font-style:normal;margin-left:auto;text-transform:uppercase;letter-spacing:.12em;font-size:11px}
+html.check .grid{grid-template-columns:1280px}
+html.check .bar,html.shot .bar{position:static}
+html.check .box{width:1280px;height:720px;--s:1;border:0;border-radius:0}
+@media print{
+  .bar,.intro,.toc,.group-title,.layout-sec>h2,.use,.form-label,.frame>figcaption{display:none!important}
+  body{background:none}
+  .layout-sec{padding:0;border:0}
+  .grid{display:block}
+  .box{width:1280px!important;height:720px!important;--s:1!important;border:0;border-radius:0;aspect-ratio:auto}
+  .frame{break-after:page}
+}</style>
+</head>
+<body>
+<div class="bar">
+  <h1>Slide layouts</h1>
+  <div class="seg" data-group="look" role="group" aria-label="Look"><span>Look</span><button type="button" value="forest">Forest</button><button type="button" value="maroon">Maroon</button></div>
+  <div class="seg" data-group="mode" role="group" aria-label="Mode"><span>Mode</span><button type="button" value="light">Light</button><button type="button" value="dark">Dark</button></div>
+  <div class="seg" data-group="build" role="group" aria-label="Build steps"><span>Builds</span><button type="button" value="final">All shown</button><button type="button" value="first">First click</button></div>
+</div>
+<div class="intro">
+  <p>24 layouts &times; 4 variants on the 1280&times;720 canvas. Each layout uses one markup; only the <code>variant-N</code> class changes.
+  The tag under each slide is its frame weight (open, tinted, filled, outlined, paper, bleed), used to rotate frames in a deck. Text is realistic, with at least one long item per layout close to its limit in LAYOUTS.md (the limits were verified separately with every field filled to the maximum).
+  Set Builds to <b>First click</b> to see the slides with build steps hidden: nothing moves.</p>
+</div>
+<nav class="toc" aria-label="Layouts"><a href="#two-col">Two columns</a><a href="#two-col-head">Two columns with heading</a><a href="#three-col">Three columns</a><a href="#three-col-head">Three columns with heading</a><a href="#four-col">Four columns</a><a href="#bullets">Title with bullets</a><a href="#big-bullets">Large bullet list</a><a href="#accent-left">Accent left</a><a href="#accent-right">Accent right</a><a href="#accent-top">Accent top</a><a href="#accent-left-fit">Accent left (fit)</a><a href="#accent-right-fit">Accent right (fit)</a><a href="#text-boxes">Text boxes</a><a href="#timeline">Timeline (horizontal)</a><a href="#timeline-v">Timeline (vertical)</a><a href="#arrows">Arrows (chevron process)</a><a href="#icons">Icons with text</a><a href="#small-icons">Small icons with text</a><a href="#title">Title (cover)</a><a href="#section">Section divider</a><a href="#quote">Quote / statement</a><a href="#toggles">Toggles</a><a href="#nested">Nested steps</a><a href="#buttons">Content with buttons</a></nav>
+<h2 class="group-title">Basic</h2>
+<section class="layout-sec" id="two-col"><h2>Two columns<code>.layout-two-col</code></h2><p class="use">Two parallel blocks of body text: a contrast, a pair, before and after.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-two-col variant-1" aria-label="Two columns, variant 1">
+  <header class="slide-head"><p class="eyebrow">Sơ chế · So sánh</p><span class="count">01 / 24</span></header>
+  <h2>Hai cách sơ chế, hai hồ sơ hương vị</h2>
+  <div class="slide-content">
+  <div class="cols">
+  <div class="col"><p>Sơ chế ướt tách toàn bộ thịt quả trước khi phơi. Hạt sạch, vị chua sáng và rõ ràng, nhưng cần nhiều nước và một bể lên men được kiểm soát chặt.</p></div>
+  <div class="col"><ul><li>Sơ chế tự nhiên phơi nguyên quả trên giàn cao</li><li>Vị ngọt đậm, hương trái cây chín, thân dày</li><li>Dễ lên men quá mức nếu trời ẩm kéo dài nhiều ngày liền</li><li>Gần như không dùng đến nước</li></ul></div>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: SCA 2024 · ghi chú lớp</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Ruled<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-two-col variant-2" aria-label="Two columns, variant 2">
+  <header class="slide-head"><p class="eyebrow">Sơ chế · So sánh</p><span class="count">01 / 24</span></header>
+  <h2>Hai cách sơ chế, hai hồ sơ hương vị</h2>
+  <div class="slide-content">
+  <div class="cols">
+  <div class="col"><p>Sơ chế ướt tách toàn bộ thịt quả trước khi phơi. Hạt sạch, vị chua sáng và rõ ràng, nhưng cần nhiều nước và một bể lên men được kiểm soát chặt.</p></div>
+  <div class="col"><ul><li>Sơ chế tự nhiên phơi nguyên quả trên giàn cao</li><li>Vị ngọt đậm, hương trái cây chín, thân dày</li><li>Dễ lên men quá mức nếu trời ẩm kéo dài nhiều ngày liền</li><li>Gần như không dùng đến nước</li></ul></div>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: SCA 2024 · ghi chú lớp</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Panels<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-two-col variant-3" aria-label="Two columns, variant 3">
+  <header class="slide-head"><p class="eyebrow">Sơ chế · So sánh</p><span class="count">01 / 24</span></header>
+  <h2>Hai cách sơ chế, hai hồ sơ hương vị</h2>
+  <div class="slide-content">
+  <div class="cols">
+  <div class="col"><p>Sơ chế ướt tách toàn bộ thịt quả trước khi phơi. Hạt sạch, vị chua sáng và rõ ràng, nhưng cần nhiều nước và một bể lên men được kiểm soát chặt.</p></div>
+  <div class="col"><ul><li>Sơ chế tự nhiên phơi nguyên quả trên giàn cao</li><li>Vị ngọt đậm, hương trái cây chín, thân dày</li><li>Dễ lên men quá mức nếu trời ẩm kéo dài nhiều ngày liền</li><li>Gần như không dùng đến nước</li></ul></div>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: SCA 2024 · ghi chú lớp</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Divided<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-two-col variant-4" aria-label="Two columns, variant 4">
+  <header class="slide-head"><p class="eyebrow">Sơ chế · So sánh</p><span class="count">01 / 24</span></header>
+  <h2>Hai cách sơ chế, hai hồ sơ hương vị</h2>
+  <div class="slide-content">
+  <div class="cols">
+  <div class="col"><p>Sơ chế ướt tách toàn bộ thịt quả trước khi phơi. Hạt sạch, vị chua sáng và rõ ràng, nhưng cần nhiều nước và một bể lên men được kiểm soát chặt.</p></div>
+  <div class="col"><ul><li>Sơ chế tự nhiên phơi nguyên quả trên giàn cao</li><li>Vị ngọt đậm, hương trái cây chín, thân dày</li><li>Dễ lên men quá mức nếu trời ẩm kéo dài nhiều ngày liền</li><li>Gần như không dùng đến nước</li></ul></div>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: SCA 2024 · ghi chú lớp</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Lede<i>open</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="two-col-head"><h2>Two columns with heading<code>.layout-two-col-head</code></h2><p class="use">Two named groups compared side by side; each column has its own heading.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-two-col-head variant-1" aria-label="Two columns with heading, variant 1">
+  <header class="slide-head"><p class="eyebrow">Phân loại · Trước và sau</p><span class="count">02 / 24</span></header>
+  <h2>What changed when grading moved to the lab</h2>
+  <div class="slide-content">
+  <div class="cols">
+  <div class="col"><h3>Trước: phân loại bằng mắt</h3><ul><li>Hai người nhặt lỗi trên băng chuyền</li><li>Sai lệch giữa các ca lên tới 30%</li><li>Không lưu số liệu theo từng lô hàng nhỏ lẻ</li></ul></div>
+  <div class="col"><h3>Sau: tỷ trọng và đèn UV</h3><ul><li>Bàn tỷ trọng tách hạt lép tự động</li><li>Đèn UV làm lộ hạt lên men hỏng</li><li>Mỗi lô có phiếu kiểm định kèm ảnh và số đo đi kèm</li></ul></div>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Biên bản kho Cầu Đất · 2025</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Ruled<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-two-col-head variant-2" aria-label="Two columns with heading, variant 2">
+  <header class="slide-head"><p class="eyebrow">Phân loại · Trước và sau</p><span class="count">02 / 24</span></header>
+  <h2>What changed when grading moved to the lab</h2>
+  <div class="slide-content">
+  <div class="cols">
+  <div class="col"><h3>Trước: phân loại bằng mắt</h3><ul><li>Hai người nhặt lỗi trên băng chuyền</li><li>Sai lệch giữa các ca lên tới 30%</li><li>Không lưu số liệu theo từng lô hàng nhỏ lẻ</li></ul></div>
+  <div class="col"><h3>Sau: tỷ trọng và đèn UV</h3><ul><li>Bàn tỷ trọng tách hạt lép tự động</li><li>Đèn UV làm lộ hạt lên men hỏng</li><li>Mỗi lô có phiếu kiểm định kèm ảnh và số đo đi kèm</li></ul></div>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Biên bản kho Cầu Đất · 2025</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Heading strips<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-two-col-head variant-3" aria-label="Two columns with heading, variant 3">
+  <header class="slide-head"><p class="eyebrow">Phân loại · Trước và sau</p><span class="count">02 / 24</span></header>
+  <h2>What changed when grading moved to the lab</h2>
+  <div class="slide-content">
+  <div class="cols">
+  <div class="col"><h3>Trước: phân loại bằng mắt</h3><ul><li>Hai người nhặt lỗi trên băng chuyền</li><li>Sai lệch giữa các ca lên tới 30%</li><li>Không lưu số liệu theo từng lô hàng nhỏ lẻ</li></ul></div>
+  <div class="col"><h3>Sau: tỷ trọng và đèn UV</h3><ul><li>Bàn tỷ trọng tách hạt lép tự động</li><li>Đèn UV làm lộ hạt lên men hỏng</li><li>Mỗi lô có phiếu kiểm định kèm ảnh và số đo đi kèm</li></ul></div>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Biên bản kho Cầu Đất · 2025</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Versus<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-two-col-head variant-4" aria-label="Two columns with heading, variant 4">
+  <header class="slide-head"><p class="eyebrow">Phân loại · Trước và sau</p><span class="count">02 / 24</span></header>
+  <h2>What changed when grading moved to the lab</h2>
+  <div class="slide-content">
+  <div class="cols">
+  <div class="col"><h3>Trước: phân loại bằng mắt</h3><ul><li>Hai người nhặt lỗi trên băng chuyền</li><li>Sai lệch giữa các ca lên tới 30%</li><li>Không lưu số liệu theo từng lô hàng nhỏ lẻ</li></ul></div>
+  <div class="col"><h3>Sau: tỷ trọng và đèn UV</h3><ul><li>Bàn tỷ trọng tách hạt lép tự động</li><li>Đèn UV làm lộ hạt lên men hỏng</li><li>Mỗi lô có phiếu kiểm định kèm ảnh và số đo đi kèm</li></ul></div>
+</div>
+  </div>
+  <footer class="slide-foot"><span>Biên bản kho Cầu Đất · 2025</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Big heads<i>open</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="three-col"><h2>Three columns<code>.layout-three-col</code></h2><p class="use">Three parallel points of short prose, no column headings.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-three-col variant-1" aria-label="Three columns, variant 1">
+  <header class="slide-head"><p class="eyebrow">Độ ngọt</p><span class="count">03 / 24</span></header>
+  <h2>Ba yếu tố quyết định độ ngọt trong tách</h2>
+  <div class="slide-content">
+  <div class="cols"><div class="col"><p>Độ chín khi hái: chỉ quả đỏ sẫm mới đủ đường. Một quả xanh trong mười quả đủ làm chát cả mẻ.</p></div><div class="col"><p>Thời gian phơi: phơi chậm trong bóng râm giữ lại đường và axit hữu cơ lâu hơn.</p></div><div class="col"><p>Mức rang: dừng ngay sau tiếng nổ thứ nhất, đường đã caramel hoá nhưng chưa cháy nên vị ngọt rõ nhất.</p></div></div>
+  </div>
+  <footer class="slide-foot"><span>Bài 3 · 14:20–19:05</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Ruled<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-three-col variant-2" aria-label="Three columns, variant 2">
+  <header class="slide-head"><p class="eyebrow">Độ ngọt</p><span class="count">03 / 24</span></header>
+  <h2>Ba yếu tố quyết định độ ngọt trong tách</h2>
+  <div class="slide-content">
+  <div class="cols"><div class="col"><p>Độ chín khi hái: chỉ quả đỏ sẫm mới đủ đường. Một quả xanh trong mười quả đủ làm chát cả mẻ.</p></div><div class="col"><p>Thời gian phơi: phơi chậm trong bóng râm giữ lại đường và axit hữu cơ lâu hơn.</p></div><div class="col"><p>Mức rang: dừng ngay sau tiếng nổ thứ nhất, đường đã caramel hoá nhưng chưa cháy nên vị ngọt rõ nhất.</p></div></div>
+  </div>
+  <footer class="slide-foot"><span>Bài 3 · 14:20–19:05</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Tiles<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-three-col variant-3" aria-label="Three columns, variant 3">
+  <header class="slide-head"><p class="eyebrow">Độ ngọt</p><span class="count">03 / 24</span></header>
+  <h2>Ba yếu tố quyết định độ ngọt trong tách</h2>
+  <div class="slide-content">
+  <div class="cols"><div class="col"><p>Độ chín khi hái: chỉ quả đỏ sẫm mới đủ đường. Một quả xanh trong mười quả đủ làm chát cả mẻ.</p></div><div class="col"><p>Thời gian phơi: phơi chậm trong bóng râm giữ lại đường và axit hữu cơ lâu hơn.</p></div><div class="col"><p>Mức rang: dừng ngay sau tiếng nổ thứ nhất, đường đã caramel hoá nhưng chưa cháy nên vị ngọt rõ nhất.</p></div></div>
+  </div>
+  <footer class="slide-foot"><span>Bài 3 · 14:20–19:05</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Divided<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-three-col variant-4" aria-label="Three columns, variant 4">
+  <header class="slide-head"><p class="eyebrow">Độ ngọt</p><span class="count">03 / 24</span></header>
+  <h2>Ba yếu tố quyết định độ ngọt trong tách</h2>
+  <div class="slide-content">
+  <div class="cols"><div class="col"><p>Độ chín khi hái: chỉ quả đỏ sẫm mới đủ đường. Một quả xanh trong mười quả đủ làm chát cả mẻ.</p></div><div class="col"><p>Thời gian phơi: phơi chậm trong bóng râm giữ lại đường và axit hữu cơ lâu hơn.</p></div><div class="col"><p>Mức rang: dừng ngay sau tiếng nổ thứ nhất, đường đã caramel hoá nhưng chưa cháy nên vị ngọt rõ nhất.</p></div></div>
+  </div>
+  <footer class="slide-foot"><span>Bài 3 · 14:20–19:05</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Lead column<i>tinted</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="three-col-head"><h2>Three columns with heading<code>.layout-three-col-head</code></h2><p class="use">Three named options, methods or categories, each with a heading and a sentence.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-three-col-head variant-1" aria-label="Three columns with heading, variant 1">
+  <header class="slide-head"><p class="eyebrow">Pha chế · Ba phương pháp</p><span class="count">04 / 24</span></header>
+  <h2>Three brew methods for the same bean</h2>
+  <div class="slide-content">
+  <div class="cols"><div class="col"><h3>Pour-over</h3><p>Rót chậm qua giấy lọc. Vị trong, chua sáng, làm nổi hương hoa của hạt rang nhạt.</p></div><div class="col"><h3>Phin truyền thống</h3><p>Chiết chậm qua phin nhôm trong 4–5 phút. Thân dày và đậm, hợp với Robusta rang vừa tới đậm.</p></div><div class="col"><h3>Cold brew</h3><p>Ngâm lạnh 12–18 giờ. Ít axit, ngọt dịu, giữ được ba ngày trong tủ mát.</p></div></div>
+  </div>
+  <footer class="slide-foot"><span>Thực hành tại lớp · nhóm 2</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Ruled<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-three-col-head variant-2" aria-label="Three columns with heading, variant 2">
+  <header class="slide-head"><p class="eyebrow">Pha chế · Ba phương pháp</p><span class="count">04 / 24</span></header>
+  <h2>Three brew methods for the same bean</h2>
+  <div class="slide-content">
+  <div class="cols"><div class="col"><h3>Pour-over</h3><p>Rót chậm qua giấy lọc. Vị trong, chua sáng, làm nổi hương hoa của hạt rang nhạt.</p></div><div class="col"><h3>Phin truyền thống</h3><p>Chiết chậm qua phin nhôm trong 4–5 phút. Thân dày và đậm, hợp với Robusta rang vừa tới đậm.</p></div><div class="col"><h3>Cold brew</h3><p>Ngâm lạnh 12–18 giờ. Ít axit, ngọt dịu, giữ được ba ngày trong tủ mát.</p></div></div>
+  </div>
+  <footer class="slide-foot"><span>Thực hành tại lớp · nhóm 2</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Tinted cards<i>tinted</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-three-col-head variant-3" aria-label="Three columns with heading, variant 3">
+  <header class="slide-head"><p class="eyebrow">Pha chế · Ba phương pháp</p><span class="count">04 / 24</span></header>
+  <h2>Three brew methods for the same bean</h2>
+  <div class="slide-content">
+  <div class="cols"><div class="col"><h3>Pour-over</h3><p>Rót chậm qua giấy lọc. Vị trong, chua sáng, làm nổi hương hoa của hạt rang nhạt.</p></div><div class="col"><h3>Phin truyền thống</h3><p>Chiết chậm qua phin nhôm trong 4–5 phút. Thân dày và đậm, hợp với Robusta rang vừa tới đậm.</p></div><div class="col"><h3>Cold brew</h3><p>Ngâm lạnh 12–18 giờ. Ít axit, ngọt dịu, giữ được ba ngày trong tủ mát.</p></div></div>
+  </div>
+  <footer class="slide-foot"><span>Thực hành tại lớp · nhóm 2</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Feature middle<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-three-col-head variant-4" aria-label="Three columns with heading, variant 4">
+  <header class="slide-head"><p class="eyebrow">Pha chế · Ba phương pháp</p><span class="count">04 / 24</span></header>
+  <h2>Three brew methods for the same bean</h2>
+  <div class="slide-content">
+  <div class="cols"><div class="col"><h3>Pour-over</h3><p>Rót chậm qua giấy lọc. Vị trong, chua sáng, làm nổi hương hoa của hạt rang nhạt.</p></div><div class="col"><h3>Phin truyền thống</h3><p>Chiết chậm qua phin nhôm trong 4–5 phút. Thân dày và đậm, hợp với Robusta rang vừa tới đậm.</p></div><div class="col"><h3>Cold brew</h3><p>Ngâm lạnh 12–18 giờ. Ít axit, ngọt dịu, giữ được ba ngày trong tủ mát.</p></div></div>
+  </div>
+  <footer class="slide-foot"><span>Thực hành tại lớp · nhóm 2</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Big heads<i>open</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="four-col"><h2>Four columns<code>.layout-four-col</code></h2><p class="use">Four short parallel items; an optional heading per column.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-four-col variant-1" aria-label="Four columns, variant 1">
+  <header class="slide-head"><p class="eyebrow">Rang · Bốn giai đoạn</p><span class="count">05 / 24</span></header>
+  <h2>Bốn giai đoạn của một mẻ rang</h2>
+  <div class="slide-content">
+  <div class="cols"><div class="col"><h3>Sấy khô</h3><p>Nhiệt đẩy hơi ẩm ra khỏi hạt; màu chuyển từ xanh sang vàng nhạt.</p></div><div class="col"><h3>Maillard</h3><p>Đường và axit amin phản ứng, tạo màu nâu và hương bánh mì nướng.</p></div><div class="col"><h3>Nổ lần một</h3><p>Hơi nước thoát ra làm hạt nứt; từ đây mỗi giây đều đổi vị của cả mẻ rang.</p></div><div class="col"><h3>Phát triển</h3><p>Kéo dài 1–3 phút để cân bằng giữa vị chua và vị ngọt.</p></div></div>
+  </div>
+  <footer class="slide-foot"><span>Hồ sơ rang mẫu · lò 1 kg</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Ruled<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-four-col variant-2" aria-label="Four columns, variant 2">
+  <header class="slide-head"><p class="eyebrow">Rang · Bốn giai đoạn</p><span class="count">05 / 24</span></header>
+  <h2>Bốn giai đoạn của một mẻ rang</h2>
+  <div class="slide-content">
+  <div class="cols"><div class="col"><h3>Sấy khô</h3><p>Nhiệt đẩy hơi ẩm ra khỏi hạt; màu chuyển từ xanh sang vàng nhạt.</p></div><div class="col"><h3>Maillard</h3><p>Đường và axit amin phản ứng, tạo màu nâu và hương bánh mì nướng.</p></div><div class="col"><h3>Nổ lần một</h3><p>Hơi nước thoát ra làm hạt nứt; từ đây mỗi giây đều đổi vị của cả mẻ rang.</p></div><div class="col"><h3>Phát triển</h3><p>Kéo dài 1–3 phút để cân bằng giữa vị chua và vị ngọt.</p></div></div>
+  </div>
+  <footer class="slide-foot"><span>Hồ sơ rang mẫu · lò 1 kg</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Alternating tiles<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-four-col variant-3" aria-label="Four columns, variant 3">
+  <header class="slide-head"><p class="eyebrow">Rang · Bốn giai đoạn</p><span class="count">05 / 24</span></header>
+  <h2>Bốn giai đoạn của một mẻ rang</h2>
+  <div class="slide-content">
+  <div class="cols"><div class="col"><h3>Sấy khô</h3><p>Nhiệt đẩy hơi ẩm ra khỏi hạt; màu chuyển từ xanh sang vàng nhạt.</p></div><div class="col"><h3>Maillard</h3><p>Đường và axit amin phản ứng, tạo màu nâu và hương bánh mì nướng.</p></div><div class="col"><h3>Nổ lần một</h3><p>Hơi nước thoát ra làm hạt nứt; từ đây mỗi giây đều đổi vị của cả mẻ rang.</p></div><div class="col"><h3>Phát triển</h3><p>Kéo dài 1–3 phút để cân bằng giữa vị chua và vị ngọt.</p></div></div>
+  </div>
+  <footer class="slide-foot"><span>Hồ sơ rang mẫu · lò 1 kg</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Divided<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-four-col variant-4" aria-label="Four columns, variant 4">
+  <header class="slide-head"><p class="eyebrow">Rang · Bốn giai đoạn</p><span class="count">05 / 24</span></header>
+  <h2>Bốn giai đoạn của một mẻ rang</h2>
+  <div class="slide-content">
+  <div class="cols"><div class="col"><h3>Sấy khô</h3><p>Nhiệt đẩy hơi ẩm ra khỏi hạt; màu chuyển từ xanh sang vàng nhạt.</p></div><div class="col"><h3>Maillard</h3><p>Đường và axit amin phản ứng, tạo màu nâu và hương bánh mì nướng.</p></div><div class="col"><h3>Nổ lần một</h3><p>Hơi nước thoát ra làm hạt nứt; từ đây mỗi giây đều đổi vị của cả mẻ rang.</p></div><div class="col"><h3>Phát triển</h3><p>Kéo dài 1–3 phút để cân bằng giữa vị chua và vị ngọt.</p></div></div>
+  </div>
+  <footer class="slide-foot"><span>Hồ sơ rang mẫu · lò 1 kg</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Band<i>filled</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="bullets"><h2>Title with bullets<code>.layout-bullets</code></h2><p class="use">A list of 3–6 short points under one title.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-bullets variant-1" aria-label="Title with bullets, variant 1">
+  <header class="slide-head"><p class="eyebrow">Kiểm tra trước khi rang</p><span class="count">06 / 24</span></header>
+  <h2>Checklist before every roast</h2>
+  <div class="slide-content">
+  <ul class="bullets"><li>Độ ẩm hạt nhân nằm trong khoảng 10–12%</li><li class="build-pending">Lò đã làm nóng ít nhất 30 phút ở 200 °C</li><li class="build-pending">Ghi khối lượng mẻ và nhiệt độ phòng vào nhật ký</li><li class="build-pending">Kiểm tra quạt hút và khay làm nguội trước khi nạp hạt vào lồng</li><li class="build-pending">Chuẩn bị sẵn hồ sơ rang mục tiêu</li><li class="build-pending">Hai người đọc lại các bước an toàn</li></ul>
+  </div>
+  <footer class="slide-foot"><span>Quy trình an toàn xưởng rang</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Rows<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-bullets variant-2" aria-label="Title with bullets, variant 2">
+  <header class="slide-head"><p class="eyebrow">Kiểm tra trước khi rang</p><span class="count">06 / 24</span></header>
+  <h2>Checklist before every roast</h2>
+  <div class="slide-content">
+  <ul class="bullets"><li>Độ ẩm hạt nhân nằm trong khoảng 10–12%</li><li class="build-pending">Lò đã làm nóng ít nhất 30 phút ở 200 °C</li><li class="build-pending">Ghi khối lượng mẻ và nhiệt độ phòng vào nhật ký</li><li class="build-pending">Kiểm tra quạt hút và khay làm nguội trước khi nạp hạt vào lồng</li><li class="build-pending">Chuẩn bị sẵn hồ sơ rang mục tiêu</li><li class="build-pending">Hai người đọc lại các bước an toàn</li></ul>
+  </div>
+  <footer class="slide-foot"><span>Quy trình an toàn xưởng rang</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Side title<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-bullets variant-3" aria-label="Title with bullets, variant 3">
+  <header class="slide-head"><p class="eyebrow">Kiểm tra trước khi rang</p><span class="count">06 / 24</span></header>
+  <h2>Checklist before every roast</h2>
+  <div class="slide-content">
+  <ul class="bullets"><li>Độ ẩm hạt nhân nằm trong khoảng 10–12%</li><li class="build-pending">Lò đã làm nóng ít nhất 30 phút ở 200 °C</li><li class="build-pending">Ghi khối lượng mẻ và nhiệt độ phòng vào nhật ký</li><li class="build-pending">Kiểm tra quạt hút và khay làm nguội trước khi nạp hạt vào lồng</li><li class="build-pending">Chuẩn bị sẵn hồ sơ rang mục tiêu</li><li class="build-pending">Hai người đọc lại các bước an toàn</li></ul>
+  </div>
+  <footer class="slide-foot"><span>Quy trình an toàn xưởng rang</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Panel<i>tinted</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-bullets variant-4" aria-label="Title with bullets, variant 4">
+  <header class="slide-head"><p class="eyebrow">Kiểm tra trước khi rang</p><span class="count">06 / 24</span></header>
+  <h2>Checklist before every roast</h2>
+  <div class="slide-content">
+  <ul class="bullets"><li>Độ ẩm hạt nhân nằm trong khoảng 10–12%</li><li class="build-pending">Lò đã làm nóng ít nhất 30 phút ở 200 °C</li><li class="build-pending">Ghi khối lượng mẻ và nhiệt độ phòng vào nhật ký</li><li class="build-pending">Kiểm tra quạt hút và khay làm nguội trước khi nạp hạt vào lồng</li><li class="build-pending">Chuẩn bị sẵn hồ sơ rang mục tiêu</li><li class="build-pending">Hai người đọc lại các bước an toàn</li></ul>
+  </div>
+  <footer class="slide-foot"><span>Quy trình an toàn xưởng rang</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Cells<i>open</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="big-bullets"><h2>Large bullet list<code>.layout-big-bullets</code></h2><p class="use">2–4 big statements the room should remember.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-big-bullets variant-1" aria-label="Large bullet list, variant 1">
+  <header class="slide-head"><p class="eyebrow">Ghi nhớ</p><span class="count">07 / 24</span></header>
+  <h2>Ba điều cần nhớ sau buổi học</h2>
+  <div class="slide-content">
+  <ol class="big-list"><li>Độ chín khi hái quyết định trần chất lượng</li><li class="build-pending">Sơ chế định hình hồ sơ vị trước cả khâu rang</li><li class="build-pending">Rang và pha chỉ bộc lộ những gì hạt đã có sẵn từ trước</li></ol>
+  </div>
+  <footer class="slide-foot"><span>Tổng kết · bài 3</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Stacked<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-big-bullets variant-2" aria-label="Large bullet list, variant 2">
+  <header class="slide-head"><p class="eyebrow">Ghi nhớ</p><span class="count">07 / 24</span></header>
+  <h2>Ba điều cần nhớ sau buổi học</h2>
+  <div class="slide-content">
+  <ol class="big-list"><li>Độ chín khi hái quyết định trần chất lượng</li><li class="build-pending">Sơ chế định hình hồ sơ vị trước cả khâu rang</li><li class="build-pending">Rang và pha chỉ bộc lộ những gì hạt đã có sẵn từ trước</li></ol>
+  </div>
+  <footer class="slide-foot"><span>Tổng kết · bài 3</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Numerals<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-big-bullets variant-3" aria-label="Large bullet list, variant 3">
+  <header class="slide-head"><p class="eyebrow">Ghi nhớ</p><span class="count">07 / 24</span></header>
+  <h2>Ba điều cần nhớ sau buổi học</h2>
+  <div class="slide-content">
+  <ol class="big-list"><li>Độ chín khi hái quyết định trần chất lượng</li><li class="build-pending">Sơ chế định hình hồ sơ vị trước cả khâu rang</li><li class="build-pending">Rang và pha chỉ bộc lộ những gì hạt đã có sẵn từ trước</li></ol>
+  </div>
+  <footer class="slide-foot"><span>Tổng kết · bài 3</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Bands<i>tinted</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-big-bullets variant-4" aria-label="Large bullet list, variant 4">
+  <header class="slide-head"><p class="eyebrow">Ghi nhớ</p><span class="count">07 / 24</span></header>
+  <h2>Ba điều cần nhớ sau buổi học</h2>
+  <div class="slide-content">
+  <ol class="big-list"><li>Độ chín khi hái quyết định trần chất lượng</li><li class="build-pending">Sơ chế định hình hồ sơ vị trước cả khâu rang</li><li class="build-pending">Rang và pha chỉ bộc lộ những gì hạt đã có sẵn từ trước</li></ol>
+  </div>
+  <footer class="slide-foot"><span>Tổng kết · bài 3</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Lead<i>filled</i></figcaption></figure>
+</div>
+
+
+</section>
+<h2 class="group-title">Accent</h2>
+<section class="layout-sec" id="accent-left"><h2>Accent left<code>.layout-accent-left</code></h2><p class="use">One number or idea carried by a full-bleed panel on the left, the explanation on the right.</p>
+<p class="form-label">Text form</p><div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left variant-1" aria-label="Accent left, variant 1">
+  <header class="slide-head"><p class="eyebrow">Thị trường</p><span class="count">08 / 24</span></header>
+  <h2>Honey process tăng nhanh ở Tây Nguyên</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Năm 2024</p>
+    <div><p class="accent-figure">62%</p><p class="accent-caption">nông hộ được khảo sát đã thử ít nhất một mẻ honey</p></div>
+  </div>
+  <div class="body">
+    <p class="lede">Giữ lại một phần nhớt quả khi phơi cho vị ngọt hơn mà tốn ít nước hơn sơ chế ướt.</p>
+    <ul><li>Giá bán cao hơn 15–25% so với sơ chế tự nhiên</li><li>Cần giàn phơi cao và đảo đều mỗi giờ</li><li>Dễ mốc nếu mưa trái mùa kéo dài nhiều ngày liền</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Khảo sát nông hộ 2024 · n = 312</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Panel<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left variant-2" aria-label="Accent left, variant 2">
+  <header class="slide-head"><p class="eyebrow">Thị trường</p><span class="count">08 / 24</span></header>
+  <h2>Honey process tăng nhanh ở Tây Nguyên</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Năm 2024</p>
+    <div><p class="accent-figure">62%</p><p class="accent-caption">nông hộ được khảo sát đã thử ít nhất một mẻ honey</p></div>
+  </div>
+  <div class="body">
+    <p class="lede">Giữ lại một phần nhớt quả khi phơi cho vị ngọt hơn mà tốn ít nước hơn sơ chế ướt.</p>
+    <ul><li>Giá bán cao hơn 15–25% so với sơ chế tự nhiên</li><li>Cần giàn phơi cao và đảo đều mỗi giờ</li><li>Dễ mốc nếu mưa trái mùa kéo dài nhiều ngày liền</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Khảo sát nông hộ 2024 · n = 312</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Narrow band<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left variant-3" aria-label="Accent left, variant 3">
+  <header class="slide-head"><p class="eyebrow">Thị trường</p><span class="count">08 / 24</span></header>
+  <h2>Honey process tăng nhanh ở Tây Nguyên</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Năm 2024</p>
+    <div><p class="accent-figure">62%</p><p class="accent-caption">nông hộ được khảo sát đã thử ít nhất một mẻ honey</p></div>
+  </div>
+  <div class="body">
+    <p class="lede">Giữ lại một phần nhớt quả khi phơi cho vị ngọt hơn mà tốn ít nước hơn sơ chế ướt.</p>
+    <ul><li>Giá bán cao hơn 15–25% so với sơ chế tự nhiên</li><li>Cần giàn phơi cao và đảo đều mỗi giờ</li><li>Dễ mốc nếu mưa trái mùa kéo dài nhiều ngày liền</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Khảo sát nông hộ 2024 · n = 312</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Wide tint<i>tinted · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left variant-4" aria-label="Accent left, variant 4">
+  <header class="slide-head"><p class="eyebrow">Thị trường</p><span class="count">08 / 24</span></header>
+  <h2>Honey process tăng nhanh ở Tây Nguyên</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Năm 2024</p>
+    <div><p class="accent-figure">62%</p><p class="accent-caption">nông hộ được khảo sát đã thử ít nhất một mẻ honey</p></div>
+  </div>
+  <div class="body">
+    <p class="lede">Giữ lại một phần nhớt quả khi phơi cho vị ngọt hơn mà tốn ít nước hơn sơ chế ướt.</p>
+    <ul><li>Giá bán cao hơn 15–25% so với sơ chế tự nhiên</li><li>Cần giàn phơi cao và đảo đều mỗi giờ</li><li>Dễ mốc nếu mưa trái mùa kéo dài nhiều ngày liền</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Khảo sát nông hộ 2024 · n = 312</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Framed<i>filled · bleed</i></figcaption></figure>
+</div>
+
+<p class="form-label">Image form (odd variants an &lt;img&gt;, even a placeholder)</p><div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left variant-1" aria-label="Accent left, variant 1">
+  <header class="slide-head"><p class="eyebrow">Thị trường</p><span class="count">08 / 24</span></header>
+  <h2>Honey process tăng nhanh ở Tây Nguyên</h2>
+  <div class="slide-content">
+  <figure class="accent"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20900'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'g'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%234d6b4a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%231f2e22'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'900'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'620'%20cy%3D'170'%20r%3D'70'%20fill%3D'%23e9d8a6'%20opacity%3D'.55'%2F%3E%3Cpath%20d%3D'M-40%20650C180%20540%20420%20610%20860%20420'%20stroke%3D'%235b3d24'%20stroke-width%3D'24'%20fill%3D'none'%2F%3E%3Cg%20fill%3D'%236f9a58'%3E%3Cellipse%20cx%3D'210'%20cy%3D'520'%20rx%3D'90'%20ry%3D'34'%20transform%3D'rotate(-30%20210%20520)'%2F%3E%3Cellipse%20cx%3D'520'%20cy%3D'470'%20rx%3D'100'%20ry%3D'36'%20transform%3D'rotate(25%20520%20470)'%2F%3E%3Cellipse%20cx%3D'700'%20cy%3D'420'%20rx%3D'80'%20ry%3D'30'%20transform%3D'rotate(-15%20700%20420)'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23a3222c'%3E%3Ccircle%20cx%3D'300'%20cy%3D'600'%20r%3D'42'%2F%3E%3Ccircle%20cx%3D'352'%20cy%3D'640'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'290'%20cy%3D'668'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'600'%20cy%3D'520'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'648'%20cy%3D'556'%20r%3D'36'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23c94b3f'%3E%3Ccircle%20cx%3D'336'%20cy%3D'592'%20r%3D'12'%2F%3E%3Ccircle%20cx%3D'626'%20cy%3D'508'%20r%3D'11'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cành cà phê với những quả chín đỏ"></figure>
+  <div class="body">
+    <p class="lede">Giữ lại một phần nhớt quả khi phơi cho vị ngọt hơn mà tốn ít nước hơn sơ chế ướt.</p>
+    <ul><li>Giá bán cao hơn 15–25% so với sơ chế tự nhiên</li><li>Cần giàn phơi cao và đảo đều mỗi giờ</li><li>Dễ mốc nếu mưa trái mùa kéo dài nhiều ngày liền</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Khảo sát nông hộ 2024 · n = 312</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Panel<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left variant-2" aria-label="Accent left, variant 2">
+  <header class="slide-head"><p class="eyebrow">Thị trường</p><span class="count">08 / 24</span></header>
+  <h2>Honey process tăng nhanh ở Tây Nguyên</h2>
+  <div class="slide-content">
+  <figure class="accent"><div class="placeholder"><span>Ảnh · 4:5</span></div></figure>
+  <div class="body">
+    <p class="lede">Giữ lại một phần nhớt quả khi phơi cho vị ngọt hơn mà tốn ít nước hơn sơ chế ướt.</p>
+    <ul><li>Giá bán cao hơn 15–25% so với sơ chế tự nhiên</li><li>Cần giàn phơi cao và đảo đều mỗi giờ</li><li>Dễ mốc nếu mưa trái mùa kéo dài nhiều ngày liền</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Khảo sát nông hộ 2024 · n = 312</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Narrow band<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left variant-3" aria-label="Accent left, variant 3">
+  <header class="slide-head"><p class="eyebrow">Thị trường</p><span class="count">08 / 24</span></header>
+  <h2>Honey process tăng nhanh ở Tây Nguyên</h2>
+  <div class="slide-content">
+  <figure class="accent"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20900'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'g'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%234d6b4a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%231f2e22'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'900'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'620'%20cy%3D'170'%20r%3D'70'%20fill%3D'%23e9d8a6'%20opacity%3D'.55'%2F%3E%3Cpath%20d%3D'M-40%20650C180%20540%20420%20610%20860%20420'%20stroke%3D'%235b3d24'%20stroke-width%3D'24'%20fill%3D'none'%2F%3E%3Cg%20fill%3D'%236f9a58'%3E%3Cellipse%20cx%3D'210'%20cy%3D'520'%20rx%3D'90'%20ry%3D'34'%20transform%3D'rotate(-30%20210%20520)'%2F%3E%3Cellipse%20cx%3D'520'%20cy%3D'470'%20rx%3D'100'%20ry%3D'36'%20transform%3D'rotate(25%20520%20470)'%2F%3E%3Cellipse%20cx%3D'700'%20cy%3D'420'%20rx%3D'80'%20ry%3D'30'%20transform%3D'rotate(-15%20700%20420)'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23a3222c'%3E%3Ccircle%20cx%3D'300'%20cy%3D'600'%20r%3D'42'%2F%3E%3Ccircle%20cx%3D'352'%20cy%3D'640'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'290'%20cy%3D'668'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'600'%20cy%3D'520'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'648'%20cy%3D'556'%20r%3D'36'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23c94b3f'%3E%3Ccircle%20cx%3D'336'%20cy%3D'592'%20r%3D'12'%2F%3E%3Ccircle%20cx%3D'626'%20cy%3D'508'%20r%3D'11'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cành cà phê với những quả chín đỏ"></figure>
+  <div class="body">
+    <p class="lede">Giữ lại một phần nhớt quả khi phơi cho vị ngọt hơn mà tốn ít nước hơn sơ chế ướt.</p>
+    <ul><li>Giá bán cao hơn 15–25% so với sơ chế tự nhiên</li><li>Cần giàn phơi cao và đảo đều mỗi giờ</li><li>Dễ mốc nếu mưa trái mùa kéo dài nhiều ngày liền</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Khảo sát nông hộ 2024 · n = 312</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Wide tint<i>tinted · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left variant-4" aria-label="Accent left, variant 4">
+  <header class="slide-head"><p class="eyebrow">Thị trường</p><span class="count">08 / 24</span></header>
+  <h2>Honey process tăng nhanh ở Tây Nguyên</h2>
+  <div class="slide-content">
+  <figure class="accent"><div class="placeholder"><span>Ảnh · 4:5</span></div></figure>
+  <div class="body">
+    <p class="lede">Giữ lại một phần nhớt quả khi phơi cho vị ngọt hơn mà tốn ít nước hơn sơ chế ướt.</p>
+    <ul><li>Giá bán cao hơn 15–25% so với sơ chế tự nhiên</li><li>Cần giàn phơi cao và đảo đều mỗi giờ</li><li>Dễ mốc nếu mưa trái mùa kéo dài nhiều ngày liền</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Khảo sát nông hộ 2024 · n = 312</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Framed<i>filled · bleed</i></figcaption></figure>
+</div>
+</section>
+<section class="layout-sec" id="accent-right"><h2>Accent right<code>.layout-accent-right</code></h2><p class="use">Mirror of accent left; alternate the two so consecutive accent slides swap sides.</p>
+<p class="form-label">Text form</p><div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right variant-1" aria-label="Accent right, variant 1">
+  <header class="slide-head"><p class="eyebrow">Nước pha</p><span class="count">09 / 24</span></header>
+  <h2>Water is the hidden ingredient</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Nguyên tắc</p>
+    <div><p class="accent-statement">Nước tốt là một nửa của tách cà phê ngon</p></div>
+  </div>
+  <div class="body">
+    <p class="lede">Nước quá mềm làm vị phẳng; nước quá cứng làm vị đục và đắng. Khoáng vừa phải giúp chiết đều.</p>
+    <ul><li>Độ cứng tổng 50–175 ppm CaCO₃</li><li>pH trung tính, khoảng 6,5–7,5</li><li>Không mùi clo, lọc than hoạt tính trước khi đun</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Water Quality Handbook</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Panel<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right variant-2" aria-label="Accent right, variant 2">
+  <header class="slide-head"><p class="eyebrow">Nước pha</p><span class="count">09 / 24</span></header>
+  <h2>Water is the hidden ingredient</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Nguyên tắc</p>
+    <div><p class="accent-statement">Nước tốt là một nửa của tách cà phê ngon</p></div>
+  </div>
+  <div class="body">
+    <p class="lede">Nước quá mềm làm vị phẳng; nước quá cứng làm vị đục và đắng. Khoáng vừa phải giúp chiết đều.</p>
+    <ul><li>Độ cứng tổng 50–175 ppm CaCO₃</li><li>pH trung tính, khoảng 6,5–7,5</li><li>Không mùi clo, lọc than hoạt tính trước khi đun</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Water Quality Handbook</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Narrow band<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right variant-3" aria-label="Accent right, variant 3">
+  <header class="slide-head"><p class="eyebrow">Nước pha</p><span class="count">09 / 24</span></header>
+  <h2>Water is the hidden ingredient</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Nguyên tắc</p>
+    <div><p class="accent-statement">Nước tốt là một nửa của tách cà phê ngon</p></div>
+  </div>
+  <div class="body">
+    <p class="lede">Nước quá mềm làm vị phẳng; nước quá cứng làm vị đục và đắng. Khoáng vừa phải giúp chiết đều.</p>
+    <ul><li>Độ cứng tổng 50–175 ppm CaCO₃</li><li>pH trung tính, khoảng 6,5–7,5</li><li>Không mùi clo, lọc than hoạt tính trước khi đun</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Water Quality Handbook</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Wide tint<i>tinted · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right variant-4" aria-label="Accent right, variant 4">
+  <header class="slide-head"><p class="eyebrow">Nước pha</p><span class="count">09 / 24</span></header>
+  <h2>Water is the hidden ingredient</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Nguyên tắc</p>
+    <div><p class="accent-statement">Nước tốt là một nửa của tách cà phê ngon</p></div>
+  </div>
+  <div class="body">
+    <p class="lede">Nước quá mềm làm vị phẳng; nước quá cứng làm vị đục và đắng. Khoáng vừa phải giúp chiết đều.</p>
+    <ul><li>Độ cứng tổng 50–175 ppm CaCO₃</li><li>pH trung tính, khoảng 6,5–7,5</li><li>Không mùi clo, lọc than hoạt tính trước khi đun</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Water Quality Handbook</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Framed<i>filled · bleed</i></figcaption></figure>
+</div>
+
+<p class="form-label">Image form (odd variants an &lt;img&gt;, even a placeholder)</p><div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right variant-1" aria-label="Accent right, variant 1">
+  <header class="slide-head"><p class="eyebrow">Nước pha</p><span class="count">09 / 24</span></header>
+  <h2>Water is the hidden ingredient</h2>
+  <div class="slide-content">
+  <figure class="accent"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20900'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'g'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%234d6b4a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%231f2e22'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'900'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'620'%20cy%3D'170'%20r%3D'70'%20fill%3D'%23e9d8a6'%20opacity%3D'.55'%2F%3E%3Cpath%20d%3D'M-40%20650C180%20540%20420%20610%20860%20420'%20stroke%3D'%235b3d24'%20stroke-width%3D'24'%20fill%3D'none'%2F%3E%3Cg%20fill%3D'%236f9a58'%3E%3Cellipse%20cx%3D'210'%20cy%3D'520'%20rx%3D'90'%20ry%3D'34'%20transform%3D'rotate(-30%20210%20520)'%2F%3E%3Cellipse%20cx%3D'520'%20cy%3D'470'%20rx%3D'100'%20ry%3D'36'%20transform%3D'rotate(25%20520%20470)'%2F%3E%3Cellipse%20cx%3D'700'%20cy%3D'420'%20rx%3D'80'%20ry%3D'30'%20transform%3D'rotate(-15%20700%20420)'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23a3222c'%3E%3Ccircle%20cx%3D'300'%20cy%3D'600'%20r%3D'42'%2F%3E%3Ccircle%20cx%3D'352'%20cy%3D'640'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'290'%20cy%3D'668'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'600'%20cy%3D'520'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'648'%20cy%3D'556'%20r%3D'36'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23c94b3f'%3E%3Ccircle%20cx%3D'336'%20cy%3D'592'%20r%3D'12'%2F%3E%3Ccircle%20cx%3D'626'%20cy%3D'508'%20r%3D'11'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cành cà phê với những quả chín đỏ"></figure>
+  <div class="body">
+    <p class="lede">Nước quá mềm làm vị phẳng; nước quá cứng làm vị đục và đắng. Khoáng vừa phải giúp chiết đều.</p>
+    <ul><li>Độ cứng tổng 50–175 ppm CaCO₃</li><li>pH trung tính, khoảng 6,5–7,5</li><li>Không mùi clo, lọc than hoạt tính trước khi đun</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Water Quality Handbook</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Panel<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right variant-2" aria-label="Accent right, variant 2">
+  <header class="slide-head"><p class="eyebrow">Nước pha</p><span class="count">09 / 24</span></header>
+  <h2>Water is the hidden ingredient</h2>
+  <div class="slide-content">
+  <figure class="accent"><div class="placeholder"><span>Ảnh · 4:5</span></div></figure>
+  <div class="body">
+    <p class="lede">Nước quá mềm làm vị phẳng; nước quá cứng làm vị đục và đắng. Khoáng vừa phải giúp chiết đều.</p>
+    <ul><li>Độ cứng tổng 50–175 ppm CaCO₃</li><li>pH trung tính, khoảng 6,5–7,5</li><li>Không mùi clo, lọc than hoạt tính trước khi đun</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Water Quality Handbook</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Narrow band<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right variant-3" aria-label="Accent right, variant 3">
+  <header class="slide-head"><p class="eyebrow">Nước pha</p><span class="count">09 / 24</span></header>
+  <h2>Water is the hidden ingredient</h2>
+  <div class="slide-content">
+  <figure class="accent"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20900'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'g'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%234d6b4a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%231f2e22'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'900'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'620'%20cy%3D'170'%20r%3D'70'%20fill%3D'%23e9d8a6'%20opacity%3D'.55'%2F%3E%3Cpath%20d%3D'M-40%20650C180%20540%20420%20610%20860%20420'%20stroke%3D'%235b3d24'%20stroke-width%3D'24'%20fill%3D'none'%2F%3E%3Cg%20fill%3D'%236f9a58'%3E%3Cellipse%20cx%3D'210'%20cy%3D'520'%20rx%3D'90'%20ry%3D'34'%20transform%3D'rotate(-30%20210%20520)'%2F%3E%3Cellipse%20cx%3D'520'%20cy%3D'470'%20rx%3D'100'%20ry%3D'36'%20transform%3D'rotate(25%20520%20470)'%2F%3E%3Cellipse%20cx%3D'700'%20cy%3D'420'%20rx%3D'80'%20ry%3D'30'%20transform%3D'rotate(-15%20700%20420)'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23a3222c'%3E%3Ccircle%20cx%3D'300'%20cy%3D'600'%20r%3D'42'%2F%3E%3Ccircle%20cx%3D'352'%20cy%3D'640'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'290'%20cy%3D'668'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'600'%20cy%3D'520'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'648'%20cy%3D'556'%20r%3D'36'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23c94b3f'%3E%3Ccircle%20cx%3D'336'%20cy%3D'592'%20r%3D'12'%2F%3E%3Ccircle%20cx%3D'626'%20cy%3D'508'%20r%3D'11'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cành cà phê với những quả chín đỏ"></figure>
+  <div class="body">
+    <p class="lede">Nước quá mềm làm vị phẳng; nước quá cứng làm vị đục và đắng. Khoáng vừa phải giúp chiết đều.</p>
+    <ul><li>Độ cứng tổng 50–175 ppm CaCO₃</li><li>pH trung tính, khoảng 6,5–7,5</li><li>Không mùi clo, lọc than hoạt tính trước khi đun</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Water Quality Handbook</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Wide tint<i>tinted · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right variant-4" aria-label="Accent right, variant 4">
+  <header class="slide-head"><p class="eyebrow">Nước pha</p><span class="count">09 / 24</span></header>
+  <h2>Water is the hidden ingredient</h2>
+  <div class="slide-content">
+  <figure class="accent"><div class="placeholder"><span>Ảnh · 4:5</span></div></figure>
+  <div class="body">
+    <p class="lede">Nước quá mềm làm vị phẳng; nước quá cứng làm vị đục và đắng. Khoáng vừa phải giúp chiết đều.</p>
+    <ul><li>Độ cứng tổng 50–175 ppm CaCO₃</li><li>pH trung tính, khoảng 6,5–7,5</li><li>Không mùi clo, lọc than hoạt tính trước khi đun</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Water Quality Handbook</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Framed<i>filled · bleed</i></figcaption></figure>
+</div>
+</section>
+<section class="layout-sec" id="accent-top"><h2>Accent top<code>.layout-accent-top</code></h2><p class="use">A headline figure or banner image across the top, then title and 2–3 supporting points.</p>
+<p class="form-label">Text form</p><div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-top variant-1" aria-label="Accent top, variant 1">
+  <header class="slide-head"><p class="eyebrow">Sản lượng · Niên vụ 2023–24</p><span class="count">10 / 24</span></header>
+  <h2>Việt Nam, nhà xuất khẩu số hai</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Bao 60 kg</p>
+    <p class="accent-figure">29M</p>
+    <p class="accent-caption">bao xuất khẩu, chỉ đứng sau Brazil</p>
+  </div>
+  <div class="body">
+    <p class="lede">Robusta chiếm hơn 90% sản lượng, phần lớn trồng trên đất đỏ bazan Tây Nguyên.</p>
+    <ul><li>Đắk Lắk dẫn đầu với khoảng 210.000 ha</li><li>Năng suất trung bình 2,8 tấn nhân mỗi hecta</li><li>Arabica tập trung ở Lâm Đồng, Sơn La và Quảng Trị</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: ICO, USDA 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Masthead<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-top variant-2" aria-label="Accent top, variant 2">
+  <header class="slide-head"><p class="eyebrow">Sản lượng · Niên vụ 2023–24</p><span class="count">10 / 24</span></header>
+  <h2>Việt Nam, nhà xuất khẩu số hai</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Bao 60 kg</p>
+    <p class="accent-figure">29M</p>
+    <p class="accent-caption">bao xuất khẩu, chỉ đứng sau Brazil</p>
+  </div>
+  <div class="body">
+    <p class="lede">Robusta chiếm hơn 90% sản lượng, phần lớn trồng trên đất đỏ bazan Tây Nguyên.</p>
+    <ul><li>Đắk Lắk dẫn đầu với khoảng 210.000 ha</li><li>Năng suất trung bình 2,8 tấn nhân mỗi hecta</li><li>Arabica tập trung ở Lâm Đồng, Sơn La và Quảng Trị</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: ICO, USDA 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Title on band<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-top variant-3" aria-label="Accent top, variant 3">
+  <header class="slide-head"><p class="eyebrow">Sản lượng · Niên vụ 2023–24</p><span class="count">10 / 24</span></header>
+  <h2>Việt Nam, nhà xuất khẩu số hai</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Bao 60 kg</p>
+    <p class="accent-figure">29M</p>
+    <p class="accent-caption">bao xuất khẩu, chỉ đứng sau Brazil</p>
+  </div>
+  <div class="body">
+    <p class="lede">Robusta chiếm hơn 90% sản lượng, phần lớn trồng trên đất đỏ bazan Tây Nguyên.</p>
+    <ul><li>Đắk Lắk dẫn đầu với khoảng 210.000 ha</li><li>Năng suất trung bình 2,8 tấn nhân mỗi hecta</li><li>Arabica tập trung ở Lâm Đồng, Sơn La và Quảng Trị</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: ICO, USDA 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Tint strip<i>tinted · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-top variant-4" aria-label="Accent top, variant 4">
+  <header class="slide-head"><p class="eyebrow">Sản lượng · Niên vụ 2023–24</p><span class="count">10 / 24</span></header>
+  <h2>Việt Nam, nhà xuất khẩu số hai</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Bao 60 kg</p>
+    <p class="accent-figure">29M</p>
+    <p class="accent-caption">bao xuất khẩu, chỉ đứng sau Brazil</p>
+  </div>
+  <div class="body">
+    <p class="lede">Robusta chiếm hơn 90% sản lượng, phần lớn trồng trên đất đỏ bazan Tây Nguyên.</p>
+    <ul><li>Đắk Lắk dẫn đầu với khoảng 210.000 ha</li><li>Năng suất trung bình 2,8 tấn nhân mỗi hecta</li><li>Arabica tập trung ở Lâm Đồng, Sơn La và Quảng Trị</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: ICO, USDA 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Centred<i>filled · bleed</i></figcaption></figure>
+</div>
+<p class="form-label">Statement form</p><div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-top variant-1" aria-label="Accent top, variant 1">
+  <header class="slide-head"><p class="eyebrow">Sản lượng · Niên vụ 2023–24</p><span class="count">10 / 24</span></header>
+  <h2>Việt Nam, nhà xuất khẩu số hai</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Vị trí</p>
+    <p class="accent-statement">Cứ năm tách cà phê trên thế giới thì có một tách từ Việt Nam</p>
+  </div>
+  <div class="body">
+    <p class="lede">Robusta chiếm hơn 90% sản lượng, phần lớn trồng trên đất đỏ bazan Tây Nguyên.</p>
+    <ul><li>Đắk Lắk dẫn đầu với khoảng 210.000 ha</li><li>Năng suất trung bình 2,8 tấn nhân mỗi hecta</li><li>Arabica tập trung ở Lâm Đồng, Sơn La và Quảng Trị</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: ICO, USDA 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Masthead<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-top variant-2" aria-label="Accent top, variant 2">
+  <header class="slide-head"><p class="eyebrow">Sản lượng · Niên vụ 2023–24</p><span class="count">10 / 24</span></header>
+  <h2>Việt Nam, nhà xuất khẩu số hai</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Vị trí</p>
+    <p class="accent-statement">Cứ năm tách cà phê trên thế giới thì có một tách từ Việt Nam</p>
+  </div>
+  <div class="body">
+    <p class="lede">Robusta chiếm hơn 90% sản lượng, phần lớn trồng trên đất đỏ bazan Tây Nguyên.</p>
+    <ul><li>Đắk Lắk dẫn đầu với khoảng 210.000 ha</li><li>Năng suất trung bình 2,8 tấn nhân mỗi hecta</li><li>Arabica tập trung ở Lâm Đồng, Sơn La và Quảng Trị</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: ICO, USDA 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Title on band<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-top variant-3" aria-label="Accent top, variant 3">
+  <header class="slide-head"><p class="eyebrow">Sản lượng · Niên vụ 2023–24</p><span class="count">10 / 24</span></header>
+  <h2>Việt Nam, nhà xuất khẩu số hai</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Vị trí</p>
+    <p class="accent-statement">Cứ năm tách cà phê trên thế giới thì có một tách từ Việt Nam</p>
+  </div>
+  <div class="body">
+    <p class="lede">Robusta chiếm hơn 90% sản lượng, phần lớn trồng trên đất đỏ bazan Tây Nguyên.</p>
+    <ul><li>Đắk Lắk dẫn đầu với khoảng 210.000 ha</li><li>Năng suất trung bình 2,8 tấn nhân mỗi hecta</li><li>Arabica tập trung ở Lâm Đồng, Sơn La và Quảng Trị</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: ICO, USDA 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Tint strip<i>tinted · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-top variant-4" aria-label="Accent top, variant 4">
+  <header class="slide-head"><p class="eyebrow">Sản lượng · Niên vụ 2023–24</p><span class="count">10 / 24</span></header>
+  <h2>Việt Nam, nhà xuất khẩu số hai</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Vị trí</p>
+    <p class="accent-statement">Cứ năm tách cà phê trên thế giới thì có một tách từ Việt Nam</p>
+  </div>
+  <div class="body">
+    <p class="lede">Robusta chiếm hơn 90% sản lượng, phần lớn trồng trên đất đỏ bazan Tây Nguyên.</p>
+    <ul><li>Đắk Lắk dẫn đầu với khoảng 210.000 ha</li><li>Năng suất trung bình 2,8 tấn nhân mỗi hecta</li><li>Arabica tập trung ở Lâm Đồng, Sơn La và Quảng Trị</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: ICO, USDA 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Centred<i>filled · bleed</i></figcaption></figure>
+</div>
+<p class="form-label">Image form (odd variants an &lt;img&gt;, even a placeholder)</p><div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-top variant-1" aria-label="Accent top, variant 1">
+  <header class="slide-head"><p class="eyebrow">Sản lượng · Niên vụ 2023–24</p><span class="count">10 / 24</span></header>
+  <h2>Việt Nam, nhà xuất khẩu số hai</h2>
+  <div class="slide-content">
+  <figure class="accent"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20900'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'g'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%234d6b4a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%231f2e22'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'900'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'620'%20cy%3D'170'%20r%3D'70'%20fill%3D'%23e9d8a6'%20opacity%3D'.55'%2F%3E%3Cpath%20d%3D'M-40%20650C180%20540%20420%20610%20860%20420'%20stroke%3D'%235b3d24'%20stroke-width%3D'24'%20fill%3D'none'%2F%3E%3Cg%20fill%3D'%236f9a58'%3E%3Cellipse%20cx%3D'210'%20cy%3D'520'%20rx%3D'90'%20ry%3D'34'%20transform%3D'rotate(-30%20210%20520)'%2F%3E%3Cellipse%20cx%3D'520'%20cy%3D'470'%20rx%3D'100'%20ry%3D'36'%20transform%3D'rotate(25%20520%20470)'%2F%3E%3Cellipse%20cx%3D'700'%20cy%3D'420'%20rx%3D'80'%20ry%3D'30'%20transform%3D'rotate(-15%20700%20420)'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23a3222c'%3E%3Ccircle%20cx%3D'300'%20cy%3D'600'%20r%3D'42'%2F%3E%3Ccircle%20cx%3D'352'%20cy%3D'640'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'290'%20cy%3D'668'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'600'%20cy%3D'520'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'648'%20cy%3D'556'%20r%3D'36'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23c94b3f'%3E%3Ccircle%20cx%3D'336'%20cy%3D'592'%20r%3D'12'%2F%3E%3Ccircle%20cx%3D'626'%20cy%3D'508'%20r%3D'11'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cành cà phê với những quả chín đỏ"></figure>
+  <div class="body">
+    <p class="lede">Robusta chiếm hơn 90% sản lượng, phần lớn trồng trên đất đỏ bazan Tây Nguyên.</p>
+    <ul><li>Đắk Lắk dẫn đầu với khoảng 210.000 ha</li><li>Năng suất trung bình 2,8 tấn nhân mỗi hecta</li><li>Arabica tập trung ở Lâm Đồng, Sơn La và Quảng Trị</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: ICO, USDA 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Masthead<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-top variant-2" aria-label="Accent top, variant 2">
+  <header class="slide-head"><p class="eyebrow">Sản lượng · Niên vụ 2023–24</p><span class="count">10 / 24</span></header>
+  <h2>Việt Nam, nhà xuất khẩu số hai</h2>
+  <div class="slide-content">
+  <figure class="accent"><div class="placeholder"><span>Ảnh · 4:5</span></div></figure>
+  <div class="body">
+    <p class="lede">Robusta chiếm hơn 90% sản lượng, phần lớn trồng trên đất đỏ bazan Tây Nguyên.</p>
+    <ul><li>Đắk Lắk dẫn đầu với khoảng 210.000 ha</li><li>Năng suất trung bình 2,8 tấn nhân mỗi hecta</li><li>Arabica tập trung ở Lâm Đồng, Sơn La và Quảng Trị</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: ICO, USDA 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Title on band<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-top variant-3" aria-label="Accent top, variant 3">
+  <header class="slide-head"><p class="eyebrow">Sản lượng · Niên vụ 2023–24</p><span class="count">10 / 24</span></header>
+  <h2>Việt Nam, nhà xuất khẩu số hai</h2>
+  <div class="slide-content">
+  <figure class="accent"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20900'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'g'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%234d6b4a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%231f2e22'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'900'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'620'%20cy%3D'170'%20r%3D'70'%20fill%3D'%23e9d8a6'%20opacity%3D'.55'%2F%3E%3Cpath%20d%3D'M-40%20650C180%20540%20420%20610%20860%20420'%20stroke%3D'%235b3d24'%20stroke-width%3D'24'%20fill%3D'none'%2F%3E%3Cg%20fill%3D'%236f9a58'%3E%3Cellipse%20cx%3D'210'%20cy%3D'520'%20rx%3D'90'%20ry%3D'34'%20transform%3D'rotate(-30%20210%20520)'%2F%3E%3Cellipse%20cx%3D'520'%20cy%3D'470'%20rx%3D'100'%20ry%3D'36'%20transform%3D'rotate(25%20520%20470)'%2F%3E%3Cellipse%20cx%3D'700'%20cy%3D'420'%20rx%3D'80'%20ry%3D'30'%20transform%3D'rotate(-15%20700%20420)'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23a3222c'%3E%3Ccircle%20cx%3D'300'%20cy%3D'600'%20r%3D'42'%2F%3E%3Ccircle%20cx%3D'352'%20cy%3D'640'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'290'%20cy%3D'668'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'600'%20cy%3D'520'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'648'%20cy%3D'556'%20r%3D'36'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23c94b3f'%3E%3Ccircle%20cx%3D'336'%20cy%3D'592'%20r%3D'12'%2F%3E%3Ccircle%20cx%3D'626'%20cy%3D'508'%20r%3D'11'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cành cà phê với những quả chín đỏ"></figure>
+  <div class="body">
+    <p class="lede">Robusta chiếm hơn 90% sản lượng, phần lớn trồng trên đất đỏ bazan Tây Nguyên.</p>
+    <ul><li>Đắk Lắk dẫn đầu với khoảng 210.000 ha</li><li>Năng suất trung bình 2,8 tấn nhân mỗi hecta</li><li>Arabica tập trung ở Lâm Đồng, Sơn La và Quảng Trị</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: ICO, USDA 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Tint strip<i>tinted · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-top variant-4" aria-label="Accent top, variant 4">
+  <header class="slide-head"><p class="eyebrow">Sản lượng · Niên vụ 2023–24</p><span class="count">10 / 24</span></header>
+  <h2>Việt Nam, nhà xuất khẩu số hai</h2>
+  <div class="slide-content">
+  <figure class="accent"><div class="placeholder"><span>Ảnh · 4:5</span></div></figure>
+  <div class="body">
+    <p class="lede">Robusta chiếm hơn 90% sản lượng, phần lớn trồng trên đất đỏ bazan Tây Nguyên.</p>
+    <ul><li>Đắk Lắk dẫn đầu với khoảng 210.000 ha</li><li>Năng suất trung bình 2,8 tấn nhân mỗi hecta</li><li>Arabica tập trung ở Lâm Đồng, Sơn La và Quảng Trị</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Nguồn: ICO, USDA 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Centred<i>filled · bleed</i></figcaption></figure>
+</div>
+</section>
+<section class="layout-sec" id="accent-left-fit"><h2>Accent left (fit)<code>.layout-accent-left-fit</code></h2><p class="use">Like accent left, but the panel is a card inside the margins: calmer, keeps the bar and foot full width.</p>
+<p class="form-label">Text form</p><div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left-fit variant-1" aria-label="Accent left (fit), variant 1">
+  <header class="slide-head"><p class="eyebrow">Định nghĩa</p><span class="count">11 / 24</span></header>
+  <h2>Cupping là gì?</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Một câu</p>
+    <p class="accent-statement">Cách nếm chuẩn để so sánh các lô hạt thật công bằng</p>
+  </div>
+  <div class="body">
+    <p class="lede">Mọi người nếm cùng một tỷ lệ, cùng nhiệt độ nước và cùng thời gian, rồi chấm trên một phiếu chung.</p>
+    <ul><li>8,25 g cà phê cho 150 ml nước ở 93 °C</li><li>Phá lớp bã ở phút thứ tư</li><li>Nếm khi nguội dần để thấy vị thay đổi theo nhiệt</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Giao thức cupping SCA</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Card<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left-fit variant-2" aria-label="Accent left (fit), variant 2">
+  <header class="slide-head"><p class="eyebrow">Định nghĩa</p><span class="count">11 / 24</span></header>
+  <h2>Cupping là gì?</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Một câu</p>
+    <p class="accent-statement">Cách nếm chuẩn để so sánh các lô hạt thật công bằng</p>
+  </div>
+  <div class="body">
+    <p class="lede">Mọi người nếm cùng một tỷ lệ, cùng nhiệt độ nước và cùng thời gian, rồi chấm trên một phiếu chung.</p>
+    <ul><li>8,25 g cà phê cho 150 ml nước ở 93 °C</li><li>Phá lớp bã ở phút thứ tư</li><li>Nếm khi nguội dần để thấy vị thay đổi theo nhiệt</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Giao thức cupping SCA</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Tall card<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left-fit variant-3" aria-label="Accent left (fit), variant 3">
+  <header class="slide-head"><p class="eyebrow">Định nghĩa</p><span class="count">11 / 24</span></header>
+  <h2>Cupping là gì?</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Một câu</p>
+    <p class="accent-statement">Cách nếm chuẩn để so sánh các lô hạt thật công bằng</p>
+  </div>
+  <div class="body">
+    <p class="lede">Mọi người nếm cùng một tỷ lệ, cùng nhiệt độ nước và cùng thời gian, rồi chấm trên một phiếu chung.</p>
+    <ul><li>8,25 g cà phê cho 150 ml nước ở 93 °C</li><li>Phá lớp bã ở phút thứ tư</li><li>Nếm khi nguội dần để thấy vị thay đổi theo nhiệt</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Giao thức cupping SCA</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Tinted card<i>tinted</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left-fit variant-4" aria-label="Accent left (fit), variant 4">
+  <header class="slide-head"><p class="eyebrow">Định nghĩa</p><span class="count">11 / 24</span></header>
+  <h2>Cupping là gì?</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Một câu</p>
+    <p class="accent-statement">Cách nếm chuẩn để so sánh các lô hạt thật công bằng</p>
+  </div>
+  <div class="body">
+    <p class="lede">Mọi người nếm cùng một tỷ lệ, cùng nhiệt độ nước và cùng thời gian, rồi chấm trên một phiếu chung.</p>
+    <ul><li>8,25 g cà phê cho 150 ml nước ở 93 °C</li><li>Phá lớp bã ở phút thứ tư</li><li>Nếm khi nguội dần để thấy vị thay đổi theo nhiệt</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Giao thức cupping SCA</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Outlined card<i>outlined</i></figcaption></figure>
+</div>
+
+<p class="form-label">Image form (odd variants an &lt;img&gt;, even a placeholder)</p><div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left-fit variant-1" aria-label="Accent left (fit), variant 1">
+  <header class="slide-head"><p class="eyebrow">Định nghĩa</p><span class="count">11 / 24</span></header>
+  <h2>Cupping là gì?</h2>
+  <div class="slide-content">
+  <figure class="accent"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20900'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'g'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%234d6b4a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%231f2e22'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'900'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'620'%20cy%3D'170'%20r%3D'70'%20fill%3D'%23e9d8a6'%20opacity%3D'.55'%2F%3E%3Cpath%20d%3D'M-40%20650C180%20540%20420%20610%20860%20420'%20stroke%3D'%235b3d24'%20stroke-width%3D'24'%20fill%3D'none'%2F%3E%3Cg%20fill%3D'%236f9a58'%3E%3Cellipse%20cx%3D'210'%20cy%3D'520'%20rx%3D'90'%20ry%3D'34'%20transform%3D'rotate(-30%20210%20520)'%2F%3E%3Cellipse%20cx%3D'520'%20cy%3D'470'%20rx%3D'100'%20ry%3D'36'%20transform%3D'rotate(25%20520%20470)'%2F%3E%3Cellipse%20cx%3D'700'%20cy%3D'420'%20rx%3D'80'%20ry%3D'30'%20transform%3D'rotate(-15%20700%20420)'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23a3222c'%3E%3Ccircle%20cx%3D'300'%20cy%3D'600'%20r%3D'42'%2F%3E%3Ccircle%20cx%3D'352'%20cy%3D'640'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'290'%20cy%3D'668'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'600'%20cy%3D'520'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'648'%20cy%3D'556'%20r%3D'36'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23c94b3f'%3E%3Ccircle%20cx%3D'336'%20cy%3D'592'%20r%3D'12'%2F%3E%3Ccircle%20cx%3D'626'%20cy%3D'508'%20r%3D'11'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cành cà phê với những quả chín đỏ"></figure>
+  <div class="body">
+    <p class="lede">Mọi người nếm cùng một tỷ lệ, cùng nhiệt độ nước và cùng thời gian, rồi chấm trên một phiếu chung.</p>
+    <ul><li>8,25 g cà phê cho 150 ml nước ở 93 °C</li><li>Phá lớp bã ở phút thứ tư</li><li>Nếm khi nguội dần để thấy vị thay đổi theo nhiệt</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Giao thức cupping SCA</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Card<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left-fit variant-2" aria-label="Accent left (fit), variant 2">
+  <header class="slide-head"><p class="eyebrow">Định nghĩa</p><span class="count">11 / 24</span></header>
+  <h2>Cupping là gì?</h2>
+  <div class="slide-content">
+  <figure class="accent"><div class="placeholder"><span>Ảnh · 4:5</span></div></figure>
+  <div class="body">
+    <p class="lede">Mọi người nếm cùng một tỷ lệ, cùng nhiệt độ nước và cùng thời gian, rồi chấm trên một phiếu chung.</p>
+    <ul><li>8,25 g cà phê cho 150 ml nước ở 93 °C</li><li>Phá lớp bã ở phút thứ tư</li><li>Nếm khi nguội dần để thấy vị thay đổi theo nhiệt</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Giao thức cupping SCA</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Tall card<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left-fit variant-3" aria-label="Accent left (fit), variant 3">
+  <header class="slide-head"><p class="eyebrow">Định nghĩa</p><span class="count">11 / 24</span></header>
+  <h2>Cupping là gì?</h2>
+  <div class="slide-content">
+  <figure class="accent"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20900'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'g'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%234d6b4a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%231f2e22'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'900'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'620'%20cy%3D'170'%20r%3D'70'%20fill%3D'%23e9d8a6'%20opacity%3D'.55'%2F%3E%3Cpath%20d%3D'M-40%20650C180%20540%20420%20610%20860%20420'%20stroke%3D'%235b3d24'%20stroke-width%3D'24'%20fill%3D'none'%2F%3E%3Cg%20fill%3D'%236f9a58'%3E%3Cellipse%20cx%3D'210'%20cy%3D'520'%20rx%3D'90'%20ry%3D'34'%20transform%3D'rotate(-30%20210%20520)'%2F%3E%3Cellipse%20cx%3D'520'%20cy%3D'470'%20rx%3D'100'%20ry%3D'36'%20transform%3D'rotate(25%20520%20470)'%2F%3E%3Cellipse%20cx%3D'700'%20cy%3D'420'%20rx%3D'80'%20ry%3D'30'%20transform%3D'rotate(-15%20700%20420)'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23a3222c'%3E%3Ccircle%20cx%3D'300'%20cy%3D'600'%20r%3D'42'%2F%3E%3Ccircle%20cx%3D'352'%20cy%3D'640'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'290'%20cy%3D'668'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'600'%20cy%3D'520'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'648'%20cy%3D'556'%20r%3D'36'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23c94b3f'%3E%3Ccircle%20cx%3D'336'%20cy%3D'592'%20r%3D'12'%2F%3E%3Ccircle%20cx%3D'626'%20cy%3D'508'%20r%3D'11'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cành cà phê với những quả chín đỏ"></figure>
+  <div class="body">
+    <p class="lede">Mọi người nếm cùng một tỷ lệ, cùng nhiệt độ nước và cùng thời gian, rồi chấm trên một phiếu chung.</p>
+    <ul><li>8,25 g cà phê cho 150 ml nước ở 93 °C</li><li>Phá lớp bã ở phút thứ tư</li><li>Nếm khi nguội dần để thấy vị thay đổi theo nhiệt</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Giao thức cupping SCA</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Tinted card<i>tinted</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-left-fit variant-4" aria-label="Accent left (fit), variant 4">
+  <header class="slide-head"><p class="eyebrow">Định nghĩa</p><span class="count">11 / 24</span></header>
+  <h2>Cupping là gì?</h2>
+  <div class="slide-content">
+  <figure class="accent"><div class="placeholder"><span>Ảnh · 4:5</span></div></figure>
+  <div class="body">
+    <p class="lede">Mọi người nếm cùng một tỷ lệ, cùng nhiệt độ nước và cùng thời gian, rồi chấm trên một phiếu chung.</p>
+    <ul><li>8,25 g cà phê cho 150 ml nước ở 93 °C</li><li>Phá lớp bã ở phút thứ tư</li><li>Nếm khi nguội dần để thấy vị thay đổi theo nhiệt</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>Giao thức cupping SCA</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Outlined card<i>outlined</i></figcaption></figure>
+</div>
+</section>
+<section class="layout-sec" id="accent-right-fit"><h2>Accent right (fit)<code>.layout-accent-right-fit</code></h2><p class="use">Mirror of accent left (fit).</p>
+<p class="form-label">Text form</p><div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right-fit variant-1" aria-label="Accent right (fit), variant 1">
+  <header class="slide-head"><p class="eyebrow">Thang điểm</p><span class="count">12 / 24</span></header>
+  <h2>What makes a coffee specialty</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Điểm SCA</p>
+    <div><p class="accent-figure">80+</p><p class="accent-caption">từ 80 điểm trở lên mới gọi là cà phê đặc sản</p></div>
+  </div>
+  <div class="body">
+    <p class="lede">Điểm là tổng của mười tiêu chí, trừ đi lỗi; hạt nhân cũng phải gần như không có lỗi nặng.</p>
+    <ul><li>Tối đa 5 lỗi phụ trong 350 g hạt nhân</li><li>Không có lỗi chính như hạt đen hay mốc</li><li>Nếm bởi ít nhất ba Q-grader độc lập với nhau</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Cupping Form 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Card<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right-fit variant-2" aria-label="Accent right (fit), variant 2">
+  <header class="slide-head"><p class="eyebrow">Thang điểm</p><span class="count">12 / 24</span></header>
+  <h2>What makes a coffee specialty</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Điểm SCA</p>
+    <div><p class="accent-figure">80+</p><p class="accent-caption">từ 80 điểm trở lên mới gọi là cà phê đặc sản</p></div>
+  </div>
+  <div class="body">
+    <p class="lede">Điểm là tổng của mười tiêu chí, trừ đi lỗi; hạt nhân cũng phải gần như không có lỗi nặng.</p>
+    <ul><li>Tối đa 5 lỗi phụ trong 350 g hạt nhân</li><li>Không có lỗi chính như hạt đen hay mốc</li><li>Nếm bởi ít nhất ba Q-grader độc lập với nhau</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Cupping Form 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Tall card<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right-fit variant-3" aria-label="Accent right (fit), variant 3">
+  <header class="slide-head"><p class="eyebrow">Thang điểm</p><span class="count">12 / 24</span></header>
+  <h2>What makes a coffee specialty</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Điểm SCA</p>
+    <div><p class="accent-figure">80+</p><p class="accent-caption">từ 80 điểm trở lên mới gọi là cà phê đặc sản</p></div>
+  </div>
+  <div class="body">
+    <p class="lede">Điểm là tổng của mười tiêu chí, trừ đi lỗi; hạt nhân cũng phải gần như không có lỗi nặng.</p>
+    <ul><li>Tối đa 5 lỗi phụ trong 350 g hạt nhân</li><li>Không có lỗi chính như hạt đen hay mốc</li><li>Nếm bởi ít nhất ba Q-grader độc lập với nhau</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Cupping Form 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Tinted card<i>tinted</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right-fit variant-4" aria-label="Accent right (fit), variant 4">
+  <header class="slide-head"><p class="eyebrow">Thang điểm</p><span class="count">12 / 24</span></header>
+  <h2>What makes a coffee specialty</h2>
+  <div class="slide-content">
+  <div class="accent">
+    <p class="accent-label">Điểm SCA</p>
+    <div><p class="accent-figure">80+</p><p class="accent-caption">từ 80 điểm trở lên mới gọi là cà phê đặc sản</p></div>
+  </div>
+  <div class="body">
+    <p class="lede">Điểm là tổng của mười tiêu chí, trừ đi lỗi; hạt nhân cũng phải gần như không có lỗi nặng.</p>
+    <ul><li>Tối đa 5 lỗi phụ trong 350 g hạt nhân</li><li>Không có lỗi chính như hạt đen hay mốc</li><li>Nếm bởi ít nhất ba Q-grader độc lập với nhau</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Cupping Form 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Outlined card<i>outlined</i></figcaption></figure>
+</div>
+
+<p class="form-label">Image form (odd variants an &lt;img&gt;, even a placeholder)</p><div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right-fit variant-1" aria-label="Accent right (fit), variant 1">
+  <header class="slide-head"><p class="eyebrow">Thang điểm</p><span class="count">12 / 24</span></header>
+  <h2>What makes a coffee specialty</h2>
+  <div class="slide-content">
+  <figure class="accent"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20900'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'g'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%234d6b4a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%231f2e22'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'900'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'620'%20cy%3D'170'%20r%3D'70'%20fill%3D'%23e9d8a6'%20opacity%3D'.55'%2F%3E%3Cpath%20d%3D'M-40%20650C180%20540%20420%20610%20860%20420'%20stroke%3D'%235b3d24'%20stroke-width%3D'24'%20fill%3D'none'%2F%3E%3Cg%20fill%3D'%236f9a58'%3E%3Cellipse%20cx%3D'210'%20cy%3D'520'%20rx%3D'90'%20ry%3D'34'%20transform%3D'rotate(-30%20210%20520)'%2F%3E%3Cellipse%20cx%3D'520'%20cy%3D'470'%20rx%3D'100'%20ry%3D'36'%20transform%3D'rotate(25%20520%20470)'%2F%3E%3Cellipse%20cx%3D'700'%20cy%3D'420'%20rx%3D'80'%20ry%3D'30'%20transform%3D'rotate(-15%20700%20420)'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23a3222c'%3E%3Ccircle%20cx%3D'300'%20cy%3D'600'%20r%3D'42'%2F%3E%3Ccircle%20cx%3D'352'%20cy%3D'640'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'290'%20cy%3D'668'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'600'%20cy%3D'520'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'648'%20cy%3D'556'%20r%3D'36'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23c94b3f'%3E%3Ccircle%20cx%3D'336'%20cy%3D'592'%20r%3D'12'%2F%3E%3Ccircle%20cx%3D'626'%20cy%3D'508'%20r%3D'11'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cành cà phê với những quả chín đỏ"></figure>
+  <div class="body">
+    <p class="lede">Điểm là tổng của mười tiêu chí, trừ đi lỗi; hạt nhân cũng phải gần như không có lỗi nặng.</p>
+    <ul><li>Tối đa 5 lỗi phụ trong 350 g hạt nhân</li><li>Không có lỗi chính như hạt đen hay mốc</li><li>Nếm bởi ít nhất ba Q-grader độc lập với nhau</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Cupping Form 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Card<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right-fit variant-2" aria-label="Accent right (fit), variant 2">
+  <header class="slide-head"><p class="eyebrow">Thang điểm</p><span class="count">12 / 24</span></header>
+  <h2>What makes a coffee specialty</h2>
+  <div class="slide-content">
+  <figure class="accent"><div class="placeholder"><span>Ảnh · 4:5</span></div></figure>
+  <div class="body">
+    <p class="lede">Điểm là tổng của mười tiêu chí, trừ đi lỗi; hạt nhân cũng phải gần như không có lỗi nặng.</p>
+    <ul><li>Tối đa 5 lỗi phụ trong 350 g hạt nhân</li><li>Không có lỗi chính như hạt đen hay mốc</li><li>Nếm bởi ít nhất ba Q-grader độc lập với nhau</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Cupping Form 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Tall card<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right-fit variant-3" aria-label="Accent right (fit), variant 3">
+  <header class="slide-head"><p class="eyebrow">Thang điểm</p><span class="count">12 / 24</span></header>
+  <h2>What makes a coffee specialty</h2>
+  <div class="slide-content">
+  <figure class="accent"><img src="data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20viewBox%3D'0%200%20800%20900'%3E%3Cdefs%3E%3ClinearGradient%20id%3D'g'%20x1%3D'0'%20y1%3D'0'%20x2%3D'0'%20y2%3D'1'%3E%3Cstop%20offset%3D'0'%20stop-color%3D'%234d6b4a'%2F%3E%3Cstop%20offset%3D'1'%20stop-color%3D'%231f2e22'%2F%3E%3C%2FlinearGradient%3E%3C%2Fdefs%3E%3Crect%20width%3D'800'%20height%3D'900'%20fill%3D'url(%23g)'%2F%3E%3Ccircle%20cx%3D'620'%20cy%3D'170'%20r%3D'70'%20fill%3D'%23e9d8a6'%20opacity%3D'.55'%2F%3E%3Cpath%20d%3D'M-40%20650C180%20540%20420%20610%20860%20420'%20stroke%3D'%235b3d24'%20stroke-width%3D'24'%20fill%3D'none'%2F%3E%3Cg%20fill%3D'%236f9a58'%3E%3Cellipse%20cx%3D'210'%20cy%3D'520'%20rx%3D'90'%20ry%3D'34'%20transform%3D'rotate(-30%20210%20520)'%2F%3E%3Cellipse%20cx%3D'520'%20cy%3D'470'%20rx%3D'100'%20ry%3D'36'%20transform%3D'rotate(25%20520%20470)'%2F%3E%3Cellipse%20cx%3D'700'%20cy%3D'420'%20rx%3D'80'%20ry%3D'30'%20transform%3D'rotate(-15%20700%20420)'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23a3222c'%3E%3Ccircle%20cx%3D'300'%20cy%3D'600'%20r%3D'42'%2F%3E%3Ccircle%20cx%3D'352'%20cy%3D'640'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'290'%20cy%3D'668'%20r%3D'38'%2F%3E%3Ccircle%20cx%3D'600'%20cy%3D'520'%20r%3D'40'%2F%3E%3Ccircle%20cx%3D'648'%20cy%3D'556'%20r%3D'36'%2F%3E%3C%2Fg%3E%3Cg%20fill%3D'%23c94b3f'%3E%3Ccircle%20cx%3D'336'%20cy%3D'592'%20r%3D'12'%2F%3E%3Ccircle%20cx%3D'626'%20cy%3D'508'%20r%3D'11'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E" alt="Cành cà phê với những quả chín đỏ"></figure>
+  <div class="body">
+    <p class="lede">Điểm là tổng của mười tiêu chí, trừ đi lỗi; hạt nhân cũng phải gần như không có lỗi nặng.</p>
+    <ul><li>Tối đa 5 lỗi phụ trong 350 g hạt nhân</li><li>Không có lỗi chính như hạt đen hay mốc</li><li>Nếm bởi ít nhất ba Q-grader độc lập với nhau</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Cupping Form 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Tinted card<i>tinted</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-accent-right-fit variant-4" aria-label="Accent right (fit), variant 4">
+  <header class="slide-head"><p class="eyebrow">Thang điểm</p><span class="count">12 / 24</span></header>
+  <h2>What makes a coffee specialty</h2>
+  <div class="slide-content">
+  <figure class="accent"><div class="placeholder"><span>Ảnh · 4:5</span></div></figure>
+  <div class="body">
+    <p class="lede">Điểm là tổng của mười tiêu chí, trừ đi lỗi; hạt nhân cũng phải gần như không có lỗi nặng.</p>
+    <ul><li>Tối đa 5 lỗi phụ trong 350 g hạt nhân</li><li>Không có lỗi chính như hạt đen hay mốc</li><li>Nếm bởi ít nhất ba Q-grader độc lập với nhau</li></ul>
+  </div>
+  </div>
+  <footer class="slide-foot"><span>SCA Cupping Form 2024</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Outlined card<i>outlined</i></figcaption></figure>
+</div>
+</section>
+<h2 class="group-title">Collections</h2>
+<section class="layout-sec" id="text-boxes"><h2>Text boxes<code>.layout-text-boxes</code></h2><p class="use">3–5 self-contained notes, each a short title and a sentence.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-text-boxes variant-1" aria-label="Text boxes, variant 1">
+  <header class="slide-head"><p class="eyebrow">Cupping</p><span class="count">13 / 24</span></header>
+  <h2>Năm tiêu chí trên phiếu cupping</h2>
+  <div class="slide-content">
+  <ul class="boxes"><li><h3>Hương khô</h3><p>Mùi bột cà phê ngay sau khi xay, trước khi rót nước.</p></li><li><h3>Vị chua</h3><p>Độ sáng dễ chịu như trái cây, không phải vị chua gắt.</p></li><li><h3>Thân vị</h3><p>Cảm giác nặng hay nhẹ của cà phê trên lưỡi.</p></li><li><h3>Hậu vị kéo dài</h3><p>Vị còn đọng lại sau khi nuốt; càng lâu và càng sạch càng tốt.</p></li><li><h3>Cân bằng tổng thể</h3><p>Không vị nào lấn át: chua, ngọt và đắng hoà vào nhau.</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Phiếu chấm SCA · rút gọn</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Tinted grid<i>tinted</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-text-boxes variant-2" aria-label="Text boxes, variant 2">
+  <header class="slide-head"><p class="eyebrow">Cupping</p><span class="count">13 / 24</span></header>
+  <h2>Năm tiêu chí trên phiếu cupping</h2>
+  <div class="slide-content">
+  <ul class="boxes"><li><h3>Hương khô</h3><p>Mùi bột cà phê ngay sau khi xay, trước khi rót nước.</p></li><li><h3>Vị chua</h3><p>Độ sáng dễ chịu như trái cây, không phải vị chua gắt.</p></li><li><h3>Thân vị</h3><p>Cảm giác nặng hay nhẹ của cà phê trên lưỡi.</p></li><li><h3>Hậu vị kéo dài</h3><p>Vị còn đọng lại sau khi nuốt; càng lâu và càng sạch càng tốt.</p></li><li><h3>Cân bằng tổng thể</h3><p>Không vị nào lấn át: chua, ngọt và đắng hoà vào nhau.</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Phiếu chấm SCA · rút gọn</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Bento<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-text-boxes variant-3" aria-label="Text boxes, variant 3">
+  <header class="slide-head"><p class="eyebrow">Cupping</p><span class="count">13 / 24</span></header>
+  <h2>Năm tiêu chí trên phiếu cupping</h2>
+  <div class="slide-content">
+  <ul class="boxes"><li><h3>Hương khô</h3><p>Mùi bột cà phê ngay sau khi xay, trước khi rót nước.</p></li><li><h3>Vị chua</h3><p>Độ sáng dễ chịu như trái cây, không phải vị chua gắt.</p></li><li><h3>Thân vị</h3><p>Cảm giác nặng hay nhẹ của cà phê trên lưỡi.</p></li><li><h3>Hậu vị kéo dài</h3><p>Vị còn đọng lại sau khi nuốt; càng lâu và càng sạch càng tốt.</p></li><li><h3>Cân bằng tổng thể</h3><p>Không vị nào lấn át: chua, ngọt và đắng hoà vào nhau.</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Phiếu chấm SCA · rút gọn</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Anchored low<i>outlined</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-text-boxes variant-4" aria-label="Text boxes, variant 4">
+  <header class="slide-head"><p class="eyebrow">Cupping</p><span class="count">13 / 24</span></header>
+  <h2>Năm tiêu chí trên phiếu cupping</h2>
+  <div class="slide-content">
+  <ul class="boxes"><li><h3>Hương khô</h3><p>Mùi bột cà phê ngay sau khi xay, trước khi rót nước.</p></li><li><h3>Vị chua</h3><p>Độ sáng dễ chịu như trái cây, không phải vị chua gắt.</p></li><li><h3>Thân vị</h3><p>Cảm giác nặng hay nhẹ của cà phê trên lưỡi.</p></li><li><h3>Hậu vị kéo dài</h3><p>Vị còn đọng lại sau khi nuốt; càng lâu và càng sạch càng tốt.</p></li><li><h3>Cân bằng tổng thể</h3><p>Không vị nào lấn át: chua, ngọt và đắng hoà vào nhau.</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Phiếu chấm SCA · rút gọn</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Alternating<i>filled</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="timeline"><h2>Timeline (horizontal)<code>.layout-timeline</code></h2><p class="use">An ordered sequence with time labels, 3–5 stops, read left to right.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-timeline variant-1" aria-label="Timeline (horizontal), variant 1">
+  <header class="slide-head"><p class="eyebrow">Lịch sử</p><span class="count">14 / 24</span></header>
+  <h2>Cà phê đến Việt Nam như thế nào</h2>
+  <div class="slide-content">
+  <ol class="timeline"><li><time>1857</time><h3>Cây giống đầu tiên</h3><p>Các nhà truyền giáo Pháp trồng thử ở nhà thờ Ninh Bình.</p></li><li class="build-pending"><time>1920</time><h3>Đồn điền Tây Nguyên</h3><p>Robusta được trồng trên đất đỏ bazan ở Buôn Ma Thuột.</p></li><li class="build-pending"><time>1986</time><h3>Đổi Mới</h3><p>Nông hộ được tự canh tác và bán sản lượng theo giá thị trường.</p></li><li aria-current="step" class="build-pending"><time>2000</time><h3>Xuất khẩu số hai</h3><p>Việt Nam vượt Colombia về sản lượng xuất khẩu.</p></li><li class="build-pending"><time>2020s</time><h3>Làn sóng đặc sản</h3><p>Trang trại nhỏ ở Lâm Đồng bán fine Robusta điểm cao.</p></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Tổng hợp từ Vicofa và ICO</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Rail<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-timeline variant-2" aria-label="Timeline (horizontal), variant 2">
+  <header class="slide-head"><p class="eyebrow">Lịch sử</p><span class="count">14 / 24</span></header>
+  <h2>Cà phê đến Việt Nam như thế nào</h2>
+  <div class="slide-content">
+  <ol class="timeline"><li><time>1857</time><h3>Cây giống đầu tiên</h3><p>Các nhà truyền giáo Pháp trồng thử ở nhà thờ Ninh Bình.</p></li><li class="build-pending"><time>1920</time><h3>Đồn điền Tây Nguyên</h3><p>Robusta được trồng trên đất đỏ bazan ở Buôn Ma Thuột.</p></li><li class="build-pending"><time>1986</time><h3>Đổi Mới</h3><p>Nông hộ được tự canh tác và bán sản lượng theo giá thị trường.</p></li><li aria-current="step" class="build-pending"><time>2000</time><h3>Xuất khẩu số hai</h3><p>Việt Nam vượt Colombia về sản lượng xuất khẩu.</p></li><li class="build-pending"><time>2020s</time><h3>Làn sóng đặc sản</h3><p>Trang trại nhỏ ở Lâm Đồng bán fine Robusta điểm cao.</p></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Tổng hợp từ Vicofa và ICO</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Zigzag<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-timeline variant-3" aria-label="Timeline (horizontal), variant 3">
+  <header class="slide-head"><p class="eyebrow">Lịch sử</p><span class="count">14 / 24</span></header>
+  <h2>Cà phê đến Việt Nam như thế nào</h2>
+  <div class="slide-content">
+  <ol class="timeline"><li><time>1857</time><h3>Cây giống đầu tiên</h3><p>Các nhà truyền giáo Pháp trồng thử ở nhà thờ Ninh Bình.</p></li><li class="build-pending"><time>1920</time><h3>Đồn điền Tây Nguyên</h3><p>Robusta được trồng trên đất đỏ bazan ở Buôn Ma Thuột.</p></li><li class="build-pending"><time>1986</time><h3>Đổi Mới</h3><p>Nông hộ được tự canh tác và bán sản lượng theo giá thị trường.</p></li><li aria-current="step" class="build-pending"><time>2000</time><h3>Xuất khẩu số hai</h3><p>Việt Nam vượt Colombia về sản lượng xuất khẩu.</p></li><li class="build-pending"><time>2020s</time><h3>Làn sóng đặc sản</h3><p>Trang trại nhỏ ở Lâm Đồng bán fine Robusta điểm cao.</p></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Tổng hợp từ Vicofa và ICO</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Tiles<i>outlined</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-timeline variant-4" aria-label="Timeline (horizontal), variant 4">
+  <header class="slide-head"><p class="eyebrow">Lịch sử</p><span class="count">14 / 24</span></header>
+  <h2>Cà phê đến Việt Nam như thế nào</h2>
+  <div class="slide-content">
+  <ol class="timeline"><li><time>1857</time><h3>Cây giống đầu tiên</h3><p>Các nhà truyền giáo Pháp trồng thử ở nhà thờ Ninh Bình.</p></li><li class="build-pending"><time>1920</time><h3>Đồn điền Tây Nguyên</h3><p>Robusta được trồng trên đất đỏ bazan ở Buôn Ma Thuột.</p></li><li class="build-pending"><time>1986</time><h3>Đổi Mới</h3><p>Nông hộ được tự canh tác và bán sản lượng theo giá thị trường.</p></li><li aria-current="step" class="build-pending"><time>2000</time><h3>Xuất khẩu số hai</h3><p>Việt Nam vượt Colombia về sản lượng xuất khẩu.</p></li><li class="build-pending"><time>2020s</time><h3>Làn sóng đặc sản</h3><p>Trang trại nhỏ ở Lâm Đồng bán fine Robusta điểm cao.</p></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Tổng hợp từ Vicofa và ICO</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Progress<i>open</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="timeline-v"><h2>Timeline (vertical)<code>.layout-timeline-v</code></h2><p class="use">An ordered sequence read top to bottom: timestamps, a schedule, a log.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-timeline-v variant-1" aria-label="Timeline (vertical), variant 1">
+  <header class="slide-head"><p class="eyebrow">Một mẻ rang 12 phút</p><span class="count">15 / 24</span></header>
+  <h2>Inside a twelve-minute roast</h2>
+  <div class="slide-content">
+  <ol class="timeline"><li><time>00:00</time><h3>Nạp hạt ở 200 °C</h3><p>Nhiệt độ đầu dò tụt về điểm đáy.</p></li><li class="build-pending"><time>04:30</time><h3>Hết giai đoạn sấy</h3><p>Hạt chuyển vàng, mùi cỏ khô.</p></li><li aria-current="step" class="build-pending"><time>08:10</time><h3>Nổ lần một</h3><p>Bắt đầu tính thời gian phát triển.</p></li><li class="build-pending"><time>10:40</time><h3>Thả hạt ra khay làm nguội</h3><p>Phát triển 2 phút 30 giây, khoảng 22%.</p></li><li class="build-pending"><time>12:00</time><h3>Làm nguội và ghi nhật ký mẻ rang</h3><p>Cân lại để tính tỷ lệ hao hụt khối lượng.</p></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Nhật ký lò · mẻ 0412</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Rail<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-timeline-v variant-2" aria-label="Timeline (vertical), variant 2">
+  <header class="slide-head"><p class="eyebrow">Một mẻ rang 12 phút</p><span class="count">15 / 24</span></header>
+  <h2>Inside a twelve-minute roast</h2>
+  <div class="slide-content">
+  <ol class="timeline"><li><time>00:00</time><h3>Nạp hạt ở 200 °C</h3><p>Nhiệt độ đầu dò tụt về điểm đáy.</p></li><li class="build-pending"><time>04:30</time><h3>Hết giai đoạn sấy</h3><p>Hạt chuyển vàng, mùi cỏ khô.</p></li><li aria-current="step" class="build-pending"><time>08:10</time><h3>Nổ lần một</h3><p>Bắt đầu tính thời gian phát triển.</p></li><li class="build-pending"><time>10:40</time><h3>Thả hạt ra khay làm nguội</h3><p>Phát triển 2 phút 30 giây, khoảng 22%.</p></li><li class="build-pending"><time>12:00</time><h3>Làm nguội và ghi nhật ký mẻ rang</h3><p>Cân lại để tính tỷ lệ hao hụt khối lượng.</p></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Nhật ký lò · mẻ 0412</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Ledger<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-timeline-v variant-3" aria-label="Timeline (vertical), variant 3">
+  <header class="slide-head"><p class="eyebrow">Một mẻ rang 12 phút</p><span class="count">15 / 24</span></header>
+  <h2>Inside a twelve-minute roast</h2>
+  <div class="slide-content">
+  <ol class="timeline"><li><time>00:00</time><h3>Nạp hạt ở 200 °C</h3><p>Nhiệt độ đầu dò tụt về điểm đáy.</p></li><li class="build-pending"><time>04:30</time><h3>Hết giai đoạn sấy</h3><p>Hạt chuyển vàng, mùi cỏ khô.</p></li><li aria-current="step" class="build-pending"><time>08:10</time><h3>Nổ lần một</h3><p>Bắt đầu tính thời gian phát triển.</p></li><li class="build-pending"><time>10:40</time><h3>Thả hạt ra khay làm nguội</h3><p>Phát triển 2 phút 30 giây, khoảng 22%.</p></li><li class="build-pending"><time>12:00</time><h3>Làm nguội và ghi nhật ký mẻ rang</h3><p>Cân lại để tính tỷ lệ hao hụt khối lượng.</p></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Nhật ký lò · mẻ 0412</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Centre spine<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-timeline-v variant-4" aria-label="Timeline (vertical), variant 4">
+  <header class="slide-head"><p class="eyebrow">Một mẻ rang 12 phút</p><span class="count">15 / 24</span></header>
+  <h2>Inside a twelve-minute roast</h2>
+  <div class="slide-content">
+  <ol class="timeline"><li><time>00:00</time><h3>Nạp hạt ở 200 °C</h3><p>Nhiệt độ đầu dò tụt về điểm đáy.</p></li><li class="build-pending"><time>04:30</time><h3>Hết giai đoạn sấy</h3><p>Hạt chuyển vàng, mùi cỏ khô.</p></li><li aria-current="step" class="build-pending"><time>08:10</time><h3>Nổ lần một</h3><p>Bắt đầu tính thời gian phát triển.</p></li><li class="build-pending"><time>10:40</time><h3>Thả hạt ra khay làm nguội</h3><p>Phát triển 2 phút 30 giây, khoảng 22%.</p></li><li class="build-pending"><time>12:00</time><h3>Làm nguội và ghi nhật ký mẻ rang</h3><p>Cân lại để tính tỷ lệ hao hụt khối lượng.</p></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Nhật ký lò · mẻ 0412</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Date band<i>filled</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="arrows"><h2>Arrows (chevron process)<code>.layout-arrows</code></h2><p class="use">A process with direction: each step hands over to the next.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-arrows variant-1" aria-label="Arrows (chevron process), variant 1">
+  <header class="slide-head"><p class="eyebrow">Quy trình</p><span class="count">16 / 24</span></header>
+  <h2>From cherry to cup in five steps</h2>
+  <div class="slide-content">
+  <ol class="arrows"><li><h3>Thu hái</h3><p>Chỉ hái quả chín đỏ, nhiều lượt trong mùa.</p></li><li class="build-pending"><h3>Sơ chế</h3><p>Ướt, tự nhiên hoặc honey tuỳ hồ sơ mong muốn.</p></li><li aria-current="step" class="build-pending"><h3>Phơi và nghỉ</h3><p>Phơi tới độ ẩm 11%, để hạt nghỉ 30–60 ngày trong kho.</p></li><li class="build-pending"><h3>Rang</h3><p>Theo hồ sơ đã thử nghiệm và ghi nhật ký.</p></li><li class="build-pending"><h3>Pha chế</h3><p>Đong, xay và chiết đúng công thức.</p></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Chuỗi giá trị cà phê</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Chevron band<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-arrows variant-2" aria-label="Arrows (chevron process), variant 2">
+  <header class="slide-head"><p class="eyebrow">Quy trình</p><span class="count">16 / 24</span></header>
+  <h2>From cherry to cup in five steps</h2>
+  <div class="slide-content">
+  <ol class="arrows"><li><h3>Thu hái</h3><p>Chỉ hái quả chín đỏ, nhiều lượt trong mùa.</p></li><li class="build-pending"><h3>Sơ chế</h3><p>Ướt, tự nhiên hoặc honey tuỳ hồ sơ mong muốn.</p></li><li aria-current="step" class="build-pending"><h3>Phơi và nghỉ</h3><p>Phơi tới độ ẩm 11%, để hạt nghỉ 30–60 ngày trong kho.</p></li><li class="build-pending"><h3>Rang</h3><p>Theo hồ sơ đã thử nghiệm và ghi nhật ký.</p></li><li class="build-pending"><h3>Pha chế</h3><p>Đong, xay và chiết đúng công thức.</p></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Chuỗi giá trị cà phê</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Down arrows<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-arrows variant-3" aria-label="Arrows (chevron process), variant 3">
+  <header class="slide-head"><p class="eyebrow">Quy trình</p><span class="count">16 / 24</span></header>
+  <h2>From cherry to cup in five steps</h2>
+  <div class="slide-content">
+  <ol class="arrows"><li><h3>Thu hái</h3><p>Chỉ hái quả chín đỏ, nhiều lượt trong mùa.</p></li><li class="build-pending"><h3>Sơ chế</h3><p>Ướt, tự nhiên hoặc honey tuỳ hồ sơ mong muốn.</p></li><li aria-current="step" class="build-pending"><h3>Phơi và nghỉ</h3><p>Phơi tới độ ẩm 11%, để hạt nghỉ 30–60 ngày trong kho.</p></li><li class="build-pending"><h3>Rang</h3><p>Theo hồ sơ đã thử nghiệm và ghi nhật ký.</p></li><li class="build-pending"><h3>Pha chế</h3><p>Đong, xay và chiết đúng công thức.</p></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Chuỗi giá trị cà phê</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Outlined chevrons<i>outlined</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-arrows variant-4" aria-label="Arrows (chevron process), variant 4">
+  <header class="slide-head"><p class="eyebrow">Quy trình</p><span class="count">16 / 24</span></header>
+  <h2>From cherry to cup in five steps</h2>
+  <div class="slide-content">
+  <ol class="arrows"><li><h3>Thu hái</h3><p>Chỉ hái quả chín đỏ, nhiều lượt trong mùa.</p></li><li class="build-pending"><h3>Sơ chế</h3><p>Ướt, tự nhiên hoặc honey tuỳ hồ sơ mong muốn.</p></li><li aria-current="step" class="build-pending"><h3>Phơi và nghỉ</h3><p>Phơi tới độ ẩm 11%, để hạt nghỉ 30–60 ngày trong kho.</p></li><li class="build-pending"><h3>Rang</h3><p>Theo hồ sơ đã thử nghiệm và ghi nhật ký.</p></li><li class="build-pending"><h3>Pha chế</h3><p>Đong, xay và chiết đúng công thức.</p></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Chuỗi giá trị cà phê</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Line arrows<i>open</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="icons"><h2>Icons with text<code>.layout-icons</code></h2><p class="use">3–4 parallel ideas, each anchored by a simple glyph badge.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-icons variant-1" aria-label="Icons with text, variant 1">
+  <header class="slide-head"><p class="eyebrow">Bảo quản</p><span class="count">17 / 24</span></header>
+  <h2>Bốn kẻ thù của hạt cà phê đã rang</h2>
+  <div class="slide-content">
+  <ul class="icons"><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></span><h3>Ánh sáng</h3><p>Tia UV làm dầu trong hạt bị oxy hoá; dùng túi kín màu tối.</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8.5 6 11a6 6 0 0 1-12 0c0-2.5 2-6 6-11z"/></svg></span><h3>Độ ẩm</h3><p>Hạt hút hơi nước rất nhanh, nên đừng cất trong tủ lạnh.</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c.5 3.5 5 5.5 5 10.5a5 5 0 0 1-10 0c0-2.6 1.4-4 2.4-5.5.6 1.4 1.4 2.1 2.6 2.3C12 8.6 11.4 6 12 3z"/></svg></span><h3>Nhiệt</h3><p>Để xa bếp và máy pha; nhiệt độ phòng ổn định là tốt nhất.</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><h3>Thời gian</h3><p>Ngon nhất trong 7–30 ngày sau rang; xay ngay trước khi pha để giữ trọn hương.</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Hướng dẫn bảo quản tại nhà</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Columns<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-icons variant-2" aria-label="Icons with text, variant 2">
+  <header class="slide-head"><p class="eyebrow">Bảo quản</p><span class="count">17 / 24</span></header>
+  <h2>Bốn kẻ thù của hạt cà phê đã rang</h2>
+  <div class="slide-content">
+  <ul class="icons"><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></span><h3>Ánh sáng</h3><p>Tia UV làm dầu trong hạt bị oxy hoá; dùng túi kín màu tối.</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8.5 6 11a6 6 0 0 1-12 0c0-2.5 2-6 6-11z"/></svg></span><h3>Độ ẩm</h3><p>Hạt hút hơi nước rất nhanh, nên đừng cất trong tủ lạnh.</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c.5 3.5 5 5.5 5 10.5a5 5 0 0 1-10 0c0-2.6 1.4-4 2.4-5.5.6 1.4 1.4 2.1 2.6 2.3C12 8.6 11.4 6 12 3z"/></svg></span><h3>Nhiệt</h3><p>Để xa bếp và máy pha; nhiệt độ phòng ổn định là tốt nhất.</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><h3>Thời gian</h3><p>Ngon nhất trong 7–30 ngày sau rang; xay ngay trước khi pha để giữ trọn hương.</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Hướng dẫn bảo quản tại nhà</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Rows<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-icons variant-3" aria-label="Icons with text, variant 3">
+  <header class="slide-head"><p class="eyebrow">Bảo quản</p><span class="count">17 / 24</span></header>
+  <h2>Bốn kẻ thù của hạt cà phê đã rang</h2>
+  <div class="slide-content">
+  <ul class="icons"><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></span><h3>Ánh sáng</h3><p>Tia UV làm dầu trong hạt bị oxy hoá; dùng túi kín màu tối.</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8.5 6 11a6 6 0 0 1-12 0c0-2.5 2-6 6-11z"/></svg></span><h3>Độ ẩm</h3><p>Hạt hút hơi nước rất nhanh, nên đừng cất trong tủ lạnh.</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c.5 3.5 5 5.5 5 10.5a5 5 0 0 1-10 0c0-2.6 1.4-4 2.4-5.5.6 1.4 1.4 2.1 2.6 2.3C12 8.6 11.4 6 12 3z"/></svg></span><h3>Nhiệt</h3><p>Để xa bếp và máy pha; nhiệt độ phòng ổn định là tốt nhất.</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><h3>Thời gian</h3><p>Ngon nhất trong 7–30 ngày sau rang; xay ngay trước khi pha để giữ trọn hương.</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Hướng dẫn bảo quản tại nhà</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Tinted tiles<i>tinted</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-icons variant-4" aria-label="Icons with text, variant 4">
+  <header class="slide-head"><p class="eyebrow">Bảo quản</p><span class="count">17 / 24</span></header>
+  <h2>Bốn kẻ thù của hạt cà phê đã rang</h2>
+  <div class="slide-content">
+  <ul class="icons"><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/></svg></span><h3>Ánh sáng</h3><p>Tia UV làm dầu trong hạt bị oxy hoá; dùng túi kín màu tối.</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8.5 6 11a6 6 0 0 1-12 0c0-2.5 2-6 6-11z"/></svg></span><h3>Độ ẩm</h3><p>Hạt hút hơi nước rất nhanh, nên đừng cất trong tủ lạnh.</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c.5 3.5 5 5.5 5 10.5a5 5 0 0 1-10 0c0-2.6 1.4-4 2.4-5.5.6 1.4 1.4 2.1 2.6 2.3C12 8.6 11.4 6 12 3z"/></svg></span><h3>Nhiệt</h3><p>Để xa bếp và máy pha; nhiệt độ phòng ổn định là tốt nhất.</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><h3>Thời gian</h3><p>Ngon nhất trong 7–30 ngày sau rang; xay ngay trước khi pha để giữ trọn hương.</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Hướng dẫn bảo quản tại nhà</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Connected<i>open</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="small-icons"><h2>Small icons with text<code>.layout-small-icons</code></h2><p class="use">4–8 short one-liners (a kit list, features, rules), each with a small glyph.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-small-icons variant-1" aria-label="Small icons with text, variant 1">
+  <header class="slide-head"><p class="eyebrow">Dụng cụ</p><span class="count">18 / 24</span></header>
+  <h2>What you need for a home cupping</h2>
+  <div class="slide-content">
+  <ul class="small-icons"><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v16M5 20h14M5 8h14M5 8l-3 7h6zM19 8l-3 7h6z"/></svg></span><p>Cân điện tử chính xác tới 0,1 g</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8.5 6 11a6 6 0 0 1-12 0c0-2.5 2-6 6-11z"/></svg></span><p>Ấm rót cổ ngỗng có nhiệt kế</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12l4-4M12 4v2M20 12h-2M4 12h2"/></svg></span><p>Cối xay chỉnh được độ mịn</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3"/></svg></span><p>Bát sứ hoặc cốc thuỷ tinh cùng cỡ</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="15.5" cy="8.5" rx="4" ry="5" transform="rotate(45 15.5 8.5)"/><path d="M12.5 11.5 4 20"/></svg></span><p>Thìa cupping và cốc nước tráng thìa</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg></span><p>Phiếu chấm điểm theo mẫu SCA</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><p>Đồng hồ bấm giờ, đặt bốn phút</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3"/></svg></span><p>Phòng thoáng, không mùi nước hoa hay mùi thức ăn lạ</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Danh sách chuẩn bị · in kèm</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Two-column list<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-small-icons variant-2" aria-label="Small icons with text, variant 2">
+  <header class="slide-head"><p class="eyebrow">Dụng cụ</p><span class="count">18 / 24</span></header>
+  <h2>What you need for a home cupping</h2>
+  <div class="slide-content">
+  <ul class="small-icons"><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v16M5 20h14M5 8h14M5 8l-3 7h6zM19 8l-3 7h6z"/></svg></span><p>Cân điện tử chính xác tới 0,1 g</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8.5 6 11a6 6 0 0 1-12 0c0-2.5 2-6 6-11z"/></svg></span><p>Ấm rót cổ ngỗng có nhiệt kế</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12l4-4M12 4v2M20 12h-2M4 12h2"/></svg></span><p>Cối xay chỉnh được độ mịn</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3"/></svg></span><p>Bát sứ hoặc cốc thuỷ tinh cùng cỡ</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="15.5" cy="8.5" rx="4" ry="5" transform="rotate(45 15.5 8.5)"/><path d="M12.5 11.5 4 20"/></svg></span><p>Thìa cupping và cốc nước tráng thìa</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg></span><p>Phiếu chấm điểm theo mẫu SCA</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><p>Đồng hồ bấm giờ, đặt bốn phút</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3"/></svg></span><p>Phòng thoáng, không mùi nước hoa hay mùi thức ăn lạ</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Danh sách chuẩn bị · in kèm</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Cells<i>tinted</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-small-icons variant-3" aria-label="Small icons with text, variant 3">
+  <header class="slide-head"><p class="eyebrow">Dụng cụ</p><span class="count">18 / 24</span></header>
+  <h2>What you need for a home cupping</h2>
+  <div class="slide-content">
+  <ul class="small-icons"><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v16M5 20h14M5 8h14M5 8l-3 7h6zM19 8l-3 7h6z"/></svg></span><p>Cân điện tử chính xác tới 0,1 g</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8.5 6 11a6 6 0 0 1-12 0c0-2.5 2-6 6-11z"/></svg></span><p>Ấm rót cổ ngỗng có nhiệt kế</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12l4-4M12 4v2M20 12h-2M4 12h2"/></svg></span><p>Cối xay chỉnh được độ mịn</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3"/></svg></span><p>Bát sứ hoặc cốc thuỷ tinh cùng cỡ</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="15.5" cy="8.5" rx="4" ry="5" transform="rotate(45 15.5 8.5)"/><path d="M12.5 11.5 4 20"/></svg></span><p>Thìa cupping và cốc nước tráng thìa</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg></span><p>Phiếu chấm điểm theo mẫu SCA</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><p>Đồng hồ bấm giờ, đặt bốn phút</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3"/></svg></span><p>Phòng thoáng, không mùi nước hoa hay mùi thức ăn lạ</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Danh sách chuẩn bị · in kèm</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Checklist<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-small-icons variant-4" aria-label="Small icons with text, variant 4">
+  <header class="slide-head"><p class="eyebrow">Dụng cụ</p><span class="count">18 / 24</span></header>
+  <h2>What you need for a home cupping</h2>
+  <div class="slide-content">
+  <ul class="small-icons"><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 4v16M5 20h14M5 8h14M5 8l-3 7h6zM19 8l-3 7h6z"/></svg></span><p>Cân điện tử chính xác tới 0,1 g</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3c4 5 6 8.5 6 11a6 6 0 0 1-12 0c0-2.5 2-6 6-11z"/></svg></span><p>Ấm rót cổ ngỗng có nhiệt kế</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 12l4-4M12 4v2M20 12h-2M4 12h2"/></svg></span><p>Cối xay chỉnh được độ mịn</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 9h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6z"/><path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3c0 1.5 1 1.5 1 3M12 3c0 1.5 1 1.5 1 3"/></svg></span><p>Bát sứ hoặc cốc thuỷ tinh cùng cỡ</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><ellipse cx="15.5" cy="8.5" rx="4" ry="5" transform="rotate(45 15.5 8.5)"/><path d="M12.5 11.5 4 20"/></svg></span><p>Thìa cupping và cốc nước tráng thìa</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4M10 12h5M10 16h5"/></svg></span><p>Phiếu chấm điểm theo mẫu SCA</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><p>Đồng hồ bấm giờ, đặt bốn phút</p></li><li><span class="glyph" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9h11a3 3 0 1 0-3-3M3 15h15a3 3 0 1 1-3 3"/></svg></span><p>Phòng thoáng, không mùi nước hoa hay mùi thức ăn lạ</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Danh sách chuẩn bị · in kèm</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Panel<i>filled</i></figcaption></figure>
+</div>
+
+
+</section>
+<h2 class="group-title">Statement</h2>
+<section class="layout-sec" id="title"><h2>Title (cover)<code>.layout-title</code></h2><p class="use">The opening slide: title, one-line promise, who and when.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-title variant-1" aria-label="Title (cover), variant 1">
+  <header class="slide-head"><p class="eyebrow">Bài giảng · Cà phê đặc sản</p><span class="count">19 / 24</span></header>
+  <h1>Sơ chế quyết định hương vị</h1>
+  <div class="slide-content">
+  <p class="lead">Từ quả chín trên cành đến hạt nhân trong kho: vì sao những ngày sau khi hái lại định hình vị của tách cà phê.</p>
+  <dl class="meta"><div><dt>Giảng viên</dt><dd>Nguyễn Thị Hồng Nhung</dd></div><div><dt>Ngày</dt><dd>28.10.2026</dd></div><div><dt>Thời lượng</dt><dd>90 phút · 3 phần</dd></div></dl>
+  </div>
+  <footer class="slide-foot"><span>Khoá Barista nền tảng · 2026</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Filled<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-title variant-2" aria-label="Title (cover), variant 2">
+  <header class="slide-head"><p class="eyebrow">Bài giảng · Cà phê đặc sản</p><span class="count">19 / 24</span></header>
+  <h1>Sơ chế quyết định hương vị</h1>
+  <div class="slide-content">
+  <p class="lead">Từ quả chín trên cành đến hạt nhân trong kho: vì sao những ngày sau khi hái lại định hình vị của tách cà phê.</p>
+  <dl class="meta"><div><dt>Giảng viên</dt><dd>Nguyễn Thị Hồng Nhung</dd></div><div><dt>Ngày</dt><dd>28.10.2026</dd></div><div><dt>Thời lượng</dt><dd>90 phút · 3 phần</dd></div></dl>
+  </div>
+  <footer class="slide-foot"><span>Khoá Barista nền tảng · 2026</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Paper<i>paper</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-title variant-3" aria-label="Title (cover), variant 3">
+  <header class="slide-head"><p class="eyebrow">Bài giảng · Cà phê đặc sản</p><span class="count">19 / 24</span></header>
+  <h1>Sơ chế quyết định hương vị</h1>
+  <div class="slide-content">
+  <p class="lead">Từ quả chín trên cành đến hạt nhân trong kho: vì sao những ngày sau khi hái lại định hình vị của tách cà phê.</p>
+  <dl class="meta"><div><dt>Giảng viên</dt><dd>Nguyễn Thị Hồng Nhung</dd></div><div><dt>Ngày</dt><dd>28.10.2026</dd></div><div><dt>Thời lượng</dt><dd>90 phút · 3 phần</dd></div></dl>
+  </div>
+  <footer class="slide-foot"><span>Khoá Barista nền tảng · 2026</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Split<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-title variant-4" aria-label="Title (cover), variant 4">
+  <header class="slide-head"><p class="eyebrow">Bài giảng · Cà phê đặc sản</p><span class="count">19 / 24</span></header>
+  <h1>Sơ chế quyết định hương vị</h1>
+  <div class="slide-content">
+  <p class="lead">Từ quả chín trên cành đến hạt nhân trong kho: vì sao những ngày sau khi hái lại định hình vị của tách cà phê.</p>
+  <dl class="meta"><div><dt>Giảng viên</dt><dd>Nguyễn Thị Hồng Nhung</dd></div><div><dt>Ngày</dt><dd>28.10.2026</dd></div><div><dt>Thời lượng</dt><dd>90 phút · 3 phần</dd></div></dl>
+  </div>
+  <footer class="slide-foot"><span>Khoá Barista nền tảng · 2026</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Centred<i>tinted</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="section"><h2>Section divider<code>.layout-section</code></h2><p class="use">Opens a part of the talk; optionally lists every part with this one marked.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-section variant-1" aria-label="Section divider, variant 1">
+  <header class="slide-head"><p class="eyebrow">Phần 2 / 4</p><span class="count">20 / 24</span></header>
+  <h2>Sơ chế sau thu hoạch</h2>
+  <div class="slide-content">
+  <p class="part-num">02</p>
+  <p class="lead">Ba phương pháp, ba hồ sơ vị, và những rủi ro cần kiểm soát ở từng bước.</p>
+  <ol class="parts"><li>Thu hái và phân loại</li><li aria-current="true">Sơ chế sau thu hoạch</li><li>Rang và phát triển</li><li>Pha chế và nếm thử</li></ol>
+  </div>
+  <footer class="slide-foot"><span>Bài 3 · 31:10</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Filled numeral<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-section variant-2" aria-label="Section divider, variant 2">
+  <header class="slide-head"><p class="eyebrow">Phần 2 / 4</p><span class="count">20 / 24</span></header>
+  <h2>Sơ chế sau thu hoạch</h2>
+  <div class="slide-content">
+  <p class="part-num">02</p>
+  <p class="lead">Ba phương pháp, ba hồ sơ vị, và những rủi ro cần kiểm soát ở từng bước.</p>
+  <ol class="parts"><li>Thu hái và phân loại</li><li aria-current="true">Sơ chế sau thu hoạch</li><li>Rang và phát triển</li><li>Pha chế và nếm thử</li></ol>
+  </div>
+  <footer class="slide-foot"><span>Bài 3 · 31:10</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Side numeral<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-section variant-3" aria-label="Section divider, variant 3">
+  <header class="slide-head"><p class="eyebrow">Phần 2 / 4</p><span class="count">20 / 24</span></header>
+  <h2>Sơ chế sau thu hoạch</h2>
+  <div class="slide-content">
+  <p class="part-num">02</p>
+  <p class="lead">Ba phương pháp, ba hồ sơ vị, và những rủi ro cần kiểm soát ở từng bước.</p>
+  <ol class="parts"><li>Thu hái và phân loại</li><li aria-current="true">Sơ chế sau thu hoạch</li><li>Rang và phát triển</li><li>Pha chế và nếm thử</li></ol>
+  </div>
+  <footer class="slide-foot"><span>Bài 3 · 31:10</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Band<i>filled · bleed</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-section variant-4" aria-label="Section divider, variant 4">
+  <header class="slide-head"><p class="eyebrow">Phần 2 / 4</p><span class="count">20 / 24</span></header>
+  <h2>Sơ chế sau thu hoạch</h2>
+  <div class="slide-content">
+  <p class="part-num">02</p>
+  <p class="lead">Ba phương pháp, ba hồ sơ vị, và những rủi ro cần kiểm soát ở từng bước.</p>
+  <ol class="parts"><li>Thu hái và phân loại</li><li aria-current="true">Sơ chế sau thu hoạch</li><li>Rang và phát triển</li><li>Pha chế và nếm thử</li></ol>
+  </div>
+  <footer class="slide-foot"><span>Bài 3 · 31:10</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Agenda<i>open</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="quote"><h2>Quote / statement<code>.layout-quote</code></h2><p class="use">One passage worth reading aloud; with or without attribution.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-quote variant-1" aria-label="Quote / statement, variant 1">
+  <header class="slide-head"><p class="eyebrow">Góc nhìn</p><span class="count">21 / 24</span></header>
+  <h2>Vì sao chúng ta nếm mù</h2>
+  <div class="slide-content">
+  <figure class="quote">
+    <blockquote><p>Khi không biết hạt đến từ đâu, ta buộc phải <mark>nếm thứ đang có trong tách</mark> chứ không phải câu chuyện in trên bao bì.</p></blockquote>
+    <figcaption><span class="who">Trần Minh Quân</span><span class="role">Q-grader, Lâm Đồng · phỏng vấn 2025</span></figcaption>
+  </figure>
+  </div>
+  <footer class="slide-foot"><span>Phỏng vấn, tháng 6/2025</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Classic<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-quote variant-2" aria-label="Quote / statement, variant 2">
+  <header class="slide-head"><p class="eyebrow">Góc nhìn</p><span class="count">21 / 24</span></header>
+  <h2>Vì sao chúng ta nếm mù</h2>
+  <div class="slide-content">
+  <figure class="quote">
+    <blockquote><p>Khi không biết hạt đến từ đâu, ta buộc phải <mark>nếm thứ đang có trong tách</mark> chứ không phải câu chuyện in trên bao bì.</p></blockquote>
+    <figcaption><span class="who">Trần Minh Quân</span><span class="role">Q-grader, Lâm Đồng · phỏng vấn 2025</span></figcaption>
+  </figure>
+  </div>
+  <footer class="slide-foot"><span>Phỏng vấn, tháng 6/2025</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Filled<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-quote variant-3" aria-label="Quote / statement, variant 3">
+  <header class="slide-head"><p class="eyebrow">Góc nhìn</p><span class="count">21 / 24</span></header>
+  <h2>Vì sao chúng ta nếm mù</h2>
+  <div class="slide-content">
+  <figure class="quote">
+    <blockquote><p>Khi không biết hạt đến từ đâu, ta buộc phải <mark>nếm thứ đang có trong tách</mark> chứ không phải câu chuyện in trên bao bì.</p></blockquote>
+    <figcaption><span class="who">Trần Minh Quân</span><span class="role">Q-grader, Lâm Đồng · phỏng vấn 2025</span></figcaption>
+  </figure>
+  </div>
+  <footer class="slide-foot"><span>Phỏng vấn, tháng 6/2025</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Side attribution<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-quote variant-4" aria-label="Quote / statement, variant 4">
+  <header class="slide-head"><p class="eyebrow">Góc nhìn</p><span class="count">21 / 24</span></header>
+  <h2>Vì sao chúng ta nếm mù</h2>
+  <div class="slide-content">
+  <figure class="quote">
+    <blockquote><p>Khi không biết hạt đến từ đâu, ta buộc phải <mark>nếm thứ đang có trong tách</mark> chứ không phải câu chuyện in trên bao bì.</p></blockquote>
+    <figcaption><span class="who">Trần Minh Quân</span><span class="role">Q-grader, Lâm Đồng · phỏng vấn 2025</span></figcaption>
+  </figure>
+  </div>
+  <footer class="slide-foot"><span>Phỏng vấn, tháng 6/2025</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Statement<i>open</i></figcaption></figure>
+</div>
+
+
+</section>
+<h2 class="group-title">Progressive disclosure</h2>
+<section class="layout-sec" id="toggles"><h2>Toggles<code>.layout-toggles</code></h2><p class="use">Questions or headings shown first; each answer appears on the next click.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-toggles variant-1" aria-label="Toggles, variant 1">
+  <header class="slide-head"><p class="eyebrow">Hỏi nhanh</p><span class="count">22 / 24</span></header>
+  <h2>Bốn câu hỏi về cà phê decaf</h2>
+  <div class="slide-content">
+  <ul class="toggles"><li><h3>Decaf có hoàn toàn không có caffeine?</h3><p class="build-pending">Không. Hạt decaf vẫn còn khoảng 2–3% lượng caffeine ban đầu.</p></li><li><h3>Tách caffeine có làm mất hương vị?</h3><p class="build-pending">Có mất một phần, nhưng cách Swiss Water giữ lại phần lớn hương thơm.</p></li><li><h3>Is decaf roasted differently?</h3><p class="build-pending">Yes. The beans are darker and drier, so they brown faster in the drum.</p></li><li><h3>Decaf có hợp với pha phin không?</h3><p class="build-pending">Hợp nếu rang vừa; rang đậm quá dễ làm vị đắng gắt và khô.</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Câu hỏi thường gặp</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Accordion<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-toggles variant-2" aria-label="Toggles, variant 2">
+  <header class="slide-head"><p class="eyebrow">Hỏi nhanh</p><span class="count">22 / 24</span></header>
+  <h2>Bốn câu hỏi về cà phê decaf</h2>
+  <div class="slide-content">
+  <ul class="toggles"><li><h3>Decaf có hoàn toàn không có caffeine?</h3><p class="build-pending">Không. Hạt decaf vẫn còn khoảng 2–3% lượng caffeine ban đầu.</p></li><li><h3>Tách caffeine có làm mất hương vị?</h3><p class="build-pending">Có mất một phần, nhưng cách Swiss Water giữ lại phần lớn hương thơm.</p></li><li><h3>Is decaf roasted differently?</h3><p class="build-pending">Yes. The beans are darker and drier, so they brown faster in the drum.</p></li><li><h3>Decaf có hợp với pha phin không?</h3><p class="build-pending">Hợp nếu rang vừa; rang đậm quá dễ làm vị đắng gắt và khô.</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Câu hỏi thường gặp</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Cards<i>tinted</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-toggles variant-3" aria-label="Toggles, variant 3">
+  <header class="slide-head"><p class="eyebrow">Hỏi nhanh</p><span class="count">22 / 24</span></header>
+  <h2>Bốn câu hỏi về cà phê decaf</h2>
+  <div class="slide-content">
+  <ul class="toggles"><li><h3>Decaf có hoàn toàn không có caffeine?</h3><p class="build-pending">Không. Hạt decaf vẫn còn khoảng 2–3% lượng caffeine ban đầu.</p></li><li><h3>Tách caffeine có làm mất hương vị?</h3><p class="build-pending">Có mất một phần, nhưng cách Swiss Water giữ lại phần lớn hương thơm.</p></li><li><h3>Is decaf roasted differently?</h3><p class="build-pending">Yes. The beans are darker and drier, so they brown faster in the drum.</p></li><li><h3>Decaf có hợp với pha phin không?</h3><p class="build-pending">Hợp nếu rang vừa; rang đậm quá dễ làm vị đắng gắt và khô.</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Câu hỏi thường gặp</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Q and A<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-toggles variant-4" aria-label="Toggles, variant 4">
+  <header class="slide-head"><p class="eyebrow">Hỏi nhanh</p><span class="count">22 / 24</span></header>
+  <h2>Bốn câu hỏi về cà phê decaf</h2>
+  <div class="slide-content">
+  <ul class="toggles"><li><h3>Decaf có hoàn toàn không có caffeine?</h3><p class="build-pending">Không. Hạt decaf vẫn còn khoảng 2–3% lượng caffeine ban đầu.</p></li><li><h3>Tách caffeine có làm mất hương vị?</h3><p class="build-pending">Có mất một phần, nhưng cách Swiss Water giữ lại phần lớn hương thơm.</p></li><li><h3>Is decaf roasted differently?</h3><p class="build-pending">Yes. The beans are darker and drier, so they brown faster in the drum.</p></li><li><h3>Decaf có hợp với pha phin không?</h3><p class="build-pending">Hợp nếu rang vừa; rang đậm quá dễ làm vị đắng gắt và khô.</p></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Câu hỏi thường gặp</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Columns<i>open</i></figcaption></figure>
+</div>
+
+
+</section>
+<section class="layout-sec" id="nested"><h2>Nested steps<code>.layout-nested</code></h2><p class="use">A procedure whose steps have sub-steps; reveal one step (or one sub-step) per click.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-nested variant-1" aria-label="Nested steps, variant 1">
+  <header class="slide-head"><p class="eyebrow">Thực hành</p><span class="count">23 / 24</span></header>
+  <h2>Calibrating a new grinder</h2>
+  <div class="slide-content">
+  <ol class="nested"><li><h3>Đặt mốc ban đầu</h3><ol><li>Vặn về mức mịn nhất rồi lùi 10 nấc</li><li>Xay bỏ 20 g đầu tiên</li></ol></li><li class="build-pending"><h3>Pha thử và đo</h3><ol><li>Pha 18 g ra 36 g trong 28 giây</li><li>Đo TDS bằng khúc xạ kế</li><li>Nếm và ghi nhận xét vào phiếu kiểm tra</li></ol></li><li class="build-pending"><h3>Điều chỉnh</h3><ol><li>Chảy nhanh: xay mịn hơn một nấc</li></ol></li><li class="build-pending"><h3>Khoá cài đặt</h3><ol><li>Dán nhãn mức xay và ngày thử</li></ol></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Bài tập 3B · 20 phút</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Columns<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-nested variant-2" aria-label="Nested steps, variant 2">
+  <header class="slide-head"><p class="eyebrow">Thực hành</p><span class="count">23 / 24</span></header>
+  <h2>Calibrating a new grinder</h2>
+  <div class="slide-content">
+  <ol class="nested"><li><h3>Đặt mốc ban đầu</h3><ol><li>Vặn về mức mịn nhất rồi lùi 10 nấc</li><li>Xay bỏ 20 g đầu tiên</li></ol></li><li class="build-pending"><h3>Pha thử và đo</h3><ol><li>Pha 18 g ra 36 g trong 28 giây</li><li>Đo TDS bằng khúc xạ kế</li><li>Nếm và ghi nhận xét vào phiếu kiểm tra</li></ol></li><li class="build-pending"><h3>Điều chỉnh</h3><ol><li>Chảy nhanh: xay mịn hơn một nấc</li></ol></li><li class="build-pending"><h3>Khoá cài đặt</h3><ol><li>Dán nhãn mức xay và ngày thử</li></ol></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Bài tập 3B · 20 phút</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Rows<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-nested variant-3" aria-label="Nested steps, variant 3">
+  <header class="slide-head"><p class="eyebrow">Thực hành</p><span class="count">23 / 24</span></header>
+  <h2>Calibrating a new grinder</h2>
+  <div class="slide-content">
+  <ol class="nested"><li><h3>Đặt mốc ban đầu</h3><ol><li>Vặn về mức mịn nhất rồi lùi 10 nấc</li><li>Xay bỏ 20 g đầu tiên</li></ol></li><li class="build-pending"><h3>Pha thử và đo</h3><ol><li>Pha 18 g ra 36 g trong 28 giây</li><li>Đo TDS bằng khúc xạ kế</li><li>Nếm và ghi nhận xét vào phiếu kiểm tra</li></ol></li><li class="build-pending"><h3>Điều chỉnh</h3><ol><li>Chảy nhanh: xay mịn hơn một nấc</li></ol></li><li class="build-pending"><h3>Khoá cài đặt</h3><ol><li>Dán nhãn mức xay và ngày thử</li></ol></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Bài tập 3B · 20 phút</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Tree<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-nested variant-4" aria-label="Nested steps, variant 4">
+  <header class="slide-head"><p class="eyebrow">Thực hành</p><span class="count">23 / 24</span></header>
+  <h2>Calibrating a new grinder</h2>
+  <div class="slide-content">
+  <ol class="nested"><li><h3>Đặt mốc ban đầu</h3><ol><li>Vặn về mức mịn nhất rồi lùi 10 nấc</li><li>Xay bỏ 20 g đầu tiên</li></ol></li><li class="build-pending"><h3>Pha thử và đo</h3><ol><li>Pha 18 g ra 36 g trong 28 giây</li><li>Đo TDS bằng khúc xạ kế</li><li>Nếm và ghi nhận xét vào phiếu kiểm tra</li></ol></li><li class="build-pending"><h3>Điều chỉnh</h3><ol><li>Chảy nhanh: xay mịn hơn một nấc</li></ol></li><li class="build-pending"><h3>Khoá cài đặt</h3><ol><li>Dán nhãn mức xay và ngày thử</li></ol></li></ol>
+  </div>
+  <footer class="slide-foot"><span>Bài tập 3B · 20 phút</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Focus first<i>filled</i></figcaption></figure>
+</div>
+
+
+</section>
+<h2 class="group-title">Calls to action</h2>
+<section class="layout-sec" id="buttons"><h2>Content with buttons<code>.layout-buttons</code></h2><p class="use">Closing or hand-off slide: one pitch and 1–3 actions with where to find them.</p>
+<div class="grid">
+<figure class="frame"><div class="box">
+<section class="slide layout-buttons variant-1" aria-label="Content with buttons, variant 1">
+  <header class="slide-head"><p class="eyebrow">Sau buổi học</p><span class="count">24 / 24</span></header>
+  <h2>Continue at your own pace</h2>
+  <div class="slide-content">
+  <p class="lede">Bản tóm tắt, phiếu cupping và video thực hành đã sẵn sàng. Mở trên điện thoại hoặc in ra mang theo khi đi thực tế.</p>
+  <ul class="actions"><li><a class="btn primary" href="#">Mở bản tóm tắt</a><span class="hint">distill.app/s/ca-phe-3</span></li><li><a class="btn" href="#">Tải phiếu cupping (PDF)</a><span class="hint">In khổ A4, hai mặt</span></li><li><a class="btn" href="#">Xem video thực hành</a><span class="hint">18 phút · có phụ đề</span></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Tài liệu lớp · cập nhật 28.10</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-1</b> Inline<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-buttons variant-2" aria-label="Content with buttons, variant 2">
+  <header class="slide-head"><p class="eyebrow">Sau buổi học</p><span class="count">24 / 24</span></header>
+  <h2>Continue at your own pace</h2>
+  <div class="slide-content">
+  <p class="lede">Bản tóm tắt, phiếu cupping và video thực hành đã sẵn sàng. Mở trên điện thoại hoặc in ra mang theo khi đi thực tế.</p>
+  <ul class="actions"><li><a class="btn primary" href="#">Mở bản tóm tắt</a><span class="hint">distill.app/s/ca-phe-3</span></li><li><a class="btn" href="#">Tải phiếu cupping (PDF)</a><span class="hint">In khổ A4, hai mặt</span></li><li><a class="btn" href="#">Xem video thực hành</a><span class="hint">18 phút · có phụ đề</span></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Tài liệu lớp · cập nhật 28.10</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-2</b> Filled<i>filled</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-buttons variant-3" aria-label="Content with buttons, variant 3">
+  <header class="slide-head"><p class="eyebrow">Sau buổi học</p><span class="count">24 / 24</span></header>
+  <h2>Continue at your own pace</h2>
+  <div class="slide-content">
+  <p class="lede">Bản tóm tắt, phiếu cupping và video thực hành đã sẵn sàng. Mở trên điện thoại hoặc in ra mang theo khi đi thực tế.</p>
+  <ul class="actions"><li><a class="btn primary" href="#">Mở bản tóm tắt</a><span class="hint">distill.app/s/ca-phe-3</span></li><li><a class="btn" href="#">Tải phiếu cupping (PDF)</a><span class="hint">In khổ A4, hai mặt</span></li><li><a class="btn" href="#">Xem video thực hành</a><span class="hint">18 phút · có phụ đề</span></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Tài liệu lớp · cập nhật 28.10</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-3</b> Split menu<i>open</i></figcaption></figure>
+<figure class="frame"><div class="box">
+<section class="slide layout-buttons variant-4" aria-label="Content with buttons, variant 4">
+  <header class="slide-head"><p class="eyebrow">Sau buổi học</p><span class="count">24 / 24</span></header>
+  <h2>Continue at your own pace</h2>
+  <div class="slide-content">
+  <p class="lede">Bản tóm tắt, phiếu cupping và video thực hành đã sẵn sàng. Mở trên điện thoại hoặc in ra mang theo khi đi thực tế.</p>
+  <ul class="actions"><li><a class="btn primary" href="#">Mở bản tóm tắt</a><span class="hint">distill.app/s/ca-phe-3</span></li><li><a class="btn" href="#">Tải phiếu cupping (PDF)</a><span class="hint">In khổ A4, hai mặt</span></li><li><a class="btn" href="#">Xem video thực hành</a><span class="hint">18 phút · có phụ đề</span></li></ul>
+  </div>
+  <footer class="slide-foot"><span>Tài liệu lớp · cập nhật 28.10</span><span>Cà phê đặc sản · Bài 3</span></footer>
+</section>
+</div><figcaption><b>variant-4</b> Option cards<i>tinted</i></figcaption></figure>
+</div>
+
+
+</section>
+
+<script>
+(function(){
+  var root=document.documentElement;
+  if(/[?&]check/.test(location.search)) root.classList.add('check');
+  if(/[?&]shot/.test(location.search)) root.classList.add('shot');
+  function press(group,val){document.querySelectorAll('[data-group="'+group+'"] button').forEach(function(b){b.setAttribute('aria-pressed',String(b.value===val))})}
+  function setLook(v){if(v==='maroon')root.setAttribute('data-deck-theme','maroon');else root.removeAttribute('data-deck-theme');press('look',v)}
+  function setMode(v){if(v==='dark')root.setAttribute('data-theme','dark');else root.removeAttribute('data-theme');press('mode',v)}
+  var steps=[].slice.call(document.querySelectorAll('.slide .build-pending'));
+  function setBuild(v){steps.forEach(function(el){el.classList.toggle('build-pending',v==='first');el.classList.toggle('build-shown',v!=='first')});press('build',v)}
+  document.querySelectorAll('.seg').forEach(function(seg){seg.addEventListener('click',function(e){var b=e.target.closest('button');if(!b)return;var g=seg.dataset.group;
+    if(g==='look')setLook(b.value);else if(g==='mode')setMode(b.value);else setBuild(b.value)})});
+  setLook('forest');setMode(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light');setBuild('final');
+  window.galleryLook=function(l,m){setLook(l);setMode(m)};
+  if(!root.classList.contains('check')&&'ResizeObserver' in window){
+    var ro=new ResizeObserver(function(es){es.forEach(function(e){e.target.style.setProperty('--s',(e.contentRect.width/1280).toFixed(4))})});
+    document.querySelectorAll('.box').forEach(function(b){ro.observe(b)});
+  }
+})();</script>
+</body>
+</html>
