@@ -35,7 +35,7 @@ async function addConnection(page,name='My Study Lab',model='anything-v2',endpoi
 
 test('hub starts with saved connections instead of predefined provider slots',async({page})=>{
   await openHub(page);
-  await expect(page.locator('#connection-empty')).toBeVisible();
+  await expect(page.locator('#your-connections')).toBeHidden();
   await expect(page.locator('#api-connection-list .api-connection')).toHaveCount(0);
   const options=await page.locator('#settings-provider option').allTextContents();
   expect(options.some(text=>/Grok|Muse|GLM|OpenAI-compatible/.test(text))).toBe(false);
@@ -43,7 +43,7 @@ test('hub starts with saved connections instead of predefined provider slots',as
   await page.locator('#connection-name').fill('Unsaved');
   await page.getByRole('button',{name:'Cancel',exact:true}).click();
   await expect(page.locator('#connection-editor')).toBeHidden();
-  await expect(page.locator('#connection-empty')).toBeVisible();
+  await expect(page.locator('#your-connections')).toBeHidden();
 });
 
 test('custom connection persists and is used by the quick start',async({page,request})=>{

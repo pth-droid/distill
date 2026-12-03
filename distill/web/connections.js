@@ -27,13 +27,15 @@ function renderConnections(preferences, credentials) {
   $('settings-provider').innerHTML=providerOptions(preferences.provider);
   const expanded=new Set([...$('api-connection-list').querySelectorAll('details[open]')].map(item=>item.dataset.connection));
   const connections=Object.entries(preferences.api_connections||{});
-  $('connection-empty').hidden=connections.length>0;
   $('api-connection-list').innerHTML=connections.map(([id,value])=>{
     const key=credentials?.[id]?.configured;
     const requiresKey=value.requires_key??id!=='selfhost';
     return `<details class="api-connection" data-connection="${id}" ${expanded.has(id)?'open':''}><summary><span>${escapeHTML(providerName(id))}</span><span class="badge">${preferences.provider===id?'Default':key?'Key saved':requiresKey?'Add a key':'No key needed'}</span><small>${escapeHTML(value.model)} · ${escapeHTML(value.endpoint)}</small></summary><div class="connection-actions"><button type="button" class="button secondary" data-edit-connection="${id}">Edit</button><button type="button" class="button secondary" data-default-connection="${id}" ${preferences.provider===id?'disabled':''}>Use as default</button><button type="button" class="button quiet" data-remove-key="${id}" ${key?'':'hidden'}>Remove saved key</button><button type="button" class="button quiet" data-delete-connection="${id}">Remove connection</button></div></details>`;
   }).join('');
-  $('legacy-deepseek').hidden=!(credentials?.deepseek?.configured||preferences.provider==='deepseek');
+  const legacy=Boolean(credentials?.deepseek?.configured||preferences.provider==='deepseek');
+  $('legacy-deepseek').hidden=!legacy;
+  // The section lists what is saved; with nothing saved it is left out.
+  $('your-connections').hidden=!connections.length&&!legacy;
   paidRow();
 }
 
