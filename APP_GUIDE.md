@@ -171,8 +171,10 @@ This version stores interactive learning pages. Digging deeper opens saved expla
 
 ## Developer verification
 
-Install the check tools with `.venv\Scripts\python.exe -m pip install -r requirements-app-dev.txt`, then run `.venv\Scripts\python.exe -m pytest app_tests tests_app -q`.
+Run the engine tests with `cargo test` and `cargo test --features test-fixtures` in `engine`, and the shell tests with `cargo test` in `src-tauri`.
 
-For browser checks, run `npm.cmd install`, `npx.cmd playwright install chromium`, then `npx.cmd playwright test`. These tests use headless Playwright Test, an isolated temporary library, authored semantic fixtures, and saved real-source artifacts when available. They do not send paid AI requests or audio to cloud services.
+For browser checks, run `npm.cmd install`, `npx.cmd playwright install chromium`, then `npx.cmd playwright test`. The test server (`tests_app\browser-server.js`) builds the engine with the `test-fixtures` feature, writes an isolated temporary library from `tests_app\fixtures`, and uses authored fixture answers instead of an AI provider. The tests send no AI requests and no audio to cloud services.
+
+The process checks are in `tests_app\verify`. Build them with `cargo build --release --offline` there. `verify-lifecycle.exe --shell <distill.exe> --engine <distill-engine.exe built with test-fixtures> --mode all` checks that closing the window, killing the app or stopping the engine leaves no process behind and keeps the library intact. `verify-child-stdin.exe --engine <release distill-engine.exe>` checks that tools started by the engine do not wait on its input.
 
 Read [BUILD_STATUS.md](BUILD_STATUS.md) for measured results and remaining limits. Read [MASTER_PLAN.md](MASTER_PLAN.md) for the product design.
