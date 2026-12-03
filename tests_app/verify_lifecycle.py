@@ -242,7 +242,7 @@ def environment(args, work, stubs, pids, library):
         env.pop(name, None)
     env.update({
         "DISTILL_ENGINE": str(args.engine),
-        "DISTILL_UI": str(ROOT / "distill" / "web"),
+        "DISTILL_UI": str(ROOT / "ui"),
         "DISTILL_DATA_DIR": str(library),
         "DISTILL_CONFIG_DIR": str(work / "config"),
         "DISTILL_TEST_FIXTURES": "1",  # in-memory credentials, fixture AI, captions fail without network

@@ -92,7 +92,7 @@ def main():
             "DISTILL_WORKER": "1",
             "DISTILL_TEST_FIXTURES": "1",
         })
-        engine = subprocess.Popen([str(executable), "--ui", str(ROOT / "distill" / "web"), "--port", port], cwd=ROOT, env=env)
+        engine = subprocess.Popen([str(executable), "--ui", str(ROOT / "ui"), "--port", port], cwd=ROOT, env=env)
         start_janitor(workspace, [os.getpid(), engine.pid])
         engine.wait()
     finally:

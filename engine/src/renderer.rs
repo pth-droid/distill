@@ -13,21 +13,21 @@ use crate::deck;
 use crate::models;
 use crate::pyjson;
 
-const READER_CSS: &str = include_str!("../../distill/reader_assets/reader.css");
-const READER_JS: &str = include_str!("../../distill/reader_assets/reader.js");
-const THEME_JS: &str = include_str!("../../distill/web/theme.js");
-const LECTURE_CSS: &str = include_str!("../../distill/reader_assets/lecture.css");
-const LECTURE_LAYOUTS_CSS: &str = include_str!("../../distill/reader_assets/lecture-layouts.css");
-const LECTURE_JS: &str = include_str!("../../distill/reader_assets/lecture.js");
-const SLIDE_LAYOUTS_CSS: &str = include_str!("../../distill/reader_assets/slide-layouts.css");
-const SLIDE_DATA_CSS: &str = include_str!("../../distill/reader_assets/slide-data.css");
-const SLIDE_LOOKS_CSS: &str = include_str!("../../distill/reader_assets/slide-looks.css");
-const FIGURES_CSS: &str = include_str!("../../distill/reader_assets/figures.css");
-const FIGURES_JS: &str = include_str!("../../distill/reader_assets/figures.js");
-const LECTURE_EDIT_CSS: &str = include_str!("../../distill/reader_assets/lecture-edit.css");
-const LECTURE_EDIT_JS: &str = include_str!("../../distill/reader_assets/lecture-edit.js");
+const READER_CSS: &str = include_str!("../assets/reader/reader.css");
+const READER_JS: &str = include_str!("../assets/reader/reader.js");
+const THEME_JS: &str = include_str!("../../ui/theme.js");
+const LECTURE_CSS: &str = include_str!("../assets/reader/lecture.css");
+const LECTURE_LAYOUTS_CSS: &str = include_str!("../assets/reader/lecture-layouts.css");
+const LECTURE_JS: &str = include_str!("../assets/reader/lecture.js");
+const SLIDE_LAYOUTS_CSS: &str = include_str!("../assets/reader/slide-layouts.css");
+const SLIDE_DATA_CSS: &str = include_str!("../assets/reader/slide-data.css");
+const SLIDE_LOOKS_CSS: &str = include_str!("../assets/reader/slide-looks.css");
+const FIGURES_CSS: &str = include_str!("../assets/reader/figures.css");
+const FIGURES_JS: &str = include_str!("../assets/reader/figures.js");
+const LECTURE_EDIT_CSS: &str = include_str!("../assets/reader/lecture-edit.css");
+const LECTURE_EDIT_JS: &str = include_str!("../assets/reader/lecture-edit.js");
 const LOOK_DETAILS: &str = include_str!("look_details.json");
-const BRICOLAGE: &[u8] = include_bytes!("../../distill/web/fonts/bricolage-grotesque.woff2");
+const BRICOLAGE: &[u8] = include_bytes!("../../ui/fonts/bricolage-grotesque.woff2");
 
 /// Python `html.escape` with its default quote=True.
 pub(crate) fn escape(text: impl AsRef<str>) -> String {

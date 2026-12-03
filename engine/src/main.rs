@@ -5703,7 +5703,7 @@ struct Options {
 
 fn parse_options(mut args: impl Iterator<Item = String>) -> Options {
     let mut options = Options {
-        ui_dir: PathBuf::from("distill/web"),
+        ui_dir: PathBuf::from("ui"),
         exit_on_stdin_close: false,
         port: 0,
     };
@@ -5916,7 +5916,7 @@ mod startup_tests {
     fn defaults_to_any_free_port() {
         let parsed = options(&[]);
         assert_eq!(parsed.port, 0);
-        assert_eq!(parsed.ui_dir, PathBuf::from("distill/web"));
+        assert_eq!(parsed.ui_dir, PathBuf::from("ui"));
         assert!(!parsed.exit_on_stdin_close);
     }
 

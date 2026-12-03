@@ -34,7 +34,7 @@ Overview first, evidence always within reach: every idea keeps the source passag
 ## Capabilities and Constraints
 
 - FastAPI server with plain HTML, CSS and JavaScript; no build step or framework.
-- Strict Content Security Policy: no inline styles or scripts in markup, images only from the app or data URIs, no external fonts or hosts. Fonts must be served from `distill/web/fonts`.
+- Strict Content Security Policy: no inline styles or scripts in markup, images only from the app or data URIs, no external fonts or hosts. Fonts must be served from `ui/fonts`.
 - Saved pages and decks render in a sandboxed iframe and are portable documents with their own styles; `theme.js` is embedded in them, so its storage key and message types must not change.
 - Vietnamese and English content; Vietnamese diacritics must render well.
 - Playwright tests address controls by id, role and accessible name.

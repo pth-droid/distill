@@ -48,7 +48,7 @@ def main():
     stub.write_text(f'@"{sys.executable}" -I -c "import sys; sys.stdout.write(\'{{}}\')"\r\n', encoding="ascii")
     env = dict(os.environ, DISTILL_DATA_DIR=str(work / "library"), DISTILL_CONFIG_DIR=str(work / "config"),
                DISTILL_WORKER="1", DISTILL_YTDLP=str(stub))
-    engine = subprocess.Popen([args.engine, "--ui", str(ROOT / "distill" / "web"), "--exit-on-stdin-close"],
+    engine = subprocess.Popen([args.engine, "--ui", str(ROOT / "ui"), "--exit-on-stdin-close"],
                               stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, text=True)
     passed = False
     try:
