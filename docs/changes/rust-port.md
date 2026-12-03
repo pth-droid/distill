@@ -77,5 +77,14 @@ The Rust desktop app (Tauri shell + Rust engine, no Python) does everything the 
 | OC-3 | Processing screen: "Export HTML" does nothing. | In the desktop shell WebView2 saved the file to Downloads silently (no handler, no visible panel). Reproduced in the real window through CDP. | `src-tauri`: an `on_download` handler saves to Downloads under a free name, tells the page "Saved to …" and opens File Explorer on the file. | shell unit tests (RED/GREEN); raw-CDP run in the real window: old build silent, new build shows the message and the file |
 | OC-4 | Settings > AI providers: "No API connections yet" shows next to an "Existing DeepSeek connection"; hide the section when nothing is saved; title the DeepSeek entry "DeepSeek". | The empty message counted only the new API connections, not the older DeepSeek one. | `index.html`/`connections.js`/`app.css`: "Your connections" is one block, hidden when there is no API connection and no DeepSeek connection; the empty message is gone; the entry is titled "DeepSeek". | `tests_app/browser/connections-section.spec.js` (RED, then GREEN on both backends); `provider-hub.spec.js` updated |
 
+## Added scope: connection kinds and native Google Gemini (owner, 2026-12-03)
+Owner request: "in AI providers add the options OpenAI-compatible API endpoint and key, and Google Gemini API keys". Owner decisions: native Gemini API (not Gemini's OpenAI-compatible endpoint); Rust app only, the Python app gets no new features.
+- AC-G1 "Add a connection" starts with a choice of kind: OpenAI-compatible, Google Gemini, Anthropic. Google Gemini fills in the name, the endpoint `https://generativelanguage.googleapis.com/v1beta` and the format; the person enters the API key and the model.
+- AC-G2 Rust saves a connection with `protocol: "gemini"` (settings and connection routes accept openai, anthropic, gemini; anything else is 422).
+- AC-G3 Rust sends `POST {endpoint}/models/{model}:generateContent` with the key in the `x-goog-api-key` header, never in the URL; system instruction, user text, `maxOutputTokens` 8192 and JSON output (`responseMimeType`) when JSON mode is on. A model ID with characters outside letters, digits, `.`, `-`, `_` is refused before any request.
+- AC-G4 Rust reads the reply: text parts (thought parts skipped), usage as input/output/total tokens, `MAX_TOKENS` as the output-limit error the other formats give, a blocked prompt or a safety stop as a clear invalid-output error; HTTP errors as for the other formats.
+- Accepted delta G-P1: the Python app refuses `protocol: "gemini"` (422).
+- Not verified here: a live call to Google (needs the owner's key) → owner check.
+
 ## State
 OWNER_CHECK (2026-12-03): every AC met on candidate 8dec174 except the items marked UNVERIFIED in the owner report (AC-03: 18 tests blocked by AdGuard on both backends; AC-08: clean-machine install). Not pushed, no PR, nothing released.

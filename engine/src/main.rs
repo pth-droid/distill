@@ -1331,7 +1331,7 @@ fn api_connection_value(value: &Value, parent: &str) -> Result<Map<String, Value
     connection.insert("model".into(), json!(model));
     let protocol = match object.get("protocol") {
         None => "openai",
-        Some(Value::String(text)) if text == "openai" || text == "anthropic" => text.as_str(),
+        Some(Value::String(text)) if matches!(text.as_str(), "openai" | "anthropic" | "gemini") => text.as_str(),
         _ => {
             errors.push(format!("{parent}.protocol"));
             "openai"
@@ -3566,7 +3566,7 @@ fn connection_body(body: &Value) -> Result<ConnectionBody, Response> {
     };
     let protocol = match object.get("protocol") {
         None => "openai".to_string(),
-        Some(Value::String(value)) if value == "openai" || value == "anthropic" => value.clone(),
+        Some(Value::String(value)) if matches!(value.as_str(), "openai" | "anthropic" | "gemini") => value.clone(),
         _ => {
             fields.push("body.protocol".into());
             String::new()

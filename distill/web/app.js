@@ -166,7 +166,7 @@ window.addEventListener('hashchange',()=>setView(location.hash.slice(1),false));
 async function poll(){try{await refreshJobs();if(state.view==='library'&&state.jobs.some(job=>job.state==='complete'))await loadLibrary();}catch(error){if(state.view==='jobs')notice('The app is not reachable. Your saved work stays on this computer.',true);}setTimeout(poll,2500);}
 (async()=>{inputMode('youtube');setView(location.hash.slice(1)||'new',false);if(state.view!=='new')loadRecent();try{await loadSettings();await refreshJobs();if(state.view==='jobs')renderJob();poll();}catch(error){if(!state.settings){$('defaults-label').textContent='Saved settings are unavailable';formError('Your saved settings could not load. Refresh the app to try again.');}notice(error.message,true);}})();
 
-$('connection-protocol').addEventListener('change',()=>$('connection-compatible-options').hidden=$('connection-protocol').value==='anthropic');
+document.querySelector('.connection-kind-row').addEventListener('click',event=>{const button=event.target.closest('[data-connection-kind]');if(button)connectionKind(button.dataset.connectionKind);});
 $('library-browse-button').addEventListener('click',async()=>{const button=$('library-browse-button');button.disabled=true;try{const result=await json('/api/library/browse',{method:'POST'});if(result.path){$('library-folder').value=result.path;notice('Folder selected. Press Change library folder to save it.');}}catch(error){notice(error.message,true);}finally{button.disabled=false;}});
 
 // Structure edits (hide, show, delete, duplicate, move, add, layout, undo, redo). One request carries the edit with the text

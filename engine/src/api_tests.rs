@@ -222,3 +222,18 @@ async fn without_tailscale_the_share_offers_the_serve_command() {
     assert_eq!(link, json!({"installed": false, "connected": false, "url": null,
                             "command": "tailscale serve --bg --set-path /distill/share http://127.0.0.1:8767/share"}));
 }
+
+/// AC-G2: the connection route and saved settings accept the native Gemini format (Rust only, delta G-P1);
+/// an unknown format is still refused.
+#[test]
+fn connections_accept_the_gemini_format() {
+    let gemini = json!({"name": "Google Gemini", "endpoint": "https://generativelanguage.googleapis.com/v1beta",
+                        "model": "gemini-2.5-flash", "protocol": "gemini", "api_key": "test-key"});
+    assert_eq!(connection_body(&gemini).ok().map(|body| body.protocol), Some("gemini".to_string()));
+    let bogus = json!({"name": "x", "endpoint": "https://x.example/v1", "model": "m", "protocol": "bogus"});
+    assert!(connection_body(&bogus).is_err());
+    let saved = json!({"name": "Google Gemini", "endpoint": "https://generativelanguage.googleapis.com/v1beta",
+                       "model": "gemini-2.5-flash", "protocol": "gemini"});
+    assert_eq!(api_connection_value(&saved, "body.api_connections.api_gemini").unwrap()["protocol"], "gemini");
+    assert!(api_connection_value(&json!({"protocol": "bogus"}), "body.api_connections.api_x").is_err());
+}

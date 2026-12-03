@@ -580,6 +580,7 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .provider-access .badge{grid-column:2;justify-self:start;margin-top:8px}
 .connection-editor{margin:22px 0;padding:22px;border:1px solid var(--line);border-radius:24px;background:var(--sheet-2)}
 .connection-editor h3{margin:0;font-size:1.0625rem}
+.connection-kind-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:16px 0 4px}
 .connection-editor input:not([type=checkbox]),.connection-editor select{background-color:var(--sheet)}
 .connection-editor>.button-row{margin-top:22px}
 .connection-list{display:grid;gap:10px;margin-top:14px}

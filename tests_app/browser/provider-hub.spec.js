@@ -132,7 +132,7 @@ test('mobile hub escapes custom names and supports Anthropic format',async({page
   await page.locator('#connection-name').fill('Study <img src=x>');
   await page.locator('#connection-endpoint').fill('https://my-service.example/messages');
   await page.locator('#connection-model').fill('my-messages-model');
-  await page.locator('#connection-protocol').selectOption('anthropic');
+  await page.getByRole('group',{name:'Connection type'}).getByRole('button',{name:'Anthropic'}).click();
   await page.getByText('Connection options',{exact:true}).click();
   await expect(page.locator('#connection-compatible-options')).toBeHidden();
   await page.locator('#connection-no-key').check();
