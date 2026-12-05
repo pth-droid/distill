@@ -132,7 +132,7 @@ svg:has(>use){width:18px;height:18px;flex-shrink:0}
 .brand{display:flex;flex-direction:column;align-items:center;gap:6px;color:var(--on-map);text-decoration:none;border-radius:20px}
 .brand-pin{display:grid;place-items:center;width:52px;height:52px;border-radius:50%;background:var(--pin);color:var(--pin-ink);box-shadow:var(--glass-shadow);transition:transform .2s var(--ease)}
 .brand:hover .brand-pin{transform:scale(1.05)}
-.brand .mark{width:30px;height:30px;stroke-width:1.5}
+.brand .mark{width:30px;height:30px;stroke-width:1.2}
 .brand-name{font-size:.75rem;font-weight:600;letter-spacing:.01em}
 .rail-nav{display:flex;flex-direction:column;gap:4px;padding:8px 6px;border-radius:44px;background:var(--glass);border:1px solid var(--glass-line);box-shadow:var(--glass-shadow);-webkit-backdrop-filter:blur(18px) saturate(1.4);backdrop-filter:blur(18px) saturate(1.4)}
 .nav-item{display:flex;flex-direction:column;align-items:center;gap:5px;width:74px;padding:7px 2px 8px;border:0;border-radius:30px;background:none;color:var(--on-map-muted);font-size:.71875rem;font-weight:500;line-height:1.2}
