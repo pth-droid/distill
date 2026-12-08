@@ -12,7 +12,7 @@ use serde_json::{json, Map, Value};
 use sqlx::SqlitePool;
 
 use crate::deck_edits::{
-    self, apply, load_history, records_version, snapshot, write_deck, DeckFailure,
+    self, load_history, records_version, snapshot, write_deck, DeckFailure,
     EditError, HISTORY_STEPS,
 };
 use crate::deck_convert;
@@ -280,6 +280,7 @@ pub async fn structure(
     generation: &Value,
     version: &str,
     changes: &[Value],
+    pending: &deck_edits::Pending,
     op: &Value,
 ) -> Result<Value, DeckFailure> {
     let deck = share::deck_path(root, generation).map_err(DeckFailure::Read)?;
@@ -323,9 +324,8 @@ pub async fn structure(
         (model, edited, before != after)
     } else {
         let mut records = json!({"lecture": lecture.clone(), "knowledge": knowledge.clone()});
-        if !changes.is_empty() {
-            apply(&mut records, changes).map_err(DeckFailure::Edit)?;
-        }
+        // Removals take blocks out of slides, never whole slides, so the op's places stay true.
+        deck_edits::apply_all(&mut records, changes, pending).map_err(DeckFailure::Edit)?;
         let (at, found) = change(&mut records["lecture"], &knowledge, op).map_err(DeckFailure::Edit)?;
         where_at = at;
         warnings = found;

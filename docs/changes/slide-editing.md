@@ -30,6 +30,7 @@ In a lecture deck's edit mode a person can: remove one slide's title; remove one
 | SE-D7 | The AI uses the deck's original provider and settings, through the app's existing paid-use approval; the job waits in the queue like any other. |
 | SE-D8 | Removing a title keeps the title text in the records (outline, aria-label); only the visible heading goes. |
 | SE-D9 | A removal that would break a slide's contract is blocked with a plain message; the slide's layout kind is never changed silently. |
+| SE-D10 | (Lead decision, 2026-12-09; default, can be changed.) The title control is a "Remove title" / "Show title" toggle (aria-pressed) in master's existing edit-tools toolbar, in English like its neighbours; no second row of slide controls. The round block-remove controls keep deck-language labels, as in the Python reference. |
 
 ## Acceptance criteria
 - AC-S1 Title: each slide in edit mode has a control to remove or show its title. The saved deck omits the heading and the slide's body uses the space; the title text stays in the records and still names the slide in navigation and aria. The flag is edit-only, absent from the AI schema (a test proves it), saved through the version-guarded save, and undoable.

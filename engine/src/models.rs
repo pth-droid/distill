@@ -1240,6 +1240,26 @@ fn normalize_lecture_entry(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
+/// How many columns a compare, columns or table slide holds. Edit mode's removals keep to the same
+/// numbers (deck_edits::keeps).
+pub fn column_range(layout: &str) -> Option<(usize, usize)> {
+    match layout {
+        "compare" => Some((2, 2)),
+        "columns" | "table" => Some((2, 4)),
+        _ => None,
+    }
+}
+
+/// How many entries a timeline, pyramid, funnel or stats slide holds.
+pub fn entry_range(layout: &str) -> Option<(usize, usize)> {
+    match layout {
+        "timeline" => Some((2, 6)),
+        "pyramid" | "funnel" => Some((3, 5)),
+        "stats" => Some((2, 4)),
+        _ => None,
+    }
+}
+
 fn normalize_lecture_slide(value: &mut Value) -> Result<(), String> {
     let map = object_mut(value)?;
     check_keys(
@@ -1253,6 +1273,7 @@ fn normalize_lecture_slide(value: &mut Value) -> Result<(), String> {
             "unit_ids",
             "notes",
             "hidden",
+            "title_hidden",
         ],
     )?;
     let layout = enum_field(map, "layout", &LECTURE_LAYOUTS, "points")?;
@@ -1262,6 +1283,9 @@ fn normalize_lecture_slide(value: &mut Value) -> Result<(), String> {
     default_array(map, "entries");
     default_text(map, "notes", "");
     default_bool(map, "hidden", false);
+    // Like `hidden`, set in edit mode only and left out of the schema the AI writes to: the slide
+    // shows without its heading, and the title still names it in the outline and to screen readers.
+    default_bool(map, "title_hidden", false);
     let points = array(map, "points")?;
     slide_texts(points, "points", Some(6))?;
     let columns = map
@@ -1298,13 +1322,14 @@ fn normalize_lecture_slide(value: &mut Value) -> Result<(), String> {
     }
     let _ = text(map, "notes", 0, 1600)?;
     let _ = boolean(map, "hidden")?;
+    let _ = boolean(map, "title_hidden")?;
 
     let columns_len = array(map, "columns")?.len();
     let entries_len = array(map, "entries")?.len();
     let points_len = array(map, "points")?.len();
     match layout.as_str() {
         "compare" | "columns" | "table" => {
-            let (low, high) = if layout == "compare" { (2, 2) } else { (2, 4) };
+            let (low, high) = column_range(&layout).unwrap_or((2, 4));
             if columns_len < low
                 || columns_len > high
                 || points_len > 0
@@ -1350,11 +1375,7 @@ fn normalize_lecture_slide(value: &mut Value) -> Result<(), String> {
             }
         }
         "timeline" | "pyramid" | "funnel" | "stats" => {
-            let (low, high) = match layout.as_str() {
-                "timeline" => (2, 6),
-                "pyramid" | "funnel" => (3, 5),
-                _ => (2, 4),
-            };
+            let (low, high) = entry_range(&layout).unwrap_or((2, 4));
             if entries_len < low || entries_len > high || points_len > 0 || columns_len > 0 {
                 return Err(format!(
                     "A {layout} slide needs {low} to {high} entries and no points or columns"
@@ -1380,6 +1401,7 @@ fn normalize_lecture_slide(value: &mut Value) -> Result<(), String> {
             "unit_ids",
             "notes",
             "hidden",
+            "title_hidden",
         ],
     );
     *object_mut(value)? = rebuilt;

@@ -5053,13 +5053,39 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
     Ok(Value::Object(map.clone()))
 }
 
-fn edits_body(body: &Value) -> Result<(String, Vec<Value>), Response> {
+/// The removals and title changes not saved yet, which travel with a save or a structure edit as
+/// text changes do. Their places are checked against the deck when they are applied.
+fn pending_body(map: &Map<String, Value>, fields: &mut Vec<String>) -> deck_edits::Pending {
+    let mut pending = deck_edits::Pending::default();
+    match map.get("removals") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(items))
+            if items.len() <= 600
+                && items.iter().all(|item| item.as_str().is_some_and(|place| !place.is_empty() && place.len() <= 80)) =>
+        {
+            pending.removals = items.iter().filter_map(Value::as_str).map(str::to_string).collect();
+        }
+        Some(_) => fields.push("body.removals".into()),
+    }
+    match map.get("titles") {
+        None | Some(Value::Null) => {}
+        Some(Value::Object(titles))
+            if titles.len() <= 600 && titles.iter().all(|(place, hidden)| place.len() <= 80 && hidden.is_boolean()) =>
+        {
+            pending.titles = titles.clone();
+        }
+        Some(_) => fields.push("body.titles".into()),
+    }
+    pending
+}
+
+fn edits_body(body: &Value) -> Result<(String, Vec<Value>, deck_edits::Pending), Response> {
     let Some(map) = body.as_object() else {
         return Err(invalid_body("body"));
     };
     let mut fields = Vec::new();
     for key in map.keys() {
-        if !["version", "changes"].contains(&key.as_str()) {
+        if !["version", "changes", "removals", "titles"].contains(&key.as_str()) {
             fields.push(format!("body.{key}"));
         }
     }
@@ -5070,26 +5096,29 @@ fn edits_body(body: &Value) -> Result<(String, Vec<Value>), Response> {
             String::new()
         }
     };
-    let changes = match slide_changes(map.get("changes"), "body.changes", true) {
+    let pending = pending_body(map, &mut fields);
+    // A save needs something to save: a text change, a removal or a title change.
+    let changes = match slide_changes(map.get("changes"), "body.changes", pending.is_empty()) {
         Ok(changes) => changes,
         Err(response) => return Err(response),
     };
     if !fields.is_empty() {
         return Err(invalid_fields(&fields));
     }
-    Ok((version, changes))
+    Ok((version, changes, pending))
 }
 
-fn structure_body(body: &Value) -> Result<(String, Vec<Value>, Value), Response> {
+fn structure_body(body: &Value) -> Result<(String, Vec<Value>, deck_edits::Pending, Value), Response> {
     let Some(map) = body.as_object() else {
         return Err(invalid_body("body"));
     };
     let mut fields = Vec::new();
     for key in map.keys() {
-        if !["version", "changes", "op"].contains(&key.as_str()) {
+        if !["version", "changes", "removals", "titles", "op"].contains(&key.as_str()) {
             fields.push(format!("body.{key}"));
         }
     }
+    let pending = pending_body(map, &mut fields);
     let version = match map.get("version").and_then(Value::as_str) {
         Some(value) if valid_version(value) => value.to_string(),
         _ => {
@@ -5114,7 +5143,7 @@ fn structure_body(body: &Value) -> Result<(String, Vec<Value>, Value), Response>
     if !fields.is_empty() {
         return Err(invalid_fields(&fields));
     }
-    Ok((version, changes, op))
+    Ok((version, changes, pending, op))
 }
 
 fn slide_query(value: &str) -> bool {
@@ -5166,7 +5195,7 @@ async fn save_slides(
         Ok(found) => found,
         Err(response) => return response,
     };
-    let (version, changes) = match edits_body(&body) {
+    let (version, changes, pending) = match edits_body(&body) {
         Ok(values) => values,
         Err(response) => return response,
     };
@@ -5176,10 +5205,11 @@ async fn save_slides(
         &generation,
         &version,
         &changes,
+        &pending,
     )
     .await
     {
-        Ok(()) => Json(json!({"saved": changes.len()})).into_response(),
+        Ok(()) => Json(json!({"saved": changes.len() + pending.removals.len() + pending.titles.len()})).into_response(),
         Err(error) => deck_route_error(
             error,
             "The saved slides cannot be read again, so they cannot be edited.",
@@ -5202,7 +5232,7 @@ async fn edit_structure(
         Ok(found) => found,
         Err(response) => return response,
     };
-    let (version, changes, op) = match structure_body(&body) {
+    let (version, changes, pending, op) = match structure_body(&body) {
         Ok(values) => values,
         Err(response) => return response,
     };
@@ -5212,6 +5242,7 @@ async fn edit_structure(
         &generation,
         &version,
         &changes,
+        &pending,
         &op,
     )
     .await
@@ -5221,6 +5252,44 @@ async fn edit_structure(
             error,
             "The saved slides cannot be read again, so they cannot be edited.",
         ),
+    }
+}
+
+/// The look a deck shows in: its metadata's, or the fallback the engine draws it in when that names none.
+async fn deck_look_get(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> Response {
+    let (_, generation) = match lecture_generation(&state, &id, "Only lecture slides have a look.").await {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    match share::deck_path(&state.storage(), &generation) {
+        Ok(deck) => Json(json!({"look": share::deck_look(&generation, &deck)})).into_response(),
+        Err(_) => detail_error(StatusCode::GONE, "The saved slides cannot be read again."),
+    }
+}
+
+/// Draw one deck, and its phone copy, again in another look (AC-S3).
+async fn deck_look_put(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let (pool, generation) = match lecture_generation(&state, &id, "Only lecture slides have a look.").await {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let look = match body.as_object() {
+        Some(map) if map.keys().all(|key| key == "look") => map.get("look").and_then(Value::as_str),
+        _ => None,
+    };
+    let Some(look) = look else {
+        return invalid_fields(&["body.look".into()]);
+    };
+    if !renderer::SLIDE_THEMES.contains(&look) {
+        return detail_error(StatusCode::UNPROCESSABLE_ENTITY, "This slide look is not known.");
+    }
+    match deck_edits::change_look(&pool, &state.storage(), &generation, look).await {
+        Ok(()) => Json(json!({"look": look})).into_response(),
+        Err(error) => deck_route_error(error, "The saved slides cannot be read again, so their look cannot change."),
     }
 }
 
@@ -5767,6 +5836,7 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}/slides/edit", get(slides_edit))
         .route("/api/generations/{id}/slides", put(save_slides))
         .route("/api/generations/{id}/slides/structure", post(edit_structure))
+        .route("/api/generations/{id}/look", get(deck_look_get).put(deck_look_put))
         .route("/api/generations/{id}/slides/layout-options", get(slide_layout_options))
         .route("/api/generations/{id}/slides/layout-preview", get(slide_layout_preview))
         .route("/api/generations/{id}/slides/export", get(export_slides))
