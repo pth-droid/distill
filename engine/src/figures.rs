@@ -1278,15 +1278,30 @@ fn chart(figure: &Value, ctx: &FigureContext) -> Value {
     let chart = &figure["chart"];
     let (data, numbers) = chart_parts(chart, ctx);
     let note = text(chart, "note");
+    let plot = format!(
+        r#"<div class="figure data-chart" data-chart-mode="{}"><div class="chart-panels"></div><script type="application/json" class="chart-data">{}</script></div>"#,
+        ctx.mode,
+        html_json(&data),
+    );
+    if ctx.mode == "slide" {
+        if chart["form"] != "ranked_bar" {
+            return json!({});
+        }
+        return json!({"slides": [{
+            "title": text(chart, "finding"),
+            "content": plot,
+            "notes_table": format!(r#"<div class="chart-numbers">{numbers}</div>"#),
+            "note": note,
+        }]});
+    }
     let note = if note.is_empty() {
         String::new()
     } else {
         format!(r#"<p class="fig-caption">{}</p>"#, e(&note))
     };
     let body = format!(
-        r#"<p class="chart-finding">{}</p><div class="figure data-chart"><div class="chart-panels"></div><script type="application/json" class="chart-data">{}</script></div>{note}<details class="fig-table chart-numbers" open><summary>{}</summary>{numbers}</details>"#,
+        r#"<p class="chart-finding">{}</p>{plot}{note}<details class="fig-table chart-numbers" open><summary>{}</summary>{numbers}</details>"#,
         e(&text(chart, "finding")),
-        html_json(&data),
         ctx.t("Show the numbers", "Xem số liệu"),
     );
     json!({"body": body})

@@ -12,4 +12,8 @@
   padding:2px 8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);
   color:var(--ink);font-size:.84rem;overflow-wrap:anywhere}
 .chart-numbers{min-width:0;overflow-wrap:anywhere}
+.data-chart[data-chart-mode=slide] .chart-series-label{
+  font-size:18px;line-height:1.2;display:-webkit-box;-webkit-box-orient:vertical;
+  -webkit-line-clamp:2;overflow:hidden
+}
 @media print{.chart-mark-controls,.chart-readout{display:none}}

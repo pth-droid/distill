@@ -1,7 +1,7 @@
 /* Draw only checked chart descriptions. The finding and table are server HTML. */
 (() => {
   'use strict';
-  const rowHeight = 34;
+  const readerRowHeight = 34;
   const chartPadding = 4;
 
   function element(tag, className, parent, text) {
@@ -13,6 +13,7 @@
   }
 
   function rankedBars(root, spec) {
+    const slide = root.dataset.chartMode === 'slide';
     const panels = root.querySelector('.chart-panels');
     const order = spec.categories.map((_, index) => index)
       .sort((a, b) => spec.series[0].values[b].value - spec.series[0].values[a].value);
@@ -21,14 +22,16 @@
     const min = Math.min(0, ...values) / scale;
     const max = Math.max(0, ...values) / scale || (min === 0 ? 1 : 0);
     const categories = order.map(index => spec.categories[index]);
+    const rowHeight = slide ? Math.max(readerRowHeight, Math.floor(384 / categories.length)) : readerRowHeight;
     const plots = spec.series.map((series, index) => {
       const panel = element('section', 'chart-panel', panels);
       if (spec.series.length > 1) element('h3', 'chart-series-label', panel, series.label);
       const plot = element('div', 'chart-plot', panel);
       const canvas = element('div', 'chart-svg', plot);
       canvas.style.height = (categories.length * rowHeight + 2 * chartPadding) + 'px';
-      canvas.setAttribute('aria-hidden', 'true');
       const marks = order.map(index => series.values[index]);
+      if (slide) return {series, index, canvas, marks, instance: null};
+      canvas.setAttribute('aria-hidden', 'true');
       const controls = element('div', 'chart-mark-controls', plot);
       const readout = element('output', 'chart-readout', plot);
       readout.hidden = true;
@@ -48,17 +51,22 @@
       return {series, index, canvas, marks, instance: null};
     });
 
+    const measure = slide ? document.createElement('canvas').getContext('2d') : null;
     function draw() {
       if (!root.clientWidth) return;
       const narrow = root.clientWidth < 500;
       root.dataset.layout = narrow ? 'narrow' : 'wide';
       const css = getComputedStyle(root);
       const token = name => css.getPropertyValue(name).trim();
+      const fontSize = slide ? 18 : narrow ? 12 : 14;
+      if (measure) measure.font = fontSize + 'px ' + css.fontFamily;
       for (const plot of plots) {
         const {canvas, marks, series, index} = plot;
         const width = canvas.clientWidth;
         if (!width) continue;
         const left = Math.floor(Math.min(width * (narrow ? .4 : .34), narrow ? 125 : 215));
+        const labelWidth = measure ? Math.max(...marks.map(mark => measure.measureText(mark.display).width)) : 0;
+        const right = Math.min(Math.ceil(labelWidth) + 12, Math.floor(width * .58));
         if (!plot.instance) {
           plot.instance = echarts.init(canvas, null, {renderer: 'svg'});
         } else {
@@ -67,15 +75,19 @@
         plot.instance.setOption({
           animation: false,
           textStyle: {fontFamily: css.fontFamily, color: token('--ink')},
-          grid: {left, right: 8, top: chartPadding, bottom: chartPadding, outerBoundsMode: 'none'},
+          grid: {left, right, top: chartPadding, bottom: chartPadding, outerBoundsMode: 'none'},
           xAxis: {type: 'value', min, max, show: false},
           yAxis: {
             type: 'category', data: categories, inverse: true,
             axisTick: {show: false}, axisLine: {lineStyle: {color: token('--line')}},
-            axisLabel: {interval: 0, width: left - 12, overflow: 'truncate', color: token('--ink'), fontSize: narrow ? 12 : 14},
+            axisLabel: {interval: 0, width: left - 12, overflow: 'truncate', color: token('--ink'), fontSize},
           },
           series: [{
-            type: 'bar', silent: true, barWidth: narrow ? 15 : 21,
+            type: 'bar', silent: true, barWidth: slide ? Math.min(42, rowHeight - 10) : narrow ? 15 : 21,
+            label: {
+              show: slide, position: 'right', distance: 6, color: token('--ink'), fontSize,
+              formatter: ({dataIndex}) => marks[dataIndex].display,
+            },
             data: marks.map((mark, i) => ({
               value: mark.value / scale,
               itemStyle: {
@@ -94,6 +106,10 @@
       attributes: true, attributeFilter: ['data-theme', 'data-look'],
     });
     matchMedia('print').addEventListener('change', draw);
+    if (slide) {
+      addEventListener('beforeprint', draw);
+      document.fonts.ready.then(draw);
+    }
     draw();
   }
 

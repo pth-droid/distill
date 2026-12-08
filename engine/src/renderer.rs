@@ -79,6 +79,12 @@ fn has_ranked_chart(plan: Option<&Value>) -> bool {
     })
 }
 
+fn append_chart_assets(css: &mut String, scripts: &mut String) {
+    css.push_str(CHARTS_CSS);
+    scripts.push_str(&format!(r#"<script id="distill-chart-library">{CHART_LIBRARY}</script>"#));
+    scripts.push_str(&format!("<script>{CHARTS_JS}</script>"));
+}
+
 pub fn render_page(
     source: &Value,
     knowledge: &Value,
@@ -132,9 +138,7 @@ pub fn render_page(
         scripts.push_str(&format!("<script>{FIGURES_JS}</script>"));
     }
     if has_ranked_chart(figures) {
-        css.push_str(CHARTS_CSS);
-        scripts.push_str(&format!(r#"<script id="distill-chart-library">{CHART_LIBRARY}</script>"#));
-        scripts.push_str(&format!("<script>{CHARTS_JS}</script>"));
+        append_chart_assets(&mut css, &mut scripts);
     }
     let page = format!(
         r##"<!doctype html>
@@ -852,7 +856,8 @@ pub fn lecture_page(
     editable: bool,
 ) -> Result<String, String> {
     models::validate_lecture(knowledge, lecture)?;
-    crate::figures::check_page_figures(knowledge, figures)?;
+    let checked_figures = crate::figures::figure_plan_for_render(knowledge, figures)?;
+    let figures = checked_figures.as_deref();
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
     let video_id = source.get("video_id").and_then(Value::as_str);
     let units = map_by_id(knowledge, "units");
@@ -1131,6 +1136,14 @@ pub fn lecture_page(
                     .unwrap_or_default()
                     .to_string();
                 let note_ids = &ids[..ids.len().min(6)];
+                let chart_note = text(&figure_slide, "note");
+                let notes_text = if chart_note.is_empty() {
+                    note_text.clone()
+                } else {
+                    format!("{note_text}\n{chart_note}")
+                };
+                let mut notes = notes_for(&notes_text, note_ids, &units, &snippets, video_id, vi, None);
+                notes.push_str(figure_slide["notes_table"].as_str().unwrap_or_default());
                 placed.entry(key).or_default().push(deck::Slide {
                     kind: "figure".to_string(),
                     title: title.clone(),
@@ -1142,7 +1155,7 @@ pub fn lecture_page(
                         .unwrap_or_default()
                         .to_string(),
                     heading: deck::Slide::heading(&title),
-                    notes: notes_for(&note_text, note_ids, &units, &snippets, video_id, vi, None),
+                    notes,
                     footer: source_times(&ids, &units, &snippets, video_id),
                     choices: None,
                     at: String::new(),
@@ -1570,6 +1583,9 @@ pub fn lecture_page(
     let mut scripts = format!("<script>{LECTURE_JS}</script>");
     if has_figures {
         scripts.push_str(&format!("<script>{FIGURES_JS}</script>"));
+    }
+    if has_ranked_chart(figures) {
+        append_chart_assets(&mut css, &mut scripts);
     }
     let mut mode = String::new();
     let mut viewport = "width=device-width,initial-scale=1".to_string();

@@ -1,6 +1,7 @@
 const {test, expect} = require('@playwright/test');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
+const {looks} = require('../../engine/src/look_details.json');
 
 const fixture = name => pathToFileURL(path.resolve('.feasibility/figure-fixtures', name + '.html')).href;
 
@@ -59,4 +60,45 @@ test('the finding and every table row are available with JavaScript disabled', a
   } finally {
     await page.close();
   }
+});
+
+test('the slide shows the finding and direct chart labels, with the full table in notes', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 800});
+  await page.goto(fixture('ranked-chart-deck'));
+  const frame = page.locator('.slide-frame').filter({has: page.locator('.data-chart')});
+  await expect(frame).toHaveCount(1, {timeout: 3000});
+  await page.goto(fixture('ranked-chart-deck') + '#' + await frame.getAttribute('id'));
+  const slide = frame.locator('.slide');
+  await expect(slide.getByRole('heading', {level: 2})).toHaveText('Ra lò cao nhất ở 210 °C.');
+  const svg = slide.locator('.data-chart svg');
+  await expect(svg).toBeVisible();
+  for (const value of ['210 °C', '196°C', '90 °C', 'Minh họa']) {
+    await expect(svg.getByText(value, {exact: true})).toBeVisible();
+  }
+  await expect(svg).not.toContainText('73.25');
+  await expect(slide.locator('.chart-mark')).toHaveCount(0);
+  expect(await slide.evaluate(node => [node.offsetWidth, node.offsetHeight])).toEqual([1280, 720]);
+  expect(await svg.locator('text').evaluateAll(labels => labels.every(label => parseFloat(getComputedStyle(label).fontSize) >= 18)))
+    .toBe(true);
+  const [plot, footer] = await Promise.all([svg.boundingBox(), slide.locator('.slide-foot').boundingBox()]);
+  expect(plot.y + plot.height).toBeLessThanOrEqual(footer.y + 1);
+
+  for (const look of looks) {
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(({id, theme}) => {
+        document.documentElement.dataset.look = id;
+        document.documentElement.dataset.theme = theme;
+      }, {id: look.id, theme});
+      const tokens = look.designed[theme];
+      const fills = (tag) => svg.locator(tag).evaluateAll(nodes => nodes.map(node => getComputedStyle(node).fill));
+      const rgb = hex => 'rgb(' + hex.slice(1).match(/../g).map(channel => parseInt(channel, 16)).join(', ') + ')';
+      await expect.poll(() => fills('path')).toEqual(expect.arrayContaining([rgb(tokens.accent), rgb(tokens['data-1'])]));
+      await expect.poll(() => fills('text')).toEqual(expect.arrayContaining([rgb(tokens.ink)]));
+    }
+  }
+  await page.locator('#notes-toggle').click();
+  const notes = frame.locator('.notes');
+  await expect(notes.getByRole('table')).toBeVisible();
+  await expect(notes.locator('tbody tr')).toHaveCount(4);
+  await expect(slide.getByRole('table')).toHaveCount(0);
 });

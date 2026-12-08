@@ -493,6 +493,38 @@ pub fn file_name(title: &str) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "test-fixtures")]
+    #[tokio::test]
+    #[ignore = "runs the installed headless browser and writes export evidence"]
+    async fn exports_ranked_chart_fixture() {
+        let evidence = PathBuf::from(std::env::var_os("DISTILL_CHART_EXPORT_DIR")
+            .expect("Set DISTILL_CHART_EXPORT_DIR to the export evidence folder"));
+        let browser = find_browser().unwrap();
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests_app/fixtures/spec-pages.json"
+        )).unwrap();
+        let figures = &fixture["figures"];
+        let page = crate::renderer::lecture_page(
+            &figures["source"], &figures["knowledge"], &figures["lecture"],
+            fixture.get("ranked_chart"), "forest", false, false,
+        ).unwrap();
+        let chart_slide = page.split("class=\"slide-frame\"").skip(1)
+            .position(|frame| frame.contains("data-chart-mode=\"slide\""))
+            .expect("the chart has its own slide") + 1;
+        let pdf = render_pdf(&page, None, "light", Some(&browser)).await.unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
+        std::fs::write(evidence.join("ranked-chart.pdf"), &pdf).unwrap();
+        println!("exported slide {chart_slide} of {} with {browser}; PDF {} bytes",
+            slide_count(&page), pdf.len());
+        for scale in [1, 2] {
+            let png = render_png(&page, &[chart_slide], scale, "light", Some(&browser)).await.unwrap();
+            let data = &png[0].1;
+            assert!(data.starts_with(b"\x89PNG\r\n\x1a\n"));
+            std::fs::write(evidence.join(format!("ranked-chart-{scale}x.png")), data).unwrap();
+            println!("PNG {scale}x {} bytes", data.len());
+        }
+    }
+
     #[test]
     fn the_export_page_sets_the_canvas_and_the_light_theme() {
         let page = "<html><head><script>x</script></head><body></body></html>";

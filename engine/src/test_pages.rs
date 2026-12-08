@@ -56,7 +56,11 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
             part(figures, "source")?, part(figures, "knowledge")?, part(figures, "presentation")?,
             &folder.join("ranked-chart.html"), Some(plan),
         ).map_err(|error| format!("ranked chart: {error}"))?;
-        return Ok(standard + 1);
+        crate::renderer::render_lecture(
+            part(figures, "source")?, part(figures, "knowledge")?, part(figures, "lecture")?,
+            &folder.join("ranked-chart-deck.html"), Some(plan), "forest",
+        ).map_err(|error| format!("ranked chart deck: {error}"))?;
+        return Ok(standard + 2);
     }
     Ok(standard)
 }
