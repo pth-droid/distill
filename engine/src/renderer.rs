@@ -848,6 +848,7 @@ pub fn lecture_page(
     let source_title = source.get("title").and_then(Value::as_str).unwrap_or_default();
 
     let mut slides: Vec<deck::Slide> = Vec::new();
+    let mut added_any = false;
     let lecture_title = lecture
         .get("title")
         .and_then(Value::as_str)
@@ -1312,6 +1313,15 @@ pub fn lecture_page(
             } else {
                 String::new()
             };
+            // A slide the presenter added teaches their content, not the source: its foot line says so.
+            let mut footer = source_times(&unit_ids, &units, &snippets, video_id);
+            if part_slide.get("added").and_then(Value::as_bool) == Some(true) {
+                added_any = true;
+                footer.push_str(&format!(
+                    r#"<span class="added-mark">{}</span>"#,
+                    if vi { "Người trình bày bổ sung" } else { "Added by the presenter" }
+                ));
+            }
             let mut content_slide = slide(
                 &layout,
                 &slide_title,
@@ -1330,7 +1340,7 @@ pub fn lecture_page(
                     vi,
                     notes_edit,
                 ),
-                &source_times(&unit_ids, &units, &snippets, video_id),
+                &footer,
                 &badges(&statuses_of(&unit_ids, &units), vi),
                 choices,
                 &format!("{}.{}", number - 1, position),
@@ -1461,6 +1471,16 @@ pub fn lecture_page(
             "Slides teach a knowledge model checked against original quotations. AI explanations can still be wrong."
         }
     ));
+    if added_any {
+        limits.push_str(&format!(
+            r#"<p class="source-line">{}</p>"#,
+            if vi {
+                "Slide ghi “Người trình bày bổ sung” được viết từ nội dung của người trình bày, không đối chiếu với nguồn."
+            } else {
+                "Slides marked as added were written from the presenter's own content, which was not checked against the source."
+            }
+        ));
+    }
     slides.push(slide(
         "limits",
         if vi {
@@ -1756,6 +1776,25 @@ mod tests {
         let slide = frame(&page, "0.0");
         assert!(slide.contains(r#"<h2 data-part="0" class="title-hidden"><span data-field="parts.0.slides.0.title""#), "{slide}");
         assert!(!slide.contains(" untitled\""), "{slide}");
+    }
+
+    /// AC-S6: a slide the presenter added says so in its foot line, in the deck's language, and the
+    /// limits slide says its content was not checked against the source. A deck with none says neither.
+    #[test]
+    fn an_added_slide_is_marked_and_the_limits_slide_says_it_was_not_checked() {
+        let (source, knowledge, mut lecture) = untitled_deck();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        assert!(!page.contains(r#"class="added-mark""#) && !page.contains("not checked against the source"));
+        lecture["parts"][0]["slides"][0]["added"] = json!(true);
+        lecture["parts"][0]["slides"][0]["unit_ids"] = json!([]);
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        assert!(frame(&page, "0.0").contains(r#"<span class="added-mark">Added by the presenter</span>"#));
+        assert!(page.contains("which was not checked against the source."));
+        let mut vietnamese = knowledge.clone();
+        vietnamese["language"] = json!("vi");
+        let page = lecture_page(&source, &vietnamese, &lecture, None, "forest", false, false).unwrap();
+        assert!(frame(&page, "0.0").contains("Người trình bày bổ sung"));
+        assert!(page.contains("không đối chiếu với nguồn"));
     }
 
     #[test]
