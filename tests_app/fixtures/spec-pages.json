@@ -1,5 +1,70 @@
 {
  "about": "Inputs of the pages and decks that the figures, layouts and reader-grammars browser specs open. The engine (test-fixtures builds, --write-test-pages) renders them with the Rust renderer into .feasibility/. Dumped once from the retired Python fixtures (tests_app/figure_fixture.py, variant_fixture.py, grammar_fixture.py).",
+ "ranked_chart": {
+  "figures": [
+   {
+    "id": "roast-temperatures",
+    "type": "chart",
+    "title": "Nhiệt độ khi rang",
+    "reader_question": "Mốc nào nóng nhất?",
+    "caption": "Nhiệt độ hạt tại các mốc rang.",
+    "unit_ids": [
+     "charge",
+     "crack",
+     "development"
+    ],
+    "chart": {
+     "form": "ranked_bar",
+     "finding": "Ra lò cao nhất ở 210 °C.",
+     "unit": "°C",
+     "categories": [
+      "Điểm chuyển",
+      "Nứt lần đầu",
+      "Ra lò",
+      "Mốc minh họa"
+     ],
+     "series": [
+      {
+       "label": "Nhiệt độ hạt",
+       "values": [
+        {
+         "value": 90,
+         "origin": "source",
+         "unit_ids": [
+          "charge"
+         ]
+        },
+        {
+         "value": 196,
+         "text": "196°C",
+         "origin": "source",
+         "unit_ids": [
+          "crack"
+         ]
+        },
+        {
+         "value": 210,
+         "origin": "source",
+         "unit_ids": [
+          "development"
+         ]
+        },
+        {
+         "value": 73.25,
+         "origin": "illustrative",
+         "unit_ids": [
+          "charge"
+         ]
+        }
+       ]
+      }
+     ],
+     "highlight": "Ra lò",
+     "note": "Mốc minh họa chỉ cho thấy hình dáng."
+    }
+   }
+  ]
+ },
  "figures": {
   "source": {
    "schema_version": "1.1",

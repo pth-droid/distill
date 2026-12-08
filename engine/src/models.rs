@@ -1567,56 +1567,54 @@ fn strings(value: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Numbers as written, with a decimal comma read as a point, so 1,15 and 1.15 match.
-pub fn stated_numbers(text: &str) -> std::collections::HashSet<String> {
-    let mut numbers = std::collections::HashSet::new();
-    let chars: Vec<char> = text.chars().collect();
-    let mut index = 0;
-    while index < chars.len() {
-        if !chars[index].is_ascii_digit() {
-            index += 1;
-            continue;
+/// Digit runs with an optional decimal point or comma. Offsets keep the
+/// surrounding text available when a chart must also check sign and unit.
+fn number_spans(text: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let bytes = text.as_bytes();
+    let mut end = 0;
+    std::iter::from_fn(move || {
+        let start = end + bytes[end..].iter().position(u8::is_ascii_digit)?;
+        end = start + 1;
+        while end < bytes.len() && bytes[end].is_ascii_digit() {
+            end += 1;
         }
-        let start = index;
-        index += 1;
-        while index < chars.len() && chars[index].is_ascii_digit() {
-            index += 1;
-        }
-        if index + 1 < chars.len()
-            && (chars[index] == '.' || chars[index] == ',')
-            && chars[index + 1].is_ascii_digit()
+        if end + 1 < bytes.len()
+            && matches!(bytes[end], b'.' | b',')
+            && bytes[end + 1].is_ascii_digit()
         {
-            index += 1;
-            while index < chars.len() && chars[index].is_ascii_digit() {
-                index += 1;
+            end += 2;
+            while end < bytes.len() && bytes[end].is_ascii_digit() {
+                end += 1;
             }
         }
-        numbers.insert(chars[start..index].iter().collect::<String>().replace(',', "."));
-    }
-    numbers
+        Some((start, end))
+    })
+}
+
+/// Numbers as written, with a decimal comma read as a point, so 1,15 and 1.15 match.
+pub fn stated_numbers(text: &str) -> std::collections::HashSet<String> {
+    number_spans(text)
+        .map(|(start, end)| text[start..end].replace(',', "."))
+        .collect()
+}
+
+fn idea_number_texts(unit: &Value) -> impl Iterator<Item = &str> {
+    ["title", "summary", "explanation"]
+        .into_iter()
+        .filter_map(|key| unit.get(key).and_then(Value::as_str))
+        .chain(list(unit, "evidence").iter().filter_map(|item| item["quote"].as_str()))
 }
 
 fn check_stats(slide: &Value, units: &std::collections::HashMap<String, Value>) -> Result<(), String> {
     if slide.get("layout").and_then(Value::as_str) != Some("stats") {
         return Ok(());
     }
-    let mut stated = std::collections::HashSet::new();
-    for id in strings(slide, "unit_ids") {
-        let Some(unit) = units.get(&id) else { continue };
-        let mut text = format!(
-            "{} {} {}",
-            unit.get("title").and_then(Value::as_str).unwrap_or_default(),
-            unit.get("summary").and_then(Value::as_str).unwrap_or_default(),
-            unit.get("explanation").and_then(Value::as_str).unwrap_or_default(),
-        );
-        for evidence in list(unit, "evidence") {
-            if let Some(quote) = evidence.get("quote").and_then(Value::as_str) {
-                text.push(' ');
-                text.push_str(quote);
-            }
-        }
-        stated.extend(stated_numbers(&text));
-    }
+    let stated: std::collections::HashSet<String> = strings(slide, "unit_ids")
+        .iter()
+        .filter_map(|id| units.get(id))
+        .flat_map(idea_number_texts)
+        .flat_map(stated_numbers)
+        .collect();
     for entry in list(slide, "entries") {
         let label = entry.get("label").and_then(Value::as_str).unwrap_or_default();
         let found = stated_numbers(label);
@@ -1726,8 +1724,11 @@ pub fn validate_lecture(knowledge: &Value, lecture: &Value) -> Result<(), String
     Ok(())
 }
 
-const FIGURE_TYPES: [&str; 5] = ["process", "apparatus", "region_map", "what_if", "scale_ladder"];
-const FIGURE_SPECS: [&str; 5] = ["process", "apparatus", "region_map", "what_if", "scale_ladder"];
+const FIGURE_TYPES: [&str; 6] = ["process", "apparatus", "region_map", "what_if", "scale_ladder", "chart"];
+const CHART_FORMS: [&str; 11] = [
+    "ranked_bar", "grouped_column", "stacked_column", "line", "area",
+    "before_and_after", "waterfall", "pie", "donut", "share_bar", "scatter",
+];
 const PROVENANCES: [&str; 3] = ["source", "background", "illustrative"];
 const FLOW_KINDS: [&str; 8] = [
     "conduction",
@@ -2416,6 +2417,132 @@ fn normalize_scale_ladder_spec(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
+fn chart_value_text(text: &str) -> Option<f64> {
+    text.replace(',', ".").replace('−', "-").parse().ok()
+}
+
+fn text_without_unit<'a>(text: &'a str, unit: &str) -> &'a str {
+    text.strip_suffix(unit).or_else(|| text.strip_prefix(unit)).unwrap_or(text).trim()
+}
+
+fn normalize_chart_spec(value: &Value) -> Result<(), String> {
+    let map = object(value)?;
+    check_keys(map, &["form", "finding", "unit", "categories", "series", "highlight", "note"])?;
+    let form = text(map, "form", 1, 32)?;
+    if !CHART_FORMS.contains(&form.as_str()) {
+        return Err("Unknown chart form".into());
+    }
+    text(map, "finding", 1, 120)?;
+    let unit = text(map, "unit", 0, 16)?;
+    for (key, max) in [("highlight", 80), ("note", 280)] {
+        if let Some(value) = optional_text(map, key)? {
+            if value.chars().count() > max {
+                return Err(format!("{key} is too long"));
+            }
+        }
+    }
+    let categories = string_list(map, "categories", Some(12))?;
+    let minimum = if form == "before_and_after" { 2 } else { 3 };
+    let distinct: std::collections::HashSet<_> = categories.iter().collect();
+    if categories.len() < minimum || distinct.len() != categories.len()
+        || categories.iter().any(|category| category.is_empty() || category.chars().count() > 80)
+    {
+        return Err("A chart needs distinct, named categories within its form's limits".into());
+    }
+    let series = array(map, "series")?;
+    if !(1..=4).contains(&series.len()) {
+        return Err("A chart needs one to four series".into());
+    }
+    let mut names = std::collections::HashSet::new();
+    for item in series {
+        let item = object(item)?;
+        check_keys(item, &["label", "values"])?;
+        if !names.insert(label(item, "label")?) {
+            return Err("Chart series labels must be distinct".into());
+        }
+        let values = array(item, "values")?;
+        if values.len() != categories.len() {
+            return Err("A chart needs one value per category in each series".into());
+        }
+        for mark in values {
+            let mark = object(mark)?;
+            check_keys(mark, &["value", "text", "origin", "unit_ids"])?;
+            let value = number(mark, "value")?;
+            match mark.get("origin").and_then(Value::as_str) {
+                Some("source" | "illustrative") => {}
+                _ => return Err("A chart value must be source or illustrative".into()),
+            }
+            unit_refs(mark, "unit_ids", 1, 6)?;
+            if let Some(display) = optional_text(mark, "text")?.filter(|display| !display.is_empty()) {
+                if display.chars().count() > 40
+                    || chart_value_text(text_without_unit(&display, &unit)) != Some(value)
+                {
+                    return Err("Chart value text must match the number and chart unit".into());
+                }
+            }
+        }
+    }
+    if let Some(highlight) = optional_text(map, "highlight")?.filter(|value| !value.is_empty()) {
+        if !distinct.contains(&highlight) && !names.contains(&highlight) {
+            return Err("A chart highlight must name a category or series".into());
+        }
+    }
+    Ok(())
+}
+
+fn idea_states_chart_value(text: &str, value: f64, unit: &str) -> bool {
+    number_spans(text).any(|(start, end)| {
+        let mut before = &text[..start];
+        let after = &text[end..];
+        let mut number = &text[start..end];
+        if let Some(sign) = before.chars().next_back().filter(|c| matches!(c, '-' | '−' | '+')) {
+            before = &before[..before.len() - sign.len_utf8()];
+            number = &text[before.len()..end];
+        }
+        let ends_here = |rest: &str| {
+            !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '/' | '_' | '%'))
+        };
+        let before_is_word = before.ends_with(|c: char| c.is_alphanumeric() || c == '_');
+        let grouped = after.starts_with(['.', ','])
+            && after.as_bytes().get(1).is_some_and(u8::is_ascii_digit);
+        let suffix = if unit.is_empty() {
+            ends_here(after)
+        } else {
+            after.trim_start().strip_prefix(unit).is_some_and(ends_here)
+        };
+        let prefix = matches!(unit, "$" | "€" | "£" | "₫") && before.ends_with(unit) && ends_here(after);
+        !before_is_word && !grouped && (suffix || prefix)
+            && chart_value_text(number) == Some(value)
+    })
+}
+
+fn check_chart(
+    figure: &Value,
+    chart: &Value,
+    units: &std::collections::HashMap<String, Value>,
+) -> Result<(), String> {
+    let declared = chart["unit"].as_str().unwrap_or_default();
+    let ids = strings(figure, "unit_ids");
+    for series in list(chart, "series") {
+        for mark in list(series, "values") {
+            let cited = strings(mark, "unit_ids");
+            if !cited.iter().all(|id| ids.contains(id)) {
+                return Err("Each chart value must cite an idea from its figure".into());
+            }
+            if mark["origin"] == "illustrative" {
+                continue;
+            }
+            let value = mark["value"].as_f64().ok_or("Chart value must be numeric")?;
+            if !cited.iter().filter_map(|id| units.get(id)).flat_map(idea_number_texts)
+                .any(|text| idea_states_chart_value(text, value, declared))
+            {
+                return Err(format!("A chart value must be a number its cited ideas state in its unit: {value} {declared}"));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn normalize_figure(value: &mut Value) -> Result<(), String> {
     let map = object_mut(value)?;
     check_keys(
@@ -2432,6 +2559,7 @@ fn normalize_figure(value: &mut Value) -> Result<(), String> {
             "region_map",
             "what_if",
             "scale_ladder",
+            "chart",
         ],
     )?;
     let _ = text(map, "id", 1, 40)?;
@@ -2441,12 +2569,12 @@ fn normalize_figure(value: &mut Value) -> Result<(), String> {
     default_text(map, "caption", "");
     let _ = text(map, "caption", 0, 400)?;
     unit_refs(map, "unit_ids", 1, 12)?;
-    for spec in FIGURE_SPECS {
+    for spec in FIGURE_TYPES {
         if map.get(spec).map_or(true, Value::is_null) {
             map.insert(spec.to_string(), Value::Null);
         }
     }
-    let present: Vec<&str> = FIGURE_SPECS
+    let present: Vec<&str> = FIGURE_TYPES
         .iter()
         .copied()
         .filter(|spec| map.get(*spec).map_or(false, |value| !value.is_null()))
@@ -2465,9 +2593,10 @@ fn normalize_figure(value: &mut Value) -> Result<(), String> {
         "apparatus" => normalize_apparatus_spec(spec)?,
         "region_map" => normalize_region_map_spec(spec)?,
         "what_if" => normalize_what_if_spec(spec)?,
+        "chart" => normalize_chart_spec(spec)?,
         _ => normalize_scale_ladder_spec(spec)?,
     }
-    *object_mut(value)? = canonical(
+    let mut rebuilt = canonical(
         map,
         &[
             "id",
@@ -2481,12 +2610,17 @@ fn normalize_figure(value: &mut Value) -> Result<(), String> {
             "region_map",
             "what_if",
             "scale_ladder",
+            "chart",
         ],
     );
+    if key != "chart" {
+        rebuilt.remove("chart");
+    }
+    *object_mut(value)? = rebuilt;
     Ok(())
 }
 
-fn normalize_figures_inner(value: &mut Value) -> Result<(), String> {
+fn normalize_figures_inner(value: &mut Value, drop_invalid_charts: bool) -> Result<(), String> {
     let map = object_mut(value)?;
     let figures = map
         .get_mut("figures")
@@ -2495,8 +2629,13 @@ fn normalize_figures_inner(value: &mut Value) -> Result<(), String> {
     if figures.len() > 4 {
         return Err("figures has too many items".into());
     }
+    if drop_invalid_charts {
+        figures.retain_mut(|figure| figure["type"] != "chart" || normalize_figure(figure).is_ok());
+    }
     for figure in figures.iter_mut() {
-        normalize_figure(figure)?;
+        if !drop_invalid_charts || figure["type"] != "chart" {
+            normalize_figure(figure)?;
+        }
     }
     Ok(())
 }
@@ -2508,7 +2647,7 @@ pub fn normalize_figure_set(value: &mut Value) -> Result<(), String> {
         let map = object_mut(value)?;
         check_keys(map, &["figures"])?;
     }
-    normalize_figures_inner(value)?;
+    normalize_figures_inner(value, true)?;
     let map = object_mut(value)?;
     *object_mut(value)? = canonical(map, &["figures"]);
     Ok(())
@@ -2522,7 +2661,7 @@ pub fn normalize_figure_plan(value: &mut Value) -> Result<(), String> {
         check_keys(map, &["figures", "schema_version"])?;
         default_text(map, "schema_version", SCHEMA_VERSION);
     }
-    normalize_figures_inner(value)?;
+    normalize_figures_inner(value, false)?;
     let map = object_mut(value)?;
     *object_mut(value)? = canonical(map, &["figures", "schema_version"]);
     Ok(())
@@ -2556,6 +2695,37 @@ pub fn figure_unit_ids(figure: &Value) -> std::collections::HashSet<String> {
     let mut found = std::collections::HashSet::new();
     visit(figure, &mut found);
     found
+}
+
+/// Reject only the bad chart. Other figure forms keep their existing validation path.
+pub fn discard_invalid_charts(
+    knowledge: &Value,
+    plan: &mut Value,
+    allowed: Option<&std::collections::HashSet<String>>,
+) {
+    let Some(figures) = plan.get_mut("figures").and_then(Value::as_array_mut) else {
+        return;
+    };
+    if !figures.iter().any(|figure| figure["type"] == "chart") {
+        return;
+    }
+    let units = units_by_id(knowledge);
+    let mut used_ids: std::collections::HashSet<String> = figures.iter()
+        .filter(|figure| figure["type"] != "chart")
+        .filter_map(|figure| figure["id"].as_str().map(str::to_string))
+        .collect();
+    figures.retain_mut(|figure| {
+        if figure["type"] != "chart" {
+            return true;
+        }
+        strip(figure);
+        normalize_figure(figure).is_ok()
+            && figure_unit_ids(figure).iter().all(|id| {
+                units.contains_key(id) && allowed.is_none_or(|ids| ids.contains(id))
+            })
+            && check_chart(figure, &figure["chart"], &units).is_ok()
+            && used_ids.insert(figure["id"].as_str().unwrap_or_default().to_string())
+    });
 }
 
 pub fn validate_figures(
@@ -2601,6 +2771,11 @@ pub fn validate_figures(
         let id = figure.get("id").and_then(Value::as_str).unwrap_or_default();
         if !figure_unit_ids(figure).is_subset(&allowed_units) {
             return Err(format!("Figure {id} cites ideas that were not supplied"));
+        }
+        if figure["type"] == "chart" {
+            let chart = figure.get("chart").ok_or("A chart needs a description")?;
+            normalize_chart_spec(chart)?;
+            check_chart(figure, chart, &units)?;
         }
         if let Some(process) = figure.get("process").filter(|value| !value.is_null()) {
             for series in list(process, "series") {
@@ -3097,6 +3272,59 @@ pub fn quote_mismatch_feedback(result: &Value, body: &Value) -> Vec<Value> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn ranked_chart_fixture() -> (Value, Value) {
+        let knowledge = json!({"units": [
+            {"id": "a", "summary": "The north stand sold 24 kg."},
+            {"id": "b", "evidence": [{"quote": "The south stand sold 16,50 kg."}]},
+            {"id": "c", "explanation": "The east stand sold 8 kg."}
+        ]});
+        let plan = json!({"figures": [{
+            "id": "sales", "type": "chart", "title": "Stand sales",
+            "reader_question": "Which stand sold the most?", "unit_ids": ["a", "b", "c"],
+            "chart": {"form": "ranked_bar", "finding": "North leads with 24 kg.",
+                "unit": "kg", "categories": ["North", "South", "East"],
+                "series": [{"label": "Sales", "values": [
+                    {"value": 24, "origin": "source", "unit_ids": ["a"]},
+                    {"value": 16.5, "text": "16,50 kg", "origin": "source", "unit_ids": ["b"]},
+                    {"value": 8, "origin": "source", "unit_ids": ["c"]}
+                ]}], "highlight": "North"}
+        }]});
+        (knowledge, plan)
+    }
+
+    #[test]
+    fn ranked_chart_accepts_stated_numbers_from_its_ideas() {
+        let (knowledge, mut plan) = ranked_chart_fixture();
+        normalize_figure_plan(&mut plan).unwrap();
+        validate_figures(&knowledge, &plan, None, None).unwrap();
+        assert_eq!(plan["figures"][0]["chart"]["series"][0]["values"][1]["text"], "16,50 kg");
+    }
+
+    #[test]
+    fn two_values_are_allowed_only_for_before_and_after() {
+        let (knowledge, mut plan) = ranked_chart_fixture();
+        let chart = &mut plan["figures"][0]["chart"];
+        chart["categories"].as_array_mut().unwrap().pop();
+        chart["series"][0]["values"].as_array_mut().unwrap().pop();
+        assert!(normalize_figure_plan(&mut plan).is_err());
+        plan["figures"][0]["chart"]["form"] = json!("before_and_after");
+        normalize_figure_plan(&mut plan).unwrap();
+        validate_figures(&knowledge, &plan, None, None).unwrap();
+    }
+
+    #[test]
+    fn figure_output_discards_bad_chart_shape_without_losing_other_figures() {
+        let (_, mut plan) = ranked_chart_fixture();
+        let good = plan["figures"][0].clone();
+        let mut bad = good.clone();
+        bad["id"] = json!("bad");
+        bad["chart"]["form"] = json!("unknown-form");
+        plan["figures"] = json!([bad, good]);
+        normalize_figure_set(&mut plan).unwrap();
+        assert_eq!(plan["figures"].as_array().unwrap().len(), 1);
+        assert_eq!(plan["figures"][0]["id"], "sales");
+    }
 
     fn transcript() -> Value {
         json!({

@@ -24,6 +24,9 @@ const SLIDE_DATA_CSS: &str = include_str!("../assets/reader/slide-data.css");
 const SLIDE_LOOKS_CSS: &str = include_str!("../assets/reader/slide-looks.css");
 const FIGURES_CSS: &str = include_str!("../assets/reader/figures.css");
 const FIGURES_JS: &str = include_str!("../assets/reader/figures.js");
+const CHART_LIBRARY: &str = include_str!("../assets/reader/echarts.charts.min.js");
+const CHARTS_CSS: &str = include_str!("../assets/reader/charts.css");
+const CHARTS_JS: &str = include_str!("../assets/reader/charts.js");
 const LECTURE_EDIT_CSS: &str = include_str!("../assets/reader/lecture-edit.css");
 const LECTURE_EDIT_JS: &str = include_str!("../assets/reader/lecture-edit.js");
 const LOOK_DETAILS: &str = include_str!("look_details.json");
@@ -70,6 +73,12 @@ fn learning_data_json(
         .replace('\u{2029}', "\\u2029")
 }
 
+fn has_ranked_chart(plan: Option<&Value>) -> bool {
+    plan.and_then(|plan| plan["figures"].as_array()).is_some_and(|figures| {
+        figures.iter().any(|figure| figure["type"] == "chart" && figure["chart"]["form"] == "ranked_bar")
+    })
+}
+
 pub fn render_page(
     source: &Value,
     knowledge: &Value,
@@ -78,7 +87,8 @@ pub fn render_page(
     figures: Option<&Value>,
 ) -> Result<std::path::PathBuf, String> {
     models::validate_bundle(source, knowledge, presentation)?;
-    crate::figures::check_page_figures(knowledge, figures)?;
+    let checked_figures = crate::figures::figure_plan_for_render(knowledge, figures)?;
+    let figures = checked_figures.as_deref();
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
@@ -120,6 +130,11 @@ pub fn render_page(
         css.push('\n');
         css.push_str(FIGURES_CSS);
         scripts.push_str(&format!("<script>{FIGURES_JS}</script>"));
+    }
+    if has_ranked_chart(figures) {
+        css.push_str(CHARTS_CSS);
+        scripts.push_str(&format!(r#"<script id="distill-chart-library">{CHART_LIBRARY}</script>"#));
+        scripts.push_str(&format!("<script>{CHARTS_JS}</script>"));
     }
     let page = format!(
         r##"<!doctype html>

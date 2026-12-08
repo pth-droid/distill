@@ -1368,6 +1368,7 @@ impl Pipeline {
             let ids_for_validator = ids.clone();
             let relationships_for_validator = allowed_relationships.clone();
             let validator = move |value: &mut Value| -> Result<(), String> {
+                models::discard_invalid_charts(&knowledge_for_validator, value, Some(&ids_for_validator));
                 models::validate_figures(
                     &knowledge_for_validator,
                     value,

@@ -1229,12 +1229,76 @@ fn scale_ladder(figure: &Value, ctx: &FigureContext, _number: usize) -> Value {
     )})
 }
 
+fn chart_parts(chart: &Value, ctx: &FigureContext) -> (Value, String) {
+    let categories = array(chart, "categories");
+    let unit = text(chart, "unit");
+    let mut head = vec![ctx.t("Category", "Danh mục")];
+    let mut rows: Vec<Vec<String>> = categories.iter()
+        .map(|category| vec![category.as_str().unwrap_or_default().to_string()])
+        .collect();
+    let mut drawn_series = Vec::new();
+    for item in array(chart, "series") {
+        let label = text(&item, "label");
+        head.push(label.clone());
+        let mut drawn_values = Vec::new();
+        for (row, value) in rows.iter_mut().zip(array(&item, "values")) {
+            let illustrative = value["origin"] == "illustrative";
+            let display = if illustrative {
+                ctx.t("Illustrative", "Minh họa")
+            } else {
+                let mut display = text(&value, "text");
+                if display.is_empty() {
+                    display = f64_of(&value, "value").to_string();
+                    if ctx.vi {
+                        display = display.replace('.', ",");
+                    }
+                }
+                if !unit.is_empty() && !display.ends_with(&unit) && !display.starts_with(&unit) {
+                    display.push(' ');
+                    display.push_str(&unit);
+                }
+                display
+            };
+            row.push(display.clone());
+            drawn_values.push(json!({
+                "value": value["value"], "display": display, "illustrative": illustrative,
+            }));
+        }
+        drawn_series.push(json!({"label": label, "values": drawn_values}));
+    }
+    let data = json!({
+        "form": chart["form"], "categories": categories,
+        "series": drawn_series, "highlight": chart["highlight"],
+    });
+    let numbers = table(&head, &rows, &ctx.t("Chart values", "Số liệu biểu đồ"));
+    (data, numbers)
+}
+
+fn chart(figure: &Value, ctx: &FigureContext) -> Value {
+    let chart = &figure["chart"];
+    let (data, numbers) = chart_parts(chart, ctx);
+    let note = text(chart, "note");
+    let note = if note.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<p class="fig-caption">{}</p>"#, e(&note))
+    };
+    let body = format!(
+        r#"<p class="chart-finding">{}</p><div class="figure data-chart"><div class="chart-panels"></div><script type="application/json" class="chart-data">{}</script></div>{note}<details class="fig-table chart-numbers" open><summary>{}</summary>{numbers}</details>"#,
+        e(&text(chart, "finding")),
+        html_json(&data),
+        ctx.t("Show the numbers", "Xem số liệu"),
+    );
+    json!({"body": body})
+}
+
 fn build(figure: &Value, ctx: &FigureContext, number: usize) -> Value {
     match figure.get("type").and_then(Value::as_str).unwrap_or_default() {
         "process" => process(figure, ctx, number),
         "apparatus" => apparatus(figure, ctx, number),
         "region_map" => region_map(figure, ctx, number),
         "what_if" => what_if(figure, ctx, number),
+        "chart" => chart(figure, ctx),
         _ => scale_ladder(figure, ctx, number),
     }
 }
@@ -1284,6 +1348,24 @@ pub fn check_page_figures(knowledge: &Value, plan: Option<&Value>) -> Result<(),
         validate_figures(knowledge, plan, None, None)?;
     }
     Ok(())
+}
+
+/// Use the original plan for legacy pieces and omit invalid charts before rendering.
+pub fn figure_plan_for_render<'a>(
+    knowledge: &Value, plan: Option<&'a Value>,
+) -> Result<Option<std::borrow::Cow<'a, Value>>, String> {
+    let Some(plan) = plan else { return Ok(None) };
+    let plan = if plan["figures"].as_array().is_some_and(|figures| {
+        figures.iter().any(|figure| figure["type"] == "chart")
+    }) {
+        let mut checked = plan.clone();
+        crate::models::discard_invalid_charts(knowledge, &mut checked, None);
+        std::borrow::Cow::Owned(checked)
+    } else {
+        std::borrow::Cow::Borrowed(plan)
+    };
+    check_page_figures(knowledge, Some(&plan))?;
+    Ok(Some(plan))
 }
 
 #[cfg(test)]

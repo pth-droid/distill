@@ -48,7 +48,17 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
     let text = std::fs::read_to_string(json).map_err(|error| format!("cannot read {}: {error}", json.display()))?;
     let spec: Value =
         serde_json::from_str(&text).map_err(|error| format!("{} is not valid JSON: {error}", json.display()))?;
-    write_pages(&spec, out)
+    let standard = write_pages(&spec, out)?;
+    if let Some(plan) = spec.get("ranked_chart") {
+        let figures = part(&spec, "figures")?;
+        let folder = folder(out, "figure-fixtures")?;
+        crate::renderer::render_page(
+            part(figures, "source")?, part(figures, "knowledge")?, part(figures, "presentation")?,
+            &folder.join("ranked-chart.html"), Some(plan),
+        ).map_err(|error| format!("ranked chart: {error}"))?;
+        return Ok(standard + 1);
+    }
+    Ok(standard)
 }
 
 /// Returns how many files it wrote.
@@ -173,6 +183,69 @@ mod tests {
         );
         assert_eq!(option_values(args(&["--port", "1"])), None);
         assert_eq!(option_values(args(&[OPTION, "pages.json"])), None);
+    }
+
+    #[test]
+    fn chart_page_has_a_readable_fallback_and_only_chart_pages_ship_the_library() {
+        let out = Output::new();
+        write_from_file(Path::new(FIXTURE), &out.0).unwrap();
+        let chart = out.read("figure-fixtures/ranked-chart.html");
+        assert!(chart.contains("class=\"chart-finding\">Ra l\u{f2}"));
+        assert!(chart.contains("<td>196\u{b0}C</td>"));
+        assert!(chart.contains("<td>Minh h\u{1ecd}a</td>"));
+        assert!(!chart.contains("73.25 \u{b0}C"));
+        assert!(chart.contains("id=\"distill-chart-library\""));
+        let bundle = include_str!("../assets/reader/echarts.charts.min.js");
+        let figures = &description()["figures"];
+        crate::renderer::render_page(
+            &figures["source"], &figures["knowledge"], &figures["presentation"],
+            &out.0.join("control.html"), None,
+        ).unwrap();
+        let control = out.read("control.html");
+        assert!(chart.contains(bundle));
+        assert!(!control.contains(bundle));
+        assert!(!out.read("figure-fixtures/roast.html").contains(bundle));
+        println!("page size: chart {} bytes, control {} bytes, added {} bytes; library {} bytes",
+            chart.len(), control.len(), chart.len() - control.len(), bundle.len());
+    }
+
+    #[test]
+    fn an_invalid_chart_is_left_out_of_the_learning_page() {
+        let out = Output::new();
+        let spec = description();
+        let figures = &spec["figures"];
+        let authored = &spec["ranked_chart"];
+        let mut baseline = None;
+        for (field, invalid) in [
+            ("value", json!(999)),
+            ("unit_ids", json!(["crack"])),
+            ("origin", json!("background")),
+            ("text", json!("90 g")),
+        ] {
+            let mut plan = authored.clone();
+            plan["figures"][0]["chart"]["series"][0]["values"][0][field] = invalid;
+            let target = out.0.join("page.html");
+            let render = |figures_plan| {
+                crate::renderer::render_page(
+                    &figures["source"], &figures["knowledge"], &figures["presentation"],
+                    &target, figures_plan,
+                ).unwrap();
+                out.read("page.html")
+            };
+            let baseline = baseline.get_or_insert_with(|| render(None));
+            assert_eq!(&render(Some(&plan)), baseline, "invalid {field} changed the page");
+        }
+        let mut mixed_knowledge = figures["knowledge"].clone();
+        let charge = mixed_knowledge["units"].as_array_mut().unwrap().iter_mut()
+            .find(|unit| unit["id"] == "charge").unwrap();
+        for key in ["title", "summary", "explanation", "evidence"] {
+            charge[key] = json!("The low reading was 90 g.");
+        }
+        crate::renderer::render_page(
+            &figures["source"], &mixed_knowledge, &figures["presentation"],
+            &out.0.join("mixed.html"), Some(authored),
+        ).unwrap();
+        assert!(!out.read("mixed.html").contains("class=\"chart-finding\""));
     }
 
     #[test]
