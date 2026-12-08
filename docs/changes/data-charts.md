@@ -133,8 +133,8 @@ Rules that apply to every form: five data colours per look (`data-1` to `data-5`
 | C3 | The other ten forms, page and slide, with the selection map (part 1), the automatic "use instead" switch and the stored reason. | C2, C12, C13, C15 | C2 | `cargo test`; Playwright | high / medium | reviewed 2026-12-09, commit `f99c7da` |
 | C3b | Chart style for each of the seven looks (part 2 of the map). | C6, C14 | C3 | Playwright, screenshots per look | medium / low | reviewed 2026-12-09, commit `9600d78` |
 | C4 | The model fills the form: skill text, schema, stage gate, fixture provider; old pieces and the stage cache checked. | C1, C9, C11 | C1, D2 | `cargo test`; one approved live run | medium / medium | reviewed 2026-12-09, commit `81ac1e7`; the live run is not done (needs the owner's cost approval) |
-| C5 | Page checks across sizes, themes and looks; screenshots for a person to read. | C4, C6 | C3 | Playwright, screenshots in the evidence root | low / low | not started |
-| C6 | Owner check: one real piece on PC and phone, light and dark, and its slide export. | all | C4, C5 | the built app on the owner's machine | — | not started |
+| C5 | Page checks across sizes, themes and looks; screenshots for a person to read. | C4, C6 | C3 | Playwright, screenshots in the evidence root | low / low | reviewed 2026-12-09, commit `d3ec5ed` plus the lead's table repair |
+| C6 | Owner check: one real piece on PC and phone, light and dark, and its slide export. | all | C4, C5 | the built app on the owner's machine | — | waiting for the owner |
 
 ## C1 and C2 review (2026-12-09, lead)
 Candidate `c5c8e6f` (base `f81b25a`). Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C1`, `C2` (builder), `review-C1-C2.md` (lead).
@@ -158,6 +158,16 @@ Candidate `81ac1e7` (base `598e3e7`). Evidence: `D:\Working\distill\.git\agent-w
 - Cost to know: more sources now make the figure request (one more model request per piece with numbers), and that request is 4851 characters longer on the fixture (30059 to 34910, schema included).
 - Unit rule, measured on Vietnamese text: "24 phần trăm" is accepted with unit "phần trăm" and dropped with unit "%"; "16,5 tỷ đồng" is accepted with "tỷ đồng" and dropped with "đồng"; "tăng từ 12% lên 18%" accepts both; "tăng từ 12 lên 18%" drops the 12. Owner decision D9 (open): keep the strict rule, or accept equivalent spellings and a unit written once for a range.
 - Not verified: what a real model writes (form choice, unit spelling). One live run, after the owner approves its cost.
+## C5 review (2026-12-09, lead)
+Candidate `d3ec5ed` plus one repair by the lead. Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C5` (73 pictures, `screenshots\index.md`; `lead-recheck` for the repair).
+- Builder change: Codex stopped in the middle of C5 ("workspace is out of credits"). By the owner's instruction a Claude agent (Opus) finished the task from the uncommitted work, in the same worktree.
+- Builder output lines read: engine `164 passed; 0 failed; 10 ignored`; browser `115 passed`, `18 failed` (the old HTTP parse error, 18 lines counted).
+- Pictures looked at: grouped column, pie and line at the limits (slide and 320 px), the slide editor rail.
+- Repair by the lead (3 CSS lines in `engine/assets/reader/charts.css`): at 320 px the numbers table stacked long headings letter by letter. Now words wrap, numbers stay on one line and the table scrolls in its own box. Recheck: `chart-review`, `data-charts` and `figures` specs, `57 passed`.
+- At the limits a slide cannot write every value on the marks. It then shows reference numbers (1 to 12, A to D) and a side table with every value at 18 px. This differs from the letter of AC-C7 ("values written on the marks"); owner decision D10 (open): accept the side table, or lower the limits for slides.
+- Large numbers are drawn as `1250000 đồng`. A source that writes `1.250.000` is not matched by the number rule today, so such a chart is dropped. This goes with decision D9.
+- Slide editor: the chart slide and its thumbnail show the chart; the chart slide is read-only. Phone copy: the file-based route draws the chart; the server route hits the old parse error. Print: checked with emulated print media only.
+- Not verified: real phones, Safari, a print on paper, what a real model writes.
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
 - Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).

@@ -12,6 +12,9 @@
   padding:2px 8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);
   color:var(--ink);font-size:.84rem;line-height:1.2;white-space:pre-line;overflow-wrap:anywhere}
 .chart-numbers{min-width:0;overflow-wrap:anywhere}
+/* Long headings wrap at words and the table scrolls in its own box; letters never stack. */
+.chart-numbers .fig-data th,.chart-numbers .fig-data td{overflow-wrap:normal;word-break:normal;min-width:7em}
+.chart-numbers .fig-data td:not(:first-child){white-space:nowrap}
 .chart-svg-form{height:320px}
 .data-chart[data-layout=narrow] .chart-svg-form{height:270px}
 .data-chart[data-chart-mode=slide] .chart-svg-form{height:414px}
