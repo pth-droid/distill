@@ -390,14 +390,15 @@
     buttons.add.disabled = adding || !points[shown + 1]?.after;
     buttons.add.title = points[shown + 1]?.after ? 'Add a slide after this one: a blank template or slides written by the AI'
       : type === 'frame' ? 'Slides go into a part: use a slide of a part' : 'This part already holds 12 slides';
-    if (adding) for (const name of ['up', 'down', 'hide', 'title', 'duplicate', 'layout', 'delete', 'undo', 'redo']) buttons[name].disabled = true;
-    else { buttons.undo.disabled = !history[0]; buttons.redo.disabled = !history[1]; }
     if (type === 'slide') {
       buttons.up.disabled = part === 0 && index === 0;
       buttons.down.disabled = part === parts - 1 && index === sizes[part] - 1;
       buttons.hide.textContent = frame.dataset.hidden ? 'Show' : 'Hide';
       buttons.hide.title = frame.dataset.hidden ? 'Put this slide back into the deck' : 'Leave this slide out when presenting and exporting';
     }
+    // While the AI writes slides for this deck, no other edit can start.
+    if (adding) for (const name of ['up', 'down', 'hide', 'title', 'duplicate', 'layout', 'delete', 'undo', 'redo']) buttons[name].disabled = true;
+    else { buttons.undo.disabled = !history[0]; buttons.redo.disabled = !history[1]; }
   }
   // The slide in view changed: the tools follow it, and the workspace is told which slide to reopen at.
   let moved = 0;

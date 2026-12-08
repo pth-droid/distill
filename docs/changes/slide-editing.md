@@ -31,6 +31,14 @@ In a lecture deck's edit mode a person can: remove one slide's title; remove one
 | SE-D8 | Removing a title keeps the title text in the records (outline, aria-label); only the visible heading goes. |
 | SE-D9 | A removal that would break a slide's contract is blocked with a plain message; the slide's layout kind is never changed silently. |
 | SE-D10 | (Lead decision, 2026-12-09; default, can be changed.) The title control is a "Remove title" / "Show title" toggle (aria-pressed) in master's existing edit-tools toolbar, in English like its neighbours; no second row of slide controls. The round block-remove controls keep deck-language labels, as in the Python reference. |
+| SE-D11 | (Lead decision, 2026-12-09.) The toolbar "Add slide" opens the same chooser as an insert bar, for the bottom edge of the slide in view; it is off where no bar would be (a slide of no part, a full part). |
+| SE-D12 | (Lead decision.) A blank slide is the existing `add` structure edit with a template `layout` and an explicit part and index; it carries the unsaved work in the same request, applied in the order text changes, titles, removals, then the insertion. Removals never take a whole slide, so the place the page showed is still the plan's. The AI path is a new route, `POST /api/generations/{id}/slides/add`. |
+| SE-D13 | (Builder decision; master's legacy blank slide copied its neighbour's idea IDs.) A template slide is marked `added` and cites no idea, as in the Python reference: its texts are the presenter's, so copied idea IDs would show source times and status badges for text the source never said, and its placeholder figure "0%" would fail the stats check against cited ideas. The legacy `add` without a layout is unchanged and no longer used by the UI. |
+| SE-D14 | (Builder decision.) The edit page carries the insert places as data (`distill-insert`, read from the frames as drawn) and the placeholder places (`distill-placeholders`). The server re-checks a place against the plan: any index 0..len of a part with room. Every part keeps a content slide, which offers the places before and after it, so this is exactly the set the bars offer. |
+| SE-D15 | (Builder decision; the brief allows adding while changes are unsaved.) Write with AI sends the unsaved work with the request; the route saves it as one edit step after every check passes, then queues the job on the new version, so the job never fails on the person's own unsaved edits. While a deck's job runs, its edit page is read-only (texts, bars, remove toggles, slide tools, Save), shows the stage and Stop adding, and reopens at the first new slide when done. One running `slide_add` job per deck. |
+| SE-D16 | (Builder decision.) The edit-only marks `added` and `placeholders` are written only on slides that carry them, so a deck nobody added to saves byte for byte as before. Figures on an added stats slide are checked against the typed content and cited ideas when the AI's slides go in; the saved-deck check skips them, so a presenter may type their own figures later (AC-S5). |
+| SE-D17 | (Builder decision, as the Python reference.) Deleting a deck deletes its `slide_add` jobs that no worker holds; a running one finds the deck gone and fails with "These slides were deleted, so nothing was added." A finished job points at the deck it added to, publishes no library page, and the Jobs view shows no export, details or transcript recovery for it. |
+| SE-D18 | (Builder fix of the T1 limitation.) On phones the slide tools are one sticky row that scrolls sideways instead of three rows over the slide. |
 
 ## Acceptance criteria
 - AC-S1 Title: each slide in edit mode has a control to remove or show its title. The saved deck omits the heading and the slide's body uses the space; the title text stays in the records and still names the slide in navigation and aria. The flag is edit-only, absent from the AI schema (a test proves it), saved through the version-guarded save, and undoable.
@@ -44,6 +52,6 @@ In a lecture deck's edit mode a person can: remove one slide's title; remove one
 ## Tasks
 | Task | Outcome | ACs | Owner | Status |
 | --- | --- | --- | --- | --- |
-| T1 | Title removal, block removal, deck look | AC-S1, AC-S2, AC-S3 | builder (Opus, Tier 2) | open |
-| T2 | Insert bars, blank templates, AI insertion job | AC-S4, AC-S5, AC-S6 | same builder | blocked on T1 |
+| T1 | Title removal, block removal, deck look | AC-S1, AC-S2, AC-S3 | builder (Opus, Tier 2) | done (accepted by the lead at b922d3f) |
+| T2 | Insert bars, blank templates, AI insertion job | AC-S4, AC-S5, AC-S6 | same builder | built, waiting for lead review |
 | T3 | Lead review, owner check, release | AC-S7 | lead | blocked on T2 |

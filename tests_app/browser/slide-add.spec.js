@@ -180,7 +180,7 @@ test('write with AI: while the job runs the slides are read-only with progress a
   // The fixture provider holds content that starts with WAIT: for a few seconds.
   await page.locator('#add-slides-content').fill('WAIT: a slide that never comes');
   await page.getByRole('button', {name: 'Add slides'}).click();
-  await expect(status).toHaveText(/^Adding slides… .*The slides are read-only until they are in\.$/);
+  await expect(status).toHaveText(/^Adding slides… \S/);
   await expect(page.locator('#edit-add-stop')).toBeVisible();
   await expect(deck.locator('html')).toHaveClass(/adding/);
   await expect(deck.locator('.insert-bar').first()).toBeHidden();

@@ -71,7 +71,10 @@
 .slide-frame[data-hidden]::before{content:"Hidden: left out when presenting and exporting";align-self:center;padding:3px 12px;border-radius:99px;font:600 .72rem/1.6 var(--mono);letter-spacing:.08em;text-transform:uppercase;background:var(--ink);color:var(--surface)}
 @media screen and (max-width:760px){.edit-rail{display:none}.edit-shell{display:block}
   /* The slides scroll as a list, so the tools stay at the top and act on the first slide below them. */
-  .edit-tools{position:sticky;top:0;z-index:20}}
+  .edit-tools{position:sticky;top:0;z-index:20}
+  /* One row that scrolls sideways, so the tools cover as little of the slide as they can. */
+  .edit-tools{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}
+  .edit-tools>*{flex:none}}
 
 /* Placeholder texts of a blank slide: the look's warning colours and a dashed outline, until typed over. The presented
    deck draws them as plain text. */
