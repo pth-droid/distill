@@ -528,6 +528,35 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .layout-empty[hidden]{display:none}
 .layout-empty{position:absolute;inset:0;margin:0;display:grid;place-items:center;padding:16px;text-align:center;color:var(--muted)}
 .layout-warnings{margin:10px 0 0;padding-left:18px;font-size:.8125rem;line-height:1.5;color:var(--warn,var(--muted))}
+/* Add a slide: nine template tiles, each a small schematic of its layout drawn with CSS, then Write with AI. */
+.insert-dialog{width:min(640px,calc(100vw - 32px));overflow:auto}
+.insert-heading{margin:20px 0 0;font-size:.9375rem;font-weight:600}
+.template-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:10px;margin-top:12px}
+.template{display:grid;gap:8px;padding:10px;border:1px solid var(--line);border-radius:var(--r-field);background:var(--sheet-2);color:var(--ink);font:inherit;font-size:.8125rem;font-weight:600;text-align:left;cursor:pointer;transition:border-color .18s}
+.template:hover:not(:disabled){border-color:var(--amber)}
+.template:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.template:disabled{opacity:.6;cursor:progress}
+.tpl{display:grid;gap:4px;height:64px;padding:8px;border-radius:6px;background:var(--sheet);align-content:start}
+.tpl b{display:block;width:55%;height:6px;border-radius:3px;background:var(--ink);opacity:.7}
+.tpl i{display:block;border-radius:3px;background:var(--muted);opacity:.55}
+.tpl-points i,.tpl-steps i{height:4px;width:80%}
+.tpl-steps i{border-left:6px solid var(--ink)}
+.tpl-compare,.tpl-columns,.tpl-table,.tpl-stats{grid-template-columns:repeat(var(--n),1fr)}
+.tpl-compare{--n:2}.tpl-columns,.tpl-table,.tpl-stats{--n:3}
+.tpl-compare b,.tpl-columns b,.tpl-table b,.tpl-stats b,.tpl-timeline b{grid-column:1/-1}
+.tpl-compare i,.tpl-columns i{height:30px}
+.tpl-table i{height:8px;border-radius:1px}
+.tpl-stats i{height:24px;border-top:6px solid var(--ink)}
+.tpl-timeline{grid-template-columns:repeat(3,1fr);align-items:center;background:linear-gradient(var(--line),var(--line)) 50% 62%/76% 2px no-repeat,var(--sheet)}
+.tpl-timeline i{height:10px;width:10px;border-radius:50%;justify-self:center;margin-top:14px;opacity:1}
+.tpl-pyramid i,.tpl-funnel i{height:9px;justify-self:center}
+.tpl-pyramid i:nth-of-type(1),.tpl-funnel i:nth-of-type(3){width:30%}
+.tpl-pyramid i:nth-of-type(2),.tpl-funnel i:nth-of-type(2){width:60%}
+.tpl-pyramid i:nth-of-type(3),.tpl-funnel i:nth-of-type(1){width:90%}
+.add-dialog{width:min(560px,calc(100vw - 32px))}
+.add-dialog label[for]{display:block;margin-top:14px;font-size:.8125rem;font-weight:600}
+.add-dialog textarea{margin-top:6px;resize:vertical}
+.add-dialog .check{margin-top:12px}
 @media (max-width:760px){.layout-body{grid-template-columns:minmax(0,1fr)}}
 
 /* Settings: section pins on a glass rail beside one sheet at a time, and a save bar while defaults are unsaved. */

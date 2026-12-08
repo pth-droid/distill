@@ -525,8 +525,13 @@ async fn ai_slides_are_queued_written_and_put_in_as_one_undoable_step() {
     let (status, value) = ask_for_slides(&library, &id, json!({"version": version, "part": 0, "at": 5, "content": content})).await;
     assert_eq!((status, value["detail"].as_str()), (StatusCode::CONFLICT, Some("A slide cannot go there. Cancel, then edit again.")));
 
-    let (status, value) = ask_for_slides(&library, &id, json!({"version": version, "part": 0, "at": 1, "content": content})).await;
+    // Work not saved yet is saved with the request, so the job starts from the deck as the page showed it.
+    let unsaved = json!([{"field": "parts.0.slides.0.title", "span": "", "text": "Nhiệt trước"}]);
+    let (status, value) = ask_for_slides(&library, &id, json!({"version": version, "part": 0, "at": 1, "content": content, "changes": unsaved})).await;
     assert_eq!(status, StatusCode::CREATED, "{value}");
+    assert_eq!(saved_plan(&folder)["parts"][0]["slides"][0]["title"], "Nhiệt trước");
+    assert_eq!(value["job"]["input"]["version"].as_str(), deck_edits::records_version(&folder).ok().as_deref());
+    let version = deck_edits::records_version(&folder).unwrap();
     let job = &value["job"];
     assert_eq!((job["state"].as_str(), job["input"]["kind"].as_str()), (Some("queued"), Some("slide_add")));
     assert_eq!(job["input"]["title"], "Adding slides to Rang cà phê");
@@ -550,7 +555,8 @@ async fn ai_slides_are_queued_written_and_put_in_as_one_undoable_step() {
     let version = deck_edits::records_version(&folder).unwrap();
     let (status, value) = structure_op(&library, &id, json!({"version": version, "op": {"type": "undo"}})).await;
     assert_eq!(status, StatusCode::OK, "{value}");
-    assert_eq!(saved_plan(&folder)["parts"][0]["slides"].as_array().unwrap().len(), 2);
+    let plan = saved_plan(&folder);
+    assert_eq!((plan["parts"][0]["slides"].as_array().unwrap().len(), plan["parts"][0]["slides"][0]["title"].as_str()), (2, Some("Nhiệt trước")));
 }
 
 /// AC-S6: the job runs later, so a deck that changed meanwhile gets nothing and a plain message; a

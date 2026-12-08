@@ -31,8 +31,9 @@
   const current = () => Math.max(0, frames.findIndex(frame => frame.classList.contains('is-current'))) + 1;
 
   root.classList.add('editing');
+  function editable(node) { try { node.contentEditable = 'plaintext-only'; } catch { node.contentEditable = 'true'; } }
   for (const node of fields) {
-    try { node.contentEditable = 'plaintext-only'; } catch { node.contentEditable = 'true'; }
+    editable(node);
     node.spellcheck = true;
     node.setAttribute('role', 'textbox');
     if (lines(node)) node.setAttribute('aria-multiline', 'true');
@@ -87,6 +88,56 @@
     button.dataset.remove = block;
     anchor.append(button);
   }
+  // ---------- Adding slides ----------
+  // Insert bars: a dashed line with a round + pill on the top and bottom edge of a slide, where the server says a slide
+  // can go (deck_edits::insert_points): both edges of a content slide, the bottom of a part's opening slide, none on a
+  // full part. The pill asks the workspace, which offers a blank slide from a template or slides by the AI.
+  let points = {};
+  try { points = JSON.parse(document.getElementById('distill-insert')?.textContent || '{}'); } catch {}
+  const plus = svg('M12 5v14M5 12h14');
+  for (const [number, bars] of Object.entries(points)) {
+    const box = frames[Number(number) - 1]?.querySelector('.slide-box');
+    if (!box) continue;
+    for (const edge of ['before', 'after']) {
+      if (!Array.isArray(bars[edge])) continue;
+      const bar = document.createElement('div');
+      bar.className = `insert-bar insert-${edge}`;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'insert-add';
+      [button.dataset.part, button.dataset.at] = bars[edge].map(String);
+      button.setAttribute('aria-label', edge === 'before' ? t('Insert a slide before this one', 'Chèn slide trước slide này') : t('Insert a slide after this one', 'Chèn slide sau slide này'));
+      button.innerHTML = `${plus}<span class="insert-label">${t('Insert a slide here', 'Chèn slide ở đây')}</span>`;
+      bar.append(button);
+      box.append(bar);
+    }
+  }
+  // Texts still holding a blank slide's placeholder are marked until the person types over them.
+  let placeholders = [];
+  try { placeholders = JSON.parse(document.getElementById('distill-placeholders')?.textContent || '[]'); } catch {}
+  const held = new Set(placeholders);
+  for (const node of fields) if (held.has(node.dataset.field)) node.classList.add('placeholder-text');
+  const insertAt = (number, edge) => {
+    const spotAt = points[number]?.[edge];
+    if (spotAt && !adding) window.parent.postMessage({type: 'distill-insert', part: spotAt[0], at: spotAt[1], slide: shownNumber(number - 1), edge}, '*');
+  };
+  addEventListener('click', event => {
+    const add = event.target.closest?.('.insert-add');
+    if (!add) return;
+    event.preventDefault();
+    insertAt(frames.indexOf(add.closest('.slide-frame')) + 1, add.closest('.insert-bar').classList.contains('insert-before') ? 'before' : 'after');
+  });
+  // While the AI writes slides for this deck the slides are read-only, so the edit page it reloads at loses nothing.
+  let adding = false;
+  addEventListener('message', event => {
+    if (event.source !== window.parent || event.data?.type !== 'distill-adding') return;
+    adding = Boolean(event.data.busy);
+    root.classList.toggle('adding', adding);
+    for (const node of fields) if (adding) node.contentEditable = 'false'; else editable(node);
+    for (const control of document.querySelectorAll('.insert-add, .edit-remove')) control.disabled = adding;
+    sync();
+  });
+
   const titled = frame => frame.querySelector('.slide h2');
   // A title's state: as the person set it, else as saved.
   const titleHidden = frame => titles.has(frame.dataset.slide) ? titles.get(frame.dataset.slide) : Boolean(titled(frame)?.classList.contains('title-hidden'));
@@ -129,8 +180,13 @@
       if (problem) problems.push({slide: frames.indexOf(node.closest('.slide-frame')) + 1, problem, length: text.length, limit});
       if (changed) changes.set(place(node), {field: node.dataset.field, span: node.dataset.span || '', text});
     }
+    // A text typed over in any of its pieces (a figure's number and unit, say) no longer holds its placeholder.
+    const typed = new Set([...changes.values()].map(change => change.field));
+    for (const node of fields) if (held.has(node.dataset.field)) node.classList.toggle('placeholder-text', !typed.has(node.dataset.field));
     const waiting = pending();
-    return {changes: [...changes.values()], removals: waiting.removals, titles: waiting.titles, problems: [...problems, ...waiting.problems]};
+    // Placeholder texts left, by field (one text can show in several pieces), not counting those being removed.
+    const left = new Set(fields.filter(node => node.classList.contains('placeholder-text') && !node.closest('.removed')).map(node => node.dataset.field));
+    return {changes: [...changes.values()], removals: waiting.removals, titles: waiting.titles, problems: [...problems, ...waiting.problems], placeholders: left.size};
   }
   // The editor counts every slide, hidden ones too; the deck leaves them out. The workspace keeps the deck's number, so
   // the same slide is in view when editing ends, and in edit mode opens where the deck was.
@@ -260,10 +316,8 @@
   tool('duplicate', 'Duplicate', 'Copy this slide just after itself', () => tell({type: 'duplicate', slide: here()}));
   tool('layout', 'Layout…', 'Show this slide in another layout, with a preview', () => window.parent.postMessage({type: 'distill-layout', slide: here()}, '*'));
   tool('delete', 'Delete', 'Delete this slide; Undo brings it back', () => tell({type: 'delete', slide: here()}));
-  tool('add', 'Add slide', 'Add a blank slide after this one', () => {
-    const frame = selected(), [part, index] = spot(at(frame));
-    tell({type: 'add', part, index: kind(frame) === 'divider' ? 0 : index + 1});
-  });
+  // The same choice as the bar on the bottom edge of the slide in view: a blank template, or slides by the AI.
+  tool('add', 'Add slide', 'Add a slide after this one: a blank template or slides written by the AI', () => insertAt(position() + 1, 'after'));
   tools.append(element('span', 'tools-gap'));
   tool('undo', `Undo${history[0] ? ` (${history[0]})` : ''}`, 'Undo the last saved edit', () => tell({type: 'undo'}));
   tool('redo', `Redo${history[1] ? ` (${history[1]})` : ''}`, 'Redo the edit you undid', () => tell({type: 'redo'}));
@@ -293,7 +347,7 @@
   // A thumbnail is a copy of the slide, scaled down and inert, with the editing marks taken off it.
   function draw(index) {
     const copy = frames[index].querySelector('.slide-box').cloneNode(true);
-    for (const control of copy.querySelectorAll('.edit-remove')) control.remove();
+    for (const control of copy.querySelectorAll('.edit-remove, .insert-bar')) control.remove();
     for (const node of copy.querySelectorAll('[data-field], [id], [contenteditable]')) {
       for (const name of ['data-field', 'data-span', 'data-limit', 'data-original', 'id', 'contenteditable', 'role', 'spellcheck', 'aria-invalid', 'aria-multiline']) node.removeAttribute(name);
     }
@@ -333,7 +387,11 @@
     buttons.title.setAttribute('aria-pressed', String(untitled));
     buttons.title.textContent = untitled ? 'Show title' : 'Remove title';
     buttons.title.title = untitled ? 'Show this slide with its heading again' : 'Show this slide without its heading; its title still names it in the outline';
-    buttons.add.disabled = type === 'frame';
+    buttons.add.disabled = adding || !points[shown + 1]?.after;
+    buttons.add.title = points[shown + 1]?.after ? 'Add a slide after this one: a blank template or slides written by the AI'
+      : type === 'frame' ? 'Slides go into a part: use a slide of a part' : 'This part already holds 12 slides';
+    if (adding) for (const name of ['up', 'down', 'hide', 'title', 'duplicate', 'layout', 'delete', 'undo', 'redo']) buttons[name].disabled = true;
+    else { buttons.undo.disabled = !history[0]; buttons.redo.disabled = !history[1]; }
     if (type === 'slide') {
       buttons.up.disabled = part === 0 && index === 0;
       buttons.down.disabled = part === parts - 1 && index === sizes[part] - 1;
@@ -360,7 +418,7 @@
   dispatchEvent(new Event('resize'));
 
   // Drag a content slide in the rail: onto the upper or lower half of another slide, or onto a part's divider to make it
-  // that part's first slide. Parts keep one to six slides; the server refuses a move that would break that.
+  // that part's first slide. Parts keep one to twelve slides; the server refuses a move that would break that.
   let dragging = null;
   const clearMarks = () => rail.querySelectorAll('.drop-before, .drop-after, .dragging').forEach(node => node.classList.remove('drop-before', 'drop-after', 'dragging'));
   function target(event) {

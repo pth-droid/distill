@@ -5295,9 +5295,16 @@ async fn add_slides(
     };
     let mut fields: Vec<String> = map
         .keys()
-        .filter(|key| !["version", "part", "at", "content", "paid_usage_approved"].contains(&key.as_str()))
+        .filter(|key| {
+            !["version", "part", "at", "content", "paid_usage_approved", "changes", "removals", "titles"].contains(&key.as_str())
+        })
         .map(|key| format!("body.{key}"))
         .collect();
+    let pending = pending_body(map, &mut fields);
+    let changes = match slide_changes(map.get("changes"), "body.changes", false) {
+        Ok(changes) => changes,
+        Err(response) => return response,
+    };
     let version = map.get("version").and_then(Value::as_str).filter(|value| valid_version(value));
     if version.is_none() {
         fields.push("body.version".into());
@@ -5322,7 +5329,7 @@ async fn add_slides(
     if !fields.is_empty() {
         return invalid_fields(&fields);
     }
-    let (version, part, at) = (
+    let (mut version, part, at) = (
         version.unwrap_or_default().to_string(),
         map["part"].as_u64().unwrap_or(0) as usize,
         map["at"].as_u64().unwrap_or(0) as usize,
@@ -5377,6 +5384,15 @@ async fn add_slides(
         Ok(preferences) => preferences,
         Err(response) => return response,
     };
+    // The job runs later and the edit page then opens again, so work not saved yet is saved now, after every check,
+    // as one edit step, with the same checks as Save. Its removals never take a whole slide, so
+    // the place the page showed is still the plan's.
+    if !changes.is_empty() || !pending.is_empty() {
+        if let Err(error) = deck_edits::save_edits(Some(&pool), &state.storage(), &generation, &version, &changes, &pending).await {
+            return deck_route_error(error, unreadable);
+        }
+        version = deck_edits::records_version(&folder).unwrap_or_default();
+    }
     let title = generation.get("title").and_then(Value::as_str).unwrap_or("these slides");
     let input = json!({
         "kind": "slide_add", "generation_id": id, "title": format!("Adding slides to {title}"), "deck_title": title,

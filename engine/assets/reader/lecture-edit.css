@@ -72,3 +72,34 @@
 @media screen and (max-width:760px){.edit-rail{display:none}.edit-shell{display:block}
   /* The slides scroll as a list, so the tools stay at the top and act on the first slide below them. */
   .edit-tools{position:sticky;top:0;z-index:20}}
+
+/* Placeholder texts of a blank slide: the look's warning colours and a dashed outline, until typed over. The presented
+   deck draws them as plain text. */
+[data-field].placeholder-text{background:var(--warning-bg);outline:1px dashed var(--warning);color:var(--warning)}
+
+/* Insert bars: a page break on a slide's top and bottom edge, a dashed line with a round + pill at its centre, the pill
+   just outside the edge so it never covers the slide's own controls. They sit on the slide box, which is at screen
+   size, so they keep their size on the scaled canvas. They show while the slide is pointed at or a bar has focus, and
+   always on touch screens. */
+.editing .slide-box{position:relative}
+.insert-bar{position:absolute;z-index:6;left:0;right:0;height:0;display:flex;justify-content:center;align-items:center;opacity:0;pointer-events:none;transition:opacity .15s}
+.insert-before{top:0}
+.insert-after{bottom:0}
+.insert-bar::before{content:"";position:absolute;left:0;right:0;top:-1px;border-top:2px dashed var(--accent)}
+.slide-box:hover>.insert-bar,.insert-bar:focus-within{opacity:1;pointer-events:auto}
+@media (hover:none){.insert-bar{opacity:1;pointer-events:auto}}
+.insert-before .insert-add{translate:0 calc(-50% - 2px)}
+.insert-after .insert-add{translate:0 calc(50% + 2px)}
+.insert-add{position:relative;display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 14px 4px 8px;border:2px solid var(--accent);
+  border-radius:999px;background:var(--surface);color:var(--ink);font-size:.8rem;font-weight:600;box-shadow:0 2px 8px rgb(0 0 0 / .2);cursor:pointer}
+.insert-add svg{width:18px;height:18px;fill:none;stroke:var(--accent);stroke-width:2.6;stroke-linecap:round}
+.insert-add:hover{background:var(--accent);color:var(--on-accent)}
+.insert-add:hover svg{stroke:currentColor}
+.insert-add:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+/* Room for the pills below the slide, and above it on phones, where the slides stand in one list. */
+.editing .slide-box+.notes{margin-top:20px}
+@media screen and (max-width:760px){.editing .slide-frame .slide-box{margin-top:26px}}
+/* While the AI writes slides for this deck, nothing on the page can change. */
+.adding .insert-bar,.adding .edit-remove{display:none}
+.adding [data-field]{cursor:default}
+@media print{.insert-bar{display:none!important}}
