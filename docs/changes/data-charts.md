@@ -132,7 +132,7 @@ Rules that apply to every form: five data colours per look (`data-1` to `data-5`
 | C2 | The same chart on a lecture slide and through export. | C7, C8 | C1 | Playwright; export test with headless Edge | medium / medium | reviewed 2026-12-09, commit `c5c8e6f` |
 | C3 | The other ten forms, page and slide, with the selection map (part 1), the automatic "use instead" switch and the stored reason. | C2, C12, C13, C15 | C2 | `cargo test`; Playwright | high / medium | reviewed 2026-12-09, commit `f99c7da` |
 | C3b | Chart style for each of the seven looks (part 2 of the map). | C6, C14 | C3 | Playwright, screenshots per look | medium / low | reviewed 2026-12-09, commit `9600d78` |
-| C4 | The model fills the form: skill text, schema, stage gate, fixture provider; old pieces and the stage cache checked. | C1, C9, C11 | C1, D2 | `cargo test`; one approved live run | medium / medium | not started |
+| C4 | The model fills the form: skill text, schema, stage gate, fixture provider; old pieces and the stage cache checked. | C1, C9, C11 | C1, D2 | `cargo test`; one approved live run | medium / medium | reviewed 2026-12-09, commit `81ac1e7`; the live run is not done (needs the owner's cost approval) |
 | C5 | Page checks across sizes, themes and looks; screenshots for a person to read. | C4, C6 | C3 | Playwright, screenshots in the evidence root | low / low | not started |
 | C6 | Owner check: one real piece on PC and phone, light and dark, and its slide export. | all | C4, C5 | the built app on the owner's machine | — | not started |
 
@@ -150,6 +150,14 @@ Candidate `9600d78` (base `18d4878`). Evidence: `D:\Working\distill\.git\agent-w
 - Builder output lines read: engine `153 passed; 0 failed; 10 ignored`; browser `83 passed`, `18 failed` (the old HTTP parse failures); bundle 633421 bytes (217216 gzip), rebuilt identical; a chart adds 714834 to 716139 bytes to a page.
 - Additions to the description made in C3: `axis` (`names`, `time`, `steps`); a `unit` per series for scatter only; before and after uses two series (the moments) and 1 to 10 categories. The app writes `first_form` and `form_reason`; a model that supplies them loses the chart.
 - Limits kept visible: (1) the look's tie-break list is in the map but no switch needs it yet, so the look never changes a form. (2) Pie needs 3 to 5 parts (a chart needs three values), not 2 to 5 as the table above says. (3) Scatter axis shows odd end labels (for example 25.28 next to 24); repair in C4. (4) Long labels near the limits and real devices are not checked.
+## C4 review (2026-12-09, lead)
+Candidate `81ac1e7` (base `598e3e7`). Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C4`. The builder's last turn ended with a service error after the commit and the report were written; the worktree was clean and the report complete.
+- Read: the gate and request changes in `engine/src/pipeline.rs`, the skill text, the pipeline tests, the builder's raw result lines (engine `164 passed; 0 failed; 10 ignored`; browser `85 passed`, `18 failed`, all 18 the old HTTP parse error).
+- Mutation check: with the number gate switched off, three pipeline tests fail (chart on page and deck, number ideas in the request, cache).
+- Behaviour now: the figure stage runs when 2 or more mechanism or step ideas exist, or when 3 or more ideas state a number. A plain source makes no figure request and its page is byte-equal to a render without figures. An old stored piece opens and re-renders with no model call. A re-run of a source with numbers uses a new cache name (`figures_r2`) and makes one new figure request; process-only sources keep `figures_r1`.
+- Cost to know: more sources now make the figure request (one more model request per piece with numbers), and that request is 4851 characters longer on the fixture (30059 to 34910, schema included).
+- Unit rule, measured on Vietnamese text: "24 phần trăm" is accepted with unit "phần trăm" and dropped with unit "%"; "16,5 tỷ đồng" is accepted with "tỷ đồng" and dropped with "đồng"; "tăng từ 12% lên 18%" accepts both; "tăng từ 12 lên 18%" drops the 12. Owner decision D9 (open): keep the strict rule, or accept equivalent spellings and a unit written once for a range.
+- Not verified: what a real model writes (form choice, unit spelling). One live run, after the owner approves its cost.
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
 - Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).
