@@ -46,13 +46,38 @@
     }
   },
   "share_limits": {"percent_total_tolerance": 1, "minimum_lead_points": 3},
+  "neutral": {
+    "grid": "full", "radius": 0, "line_width": 2, "slide_text": 18, "label_mode": "value",
+    "legend": true, "patterns": false, "density": "standard", "axis_titles": false, "percent_axis": false, "bar_width": 70
+  },
   "looks": {
-    "forest": {"style": "Soft grid, rounded marks, direct labels", "tie_break": ["line", "before_and_after"]},
-    "maroon": {"style": "Warm, few marks, one accent, no grid", "tie_break": ["ranked_bar", "donut"]},
-    "navy": {"style": "Clean axis, square marks, percent labels", "tie_break": ["waterfall", "grouped_column"]},
-    "contrast": {"style": "Thick lines, large labels, solid fills and patterned series", "tie_break": ["ranked_bar", "grouped_column"]},
-    "editorial": {"style": "Direct labels, thin lines, more white space, no legend", "tie_break": ["line", "share_bar"]},
-    "slate": {"style": "Full grid, small marks, axis titles, dense data", "tie_break": ["scatter", "line"]},
-    "workshop": {"style": "Big simple shapes, few categories, bold numbers", "tie_break": ["pie", "donut", "ranked_bar"]}
+    "forest": {
+      "style": "Soft grid, rounded marks, direct labels", "tie_break": ["line", "before_and_after"],
+      "drawing": {"grid": "soft", "radius": 5, "label_mode": "direct"}
+    },
+    "maroon": {
+      "style": "Warm, few marks, one accent, no grid", "tie_break": ["ranked_bar", "donut"],
+      "drawing": {"grid": "none", "radius": 3, "density": "roomy", "bar_width": 58}
+    },
+    "navy": {
+      "style": "Clean axis, square marks, percent labels", "tie_break": ["waterfall", "grouped_column"],
+      "drawing": {"grid": "axis", "percent_axis": true}
+    },
+    "contrast": {
+      "style": "Thick lines, large labels, solid fills and patterned series", "tie_break": ["ranked_bar", "grouped_column"],
+      "drawing": {"line_width": 4, "slide_text": 22, "patterns": true, "bar_width": 80}
+    },
+    "editorial": {
+      "style": "Direct labels, thin lines, more white space, no legend", "tie_break": ["line", "share_bar"],
+      "drawing": {"grid": "none", "radius": 1, "line_width": 1, "density": "roomy", "label_mode": "direct", "legend": false, "bar_width": 48}
+    },
+    "slate": {
+      "style": "Full grid, small marks, axis titles, dense data", "tie_break": ["scatter", "line"],
+      "drawing": {"line_width": 1.5, "density": "dense", "axis_titles": true, "bar_width": 46}
+    },
+    "workshop": {
+      "style": "Big simple shapes, few categories, bold numbers", "tie_break": ["pie", "donut", "ranked_bar"],
+      "drawing": {"grid": "none", "radius": 9, "line_width": 3, "slide_text": 20, "label_mode": "bold", "bar_width": 98}
+    }
   }
 }

@@ -81,6 +81,11 @@ for (const [form, plan] of Object.entries(plans)) {
           await expect(readout).toContainText(plan.chart.highlight);
           await expect(readout).toContainText(exactValue);
         }
+        if (mobile) {
+          await reader.setViewportSize({width: 320, height: 820});
+          await expect.poll(() => reader.evaluate(() => document.documentElement.scrollWidth))
+            .toBeLessThanOrEqual(320);
+        }
         expect(errors).toEqual([]);
       } finally {
         await reader.close();
@@ -134,6 +139,15 @@ test('grouped columns draw the checked plan on the learning page', async ({page}
   const figure = page.locator('[data-figure-type="chart"]');
   await expect(figure.getByRole('table')).toContainText('16.5 kg');
   await expect(figure.locator('svg')).toBeVisible({timeout: 3000});
+});
+
+test('the donut keeps a headline figure when the description omits a highlight', async ({page}) => {
+  const html = await fs.readFile(new URL(chartFixture('donut')), 'utf8');
+  const description = html.replace('"highlight": "North"', '"highlight": null');
+  expect(description).not.toBe(html);
+  await page.setContent(description);
+  await expect(page.locator('.chart-center')).toHaveText('60%');
+  await expect(page.locator('.chart-center')).toBeVisible();
 });
 
 test('ranked bars reveal exact labels and values and redraw in the available width and theme', async ({page, browser}) => {
@@ -232,4 +246,48 @@ test('the slide shows the finding and direct chart labels, with the full table i
   await expect(notes.getByRole('table')).toBeVisible();
   await expect(notes.locator('tbody tr')).toHaveCount(4);
   await expect(slide.getByRole('table')).toHaveCount(0);
+});
+
+test('look styles change the same chart without changing its form or values', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 820});
+  const deck = chartFixture('grouped_column-deck');
+  await page.goto(deck);
+  const frame = page.locator('.slide-frame').filter({has: page.locator('.data-chart')});
+  await page.goto(deck + '#' + await frame.getAttribute('id'));
+  const slide = frame.locator('.slide');
+  const chart = slide.locator('.data-chart');
+  const svg = chart.locator('svg');
+  await expect(svg).toBeVisible();
+  const original = JSON.parse(await chart.locator('.chart-data').textContent());
+  const geometry = new Map();
+  for (const look of looks) {
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate(({look, theme}) => {
+        document.documentElement.dataset.look = look;
+        document.documentElement.dataset.theme = theme;
+      }, {look: look.id, theme});
+      const hex = look.designed[theme].accent;
+      const accentMark = svg.locator(`path[fill="${hex}"]`).first();
+      await expect(accentMark).toBeVisible();
+      expect(JSON.parse(await chart.locator('.chart-data').textContent())).toEqual(original);
+      await expect(chart).toHaveAttribute('data-chart-form', 'grouped_column');
+      for (const value of ['24 kg', '16.5 kg', '8 kg', '12 kg', '18 kg']) {
+        await expect(svg.getByText(value, {exact: false}).first()).toBeVisible();
+      }
+      if (look.id === 'contrast') {
+        await expect(svg.locator('pattern').first()).toBeAttached({timeout: 3000});
+      }
+      if (theme === 'light') {
+        geometry.set(look.id, await accentMark.getAttribute('d'));
+        await picture(slide, 'look-' + look.id);
+      }
+    }
+  }
+  expect(geometry.get('forest')).not.toEqual(geometry.get('navy'));
+  await expect(chart.locator('.chart-key-item')).toHaveCount(2);
+  await expect(svg.getByText('Set A', {exact: true})).toBeVisible({timeout: 3000});
+  await expect(svg.getByText('Set B', {exact: true})).toBeVisible({timeout: 3000});
+  await page.evaluate(() => { document.documentElement.dataset.look = 'editorial'; });
+  await expect(chart.locator('.chart-key-item')).toHaveCount(0);
+  await expect(svg.getByText('Set A', {exact: false}).first()).toBeVisible();
 });

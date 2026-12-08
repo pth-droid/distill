@@ -18,6 +18,14 @@ pub fn model_selection_map() -> Value {
     json!({"forms": forms(), "share_limits": catalogue()["share_limits"]})
 }
 
+pub fn drawing_styles() -> Value {
+    let looks = catalogue()["looks"].as_object().expect("chart looks");
+    let styles: serde_json::Map<_, _> = looks.iter()
+        .map(|(id, look)| (id.clone(), look["drawing"].clone()))
+        .collect();
+    json!({"neutral": catalogue()["neutral"], "looks": styles})
+}
+
 fn items<'a>(value: &'a Value, key: &str) -> &'a [Value] {
     value[key].as_array().map(Vec::as_slice).unwrap_or_default()
 }
@@ -162,9 +170,20 @@ mod tests {
         for look in items(&details, "looks") {
             let entry = &looks[look["id"].as_str().unwrap()];
             assert!(entry["style"].is_string());
+            assert!(entry["drawing"].as_object().is_some_and(|drawing| !drawing.is_empty()));
             assert!(!items(entry, "tie_break").is_empty());
             assert!(items(entry, "tie_break").iter().all(|target| forms().contains_key(target.as_str().unwrap())));
         }
+    }
+
+    #[test]
+    fn chart_drawing_defaults_and_look_overrides_ship_without_selection_rules() {
+        let styles = drawing_styles();
+        assert_eq!(styles["neutral"], catalogue()["neutral"]);
+        assert_eq!(styles["looks"]["contrast"], catalogue()["looks"]["contrast"]["drawing"]);
+        assert!(styles["looks"]["editorial"]["legend"] == false);
+        assert!(styles.get("forms").is_none());
+        assert!(model_selection_map().get("looks").is_none());
     }
 
     #[test]

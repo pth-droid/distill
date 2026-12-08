@@ -81,6 +81,8 @@ fn has_chart(plan: Option<&Value>) -> bool {
 
 fn append_chart_assets(css: &mut String, scripts: &mut String) {
     css.push_str(CHARTS_CSS);
+    let styles = crate::chart_map::drawing_styles().to_string().replace('<', "\\u003c");
+    scripts.push_str(&format!(r#"<script type="application/json" id="distill-chart-styles">{styles}</script>"#));
     scripts.push_str(&format!(r#"<script id="distill-chart-library">{CHART_LIBRARY}</script>"#));
     scripts.push_str(&format!("<script>{CHARTS_JS}</script>"));
 }
