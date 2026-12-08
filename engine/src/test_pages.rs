@@ -64,20 +64,24 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
     }
     if spec.get("data_charts").is_some() {
         written += write_data_charts(&spec, out)?;
+        written += write_chart_limits(&spec, out)?;
     }
     Ok(written)
 }
 
 /// Extend the common fixture with an authored snippet that states the chart values.
 pub fn data_chart_records(spec: &Value) -> Result<(Value, Value), String> {
+    chart_records(spec, part(part(spec, "data_charts")?, "source_text")?, "en")
+}
+
+fn chart_records(spec: &Value, quote: &Value, language: &str) -> Result<(Value, Value), String> {
     let figures = part(spec, "figures")?;
-    let quote = part(part(spec, "data_charts")?, "source_text")?;
     let mut source = part(figures, "source")?.clone();
     let mut knowledge = part(figures, "knowledge")?.clone();
     source["snippets"].as_array_mut().ok_or("fixture needs snippets")?.push(json!({
         "id": "chart-observations", "text": quote, "start": 480, "end": 510, "timing_basis": "speech"
     }));
-    knowledge["language"] = json!("en");
+    knowledge["language"] = json!(language);
     knowledge["source_coverage"].as_array_mut().ok_or("fixture needs coverage")?.push(json!("chart-observations"));
     knowledge["sections"].as_array_mut().ok_or("fixture needs sections")?.push(json!({
         "id": "chart-section", "title": "Chart observations", "snippet_ids": ["chart-observations"],
@@ -104,7 +108,55 @@ fn write_data_charts(spec: &Value, out: &Path) -> Result<usize, String> {
         crate::renderer::render_page(&source, &knowledge, presentation, &out.join(format!("{id}.html")), Some(&plan))?;
         crate::renderer::render_lecture(&source, &knowledge, lecture, &out.join(format!("{id}-deck.html")), Some(&plan), "forest")?;
     }
-    Ok(plans.len() * 2 + 1)
+    let grouped = json!({"figures": [&plans["grouped_column"]]});
+    for (name, phone, editor) in [("chart-phone", true, false), ("chart-editor", false, true)] {
+        let html = crate::renderer::lecture_page(&source, &knowledge, lecture, Some(&grouped), "forest", phone, editor)?;
+        crate::renderer::write_page(&out.join(format!("{name}.html")), &html)?;
+    }
+    Ok(plans.len() * 2 + 3)
+}
+
+fn write_chart_limits(spec: &Value, out: &Path) -> Result<usize, String> {
+    let fixture: Value = serde_json::from_str(include_str!("../../tests_app/fixtures/chart-limits.json"))
+        .map_err(|error| error.to_string())?;
+    let figures = part(spec, "figures")?;
+    let forms = fixture["forms"].as_object().ok_or("fixture needs forms")?;
+    let output = folder(out, "chart-fixtures")?;
+    for (form, limit) in forms {
+        let units = limit["units"].as_array().ok_or("fixture needs units")?;
+        let measures = limit["values"].as_array().ok_or("fixture needs measures")?;
+        let mut evidence = Vec::new();
+        let mut series = Vec::new();
+        for (index, values) in measures.iter().enumerate() {
+            let unit = units.get(index).unwrap_or(&units[0]).as_str().unwrap_or_default();
+            let values: Vec<_> = values.as_array().ok_or("fixture needs values")?.iter().map(|value| {
+                let display = format!("{value}{}{unit}", if unit == "%" { "" } else { " " });
+                evidence.push(display.clone());
+                json!({"value": value, "origin": "source", "text": display, "unit_ids": ["chart-measures"]})
+            }).collect();
+            let mut item = json!({"label": fixture["series"][index], "values": values});
+            if form == "scatter" {
+                item["unit"] = json!(unit);
+            }
+            series.push(item);
+        }
+        let (source, knowledge) = chart_records(spec, &json!(evidence.join(", ") + "."), "vi")?;
+        let categories = &fixture["categories"].as_array().ok_or("fixture needs categories")?
+            [..measures[0].as_array().ok_or("fixture needs values")?.len()];
+        let finding = format!("Bộ số liệu đối chiếu có giá trị {}.", evidence[0]);
+        let plan = json!({"figures": [{
+            "id": form, "type": "chart", "title": "Bộ số liệu đối chiếu",
+            "reader_question": "Các mức được ghi lại thay đổi ra sao?",
+            "unit_ids": ["chart-measures"],
+            "chart": {"form": form, "axis": limit["axis"], "finding": finding,
+                "categories": categories, "unit": units[0], "series": series}
+        }]});
+        crate::renderer::render_page(&source, &knowledge, part(figures, "presentation")?,
+            &output.join(format!("limits-{form}.html")), Some(&plan))?;
+        crate::renderer::render_lecture(&source, &knowledge, part(figures, "lecture")?,
+            &output.join(format!("limits-{form}-deck.html")), Some(&plan), "forest")?;
+    }
+    Ok(forms.len() * 2)
 }
 
 /// Returns how many files it wrote.
