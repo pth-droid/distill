@@ -393,6 +393,14 @@ At 1280px and wider, the last pages stand in a column of glass rows, each with a
 ### Look swatches
 Each slide look is shown as a miniature slide: its surface, a title "Aa" in its display face, an accent bar, a statement panel on the right third, and five data bars, always in the look's light colours whatever the app theme. These belong to the slide looks, not the workspace palette. A chosen look, on the start sheet and in Settings, takes the chosen-tile treatment (amber border, amber-soft wash) and carries a 22px amber tick disc in the statement panel's empty lower corner, clear of the accent bar.
 
+The reader's **Look** button (glass, palette icon, decks only, hidden while editing) opens the same swatches, with saved look changes, in a share-style dialog sheet widened to 640px. The deck's current look is pressed and takes focus; Use this look draws this deck alone, and its phone copy, again in the chosen one and reopens it at the same slide. Settings → Slide looks still changes a look for every deck.
+
+### Deck edit controls
+Edit slides keeps the deck's own look inside the frame; these controls use the deck's tokens, not the workspace palette (lecture-edit.css).
+- **Remove toggle:** a 30px round button, drawn at screen size on the scaled canvas, on the top-right corner of each block that may go: a point, an entry, a column, a column point, a table row (in its first cell), an objective or a takeaway. Hidden until the block is pointed at or the button has focus; always shown on touch screens and once pressed. Rest: surface fill, muted ring, a stroke cross; hover warns (warning ring and wash); pressed fills with the deck accent and swaps to a put-back arrow. Its label follows the deck's language ("Remove this point" / "Xoá ý này"). A list that holds no more than its contract keeps (the two columns of a compare slide) offers none.
+- **Removed:** the block stays in place, faded to 35% and struck through, until Save draws the deck again without it and the layout re-flows. The same button, or Esc on it, puts it back. A removal that would break a contract shows at once in the edit bar's status pill as an error naming the slide, and Save stays disabled.
+- **Remove title / Show title:** a toggle (aria-pressed, deck accent when pressed) in the slide-tools bar, English like its neighbours (SE-D10). The heading fades and is struck through until saved; the saved slide shows no heading and its body takes the room, while the title still names it in the outline, the rail and its aria-label. Edit mode keeps a removed heading, faded, so it can be shown again.
+
 ## Do's and Don'ts
 
 ### Do:

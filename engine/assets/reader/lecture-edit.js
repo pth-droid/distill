@@ -1,8 +1,8 @@
 /* Edit mode, in the app only. The renderer marks each text a person may change with data-field; this script makes
-   those texts editable in place and reports every change to the workspace, which saves them. It also draws the slide
-   rail and the slide tools: a structure edit (hide, move, delete, ...) is a message to the workspace, which makes the
-   edit and loads this page again at the slide it names (#at-P.S, counted from 0). The deck sits in a sandbox, so it
-   never reaches the server itself. */
+   those texts editable in place, gives each block a person may take out a round remove control, and reports every
+   change to the workspace, which saves them. It also draws the slide rail and the slide tools: a structure edit (hide,
+   move, delete, ...) is a message to the workspace, which makes the edit and loads this page again at the slide it
+   names (#at-P.S, counted from 0). The deck sits in a sandbox, so it never reaches the server itself. */
 (() => {
   'use strict';
   const root = document.documentElement;
@@ -39,6 +39,86 @@
     node.dataset.original = read(node);
   }
 
+  // ---------- Removing blocks and titles ----------
+  // The lists a block can leave, with how many each holds and how few it must keep (deck_edits::keeps); the save
+  // checks the same rules. Labels inside the deck follow its language.
+  let rules = {};
+  try { rules = JSON.parse(document.getElementById('distill-removable')?.textContent || '{}'); } catch {}
+  const vi = root.lang === 'vi', t = (en, vn) => vi ? vn : en;
+  // Blocks a text belongs to, innermost first: a cell of a table is in its row and its column, a point of a column in
+  // that column. Places name the saved records, as the save's removals do.
+  function blocksOf(node) {
+    const field = node.dataset.field, table = node.closest('.slide')?.classList.contains('kind-table');
+    if (/^(?:objectives|takeaways)\.\d+$/.test(field)) return [field];
+    const m = field.match(/^(parts\.\d+\.slides\.\d+)\.(points|entries|columns)\.(\d+)(?:\.(heading|points)(?:\.(\d+))?)?/);
+    if (!m) return [];
+    const [, at, list, index, inner, row] = m, column = `${at}.columns.${index}`;
+    if (list !== 'columns') return [`${at}.${list}.${index}`];
+    if (inner !== 'points') return [column];
+    return table ? [`${at}.rows.${row}`, column] : [`${column}.points.${row}`, column];
+  }
+  const owners = new Map(fields.map(node => [node, blocksOf(node)]));
+  // A block's elements: from each of its texts, the largest element that holds no text of another block.
+  const blocks = new Map();
+  for (const [node, places] of owners) {
+    for (const block of places) {
+      const owns = element => [...element.querySelectorAll('[data-field]')].every(other => owners.get(other)?.includes(block));
+      let element = node;
+      while (element.parentElement && !element.parentElement.matches('.slide-content, .slide, .slide-box') && owns(element.parentElement)) element = element.parentElement;
+      if (!blocks.has(block)) blocks.set(block, new Set());
+      blocks.get(block).add(element);
+    }
+  }
+  const removed = new Set(), titles = new Map();
+  const noun = block => ({points: t('point', 'ý'), entries: t('entry', 'mục'), columns: t('column', 'cột'), rows: t('row', 'hàng'),
+    objectives: t('objective', 'mục tiêu'), takeaways: t('takeaway', 'điều cần nhớ')})[block.match(/(points|entries|columns|rows|objectives|takeaways)\.\d+$/)[1]];
+  const svg = path => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${path}"/></svg>`;
+  const cross = svg('M6 6l12 12M18 6L6 18'), putBack = svg('M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3');
+  // A list that holds no more than it must keep, such as the two columns of a compare slide, offers no control.
+  const spare = block => { const rule = rules[block.replace(/\.\d+$/, '')]; return Boolean(rule) && rule.count > rule.keep; };
+  for (const [block, elements] of blocks) {
+    if (!spare(block)) continue;
+    // A table row holds only cells, so its control goes in the row's first cell.
+    const [first] = elements, anchor = first.matches('tr') ? first.firstElementChild : first;
+    if (getComputedStyle(anchor).position === 'static') anchor.classList.add('edit-anchor');
+    const button = document.createElement('button');
+    button.className = 'edit-remove';
+    button.type = 'button';
+    button.dataset.remove = block;
+    anchor.append(button);
+  }
+  const titled = frame => frame.querySelector('.slide h2');
+  // A title's state: as the person set it, else as saved.
+  const titleHidden = frame => titles.has(frame.dataset.slide) ? titles.get(frame.dataset.slide) : Boolean(titled(frame)?.classList.contains('title-hidden'));
+  function paint() {
+    for (const button of document.querySelectorAll('.slide-frame [data-remove]')) {
+      const on = removed.has(button.dataset.remove), name = noun(button.dataset.remove);
+      button.setAttribute('aria-pressed', String(on));
+      button.innerHTML = on ? putBack : cross;
+      button.title = on ? t(`Put back this ${name}`, `Giữ lại ${name} này`) : t(`Remove this ${name}`, `Xoá ${name} này`);
+      button.setAttribute('aria-label', button.title);
+      for (const block of blocks.get(button.dataset.remove)) block.classList.toggle('removed', on);
+    }
+    for (const frame of frames.filter(frame => frame.dataset.slide)) titled(frame)?.classList.toggle('title-removed', titleHidden(frame));
+  }
+  // A removal or title change waits for the save, like a text change; problems show at once.
+  function pending() {
+    const problems = [], taken = new Map();
+    // A point inside a removed column goes with its column, so it does not count against the column's points.
+    const removals = [...removed].filter(block => ![...removed].some(other => block.startsWith(`${other}.`)));
+    for (const block of removals) { const list = block.replace(/\.\d+$/, ''); taken.set(list, [...taken.get(list) || [], block]); }
+    for (const [list, gone] of taken) {
+      const rule = rules[list];
+      if (rule && rule.count - gone.length < rule.keep) problems.push({slide: frames.indexOf([...blocks.get(gone[0])][0].closest('.slide-frame')) + 1, problem: 'removal', message: rule.message});
+    }
+    // A frame names its slide P.S; the records name it parts.P.slides.S.
+    const changed = Object.fromEntries([...titles].filter(([at, on]) => {
+      const frame = frames.find(item => item.dataset.slide === at);
+      return frame && on !== Boolean(titled(frame)?.classList.contains('title-hidden'));
+    }).map(([at, on]) => { const [part, place] = at.split('.'); return [`parts.${part}.slides.${place}`, on]; }));
+    return {removals, titles: changed, problems};
+  }
+
   function collect() {
     const changes = new Map(), problems = [];
     for (const node of fields) {
@@ -49,7 +129,8 @@
       if (problem) problems.push({slide: frames.indexOf(node.closest('.slide-frame')) + 1, problem, length: text.length, limit});
       if (changed) changes.set(place(node), {field: node.dataset.field, span: node.dataset.span || '', text});
     }
-    return {changes: [...changes.values()], problems};
+    const waiting = pending();
+    return {changes: [...changes.values()], removals: waiting.removals, titles: waiting.titles, problems: [...problems, ...waiting.problems]};
   }
   // The editor counts every slide, hidden ones too; the deck leaves them out. The workspace keeps the deck's number, so
   // the same slide is in view when editing ends, and in edit mode opens where the deck was.
@@ -72,6 +153,14 @@
   // Typing stays in the text: the deck's keys (arrows, space, N, F, B) wait outside it. Enter ends a one-line text;
   // Esc puts the text back as it was.
   addEventListener('keydown', event => {
+    // Esc on a pressed remove control puts its block back.
+    const control = event.target.closest?.('.edit-remove');
+    if (control && event.key === 'Escape' && control.getAttribute('aria-pressed') === 'true') {
+      event.preventDefault();
+      event.stopPropagation();
+      control.click();
+      return;
+    }
     const node = event.target.closest?.('[data-field]');
     if (!node) return;
     event.stopPropagation();
@@ -89,6 +178,16 @@
   addEventListener('click', event => {
     if (event.target.closest?.('.slide-frame') && !event.target.closest('a, button, input, select, label, summary, .figure')) event.preventDefault();
   }, true);
+  // A remove control is a toggle, so the same press puts the block back.
+  addEventListener('click', event => {
+    const button = event.target.closest?.('.edit-remove');
+    if (!button) return;
+    event.preventDefault();
+    if (removed.has(button.dataset.remove)) removed.delete(button.dataset.remove); else removed.add(button.dataset.remove);
+    paint();
+    draw(frames.indexOf(button.closest('.slide-frame')));
+    report();
+  });
   // Notes are text to edit too, so they show.
   if (!document.body.classList.contains('show-notes')) document.getElementById('notes-toggle')?.click();
 
@@ -133,7 +232,12 @@
     buttons[name] = button;
     tools.append(button);
   };
-  const selected = () => frames[current() - 1];
+  // On a phone the slides stand in one scrolling list, so the tools act on the slide at the top of the view, under the
+  // tools bar, not on the deck's current slide.
+  const phone = matchMedia('(max-width:760px)');
+  let inView = 0;
+  const position = () => phone.matches ? inView : current() - 1;
+  const selected = () => frames[position()];
   const here = () => spot(at(selected()));
   tool('up', 'Move up', 'Move this slide earlier in the deck', () => {
     const [part, index] = here();
@@ -144,6 +248,15 @@
     tell({type: 'move', slide: [part, index], to: index < sizes[part] - 1 ? [part, index + 1] : [part + 1, 0]});
   });
   tool('hide', 'Hide', 'Leave this slide out when presenting and exporting', () => tell({type: selected().dataset.hidden ? 'show' : 'hide', slide: here()}));
+  // The title waits for the save like a text change; the outline and screen readers still name the slide by it.
+  tool('title', 'Remove title', 'Show this slide without its heading; its title still names it in the outline', () => {
+    const frame = selected();
+    titles.set(frame.dataset.slide, !titleHidden(frame));
+    paint();
+    draw(position());
+    sync();
+    report();
+  });
   tool('duplicate', 'Duplicate', 'Copy this slide just after itself', () => tell({type: 'duplicate', slide: here()}));
   tool('layout', 'Layout…', 'Show this slide in another layout, with a preview', () => window.parent.postMessage({type: 'distill-layout', slide: here()}, '*'));
   tool('delete', 'Delete', 'Delete this slide; Undo brings it back', () => tell({type: 'delete', slide: here()}));
@@ -180,6 +293,7 @@
   // A thumbnail is a copy of the slide, scaled down and inert, with the editing marks taken off it.
   function draw(index) {
     const copy = frames[index].querySelector('.slide-box').cloneNode(true);
+    for (const control of copy.querySelectorAll('.edit-remove')) control.remove();
     for (const node of copy.querySelectorAll('[data-field], [id], [contenteditable]')) {
       for (const name of ['data-field', 'data-span', 'data-limit', 'data-original', 'id', 'contenteditable', 'role', 'spellcheck', 'aria-invalid', 'aria-multiline']) node.removeAttribute(name);
     }
@@ -206,15 +320,19 @@
   shell.append(rail, deck);
   document.querySelector('.deck-bar').after(tools);
   function sync() {
-    const position = current() - 1, frame = selected(), type = kind(frame);
+    const shown = position(), frame = selected(), type = kind(frame);
     const [part, index] = type === 'slide' ? spot(at(frame)) : [Number(at(frame)), 0];
     items.forEach((item, number) => {
-      const open = item.querySelector('.rail-open'), on = number === position;
+      const open = item.querySelector('.rail-open'), on = number === shown;
       item.classList.toggle('is-current', on);
       if (on) { open.setAttribute('aria-current', 'true'); item.scrollIntoView({block: 'nearest'}); } else open.removeAttribute('aria-current');
     });
-    label.textContent = type === 'slide' ? `Slide ${position + 1} · part ${part + 1}` : type === 'divider' ? `Part ${part + 1} divider` : `Slide ${position + 1} · made from the deck`;
-    for (const name of ['up', 'down', 'hide', 'duplicate', 'layout', 'delete']) buttons[name].disabled = type !== 'slide';
+    label.textContent = type === 'slide' ? `Slide ${shown + 1} · part ${part + 1}` : type === 'divider' ? `Part ${part + 1} divider` : `Slide ${shown + 1} · made from the deck`;
+    for (const name of ['up', 'down', 'hide', 'title', 'duplicate', 'layout', 'delete']) buttons[name].disabled = type !== 'slide';
+    const untitled = type === 'slide' && titleHidden(frame);
+    buttons.title.setAttribute('aria-pressed', String(untitled));
+    buttons.title.textContent = untitled ? 'Show title' : 'Remove title';
+    buttons.title.title = untitled ? 'Show this slide with its heading again' : 'Show this slide without its heading; its title still names it in the outline';
     buttons.add.disabled = type === 'frame';
     if (type === 'slide') {
       buttons.up.disabled = part === 0 && index === 0;
@@ -226,6 +344,17 @@
   // The slide in view changed: the tools follow it, and the workspace is told which slide to reopen at.
   let moved = 0;
   new MutationObserver(() => { sync(); clearTimeout(moved); moved = setTimeout(report, 30); }).observe(deck, {subtree: true, attributes: true, attributeFilter: ['class']});
+  // On a phone the tools stay at the top while the list scrolls, and follow the first slide below them.
+  let looking = 0;
+  addEventListener('scroll', () => {
+    if (!phone.matches || looking) return;
+    looking = requestAnimationFrame(() => {
+      looking = 0;
+      const line = tools.getBoundingClientRect().bottom + 24;
+      const found = frames.findIndex(frame => frame.getBoundingClientRect().bottom > line);
+      if (found >= 0 && found !== inView) { inView = found; sync(); }
+    });
+  }, {capture: true, passive: true});
   sync();
   // The deck was moved beside the rail, so it fits itself to the room it has now.
   dispatchEvent(new Event('resize'));
@@ -273,5 +402,6 @@
     tell({type: 'move', slide: from, to: found.to});
   });
   list.addEventListener('dragend', () => { clearMarks(); dragging = null; });
+  paint();
   report();
 })();

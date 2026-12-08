@@ -10,6 +10,28 @@
 .notes-text{display:block;min-height:1.6em;white-space:pre-wrap}
 .notes-text:empty::before{content:attr(data-placeholder);color:var(--muted)}
 
+/* Removing. A block's control is a small round toggle on its corner, drawn at screen size on the scaled canvas; it
+   shows when the block is pointed at or the control has focus, and always on touch screens and once pressed.
+   A removed block stays, faded and struck through, until the save draws the deck again without it. */
+.editing{--tool:30px}
+@media (min-width:761px){.editing .slide{--tool:calc(30px / var(--scale, .5))}}
+.edit-anchor{position:relative}
+.edit-remove{position:absolute;z-index:5;top:0;right:0;translate:35% -35%;display:grid;place-items:center;width:var(--tool);height:var(--tool);
+  padding:0;border:calc(var(--tool) / 15) solid var(--muted);border-radius:50%;background:var(--surface);color:var(--ink);opacity:0;
+  box-shadow:0 1px 4px rgb(0 0 0 / .18);cursor:pointer;transition:opacity .15s}
+.edit-remove svg{width:58%;height:58%;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+:hover>.edit-remove,tr:hover>*>.edit-remove,.edit-remove:focus-visible,.edit-remove[aria-pressed=true]{opacity:1}
+@media (hover:none){.edit-remove{opacity:1}}
+.edit-remove:hover{border-color:var(--warning);color:var(--warning);background:var(--warning-bg)}
+.edit-remove[aria-pressed=true]{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+.edit-remove:focus-visible{outline:calc(var(--tool) / 10) solid var(--focus);outline-offset:calc(var(--tool) / 15)}
+.removed:not(tr)>:not(.edit-remove),tr.removed>*>:not(.edit-remove){opacity:.35}
+:is(.removed,.title-removed) [data-field]{text-decoration:line-through;text-decoration-thickness:.08em}
+/* A removed title, saved or not: edit mode still shows it, faded and struck through, so it can be brought back. */
+.slide h2.title-removed{opacity:.35}
+.tool[aria-pressed=true]{border-color:var(--accent);background:var(--accent);color:var(--on-accent)}
+@media print{.edit-remove{display:none!important}}
+
 /* Slide tools: one bar for the slide in view, above the slides. */
 .edit-tools{display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:8px 16px;border-bottom:1px solid var(--line);background:var(--surface)}
 .tools-name{margin-right:8px;font:600 var(--eyebrow)/1.2 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
@@ -47,4 +69,6 @@
 /* A hidden slide stays in the editor, dimmed, so it can be shown again. */
 .slide-frame[data-hidden] .slide-box{opacity:.45}
 .slide-frame[data-hidden]::before{content:"Hidden: left out when presenting and exporting";align-self:center;padding:3px 12px;border-radius:99px;font:600 .72rem/1.6 var(--mono);letter-spacing:.08em;text-transform:uppercase;background:var(--ink);color:var(--surface)}
-@media screen and (max-width:760px){.edit-rail{display:none}.edit-shell{display:block}}
+@media screen and (max-width:760px){.edit-rail{display:none}.edit-shell{display:block}
+  /* The slides scroll as a list, so the tools stay at the top and act on the first slide below them. */
+  .edit-tools{position:sticky;top:0;z-index:20}}
