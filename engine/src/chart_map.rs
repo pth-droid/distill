@@ -13,7 +13,6 @@ pub fn forms() -> &'static serde_json::Map<String, Value> {
     catalogue()["forms"].as_object().expect("chart forms")
 }
 
-#[allow(dead_code)] // C4 sends this catalogue to the model.
 pub fn model_selection_map() -> Value {
     json!({"forms": forms(), "share_limits": catalogue()["share_limits"]})
 }

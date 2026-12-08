@@ -150,6 +150,59 @@ test('the donut keeps a headline figure when the description omits a highlight',
   await expect(page.locator('.chart-center')).toBeVisible();
 });
 
+test('scatter keeps the clean interior ticks on both axes and hides the padded ends', async ({page}) => {
+  await page.setViewportSize({width: 1366, height: 820});
+  for (const deck of [false, true]) {
+    const url = chartFixture(deck ? 'scatter-deck' : 'scatter');
+    await page.goto(url);
+    if (deck) {
+      const frame = page.locator('.slide-frame').filter({has: page.locator('.data-chart')});
+      await page.goto(url + '#' + await frame.getAttribute('id'));
+    }
+    const svg = page.locator('.data-chart svg');
+    await expect(svg.getByText('24', {exact: true})).toBeVisible();
+    await expect(svg.getByText('1', {exact: true})).toBeVisible();
+    for (const padded of ['0.6', '6.4', '6.72', '25.28']) {
+      await expect(svg.getByText(padded, {exact: true})).toHaveCount(0);
+    }
+  }
+});
+
+test('the worker builds a Vietnamese chart and opens it in the app reader', async ({page}) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const transcript = [
+    '1\n00:00:00,000 --> 00:00:09,000\nQuầy Bắc đạt 24 phần trăm.',
+    '2\n00:00:10,000 --> 00:00:19,000\nQuầy Nam đạt 16,5 phần trăm.',
+    '3\n00:00:20,000 --> 00:00:29,000\nQuầy Đông đạt 8 phần trăm.',
+  ].join('\n\n');
+  await page.goto('/#library');
+  await page.locator('.nav-item[data-view="new"]').click();
+  await page.getByRole('button', {name: 'Transcript file', exact: true}).click();
+  await page.locator('#source-file').setInputFiles({
+    name: 'counter-rates.srt', mimeType: 'text/plain', buffer: Buffer.from(transcript),
+  });
+  await page.locator('#import-title').fill('Vietnamese chart fixture');
+  await page.getByText('Options for this page', {exact: true}).click();
+  await page.locator('#new-language').selectOption('vi');
+  await page.getByRole('button', {name: 'Create interactive page'}).click();
+  await expect(page.locator('#job-detail')).toContainText('Your learning page is ready.', {timeout: 20000});
+  await page.locator('.nav-item[data-view="library"]').click();
+  const card = page.locator('.page-card').filter({hasText: 'Vietnamese chart fixture'});
+  await card.getByRole('button', {name: 'Explore'}).click();
+  const reader = page.frameLocator('#reader-frame');
+  const figure = reader.locator('[data-figure-type="chart"]');
+  await expect(figure.locator('.chart-finding')).toHaveText('Quầy Bắc cao nhất với 24 phần trăm.');
+  await expect(figure.locator('svg')).toBeVisible();
+  await expect(figure.locator('tbody td')).toHaveText([
+    'Quầy Bắc', '24 phần trăm', 'Quầy Nam', '16,5 phần trăm',
+    'Quầy Đông', '8 phần trăm', 'Minh họa', 'Minh họa',
+  ]);
+  await figure.getByRole('button', {name: /Quầy Nam/}).hover();
+  await expect(figure.locator('output')).toContainText('16,5 phần trăm');
+  expect(errors).toEqual([]);
+});
+
 test('ranked bars reveal exact labels and values and redraw in the available width and theme', async ({page, browser}) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));

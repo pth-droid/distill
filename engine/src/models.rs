@@ -1599,10 +1599,36 @@ pub fn stated_numbers(text: &str) -> std::collections::HashSet<String> {
 }
 
 fn idea_number_texts(unit: &Value) -> impl Iterator<Item = &str> {
-    ["title", "summary", "explanation"]
+    unit["title"].as_str().into_iter().chain(idea_number_details(unit))
+}
+
+fn idea_number_details(unit: &Value) -> impl Iterator<Item = &str> {
+    ["summary", "explanation"]
         .into_iter()
         .filter_map(|key| unit.get(key).and_then(Value::as_str))
         .chain(list(unit, "evidence").iter().filter_map(|item| item["quote"].as_str()))
+}
+
+/// Screen figure candidates. The chart validator still checks the exact value
+/// and its unit against the cited idea before a chart can be stored.
+pub fn idea_states_number(unit: &Value) -> bool {
+    if idea_number_details(unit).any(|text| !stated_numbers(text).is_empty()) {
+        return true;
+    }
+    let mut title = unit["title"].as_str().unwrap_or_default().trim();
+    if let Some((0, end)) = number_spans(title).next() {
+        if let Some(rest) = title[end..].strip_prefix(['.', ')', ':']).filter(|rest| {
+            rest.starts_with(char::is_whitespace)
+        }) {
+            title = rest.trim_start();
+        }
+    }
+    let years = ["FY ", "Year ", "Năm "].into_iter()
+        .find_map(|prefix| title.strip_prefix(prefix)).unwrap_or(title);
+    let year_heading = years.split([' ', '/', '-', '–', '—'])
+        .filter(|token| !token.is_empty())
+        .all(|token| token.len() == 4 && token.parse::<u16>().is_ok_and(|year| (1900..=2099).contains(&year)));
+    !year_heading && !stated_numbers(title).is_empty()
 }
 
 fn check_stats(slide: &Value, units: &std::collections::HashMap<String, Value>) -> Result<(), String> {
@@ -3327,6 +3353,23 @@ mod tests {
         assert!(idea_states_chart_value("Losses (-20 kg) were reported.", -20.0, "kg"));
         assert!(idea_states_chart_value("Losses −20 kg were reported.", -20.0, "kg"));
         assert!(idea_states_chart_value("+20 kg is the stated change.", 20.0, "kg"));
+    }
+
+    #[test]
+    fn vietnamese_chart_spellings_follow_the_current_exact_unit_rule() {
+        for (written, value, unit, accepted) in [
+            ("24 phần trăm", 24.0, "phần trăm", true),
+            ("24 phần trăm", 24.0, "%", false),
+            ("16,5 tỷ đồng", 16.5, "tỷ đồng", true),
+            ("16,5 tỷ đồng", 16.5, "đồng", false),
+            ("tăng từ 12% lên 18%", 12.0, "%", true),
+            ("tăng từ 12% lên 18%", 18.0, "%", true),
+            ("tăng từ 12 lên 18%", 12.0, "%", false),
+            ("tăng từ 12 lên 18%", 18.0, "%", true),
+        ] {
+            assert_eq!(idea_states_chart_value(written, value, unit), accepted, "{written} / {value} {unit}");
+            println!("{written} / {value} {unit}: {}", if accepted {"accepted"} else {"dropped"});
+        }
     }
 
     fn chart_case(form: &str, axis: &str, series: &[&[f64]]) -> Value {

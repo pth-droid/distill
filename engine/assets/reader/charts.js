@@ -377,6 +377,7 @@
     const axis = (item, nameGap) => ({
       ...numeric, scale: true, name: axisName(item), nameLocation: 'middle', nameGap,
       nameTextStyle: label,
+      axisLabel: {...numeric.axisLabel, showMinLabel: false, showMaxLabel: false},
       min: range => range.min - padding(range),
       max: range => range.max + padding(range),
     });

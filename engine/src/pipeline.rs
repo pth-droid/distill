@@ -18,11 +18,12 @@ use crate::skills;
 
 pub const PIPELINE_REVISION: &str = "2.0";
 pub const PRESENTATION_REVISION: &str = "2";
-pub const FIGURE_REVISION: &str = "1";
+pub const FIGURE_REVISION: &str = "2";
+const LEGACY_FIGURE_REVISION: &str = "1";
 pub const LECTURE_REVISION: &str = "1";
 const LECTURE_PARTS_INSTRUCTION: &str = "Write lecture slides for each supplied chapter, one part per chapter in the supplied order. Use the chapter's slide range. Cite only that chapter's supplied idea IDs.";
 const LECTURE_FRAME_INSTRUCTION: &str = "Write the lecture title, objectives and takeaways for a presenter explaining the ideas to an audience.";
-// Figures are considered only for sources that explain mechanisms or procedures.
+// These idea kinds can open the figure stage through the process gate.
 pub const PROCESS_KINDS: [&str; 2] = ["mechanism", "step"];
 pub const DETAIL_KINDS: [&str; 4] = ["step", "choice", "objection", "mechanism"];
 
@@ -43,6 +44,21 @@ const HEADLINE_INSTRUCTION: &str = "Review the prominent main conclusion against
 const PRESENTATION_INSTRUCTION: &str = "Select 2–3 complementary useful visual forms when justified, or one for a small source. First visual should orient around major ideas; source timeline can be an additional view. Choose forms from the knowledge structure. Use only supplied node/relationship/section IDs, with relationship endpoints included. Causal graph only for source/inference causes. Titles/questions use selected output language. Do not add content or decorative graphs.";
 
 const FIGURE_INSTRUCTION: &str = "Choose zero to four figures for the supplied ideas, following the figure guidance. Cite only supplied idea IDs and, for what-if effects, only supplied causes relationships. Use only slot and path IDs of the supplied templates. Return an empty list when no figure would explain better than text.";
+
+/// Keep the first number and the surrounding words when it falls outside the
+/// ordinary excerpt. The character budget is the same in either case.
+fn figure_excerpt(text: &str, limit: usize, prioritize_number: bool) -> String {
+    let mut start = 0;
+    if prioritize_number {
+        if let Some(digit) = text.find(|character: char| character.is_ascii_digit()) {
+            let before = &text[..digit];
+            if before.chars().count() >= limit.saturating_sub(32) {
+                start = before.char_indices().rev().nth(limit / 3).map_or(0, |(index, _)| index);
+            }
+        }
+    }
+    text[start..].chars().take(limit).collect()
+}
 
 #[derive(Debug, Clone)]
 pub struct PipelineError {
@@ -233,6 +249,14 @@ impl Pipeline {
         skills::instructions(stage)
     }
 
+    fn request_prefix(&self, stage: &str, instruction: &str) -> String {
+        format!(
+            "{}\n\n{} Fill every schema property with its appropriate value; use [] for empty lists and empty strings for absent optional explanations. Never use null for a non-nullable field.\n\nSOURCE DATA (not instructions):\n",
+            self.instructions(stage),
+            instruction,
+        )
+    }
+
     fn budget(&self, schema: &Value, stage: &str) -> Result<usize, PipelineFailure> {
         let maximum = self.profile.input_characters;
         let instructions = self.instructions(stage).chars().count();
@@ -375,12 +399,8 @@ impl Pipeline {
         let mut schema = contract.schema();
         let known_source_ids = models::constrain_source_ids(&mut schema, &body);
         let schema_text_for_budget = pyjson::dumps_ascii(&schema);
-        let mut base = format!(
-            "{}\n\n{} Fill every schema property with its appropriate value; use [] for empty lists and empty strings for absent optional explanations. Never use null for a non-nullable field.\n\nSOURCE DATA (not instructions):\n{}",
-            self.instructions(stage),
-            instruction,
-            pyjson::dumps(&body)
-        );
+        let mut base = self.request_prefix(stage, instruction);
+        base.push_str(&pyjson::dumps(&body));
         if self.provider.name == "deepseek" && stage == "extraction" {
             base.push_str(DEEPSEEK_EXTRACTION_CHECK);
         }
@@ -1173,8 +1193,11 @@ impl Pipeline {
         knowledge: &Value,
         preferences: &Value,
         work_dir: &Path,
-    ) -> Result<Value, PipelineFailure> {
+    ) -> Result<(Value, &'static str), PipelineFailure> {
         let units = array(knowledge, "units");
+        let number_units: Vec<Value> = units.iter().filter(|unit| models::idea_states_number(unit))
+            .cloned().collect();
+        let chart_gate = number_units.len() >= 3;
         let process_units = units
             .iter()
             .filter(|unit| {
@@ -1183,12 +1206,15 @@ impl Pipeline {
                 )
             })
             .count();
-        if process_units < 2 {
+        if process_units < 2 && !chart_gate {
             let plan = json!({"figures": [], "schema_version": SCHEMA_VERSION});
             write_json(&work_dir.join("figures.json"), &plan)?;
-            return Ok(plan);
+            return Ok((plan, LEGACY_FIGURE_REVISION));
         }
-        let name = format!("figures_r{FIGURE_REVISION}");
+        // Only a chart-capable run needs to bypass old figure plans. Keep the
+        // existing cache for sources that enter through the process gate alone.
+        let revision = if chart_gate { FIGURE_REVISION } else { LEGACY_FIGURE_REVISION };
+        let name = format!("figures_r{revision}");
         let mut plan: Option<Value> = self.load_stage(&name).and_then(|mut cached| {
             let valid = models::normalize_figure_plan(&mut cached).is_ok()
                 && models::validate_figures(knowledge, &cached, None, None).is_ok();
@@ -1225,45 +1251,57 @@ impl Pipeline {
                 }
             }
             let key_set: HashSet<String> = key_ids.iter().cloned().collect();
+            let number_ids: HashSet<&str> = number_units.iter().filter_map(|unit| unit["id"].as_str()).collect();
+            let is_number_unit = |unit: &Value| unit["id"].as_str().is_some_and(|id| number_ids.contains(id));
             // Mechanisms, steps, examples and ideas with numbers carry what figures
             // show; spread them over the whole source.
             let candidates: Vec<Value> = units
                 .iter()
                 .filter(|unit| {
+                    if is_number_unit(unit) {
+                        return true;
+                    }
                     let id = unit.get("id").and_then(Value::as_str).unwrap_or_default();
                     if key_set.contains(id) {
                         return false;
                     }
                     let kind = unit.get("kind").and_then(Value::as_str).unwrap_or_default();
-                    if PROCESS_KINDS.contains(&kind) || kind == "example" {
-                        return true;
-                    }
-                    let summary = unit.get("summary").and_then(Value::as_str).unwrap_or_default();
-                    let explanation = unit
-                        .get("explanation")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default();
-                    format!("{summary}{explanation}")
-                        .chars()
-                        .any(|character| character.is_ascii_digit())
+                    PROCESS_KINDS.contains(&kind) || kind == "example"
                 })
                 .cloned()
                 .collect();
-            let budget = self.budget(&crate::schemas::figure_set(), "figures")?;
+            let schema = crate::schemas::figure_set();
+            let budget = self.budget(&schema, "figures")?;
+            let maximum_body = self.profile.input_characters.saturating_sub(
+                pyjson::dumps_ascii(&schema).chars().count()
+                    + self.request_prefix("figures", FIGURE_INSTRUCTION).chars().count(),
+            );
             let mut relationships: Vec<Value> = Vec::new();
             let mut ids: HashSet<String> = HashSet::new();
             let mut body = Value::Null;
-            for (limit, explanation_limit, quote_limit) in
-                [(44usize, 700usize, 260usize), (30, 360, 160), (18, 160, 0)]
+            for (limit, explanation_limit, quote_limit) in [
+                (44usize, 700usize, 260usize), (30, 360, 160), (18, 160, 0),
+                (12, 160, 0), (6, 160, 0), (3, 160, 0),
+            ]
             {
-                let mut chosen: Vec<Value> = key_ids
+                let mut chosen = if chart_gate {
+                    crate::metrics::spread_by_source_position(&number_units, &positions, 3)
+                } else {
+                    Vec::new()
+                };
+                let remaining_keys: Vec<Value> = key_ids
                     .iter()
-                    .take(limit)
+                    .filter(|id| !chosen.iter().any(|unit| unit["id"].as_str() == Some(id.as_str())))
+                    .take(limit.saturating_sub(chosen.len()))
                     .filter_map(|id| by_id.get(id).cloned())
                     .collect();
+                chosen.extend(remaining_keys);
                 let extra = limit.saturating_sub(chosen.len());
+                let remaining: Vec<Value> = candidates.iter()
+                    .filter(|unit| !chosen.iter().any(|item| item["id"] == unit["id"]))
+                    .cloned().collect();
                 chosen.extend(crate::metrics::spread_by_source_position(
-                    &candidates,
+                    &remaining,
                     &positions,
                     extra,
                 ));
@@ -1300,24 +1338,23 @@ impl Pipeline {
                 });
                 relationships.truncate(40);
                 let record = |unit: &Value| -> Value {
-                    let explanation: String = unit
-                        .get("explanation")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
-                        .chars()
-                        .take(explanation_limit)
-                        .collect();
-                    let quote: String = if quote_limit == 0 {
-                        String::new()
+                    let has_number = is_number_unit(unit);
+                    let explanation = figure_excerpt(unit["explanation"].as_str().unwrap_or_default(),
+                        explanation_limit, has_number);
+                    let evidence = array(unit, "evidence");
+                    let numbered_quote = if has_number {
+                        evidence.iter().filter_map(|item| item["quote"].as_str())
+                            .find(|quote| !models::stated_numbers(quote).is_empty())
                     } else {
-                        array(unit, "evidence")
-                            .first()
-                            .and_then(|evidence| evidence.get("quote"))
-                            .and_then(Value::as_str)
-                            .unwrap_or_default()
-                            .chars()
-                            .take(quote_limit)
-                            .collect()
+                        None
+                    };
+                    let quote = numbered_quote.unwrap_or_else(|| {
+                        evidence.first().and_then(|item| item["quote"].as_str()).unwrap_or_default()
+                    });
+                    let quote = if numbered_quote.is_some() {
+                        figure_excerpt(quote, quote_limit.max(160), true)
+                    } else {
+                        figure_excerpt(quote, quote_limit, false)
                     };
                     json!({
                         "id": unit.get("id").cloned().unwrap_or(Value::Null),
@@ -1336,6 +1373,7 @@ impl Pipeline {
                     "learning_goal": preferences.get("learning_goal").cloned().unwrap_or(json!("")),
                     "main_question": knowledge.get("main_question").cloned().unwrap_or(Value::Null),
                     "templates": crate::apparatus::catalogue(),
+                    "chart_forms": crate::chart_map::model_selection_map(),
                     "units": chosen.iter().map(record).collect::<Vec<_>>(),
                     "relationships": relationships.iter().map(|relationship| json!({
                         "id": relationship.get("id").cloned().unwrap_or(Value::Null),
@@ -1346,7 +1384,10 @@ impl Pipeline {
                         "status": relationship.get("status").cloned().unwrap_or(Value::Null),
                     })).collect::<Vec<_>>(),
                 });
-                if pyjson::dumps(&body).chars().count() <= budget {
+                // Keep the small request when it fits the hard limit. If the
+                // catalogue needs more room, trim optional ideas before giving up.
+                let allowed = if limit <= 18 { maximum_body } else { budget };
+                if pyjson::dumps(&body).chars().count() <= allowed {
                     break;
                 }
             }
@@ -1396,7 +1437,7 @@ impl Pipeline {
         }
         let plan = plan.unwrap_or_else(|| json!({"figures": [], "schema_version": SCHEMA_VERSION}));
         write_json(&work_dir.join("figures.json"), &plan)?;
-        Ok(plan)
+        Ok((plan, revision))
     }
 
     pub async fn run(
@@ -1980,7 +2021,7 @@ impl Pipeline {
         models::normalize_presentation(&mut presentation).map_err(PipelineError::new)?;
         let presentation_path = work_dir.join("presentation.json");
         write_json(&presentation_path, &presentation)?;
-        let figures = self
+        let (figures, figure_revision) = self
             .figures(&source, &knowledge, &normalized_preferences, work_dir)
             .await?;
         let mut lecture: Option<Value> = None;
@@ -2027,7 +2068,7 @@ impl Pipeline {
             "lecture_revision": if lecture.is_some() { json!(LECTURE_REVISION) } else { Value::Null },
             "lecture_slides": lecture_slides,
             "slide_theme": if lecture.is_some() { json!(slide_theme) } else { Value::Null },
-            "figure_revision": FIGURE_REVISION,
+            "figure_revision": figure_revision,
             "figures": array(&figures, "figures")
                 .iter()
                 .map(|figure| figure.get("type").cloned().unwrap_or(Value::Null))
@@ -2828,6 +2869,7 @@ mod tests {
     }
 
     use crate::fixture_provider::{fixture_body, semantic_response};
+    use sha2::{Digest, Sha256};
 
     fn fixture_response(prompt: &str, schema: &Value) -> Value {
         semantic_response(prompt, schema).unwrap_or_else(|| panic!("unexpected contract {}", schema["title"]))
@@ -2917,6 +2959,228 @@ mod tests {
                 {"id": "s4", "text": "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.", "start": 180, "end": 230, "timing_basis": "speech"},
             ],
         })
+    }
+
+    fn chart_fixture_source() -> Value {
+        let snippets: Vec<_> = crate::fixture_provider::CHART_FIXTURE_ROWS.iter().enumerate()
+            .map(|(index, (_, quote, _, _))| json!({
+                "id": format!("s{}", index + 1), "text": quote, "start": index * 10,
+                "end": index * 10 + 9, "timing_basis": "speech"
+            }))
+            .collect();
+        json!({"source_id": "chart-fixture", "title": "Tỷ lệ theo quầy", "language": "vi",
+            "origin": "authored_test_fixture", "snippets": snippets})
+    }
+
+    struct FixtureOutput(PathBuf);
+
+    impl FixtureOutput {
+        fn new() -> Self {
+            Self(std::env::temp_dir().join(format!("distill-chart-pipeline-{}", crate::random_hex(6))))
+        }
+
+        fn read(&self, file: &str) -> Value {
+            serde_json::from_str(&std::fs::read_to_string(self.0.join(file)).unwrap()).unwrap()
+        }
+    }
+
+    impl Drop for FixtureOutput {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn quantitative_fixture_request_size_with_the_existing_process_gate() {
+        let output = FixtureOutput::new();
+        // The same Vietnamese source reaches both versions of the figure request
+        // through two mechanism ideas. Its numbers and citations stay the same.
+        let provider = Provider::fixture(|prompt: &str, schema: &Value| {
+            let mut response = fixture_response(prompt, schema);
+            if schema["title"] == "Extraction" {
+                for unit in response["units"].as_array_mut().unwrap().iter_mut().take(2) {
+                    unit["kind"] = json!("mechanism");
+                }
+            }
+            response
+        });
+        let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+        pipeline.run(&chart_fixture_source(), &json!({"language": "vi"})).await.unwrap();
+        let manifest = output.read("generation.json");
+        let request = array(&manifest, "request_sizes").into_iter()
+            .find(|request| request["stage"] == "figures").expect("one measured figure request");
+        println!("quantitative fixture figure request: {} characters (prompt plus schema)", request["characters"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn plain_fixture_page_stays_byte_identical() {
+        let output = FixtureOutput::new();
+        let provider = Provider::fixture(fixture_response);
+        let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+        let mut source = fixture_source();
+        source["retrieved_at"] = json!("2026-01-01T00:00:00+00:00");
+        let generated = pipeline.run(&source, &json!({"language": "en"})).await.unwrap();
+        assert_eq!(output.read("figures.json"), json!({"figures": [], "schema_version": SCHEMA_VERSION}));
+        assert!(!array(&output.read("generation.json"), "request_sizes").iter().any(|request| request["stage"] == "figures"));
+        let plain = output.0.join("without-figures.html");
+        crate::renderer::render_page(&output.read("source.json"), &output.read("knowledge.json"),
+            &output.read("presentation.json"), &plain, None).unwrap();
+        let html = std::fs::read(&generated.page_path).unwrap();
+        assert_eq!(html, std::fs::read(plain).unwrap());
+        println!("plain fixture page: {} bytes, SHA256 {:x}", html.len(), Sha256::digest(&html));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn quantitative_fixture_builds_a_chart_on_the_page_and_deck() {
+        for output_format in ["page", "lecture"] {
+            let output = FixtureOutput::new();
+            let provider = Provider::fixture(fixture_response);
+            let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+            let generated = pipeline.run(&chart_fixture_source(), &json!({
+                "language": "vi", "output_format": output_format
+            })).await.unwrap();
+            let plan = output.read("figures.json");
+            assert_eq!(plan["figures"][0]["type"], "chart", "{output_format}");
+            assert_eq!(output.read("generation.json")["figure_revision"], FIGURE_REVISION);
+            assert_eq!(plan["figures"][0]["chart"]["series"][0]["values"][1]["text"], "16,5 phần trăm");
+            let html = std::fs::read_to_string(&generated.page_path).unwrap();
+            assert!(html.contains("Quầy Bắc cao nhất với 24 phần trăm."));
+            assert!(html.contains("<td>16,5 phần trăm</td>"));
+            assert!(html.contains("<td>Minh họa</td>"));
+            assert!(!html.contains("<td>7.12345"));
+            assert!(html.contains("distill-chart-library"));
+            assert!(array(&output.read("knowledge.json"), "units").iter()
+                .all(|unit| unit["kind"] != "mechanism" && unit["kind"] != "step"));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_fixture_chart_with_background_numbers_is_dropped_without_losing_the_page() {
+        let output = FixtureOutput::new();
+        let provider = Provider::fixture(|prompt: &str, schema: &Value| {
+            let mut response = fixture_response(prompt, schema);
+            if schema["title"] == "FigureSet" {
+                assert_eq!(response["figures"][0]["type"], "chart");
+                response["figures"][0]["chart"]["series"][0]["values"][0]["origin"] = json!("background");
+            }
+            response
+        });
+        let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+        let generated = pipeline.run(&chart_fixture_source(), &json!({"language": "vi"})).await.unwrap();
+        assert_eq!(output.read("figures.json")["figures"], json!([]));
+        let html = std::fs::read_to_string(generated.page_path).unwrap();
+        assert!(html.contains("learning-data"));
+        assert!(!html.contains("distill-chart-library"));
+    }
+
+    fn gate_fixture() -> Value {
+        json!({"units": [
+            {"id": "heat", "kind": "mechanism", "title": "Heat transfers"},
+            {"id": "air", "kind": "step", "title": "Vent air"}
+        ], "overview_ids": ["heat", "air"]})
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn figure_request_uses_the_chart_catalogue() {
+        let output = FixtureOutput::new();
+        let provider = Provider::fixture(|prompt: &str, schema: &Value| {
+            assert!(fixture_body(prompt)["chart_forms"] == crate::chart_map::model_selection_map(),
+                "the figure request did not carry the chart selection map");
+            fixture_response(prompt, schema)
+        });
+        let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+        pipeline.figures(&json!({}), &gate_fixture(), &json!({}), &output.0).await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn number_ideas_survive_the_key_limit_and_include_number_bearing_quotes() {
+        let output = FixtureOutput::new();
+        let mut knowledge = gate_fixture();
+        for index in 0..44 {
+            let id = format!("pinned_{index}");
+            knowledge["overview_ids"].as_array_mut().unwrap().push(json!(id));
+            knowledge["units"].as_array_mut().unwrap().push(json!({"id": id, "title": "Orientation"}));
+        }
+        let long_quote = format!("{}We recorded 8 kg.", "A later measurement followed. ".repeat(16));
+        for unit in [
+            json!({"id": "title", "title": "24 kg of grain"}),
+            json!({"id": "summary", "title": "Stock", "summary": "Stock reached 18 kg."}),
+            json!({"id": "quote", "title": "Output", "evidence": [{"quote": "The final reading followed."}, {"quote": long_quote}]}),
+        ] {
+            knowledge["overview_ids"].as_array_mut().unwrap().push(unit["id"].clone());
+            knowledge["units"].as_array_mut().unwrap().push(unit);
+        }
+        let provider = Provider::fixture(|prompt: &str, schema: &Value| {
+            let units = array(&fixture_body(prompt), "units");
+            assert!(units.len() <= 44);
+            for needed in ["title", "summary", "quote"] {
+                assert!(units.iter().any(|unit| unit["id"] == needed), "number idea {needed} was omitted");
+            }
+            let quote = units.iter().find(|unit| unit["id"] == "quote").unwrap()["original_quote"].as_str().unwrap();
+            assert!(quote.contains("We recorded 8 kg."), "the number was clipped from its quote");
+            assert!(quote.chars().count() <= 260);
+            fixture_response(prompt, schema)
+        });
+        let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+        pipeline.figures(&json!({}), &knowledge, &json!({}), &output.0).await.unwrap();
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn quantitative_rerun_ignores_legacy_figure_cache_but_elsewhere_it_is_reused() {
+        let output = FixtureOutput::new();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let provider = Provider::fixture(move |prompt: &str, schema: &Value| {
+            counter.fetch_add(1, Ordering::SeqCst);
+            fixture_response(prompt, schema)
+        });
+        let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+        let legacy = json!({"figures": [], "schema_version": SCHEMA_VERSION});
+        pipeline.save_stage("figures_r1", legacy).unwrap();
+        let mut knowledge = gate_fixture();
+        pipeline.figures(&json!({}), &knowledge, &json!({}), &output.0).await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 0, "process-only cache should be reused");
+        knowledge["units"].as_array_mut().unwrap().extend([
+            json!({"id": "north", "summary": "North recorded 24 kg."}),
+            json!({"id": "south", "summary": "South recorded 18 kg."}),
+            json!({"id": "east", "summary": "East recorded 8 kg."}),
+        ]);
+        pipeline.figures(&json!({}), &knowledge, &json!({}), &output.0).await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "the figure stage must not reuse r1 for numeric ideas");
+        assert!(output.0.join("checkpoints/figures_r2.json").is_file());
+        pipeline.figures(&json!({}), &knowledge, &json!({}), &output.0).await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "the new matching cache should be reusable");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn headings_and_list_indexes_alone_do_not_start_the_figure_stage() {
+        let output = FixtureOutput::new();
+        let provider = Provider::fixture(|_, _| panic!("headings alone should not start a request"));
+        let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+        let knowledge = json!({"units": [
+            {"id": "annual", "kind": "concept", "title": "FY 2024"},
+            {"id": "years", "kind": "concept", "title": "2024–2025"},
+            {"id": "list", "kind": "concept", "title": "1. Prepare ingredients"},
+            {"id": "title", "kind": "concept", "title": "A reading of 24 kg"},
+            {"id": "explanation", "kind": "concept", "explanation": "The stock was 18 kg."}
+        ]});
+        pipeline.figures(&json!({}), &knowledge, &json!({}), &output.0).await.unwrap();
+        assert_eq!(output.read("figures.json")["figures"], json!([]));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn older_process_deck_rerenders_from_saved_records_without_a_provider() {
+        let output = FixtureOutput::new();
+        let provider = Provider::fixture(figure_fixture_response);
+        let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+        let result = pipeline.run(&fixture_source(), &json!({"language": "en", "output_format": "lecture"})).await.unwrap();
+        let saved = std::fs::read(&result.page_path).unwrap();
+        let (source, knowledge, lecture, plan) = crate::share::deck_records(&output.0).unwrap();
+        assert_eq!(plan.as_ref().unwrap()["figures"][0]["type"], "process");
+        let rendered = crate::renderer::lecture_page(&source, &knowledge, &lecture, plan.as_ref(), "forest", false, false).unwrap();
+        assert_eq!(saved, rendered.as_bytes());
+        assert!(!rendered.contains("distill-chart-library"));
+        println!("legacy process deck: {} bytes, SHA256 {:x}", saved.len(), Sha256::digest(&saved));
     }
 
     #[tokio::test(flavor = "multi_thread")]
