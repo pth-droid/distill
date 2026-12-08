@@ -127,7 +127,7 @@ Rules that apply to every form: five data colours per look (`data-1` to `data-5`
 ## Tasks
 | Task | Outcome | ACs | Blockers | Evidence runs on | Complexity / risk | Status |
 | --- | --- | --- | --- | --- | --- | --- |
-| C0 | Measure before D1: size of the reduced ECharts build; one chart through PDF and PNG export; page size with and without. A short note with the numbers, for the owner's D1 decision. Throwaway code. | — | — | dev machine, Node, headless Edge | low / low | not started |
+| C0 | Measure before D1: size of the reduced ECharts build; one chart through PDF and PNG export; page size with and without. A short note with the numbers, for the owner's D1 decision. Throwaway code. | — | — | dev machine, Node, headless Edge | low / low | done 2026-12-09 by the lead (single-agent, throwaway). Result below. |
 | C1 | One form (ranked bar) end to end on the learning page from a fixture: description, validation, table and finding, live chart, theme tokens, library inside the page only when needed. Check phone share. | C3, C4, C5, C6, C10 | D1, D3 | `cargo test` in `engine`; Playwright headless | medium / medium | not started |
 | C2 | The same chart on a lecture slide and through export. | C7, C8 | C1 | Playwright; export test with headless Edge | medium / medium | not started |
 | C3 | The other ten forms, page and slide, with the selection map (part 1), the automatic "use instead" switch and the stored reason. | C2, C12, C13, C15 | C2 | `cargo test`; Playwright | high / medium | not started |
@@ -135,6 +135,16 @@ Rules that apply to every form: five data colours per look (`data-1` to `data-5`
 | C4 | The model fills the form: skill text, schema, stage gate, fixture provider; old pieces and the stage cache checked. | C1, C9, C11 | C1, D2 | `cargo test`; one approved live run | medium / medium | not started |
 | C5 | Page checks across sizes, themes and looks; screenshots for a person to read. | C4, C6 | C3 | Playwright, screenshots in the evidence root | low / low | not started |
 | C6 | Owner check: one real piece on PC and phone, light and dark, and its slide export. | all | C4, C5 | the built app on the owner's machine | — | not started |
+
+## C0 result (2026-12-09)
+Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
+- Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).
+- A lecture page inlines 259186 bytes of CSS and script today, plus a 98284-byte font. A page with a chart therefore grows by about 0.6 MB. A page without a chart does not grow (AC-C10).
+- The reader policy (inline script only) and the theme tokens work with the library. Headless Edge with the export flags of `slide_export.rs` made a 2-page PDF and a PNG; the PNG shows the finished chart with Vietnamese labels.
+- Baseline before any product change: `cargo test --features test-fixtures` in `engine`: 124 passed, 0 failed, 8 ignored (`baseline-engine.txt` in the evidence root).
+- D1 stays on A (approved). Running on the approved choice, can be changed: the owner sees the 0.6 MB figure in the status report and can still choose B before C3.
+- Not checked: the PDF pages as pictures; dark theme; a phone.
+- Build tool: esbuild 0.28.2 makes the reduced file. It is a build-time tool only (not shipped), pinned in the rebuild script's own package file. Default, can be changed.
 
 Notes for the builder:
 - Browser tests are started from PowerShell with `DISTILL_TEST_PORT` set; from the Bash tool headless Edge exits at once (`__COMPAT_LAYER`). Recheck this before the first run.
