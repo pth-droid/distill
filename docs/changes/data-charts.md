@@ -1,0 +1,149 @@
+# Change: data charts in pages and slides (data-charts)
+
+- Opened: 2026-12-09 from the owner's request "Viết đặc tả" for the chart module, after the owner pointed to the month-end report skill in LH-ERP (`bao-cao-thang`) as the model to follow.
+- State: **APPROVED (scope and decisions), 2026-12-09.** The owner answered "Duyệt tất cả" to the question "Bạn có duyệt đặc tả với các khuyến nghị D1, D2, D3 và D8 không". No code written. Build start is not yet authorized: the approval covers the spec, not the start of work.
+- Build authorized 2026-12-09: owner `/dev` request "bắt đầu chia việc trên làm. work autonomously". Local commits on this branch only; no push, PR, merge or release.
+- Lane: STANDARD, uncertainty bounded (C0 measures). One writer in the worktree at a time; tasks run in order.
+- Builders: named per task in the task table. Owner instruction 2026-12-09: "nếu codex hết credit giữa chừng thì giao claude agent làm tiếp" (approved fallback from a Codex builder to a Claude agent).
+- Resource ledger: `D:\Working\distill\.git\agent-workflow-state\data-charts\resource-ledger.md`. Cargo build folder: `C:\Users\phant\AppData\Local\distill-build\data-charts` (`CARGO_TARGET_DIR`). Playwright port: `DISTILL_TEST_PORT=8771`.
+- Risk: MEDIUM. A new third-party library goes into every page that has a chart; one pipeline stage runs for more sources (cost).
+- Worktree: `D:\Working\distill\.claude\worktrees\compassionate-swirles-c57f0c`, branch `claude/compassionate-swirles-c57f0c`, base `147f29f` (master, PR #14). Working tree clean before this file.
+- Evidence root (proposed, same convention as earlier changes): `D:\Working\distill\.git\agent-workflow-state\data-charts\`.
+
+## Goal
+When a source states numbers that compare, rank or change, the learning page and the lecture slides show them as a chart. The chart is drawn from a checked description, never from free model output. One description gives two results: a live chart on the page (hover or tap shows the value) and a still chart on the 1280x720 slide.
+
+The module is a service for later callers. The video-analysis module (a later change) will send it the same description when it finds a useful chart on screen.
+
+## What exists today (read from the code at 147f29f)
+- A figure stage already exists. The model fills fixed forms and the app draws them. Forms: `process`, `apparatus`, `region_map`, `what_if`, `scale_ladder` (`engine/src/models.rs:1729`). Guidance: `skills/process-figures/SKILL.md`, at most four figures.
+- The stage runs only when the knowledge model has two or more `mechanism` or `step` ideas (`engine/src/pipeline.rs:1178-1190`). Other sources get no figure.
+- Every figure number has an origin: `source`, `background` or `illustrative` (`skills/process-figures/SKILL.md:24-30`).
+- A page is one self-contained HTML file. CSS and scripts are put inside it (`engine/src/renderer.rs:16-30`, `:118-146`). The reader policy allows inline script only and no outside address (`engine/src/main.rs:4424`).
+- Drawing code is the app's own SVG code (`engine/assets/reader/figures.js`, 37 006 bytes). Colours are theme tokens `--fig-1` to `--fig-5`, already checked for colour-vision separation on light and dark (`engine/assets/reader/figures.css:1-11`).
+- Lecture slides already have `table` and `stats` layouts for stated figures (`skills/lecture-slides/SKILL.md:21-24`). The copied slide library holds CSS for `chart-bar`, `chart-column`, `chart-line`, `chart-donut`, `chart-pie` (`engine/assets/reader/slide-data.css`), but its chart script is not in the app and no code uses those layouts.
+- Slide export prints with headless Edge or Chrome: one launch for the PDF, one per PNG (`engine/src/slide_export.rs:5-6`, `:170-216`).
+- Not checked: how the phone-share route serves a page; whether the slide editor can edit a figure slide; what happens to an old piece when the figure revision changes.
+
+## What is taken from LH-ERP `bao-cao-thang`
+Read at `D:\Working\LH-ERP-wt\spec-bao-cao-theo-gio` (`.claude/skills/bao-cao-thang`, `scripts/bao-cao-thang/chart-defs.mjs`, `charts.mjs`). The pattern is reused; the code is not copied, because it is tied to Lighthouse accounting data.
+1. One definition per chart, a function of (colours, width). Two outputs: live and still.
+2. The still or plain form is always there first. Script only improves it.
+3. Each chart has one finding sentence with its number, and a "show the numbers" table.
+4. A narrow chart is a different layout (short labels, fewer labels), not a smaller copy.
+5. Colour belongs to the thing shown, not to its rank. Dark has its own colour steps.
+6. Code computes, rules select, the model only writes words and fills a checked form.
+7. A page check runs each size and theme and looks for overflow; a person then looks at the screenshots.
+
+## Non-goals
+- Video or image analysis. Later change; it will call this module.
+- AI image generation (raster pictures).
+- Chart forms outside the list in AC-C2. Second group, for a later change: sankey, heat table and calendar, radar, treemap, gauge. Not planned: map, 3D. (Funnel and pyramid already exist as slide layouts.)
+- A screen where the person picks or changes a chart form or sees the recommendation. This change stores the map and the reason for each choice; showing them is a later change (D8).
+- Changing the five existing figure forms or their drawing code.
+- Editing a chart's numbers in the slide editor.
+
+## Decisions
+| ID | Decision | Status |
+| --- | --- | --- |
+| D1 | How charts are drawn. A: ECharts (Apache-2.0, version 6.1.0 on npm), a reduced build with only the needed forms, put inside a page only when the page has a chart. B: extend the app's own SVG code. C: full ECharts. | **A approved 2026-12-09.** Task C0 measures first; if the measured size is a problem, return to the owner with the number before C1. |
+| D2 | When the figure stage runs. A: also when three or more ideas hold numbers (in addition to today's rule). B: for every source. C: no change. | **A approved 2026-12-09.** Effect: one more model call for those sources. |
+| D3 | Which numbers a chart may show. A: only numbers the source states (`source`); a shape-only line stays allowed with its numbers hidden (`illustrative`); reference values (`background`) are not allowed in charts. B: allow all three as in process figures. | **A approved 2026-12-09.** |
+| D4 | The chart is a new figure form `chart` inside the existing figure stage. It uses the existing origin labels, idea citations, theme tokens and the limit of four figures per piece. | Default, can be changed. |
+| D5 | The model never writes library options. It fills a closed description; the app maps it to drawing options. | Default, can be changed. |
+| D7 | Owner request 2026-12-09: a feature with many forms and looks ships with a selection map: for each form, the signals that say when it fits, when to avoid it and what to use instead; for each look, a chart style and its preferences. One file is the single source for the model, the validator, the app's default choice and future agents. | Approved in principle by the owner's request; the content of the map is "default, can be changed" and is shown at the owner check. |
+| D8 | Showing the recommendation to the person (for example a "recommended" mark in a picker). A: later change; now only store the map and the reason. B: in this change. | **A approved 2026-12-09.** |
+| D6 | Without script the page shows the numbers table and the finding sentence. A still SVG copy without script is not made (it would need Node or a browser run at build time). | Default, can be changed. Depends on D1 = A. |
+
+### D2 traced one layer downstream
+More sources reach the figure stage. The stage output goes to: validation (`models::validate_figures`), the page (`figures::figure_sections`), the deck (`figures::figure_slides`, `renderer.rs:1062-1124`), slide export, and phone share. Validation, page and deck must accept the new form (tasks C1, C2). Export must wait for the chart to finish drawing (C2). Phone share and the stage cache for old pieces are **not checked** and are checked in C1 and C4 before the gate is loosened.
+
+## Chart description (the contract for all callers)
+`type`, `finding` (one sentence, the number in it), `reader_question`, `caption`, `unit`, `categories` (3 to 12), `series` (1 to 4; each value has `value`, optional `text` as the source wrote it, `origin`, and the idea IDs that state it), optional `highlight` (one category or series), `note`. All values of one chart have one unit.
+
+## Selection map (D7)
+One catalogue file in the engine. It has two parts.
+
+**Part 1: data to form.** The form follows the data, not the look. Each form has: the question it answers, its signals, its limits, when to avoid it, and the form to use instead.
+
+| Form | Answers | Signals | Avoid when | Use instead |
+| --- | --- | --- | --- | --- |
+| Ranked bar | Which is biggest? | 3 to 12 named things, one measure | values are over time | line or column |
+| Grouped column | How do a few groups compare across periods or categories? | 2 to 4 series, 3 to 8 categories | more than 4 series | line |
+| Stacked column | How does a total and its parts change? | parts add to a meaningful total, 2 to 5 parts | parts do not add up | grouped column |
+| Line | How does it change over time? | ordered time axis, 4 or more points | fewer than 4 points; unordered categories | column or bar |
+| Area | How does one amount (or a running total) grow over time? | one series, time axis, the amount itself matters | 2 or more crossing series | line |
+| Before and after | What changed between two moments? | 2 moments, 3 to 10 things | more than 2 moments | line |
+| Waterfall | How do we get from a start to a result? | a start, signed steps, a result that the steps explain | steps do not add to the result | ranked bar |
+| Pie | What share does each part have? | 2 to 5 parts of one stated whole, one part clearly larger | more than 5 parts; parts within a few points of each other; negative values | ranked bar |
+| Donut | Same as pie, with one headline number in the centre | as pie, and one number is the message | as pie | share bar |
+| Share bar | What share does each part have (compact, or several wholes side by side)? | 2 to 6 parts; 1 to 4 wholes to compare | more than 6 parts | ranked bar |
+| Scatter (bubble) | Do two measures move together? Where does each thing sit? | 2 measures per thing (optional third as size), 6 or more things | fewer than 6 things | grouped column |
+
+Rules that apply to every form: five data colours per look (`data-1` to `data-5`), so a sixth part becomes "Other" in the muted colour; one unit per axis; the highlighted item uses the look's accent.
+
+**Part 2: look to chart style.** Each of the seven looks (`engine/src/look_details.json`; each already has a `hint` and five data colours for light and dark) gets a chart style and a preference used only to break a tie between forms that fit the data equally. Proposed content, to be confirmed at the owner check:
+
+| Look (its hint) | Chart style | Tie-break preference |
+| --- | --- | --- |
+| Forest (teaching and explainers) | soft grid, rounded marks, direct labels | line, before and after |
+| Maroon (Lighthouse brand, hospitality) | warm, few marks, accent on one item, no grid | ranked bar, donut |
+| Navy (business reviews and pitches) | clean axis, square marks, percent labels | waterfall, grouped column |
+| High contrast (bright rooms, weak projectors) | thick lines, large labels, solid fills, patterns on series, no pale tints | ranked bar, column; avoid area and thin donut rings |
+| Editorial (essays, books, culture) | no legend, labels on the marks, thin lines, much white space | line, share bar |
+| Slate (engineering, data, code) | full grid, small marks, axis titles, dense data allowed | scatter, line |
+| Workshop (workshops and trainings) | big simple shapes, few categories, bold number | pie, donut, ranked bar |
+
+**How the map is used.**
+1. The model receives part 1 with the figure request, as it receives the apparatus catalogue today (`engine/src/pipeline.rs:1338`).
+2. The validator checks the limits. When a description breaks a form's signals (for example a pie with nine parts) the app does not drop the chart: it switches to the "use instead" form and records why.
+3. The renderer applies the look's chart style.
+4. Each chart in the stored figure plan carries a short reason ("ranked bar: 7 named things, one measure"). A later screen can show it to the person; a later agent reads the same file.
+
+## Acceptance criteria
+- AC-C1 A source whose ideas state three or more comparable numbers with one unit gives a piece with at least one chart on the learning page and on the lecture slides. A source with no such numbers gives none, and the piece is otherwise unchanged.
+- AC-C2 Eleven forms draw correctly from the description: ranked bar, grouped column, stacked column, line, area, before and after (dumbbell), waterfall, pie, donut, share bar, scatter (bubble).
+- AC-C3 Every plotted number is stated by an idea the chart cites. A description with a number that no cited idea states, with mixed units, with fewer than three values (two for before-and-after), or with an unknown form is rejected; the piece is still made without that chart.
+- AC-C4 Page: hover (mouse) or tap (touch) shows the exact value and its label. The chart redraws to the column width. Below 500 px it uses the narrow layout. Nothing overflows sideways from 320 px to 1280 px.
+- AC-C5 Each chart has a finding sentence above it and a "show the numbers" table with every value. With script blocked, the sentence and the table are still shown.
+- AC-C6 Colours come from the piece's theme tokens. Light, dark and every look give readable charts; switching the theme redraws the chart. Series differ by label or pattern, not by colour alone.
+- AC-C7 Slide: the chart fits the 1280x720 canvas with values written on the marks, no need for hover, text at least 18 px on the canvas. The finding is the slide title; the table is in the speaker notes.
+- AC-C8 Export: the PDF and the PNG files contain the finished chart (not an empty box, not a half-drawn frame).
+- AC-C9 A number with origin `illustrative` is drawn without its value. Under D3 = A a `background` number in a chart is rejected.
+- AC-C10 A page with no chart is byte-for-byte free of the chart library. The size added to a page with a chart is recorded.
+- AC-C12 The selection map is one file. Every chart form and every look has an entry; a form or look without an entry fails a test. The text the model receives and the limits the validator uses are both made from this file.
+- AC-C13 A description that breaks its form's signals is redrawn in the "use instead" form, and the stored plan records the first form, the final form and the reason. A description that fits no form is rejected as in AC-C3.
+- AC-C14 Each look draws charts in its own chart style; the same description under two looks differs in style but not in numbers, order or form (except a recorded tie-break).
+- AC-C15 Every chart in the stored figure plan has a one-line reason for its form.
+- AC-C11 Existing figure forms and existing pieces render as before (the current figure, layout and reader tests stay green).
+
+## Test coverage proposal
+- Engine unit tests: normalisation and validation of the description (AC-C3, C9), the stage gate (AC-C1), server HTML with table and finding (AC-C5), library left out when no chart (AC-C10).
+- Engine unit tests for the map: every form and look has an entry (AC-C12); each "avoid when" case switches form and records the reason (AC-C13, C15).
+- Browser tests (Playwright, headless): eleven forms x {1280 px, 375 px} x {light, dark} draw with the token colours and no overflow (AC-C2, C4, C6); tooltip value; script blocked (AC-C5); slide canvas (AC-C7).
+- Export test: one deck with a chart to PDF and PNG; the image is not blank in the chart area (AC-C8).
+- One live run on a real source with the owner's provider, after approval of the cost (AC-C1). Limits: the choice of form by the model is judged by a person, not by a test; real phones and Safari are not covered.
+
+## Tasks
+| Task | Outcome | ACs | Blockers | Evidence runs on | Complexity / risk | Status |
+| --- | --- | --- | --- | --- | --- | --- |
+| C0 | Measure before D1: size of the reduced ECharts build; one chart through PDF and PNG export; page size with and without. A short note with the numbers, for the owner's D1 decision. Throwaway code. | — | — | dev machine, Node, headless Edge | low / low | not started |
+| C1 | One form (ranked bar) end to end on the learning page from a fixture: description, validation, table and finding, live chart, theme tokens, library inside the page only when needed. Check phone share. | C3, C4, C5, C6, C10 | D1, D3 | `cargo test` in `engine`; Playwright headless | medium / medium | not started |
+| C2 | The same chart on a lecture slide and through export. | C7, C8 | C1 | Playwright; export test with headless Edge | medium / medium | not started |
+| C3 | The other ten forms, page and slide, with the selection map (part 1), the automatic "use instead" switch and the stored reason. | C2, C12, C13, C15 | C2 | `cargo test`; Playwright | high / medium | not started |
+| C3b | Chart style for each of the seven looks (part 2 of the map). | C6, C14 | C3 | Playwright, screenshots per look | medium / low | not started |
+| C4 | The model fills the form: skill text, schema, stage gate, fixture provider; old pieces and the stage cache checked. | C1, C9, C11 | C1, D2 | `cargo test`; one approved live run | medium / medium | not started |
+| C5 | Page checks across sizes, themes and looks; screenshots for a person to read. | C4, C6 | C3 | Playwright, screenshots in the evidence root | low / low | not started |
+| C6 | Owner check: one real piece on PC and phone, light and dark, and its slide export. | all | C4, C5 | the built app on the owner's machine | — | not started |
+
+Notes for the builder:
+- Browser tests are started from PowerShell with `DISTILL_TEST_PORT` set; from the Bash tool headless Edge exits at once (`__COMPAT_LAYER`). Recheck this before the first run.
+- The stats slides already have a rule that a figure must be written in the cited ideas (`engine/src/models.rs`, near line 1580). Reuse it for AC-C3 after reading it.
+- A new library file is a product asset: commit the built file and the script that rebuilds it, with the version pinned.
+- If an assumption here is false and business behaviour, stored data or a blocking rule would change, stop and report.
+
+## Not verified
+- The size of an ECharts build (C0).
+- ECharts output in Edge print-to-PDF (C0).
+- Phone share, slide editor on figure slides, stage cache for old pieces (C1, C4).
+- No baseline test run was made for this draft.
