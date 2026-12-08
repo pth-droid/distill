@@ -128,14 +128,21 @@ Rules that apply to every form: five data colours per look (`data-1` to `data-5`
 | Task | Outcome | ACs | Blockers | Evidence runs on | Complexity / risk | Status |
 | --- | --- | --- | --- | --- | --- | --- |
 | C0 | Measure before D1: size of the reduced ECharts build; one chart through PDF and PNG export; page size with and without. A short note with the numbers, for the owner's D1 decision. Throwaway code. | — | — | dev machine, Node, headless Edge | low / low | done 2026-12-09 by the lead (single-agent, throwaway). Result below. |
-| C1 | One form (ranked bar) end to end on the learning page from a fixture: description, validation, table and finding, live chart, theme tokens, library inside the page only when needed. Check phone share. | C3, C4, C5, C6, C10 | D1, D3 | `cargo test` in `engine`; Playwright headless | medium / medium | not started |
-| C2 | The same chart on a lecture slide and through export. | C7, C8 | C1 | Playwright; export test with headless Edge | medium / medium | not started |
+| C1 | One form (ranked bar) end to end on the learning page from a fixture: description, validation, table and finding, live chart, theme tokens, library inside the page only when needed. Check phone share. | C3, C4, C5, C6, C10 | D1, D3 | `cargo test` in `engine`; Playwright headless | medium / medium | reviewed 2026-12-09, commit `c89c7db` |
+| C2 | The same chart on a lecture slide and through export. | C7, C8 | C1 | Playwright; export test with headless Edge | medium / medium | reviewed 2026-12-09, commit `c5c8e6f` |
 | C3 | The other ten forms, page and slide, with the selection map (part 1), the automatic "use instead" switch and the stored reason. | C2, C12, C13, C15 | C2 | `cargo test`; Playwright | high / medium | not started |
 | C3b | Chart style for each of the seven looks (part 2 of the map). | C6, C14 | C3 | Playwright, screenshots per look | medium / low | not started |
 | C4 | The model fills the form: skill text, schema, stage gate, fixture provider; old pieces and the stage cache checked. | C1, C9, C11 | C1, D2 | `cargo test`; one approved live run | medium / medium | not started |
 | C5 | Page checks across sizes, themes and looks; screenshots for a person to read. | C4, C6 | C3 | Playwright, screenshots in the evidence root | low / low | not started |
 | C6 | Owner check: one real piece on PC and phone, light and dark, and its slide export. | all | C4, C5 | the built app on the owner's machine | — | not started |
 
+## C1 and C2 review (2026-12-09, lead)
+Candidate `c5c8e6f` (base `f81b25a`). Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C1`, `C2` (builder), `review-C1-C2.md` (lead).
+- Read: the whole diff, the browser assertions, the exported PNG (four labelled bars, the illustrative bar without a number).
+- Mutation checks: with the cited-number rule switched off, `an_invalid_chart_is_left_out_of_the_learning_page` fails; with the library always included, `chart_page_has_a_readable_fallback_and_only_chart_pages_ship_the_library` fails. Both rules are held by a test.
+- Full browser suite on port 8781: 68 passed, 18 failed. All 18 fail with `apiRequestContext.get: Parse Error` (14 on `GET /`). The same error shows on the code before this change (`start.spec.js`: 8 failed on `f81b25a`). Old failure of this machine, not of this change. The server-based test `figures work inside the app reader` passed, so AC-C11 is met.
+- Measured: library file 633421 bytes (with its licence text); a page with a chart is 697595 bytes larger than the same page without.
+- Limits kept visible: (1) a number counts as stated only when its unit is written next to it; a source that names the unit once for a list gets no chart, or a chart with an empty unit. Decide in C4 with real text. (2) In a range such as "10-20 kg" the second number is read as negative; repair in C3. (3) The slide editor's thumbnail of a chart slide can be blank (seen in code only); check in C5. (4) Phone share and the slide editor were checked in code only.
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
 - Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).
