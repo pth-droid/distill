@@ -1231,13 +1231,13 @@ fn scale_ladder(figure: &Value, ctx: &FigureContext, _number: usize) -> Value {
 
 fn chart_parts(chart: &Value, ctx: &FigureContext) -> (Value, String) {
     let categories = array(chart, "categories");
-    let unit = text(chart, "unit");
     let mut head = vec![ctx.t("Category", "Danh mục")];
     let mut rows: Vec<Vec<String>> = categories.iter()
         .map(|category| vec![category.as_str().unwrap_or_default().to_string()])
         .collect();
     let mut drawn_series = Vec::new();
     for item in array(chart, "series") {
+        let unit = crate::chart_map::series_unit(chart, &item);
         let label = text(&item, "label");
         head.push(label.clone());
         let mut drawn_values = Vec::new();
@@ -1253,9 +1253,11 @@ fn chart_parts(chart: &Value, ctx: &FigureContext) -> (Value, String) {
                         display = display.replace('.', ",");
                     }
                 }
-                if !unit.is_empty() && !display.ends_with(&unit) && !display.starts_with(&unit) {
-                    display.push(' ');
-                    display.push_str(&unit);
+                if !unit.is_empty() && !display.ends_with(unit) && !display.starts_with(unit) {
+                    if unit != "%" {
+                        display.push(' ');
+                    }
+                    display.push_str(unit);
                 }
                 display
             };
@@ -1264,7 +1266,7 @@ fn chart_parts(chart: &Value, ctx: &FigureContext) -> (Value, String) {
                 "value": value["value"], "display": display, "illustrative": illustrative,
             }));
         }
-        drawn_series.push(json!({"label": label, "values": drawn_values}));
+        drawn_series.push(json!({"label": label, "unit": unit, "values": drawn_values}));
     }
     let data = json!({
         "form": chart["form"], "categories": categories,
@@ -1284,9 +1286,6 @@ fn chart(figure: &Value, ctx: &FigureContext) -> Value {
         html_json(&data),
     );
     if ctx.mode == "slide" {
-        if chart["form"] != "ranked_bar" {
-            return json!({});
-        }
         return json!({"slides": [{
             "title": text(chart, "finding"),
             "content": plot,

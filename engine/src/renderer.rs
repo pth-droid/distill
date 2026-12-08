@@ -73,9 +73,9 @@ fn learning_data_json(
         .replace('\u{2029}', "\\u2029")
 }
 
-fn has_ranked_chart(plan: Option<&Value>) -> bool {
+fn has_chart(plan: Option<&Value>) -> bool {
     plan.and_then(|plan| plan["figures"].as_array()).is_some_and(|figures| {
-        figures.iter().any(|figure| figure["type"] == "chart" && figure["chart"]["form"] == "ranked_bar")
+        figures.iter().any(|figure| figure["type"] == "chart")
     })
 }
 
@@ -137,7 +137,7 @@ pub fn render_page(
         css.push_str(FIGURES_CSS);
         scripts.push_str(&format!("<script>{FIGURES_JS}</script>"));
     }
-    if has_ranked_chart(figures) {
+    if has_chart(figures) {
         append_chart_assets(&mut css, &mut scripts);
     }
     let page = format!(
@@ -1584,7 +1584,7 @@ pub fn lecture_page(
     if has_figures {
         scripts.push_str(&format!("<script>{FIGURES_JS}</script>"));
     }
-    if has_ranked_chart(figures) {
+    if has_chart(figures) {
         append_chart_assets(&mut css, &mut scripts);
     }
     let mut mode = String::new();

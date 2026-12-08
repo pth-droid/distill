@@ -1,0 +1,58 @@
+{
+  "forms": {
+    "ranked_bar": {
+      "label": "ranked bar", "question": "Which is biggest?", "signals": "Named things measured in the same unit.",
+      "categories": [3, 12], "series": [1, 4], "avoid": ["time_axis"], "use_instead": ["line", "grouped_column"]
+    },
+    "grouped_column": {
+      "label": "grouped column", "question": "How do the groups compare?", "signals": "A few comparable series or one series across categories or periods.",
+      "categories": [3, 8], "series": [1, 4], "avoid": [], "use_instead": ["line"]
+    },
+    "stacked_column": {
+      "label": "stacked column", "question": "How do totals and parts change?", "signals": "The nonnegative parts add to a meaningful total.",
+      "categories": [3, 12], "series": [2, 4], "avoid": ["negative"], "use_instead": ["grouped_column"]
+    },
+    "line": {
+      "label": "line", "question": "How does it change over time?", "signals": "An ordered time axis with enough points to show change.",
+      "categories": [4, 12], "series": [1, 4], "axis": "time", "avoid": [], "use_instead": ["grouped_column"]
+    },
+    "area": {
+      "label": "area", "question": "How does one amount grow?", "signals": "One series over time; the magnitude matters.",
+      "categories": [3, 12], "series": [1, 1], "axis": "time", "avoid": [], "use_instead": ["line"]
+    },
+    "before_and_after": {
+      "label": "before and after", "question": "What changed between two moments?", "signals": "Two series name the moments. Each category is one thing measured twice.",
+      "categories": [1, 10], "series": [2, 2], "avoid": [], "use_instead": ["line"]
+    },
+    "waterfall": {
+      "label": "waterfall", "question": "How do the steps lead to the result?", "signals": "Start, signed steps and result in that order.",
+      "categories": [3, 12], "series": [1, 1], "axis": "steps", "avoid": ["unbalanced_steps"], "use_instead": ["ranked_bar"]
+    },
+    "pie": {
+      "label": "pie", "question": "What share does each part have?", "signals": "Parts of one whole with a clear largest part.",
+      "categories": [3, 5], "category_name": "parts", "series": [1, 1], "avoid": ["negative", "empty_whole", "bad_percent_total", "close_parts"], "use_instead": ["ranked_bar"]
+    },
+    "donut": {
+      "label": "donut", "question": "What share does each part have, and what is the headline number?", "signals": "Parts of one whole with a clear largest part and a central figure.",
+      "categories": [3, 5], "category_name": "parts", "series": [1, 1], "avoid": ["negative", "empty_whole", "bad_percent_total", "close_parts"], "use_instead": ["share_bar"]
+    },
+    "share_bar": {
+      "label": "share bar", "question": "How do the parts of each whole compare?", "signals": "One to four comparable wholes with few nonnegative parts.",
+      "categories": [2, 6], "category_name": "parts", "series": [1, 4], "avoid": ["negative", "empty_whole"], "use_instead": ["ranked_bar"]
+    },
+    "scatter": {
+      "label": "scatter", "question": "Do two measures move together?", "signals": "Two series supply x and y. An optional third supplies nonnegative bubble sizes.",
+      "categories": [6, 12], "series": [2, 3], "avoid": ["negative_size"], "use_instead": ["grouped_column"]
+    }
+  },
+  "share_limits": {"percent_total_tolerance": 1, "minimum_lead_points": 3},
+  "looks": {
+    "forest": {"style": "Soft grid, rounded marks, direct labels", "tie_break": ["line", "before_and_after"]},
+    "maroon": {"style": "Warm, few marks, one accent, no grid", "tie_break": ["ranked_bar", "donut"]},
+    "navy": {"style": "Clean axis, square marks, percent labels", "tie_break": ["waterfall", "grouped_column"]},
+    "contrast": {"style": "Thick lines, large labels, solid fills and patterned series", "tie_break": ["ranked_bar", "grouped_column"]},
+    "editorial": {"style": "Direct labels, thin lines, more white space, no legend", "tie_break": ["line", "share_bar"]},
+    "slate": {"style": "Full grid, small marks, axis titles, dense data", "tie_break": ["scatter", "line"]},
+    "workshop": {"style": "Big simple shapes, few categories, bold numbers", "tie_break": ["pie", "donut", "ranked_bar"]}
+  }
+}

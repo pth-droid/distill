@@ -101,6 +101,11 @@
       }
     }
 
+    watchChart(root, draw, slide);
+  }
+
+
+  function watchChart(root, draw, slide) {
     new ResizeObserver(draw).observe(root);
     new MutationObserver(draw).observe(document.documentElement, {
       attributes: true, attributeFilter: ['data-theme', 'data-look'],
@@ -113,9 +118,277 @@
     draw();
   }
 
-  const builders = {ranked_bar: rankedBars};
+  function chartContext(root, spec) {
+    const slide = root.dataset.chartMode === 'slide';
+    const narrow = !slide && root.clientWidth < 500;
+    const css = getComputedStyle(root);
+    const token = name => css.getPropertyValue(name).trim();
+    const fontSize = slide ? 18 : narrow ? 12 : 14;
+    const label = {fontSize, color: token('--ink')};
+    const color = (index, name) => name === spec.highlight
+      ? token('--accent') : index < 5 ? token('--fig-' + (index + 1)) : token('--muted');
+    const axisLine = {show: true, lineStyle: {color: token('--line')}};
+    const numeric = {
+      type: 'value', axisLine, axisTick: {show: false},
+      axisLabel: {...label, show: !spec.series.some(item => item.values.some(mark => mark.illustrative))},
+      splitLine: {lineStyle: {color: token('--line')}},
+    };
+    const category = names => ({
+      type: 'category', data: names, axisLine, axisTick: {show: false},
+      axisLabel: {...label, overflow: 'truncate', width: narrow ? 52 : 110, interval: narrow ? 'auto' : 0},
+    });
+    return {
+      spec, slide, narrow, token, fontSize, label, color, category, numeric,
+      textStyle: {...label, fontFamily: css.fontFamily},
+      grid: {left: narrow ? 42 : 70, right: narrow ? 24 : 78, top: 38, bottom: 42, outerBoundsMode: 'none'},
+    };
+  }
+
+  function markData(context, series, seriesIndex, mark, categoryIndex) {
+    const {spec, color} = context;
+    const category = spec.categories[categoryIndex];
+    const name = spec.series.length === 1 ? category : category + ' \u00b7 ' + series.label;
+    return {
+      value: mark.value, display: mark.display, readout: name + ' \u00b7 ' + mark.display,
+      itemStyle: {color: color(seriesIndex, category === spec.highlight ? category : series.label),
+        opacity: mark.illustrative ? .55 : 1},
+    };
+  }
+
+  function markLabel(context, position, show = context.slide) {
+    return {...context.label, show, position, formatter: ({data}) => data.display};
+  }
+
+  function columns(context, stack) {
+    const {spec, category, numeric, grid, token} = context;
+    return {
+      grid, xAxis: category(spec.categories), yAxis: numeric,
+      series: spec.series.map((item, index) => ({
+        name: item.label, type: 'bar', stack, barMaxWidth: 70,
+        label: {
+          ...markLabel(context, stack ? 'inside' : 'top'),
+          color: stack ? token('--surface') : token('--ink'),
+        },
+        data: item.values.map((mark, i) => markData(context, item, index, mark, i)),
+      })),
+    };
+  }
+
+  function groupedColumns(context) { return columns(context); }
+  function stackedColumns(context) { return columns(context, 'whole'); }
+
+  function timeSeries(context, fill) {
+    const {spec, category, numeric, grid, color, narrow} = context;
+    return {
+      grid, xAxis: {...category(spec.categories), boundaryGap: true}, yAxis: {...numeric, scale: !fill},
+      series: spec.series.map((item, index) => ({
+        name: item.label, type: 'line', symbol: ['circle', 'rect', 'diamond', 'triangle'][index],
+        symbolSize: narrow ? 11 : 14, lineStyle: {color: color(index, item.label), width: 2},
+        itemStyle: {color: color(index, item.label)},
+        areaStyle: fill ? {opacity: .18} : undefined,
+        label: markLabel(context, index % 2 ? 'bottom' : 'top'),
+        data: item.values.map((mark, i) => markData(context, item, index, mark, i)),
+      })),
+    };
+  }
+
+  function line(context) { return timeSeries(context, false); }
+  function area(context) { return timeSeries(context, true); }
+
+  function beforeAndAfter(context) {
+    const {spec, numeric, category, grid, color, token, narrow} = context;
+    const axes = {
+      grid: {...grid, left: narrow ? 68 : 130, right: narrow ? 20 : 100},
+      xAxis: {...numeric, scale: true},
+      yAxis: {...category(spec.categories), inverse: true},
+    };
+    const connectors = spec.categories.map((_, i) => ({
+      type: 'line', silent: true, symbol: 'none', lineStyle: {color: token('--muted'), width: 2},
+      data: spec.series.map(item => [item.values[i].value, i]).sort((a, b) => a[0] - b[0]),
+    }));
+    const moments = spec.series.map((item, index) => ({
+      name: item.label, type: 'scatter', symbol: index ? 'diamond' : 'circle',
+      symbolSize: narrow ? 13 : 17, itemStyle: {color: color(index, item.label)},
+      label: markLabel(context, index ? 'top' : 'bottom'),
+      data: item.values.map((mark, i) => ({
+        ...markData(context, item, index, mark, i), value: [mark.value, i],
+      })),
+    }));
+    return {...axes, series: [...connectors, ...moments]};
+  }
+
+  function waterfall(context) {
+    const {spec, category, numeric, grid} = context;
+    const item = spec.series[0];
+    let running = 0;
+    const bases = [];
+    const slabs = item.values.map((mark, i) => {
+      const total = i === 0 || i === item.values.length - 1;
+      const from = total ? 0 : running;
+      const to = from + mark.value;
+      running = to;
+      bases.push(Math.min(from, to));
+      return {...markData(context, item, mark.value < 0 ? 1 : 0, mark, i), value: Math.abs(to - from)};
+    });
+    return {
+      grid, xAxis: category(spec.categories), yAxis: numeric,
+      series: [
+        {type: 'bar', stack: 'steps', stackStrategy: 'all', data: bases, silent: true,
+          itemStyle: {color: 'transparent'}, emphasis: {disabled: true}},
+        {type: 'bar', stack: 'steps', stackStrategy: 'all', data: slabs,
+          barMaxWidth: 100, label: markLabel(context, 'top')},
+      ],
+    };
+  }
+
+  function percent(share) {
+    return (share * 100).toLocaleString(document.documentElement.lang, {maximumFractionDigits: 1}) + '%';
+  }
+
+  function roundShare(context, ring) {
+    const {spec, color, label, narrow, token} = context;
+    const [item] = spec.series;
+    const total = item.values.reduce((sum, mark) => sum + mark.value, 0);
+    const allStated = item.values.every(mark => !mark.illustrative);
+    const data = item.values.map((mark, i) => {
+      const name = spec.categories[i];
+      const share = allStated ? percent(mark.value / total) : '';
+      const valueLabel = share && share !== mark.display ? mark.display + ' \u00b7 ' + share : mark.display;
+      return {
+        name, value: mark.value, display: valueLabel, readout: name + ' \u00b7 ' + valueLabel,
+        itemStyle: {color: color(i, name), opacity: mark.illustrative ? .55 : 1},
+      };
+    });
+    const featured = item.values[spec.categories.indexOf(spec.highlight)];
+    return {
+      series: [{
+        type: 'pie', radius: [ring ? (narrow ? '26%' : '37%') : 0, narrow ? '51%' : '73%'],
+        avoidLabelOverlap: true, minShowLabelAngle: 0, data,
+        label: {...label, show: true, alignTo: narrow ? 'edge' : 'labelLine', edgeDistance: 3, overflow: 'truncate',
+          formatter: ({data}) => data.name + '\n' + data.display},
+        labelLine: {length: narrow ? 5 : 15, length2: narrow ? 5 : 14, lineStyle: {color: token('--muted')}},
+      }],
+      centerLabel: ring && featured && !featured.illustrative ? featured.display : undefined,
+    };
+  }
+
+  function pie(context) { return roundShare(context, false); }
+  function donut(context) { return roundShare(context, true); }
+
+  function shareBar(context) {
+    const {spec, category, numeric, grid, color, token, narrow} = context;
+    const totals = spec.series.map(item => item.values.reduce((sum, mark) => sum + mark.value, 0));
+    return {
+      grid: {...grid, left: narrow ? 58 : 130, right: narrow ? 12 : 28},
+      xAxis: {...numeric, min: 0, max: 1, axisLabel: {...numeric.axisLabel, formatter: percent}},
+      yAxis: {...category(spec.series.map(item => item.label)), inverse: true},
+      series: spec.categories.map((name, index) => ({
+        name, type: 'bar', stack: 'share', barMaxWidth: 54,
+        label: {...markLabel(context, 'inside'), color: token('--surface')},
+        itemStyle: {color: color(index, name)},
+        data: spec.series.map((item, i) => {
+          const mark = item.values[index];
+          const value = mark.value / totals[i];
+          const share = item.values.every(point => !point.illustrative) ? percent(value) : '';
+          return {
+            value, display: mark.display,
+            readout: item.label + ' \u00b7 ' + name + ' \u00b7 ' + mark.display +
+              (share && share !== mark.display ? ' \u00b7 ' + share : ''),
+            itemStyle: {color: color(index, item.label === spec.highlight ? item.label : name),
+              opacity: mark.illustrative ? .55 : 1},
+          };
+        }),
+      })),
+    };
+  }
+
+  function scatter(context) {
+    const {spec, numeric, grid, label, color, narrow} = context;
+    const [x, y, size] = spec.series;
+    const maxSize = Math.max(1, ...(size?.values.map(mark => mark.value) ?? []));
+    const axisName = item => item.label + (item.unit ? ' (' + item.unit + ')' : '');
+    const padding = ({min, max}) => (max - min || Math.abs(max) || 1) * .08;
+    const axis = (item, nameGap) => ({
+      ...numeric, scale: true, name: axisName(item), nameLocation: 'middle', nameGap,
+      nameTextStyle: label,
+      min: range => range.min - padding(range),
+      max: range => range.max + padding(range),
+    });
+    return {
+      grid: {...grid, left: narrow ? 62 : 90, top: context.slide ? 66 : grid.top, bottom: 58},
+      xAxis: axis(x, 30), yAxis: axis(y, narrow ? 39 : 51),
+      series: [{
+        type: 'scatter', symbolSize: value => size ? 12 + Math.sqrt(value[2] / maxSize) * 25 : 16,
+        label: {...markLabel(context, 'top'), lineHeight: context.fontSize + 2},
+        labelLayout: {moveOverlap: 'shiftY'},
+        data: spec.categories.map((category, i) => {
+          const parts = spec.series.map(item => item.values[i]);
+          return {
+            value: parts.map(mark => mark.value),
+            display: category + '\n' + parts.map(mark => mark.display).join(' \u00b7 '),
+            readout: category + ' \u00b7 ' + spec.series.map((item, j) => item.label + ' ' + parts[j].display).join(' \u00b7 '),
+            itemStyle: {color: color(0, category), opacity: parts.some(mark => mark.illustrative) ? .55 : 1},
+          };
+        }),
+      }],
+    };
+  }
+
+  function drawForm(root, spec, builder) {
+    const slide = root.dataset.chartMode === 'slide';
+    const panels = root.querySelector('.chart-panels');
+    const panel = element('section', 'chart-panel', panels);
+    const seriesKey = element('div', 'chart-key', panel);
+    const plot = element('div', 'chart-plot', panel);
+    const canvas = element('div', 'chart-svg chart-svg-form', plot);
+    const center = element('span', 'chart-center', plot);
+    center.hidden = true;
+    const readout = slide ? null : element('output', 'chart-readout', plot);
+    if (readout) readout.hidden = true;
+    const keys = spec.form === 'share_bar' ? spec.categories
+      : spec.form !== 'scatter' && spec.series.length > 1 ? spec.series.map(item => item.label) : [];
+    let instance;
+    function draw() {
+      if (!root.clientWidth) return;
+      const context = chartContext(root, spec);
+      root.dataset.layout = context.narrow ? 'narrow' : 'wide';
+      seriesKey.replaceChildren();
+      keys.forEach((key, index) => {
+        const item = element('span', 'chart-key-item', seriesKey, key);
+        item.style.setProperty('--chart-key-color', context.color(index, key));
+      });
+      if (!instance) {
+        instance = echarts.init(canvas, null, {renderer: 'svg'});
+        if (readout) {
+          const reveal = ({data, event}) => {
+            if (!data?.readout) return;
+            readout.textContent = data.readout;
+            readout.style.top = Math.max(0, Math.min((event?.offsetY ?? 0) - 32, canvas.clientHeight - 46)) + 'px';
+            readout.hidden = false;
+          };
+          instance.on('mouseover', reveal);
+          instance.on('click', reveal);
+        }
+      } else {
+        instance.resize();
+      }
+      const {centerLabel, ...option} = builder(context);
+      center.textContent = centerLabel ?? '';
+      center.hidden = !centerLabel;
+      option.series.forEach(item => { item.emphasis = {disabled: true}; });
+      instance.setOption({...option, textStyle: context.textStyle, animation: false}, {notMerge: true});
+    }
+    watchChart(root, draw, slide);
+  }
+
+  const builders = {
+    grouped_column: groupedColumns, stacked_column: stackedColumns, line, area,
+    before_and_after: beforeAndAfter, waterfall, pie, donut, share_bar: shareBar, scatter,
+  };
   document.querySelectorAll('.data-chart').forEach(root => {
     const spec = JSON.parse(root.querySelector('.chart-data').textContent);
-    if (Object.hasOwn(builders, spec.form)) builders[spec.form](root, spec);
+    root.dataset.chartForm = spec.form;
+    if (spec.form === 'ranked_bar') rankedBars(root, spec);
+    else if (Object.hasOwn(builders, spec.form)) drawForm(root, spec, builders[spec.form]);
   });
 })();

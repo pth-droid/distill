@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::test_seed::part;
 
@@ -48,7 +48,7 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
     let text = std::fs::read_to_string(json).map_err(|error| format!("cannot read {}: {error}", json.display()))?;
     let spec: Value =
         serde_json::from_str(&text).map_err(|error| format!("{} is not valid JSON: {error}", json.display()))?;
-    let standard = write_pages(&spec, out)?;
+    let mut written = write_pages(&spec, out)?;
     if let Some(plan) = spec.get("ranked_chart") {
         let figures = part(&spec, "figures")?;
         let folder = folder(out, "figure-fixtures")?;
@@ -60,9 +60,51 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
             part(figures, "source")?, part(figures, "knowledge")?, part(figures, "lecture")?,
             &folder.join("ranked-chart-deck.html"), Some(plan), "forest",
         ).map_err(|error| format!("ranked chart deck: {error}"))?;
-        return Ok(standard + 2);
+        written += 2;
     }
-    Ok(standard)
+    if spec.get("data_charts").is_some() {
+        written += write_data_charts(&spec, out)?;
+    }
+    Ok(written)
+}
+
+/// Extend the common fixture with an authored snippet that states the chart values.
+pub fn data_chart_records(spec: &Value) -> Result<(Value, Value), String> {
+    let figures = part(spec, "figures")?;
+    let quote = part(part(spec, "data_charts")?, "source_text")?;
+    let mut source = part(figures, "source")?.clone();
+    let mut knowledge = part(figures, "knowledge")?.clone();
+    source["snippets"].as_array_mut().ok_or("fixture needs snippets")?.push(json!({
+        "id": "chart-observations", "text": quote, "start": 480, "end": 510, "timing_basis": "speech"
+    }));
+    knowledge["language"] = json!("en");
+    knowledge["source_coverage"].as_array_mut().ok_or("fixture needs coverage")?.push(json!("chart-observations"));
+    knowledge["sections"].as_array_mut().ok_or("fixture needs sections")?.push(json!({
+        "id": "chart-section", "title": "Chart observations", "snippet_ids": ["chart-observations"],
+        "unit_ids": ["chart-measures"], "role": "substantive", "depth": "introductory"
+    }));
+    knowledge["units"].as_array_mut().ok_or("fixture needs ideas")?.push(json!({
+        "id": "chart-measures", "title": "Authored chart observations", "kind": "fact", "status": "source",
+        "summary": "The fixture records its observations.", "explanation": "",
+        "evidence": [{"snippet_ids": ["chart-observations"], "quote": quote}]
+    }));
+    Ok((source, knowledge))
+}
+
+fn write_data_charts(spec: &Value, out: &Path) -> Result<usize, String> {
+    let (source, knowledge) = data_chart_records(spec)?;
+    let figures = part(spec, "figures")?;
+    let presentation = part(figures, "presentation")?;
+    let lecture = part(figures, "lecture")?;
+    let plans = spec["data_charts"]["plans"].as_object().ok_or("fixture needs chart plans")?;
+    let out = folder(out, "chart-fixtures")?;
+    crate::renderer::render_page(&source, &knowledge, presentation, &out.join("control.html"), None)?;
+    for (id, figure) in plans {
+        let plan = json!({"figures": [figure]});
+        crate::renderer::render_page(&source, &knowledge, presentation, &out.join(format!("{id}.html")), Some(&plan))?;
+        crate::renderer::render_lecture(&source, &knowledge, lecture, &out.join(format!("{id}-deck.html")), Some(&plan), "forest")?;
+    }
+    Ok(plans.len() * 2 + 1)
 }
 
 /// Returns how many files it wrote.
@@ -211,6 +253,23 @@ mod tests {
         assert!(!out.read("figure-fixtures/roast.html").contains(bundle));
         println!("page size: chart {} bytes, control {} bytes, added {} bytes; library {} bytes",
             chart.len(), control.len(), chart.len() - control.len(), bundle.len());
+    }
+
+    #[test]
+    fn every_chart_form_embeds_the_bundle_and_the_control_omits_it() {
+        let out = Output::new();
+        write_from_file(Path::new(FIXTURE), &out.0).unwrap();
+        let control = out.read("chart-fixtures/control.html");
+        let bundle = include_str!("../assets/reader/echarts.charts.min.js");
+        assert!(!control.contains(bundle));
+        let mut sizes = Vec::new();
+        for name in crate::chart_map::forms().keys() {
+            let chart = out.read(&format!("chart-fixtures/{name}.html"));
+            assert!(chart.contains(bundle), "{name}");
+            sizes.push(chart.len() - control.len());
+        }
+        println!("chart library {} bytes; chart page increase from {} to {} bytes",
+            bundle.len(), sizes.iter().min().unwrap(), sizes.iter().max().unwrap());
     }
 
     #[test]

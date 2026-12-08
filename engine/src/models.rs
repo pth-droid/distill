@@ -1725,10 +1725,6 @@ pub fn validate_lecture(knowledge: &Value, lecture: &Value) -> Result<(), String
 }
 
 const FIGURE_TYPES: [&str; 6] = ["process", "apparatus", "region_map", "what_if", "scale_ladder", "chart"];
-const CHART_FORMS: [&str; 11] = [
-    "ranked_bar", "grouped_column", "stacked_column", "line", "area",
-    "before_and_after", "waterfall", "pie", "donut", "share_bar", "scatter",
-];
 const PROVENANCES: [&str; 3] = ["source", "background", "illustrative"];
 const FLOW_KINDS: [&str; 8] = [
     "conduction",
@@ -2425,12 +2421,18 @@ fn text_without_unit<'a>(text: &'a str, unit: &str) -> &'a str {
     text.strip_suffix(unit).or_else(|| text.strip_prefix(unit)).unwrap_or(text).trim()
 }
 
-fn normalize_chart_spec(value: &Value) -> Result<(), String> {
+fn normalize_chart_spec(value: &mut Value) -> Result<(), String> {
     let map = object(value)?;
-    check_keys(map, &["form", "finding", "unit", "categories", "series", "highlight", "note"])?;
+    check_keys(map, &["form", "axis", "finding", "unit", "categories", "series", "highlight", "note", "first_form", "form_reason"])?;
     let form = text(map, "form", 1, 32)?;
-    if !CHART_FORMS.contains(&form.as_str()) {
+    if !crate::chart_map::forms().contains_key(&form) {
         return Err("Unknown chart form".into());
+    }
+    let first_form = optional_text(map, "first_form")?;
+    let scatter_input = first_form.as_deref().unwrap_or(&form) == "scatter";
+    let axis = optional_text(map, "axis")?.unwrap_or_else(|| "names".into());
+    if !matches!(axis.as_str(), "names" | "time" | "steps") {
+        return Err("Unknown chart axis".into());
     }
     text(map, "finding", 1, 120)?;
     let unit = text(map, "unit", 0, 16)?;
@@ -2442,9 +2444,8 @@ fn normalize_chart_spec(value: &Value) -> Result<(), String> {
         }
     }
     let categories = string_list(map, "categories", Some(12))?;
-    let minimum = if form == "before_and_after" { 2 } else { 3 };
     let distinct: std::collections::HashSet<_> = categories.iter().collect();
-    if categories.len() < minimum || distinct.len() != categories.len()
+    if categories.is_empty() || distinct.len() != categories.len()
         || categories.iter().any(|category| category.is_empty() || category.chars().count() > 80)
     {
         return Err("A chart needs distinct, named categories within its form's limits".into());
@@ -2453,10 +2454,17 @@ fn normalize_chart_spec(value: &Value) -> Result<(), String> {
     if !(1..=4).contains(&series.len()) {
         return Err("A chart needs one to four series".into());
     }
+    if categories.len() * series.len() < 3 && form != "before_and_after" {
+        return Err("A chart needs three values, or two for before and after".into());
+    }
     let mut names = std::collections::HashSet::new();
     for item in series {
         let item = object(item)?;
-        check_keys(item, &["label", "values"])?;
+        check_keys(item, if scatter_input { &["label", "values", "unit"] } else { &["label", "values"] })?;
+        let series_unit = optional_text(item, "unit")?.unwrap_or_else(|| unit.clone());
+        if series_unit.chars().count() > 16 {
+            return Err("Series unit is too long".into());
+        }
         if !names.insert(label(item, "label")?) {
             return Err("Chart series labels must be distinct".into());
         }
@@ -2475,7 +2483,7 @@ fn normalize_chart_spec(value: &Value) -> Result<(), String> {
             unit_refs(mark, "unit_ids", 1, 6)?;
             if let Some(display) = optional_text(mark, "text")?.filter(|display| !display.is_empty()) {
                 if display.chars().count() > 40
-                    || chart_value_text(text_without_unit(&display, &unit)) != Some(value)
+                    || chart_value_text(text_without_unit(&display, &series_unit)) != Some(value)
                 {
                     return Err("Chart value text must match the number and chart unit".into());
                 }
@@ -2487,7 +2495,8 @@ fn normalize_chart_spec(value: &Value) -> Result<(), String> {
             return Err("A chart highlight must name a category or series".into());
         }
     }
-    Ok(())
+    value["axis"] = json!(axis);
+    crate::chart_map::select(value)
 }
 
 fn idea_states_chart_value(text: &str, value: f64, unit: &str) -> bool {
@@ -2496,8 +2505,11 @@ fn idea_states_chart_value(text: &str, value: f64, unit: &str) -> bool {
         let after = &text[end..];
         let mut number = &text[start..end];
         if let Some(sign) = before.chars().next_back().filter(|c| matches!(c, '-' | '−' | '+')) {
-            before = &before[..before.len() - sign.len_utf8()];
-            number = &text[before.len()..end];
+            let prefix = &before[..before.len() - sign.len_utf8()];
+            if prefix.chars().next_back().is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '[' | '{')) {
+                before = prefix;
+                number = &text[before.len()..end];
+            }
         }
         let ends_here = |rest: &str| {
             !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '/' | '_' | '%'))
@@ -2521,9 +2533,9 @@ fn check_chart(
     chart: &Value,
     units: &std::collections::HashMap<String, Value>,
 ) -> Result<(), String> {
-    let declared = chart["unit"].as_str().unwrap_or_default();
     let ids = strings(figure, "unit_ids");
     for series in list(chart, "series") {
+        let declared = crate::chart_map::series_unit(chart, series);
         for mark in list(series, "values") {
             let cited = strings(mark, "unit_ids");
             if !cited.iter().all(|id| ids.contains(id)) {
@@ -2630,7 +2642,14 @@ fn normalize_figures_inner(value: &mut Value, drop_invalid_charts: bool) -> Resu
         return Err("figures has too many items".into());
     }
     if drop_invalid_charts {
-        figures.retain_mut(|figure| figure["type"] != "chart" || normalize_figure(figure).is_ok());
+        figures.retain_mut(|figure| {
+            if figure["type"] != "chart" {
+                return true;
+            }
+            let chart = &figure["chart"];
+            chart.get("first_form").is_none() && chart.get("form_reason").is_none()
+                && normalize_figure(figure).is_ok()
+        });
     }
     for figure in figures.iter_mut() {
         if !drop_invalid_charts || figure["type"] != "chart" {
@@ -2773,9 +2792,9 @@ pub fn validate_figures(
             return Err(format!("Figure {id} cites ideas that were not supplied"));
         }
         if figure["type"] == "chart" {
-            let chart = figure.get("chart").ok_or("A chart needs a description")?;
-            normalize_chart_spec(chart)?;
-            check_chart(figure, chart, &units)?;
+            let mut chart = figure.get("chart").ok_or("A chart needs a description")?.clone();
+            normalize_chart_spec(&mut chart)?;
+            check_chart(figure, &chart, &units)?;
         }
         if let Some(process) = figure.get("process").filter(|value| !value.is_null()) {
             for series in list(process, "series") {
@@ -3302,11 +3321,112 @@ mod tests {
     }
 
     #[test]
-    fn two_values_are_allowed_only_for_before_and_after() {
-        let (knowledge, mut plan) = ranked_chart_fixture();
+    fn chart_ranges_use_positive_endpoints_and_keep_real_signs() {
+        assert!(idea_states_chart_value("The load is 10-20 kg.", 20.0, "kg"));
+        assert!(!idea_states_chart_value("The load is 10-20 kg.", -20.0, "kg"));
+        assert!(idea_states_chart_value("Losses (-20 kg) were reported.", -20.0, "kg"));
+        assert!(idea_states_chart_value("Losses −20 kg were reported.", -20.0, "kg"));
+        assert!(idea_states_chart_value("+20 kg is the stated change.", 20.0, "kg"));
+    }
+
+    fn chart_case(form: &str, axis: &str, series: &[&[f64]]) -> Value {
+        let (_, mut plan) = ranked_chart_fixture();
         let chart = &mut plan["figures"][0]["chart"];
-        chart["categories"].as_array_mut().unwrap().pop();
-        chart["series"][0]["values"].as_array_mut().unwrap().pop();
+        chart["form"] = json!(form);
+        chart["axis"] = json!(axis);
+        chart["categories"] = json!((1..=series[0].len()).map(|i| format!("Category {i}")).collect::<Vec<_>>());
+        chart["series"] = json!(series.iter().enumerate().map(|(index, values)| json!({
+            "label": format!("Measure {}", index + 1),
+            "values": values.iter().map(|value| json!({"value": value, "origin": "illustrative", "unit_ids": ["a"]})).collect::<Vec<_>>()
+        })).collect::<Vec<_>>());
+        chart.as_object_mut().unwrap().remove("highlight");
+        plan
+    }
+
+    #[test]
+    fn chart_selection_records_a_pie_switch_without_changing_the_data() {
+        let mut plan = chart_case("pie", "names", &[&[40., 20., 15., 9., 6., 4., 3., 2., 1.]]);
+        let original = plan["figures"][0]["chart"].clone();
+        normalize_figure_set(&mut plan).unwrap();
+        assert_eq!(plan["figures"][0]["chart"]["form"], "ranked_bar");
+        assert_eq!(plan["figures"][0]["chart"]["first_form"], "pie");
+        assert_eq!(plan["figures"][0]["chart"]["form_reason"], "pie -> ranked bar: 9 parts, more than 5");
+        assert_eq!(plan["figures"][0]["chart"]["categories"], original["categories"]);
+        assert_eq!(plan["figures"][0]["chart"]["series"], original["series"]);
+        normalize_figure_plan(&mut plan).unwrap();
+        assert_eq!(plan["figures"][0]["chart"]["first_form"], "pie");
+    }
+
+    macro_rules! chart_switch {
+        ($name:ident, $first:literal, $axis:literal, $unit:literal, $series:expr, $final:literal, $reason:literal) => {
+            #[test]
+            fn $name() {
+                let mut plan = chart_case($first, $axis, $series);
+                plan["figures"][0]["chart"]["unit"] = json!($unit);
+                let original = plan["figures"][0]["chart"].clone();
+                normalize_figure_plan(&mut plan).unwrap();
+                let chart = &plan["figures"][0]["chart"];
+                assert_eq!(chart["first_form"], $first);
+                assert_eq!(chart["form"], $final);
+                assert!(chart["form_reason"].as_str().unwrap().ends_with($reason), "{chart}");
+                assert_eq!(chart["categories"], original["categories"]);
+                assert_eq!(chart["series"], original["series"]);
+            }
+        };
+    }
+
+    chart_switch!(chart_ranked_time_series, "ranked_bar", "time", "kg", &[&[1., 2., 3., 4.]], "line", "ordered in time");
+    chart_switch!(chart_short_ranked_time_series, "ranked_bar", "time", "kg", &[&[1., 2., 3.]], "grouped_column", "ordered in time");
+    chart_switch!(chart_short_line, "line", "time", "kg", &[&[1., 2., 3.]], "grouped_column", "fewer than 4");
+    chart_switch!(chart_unordered_line, "line", "names", "kg", &[&[1., 2., 3., 4.]], "grouped_column", "axis must describe time");
+    chart_switch!(chart_multi_series_area, "area", "time", "kg", &[&[1., 2., 3., 4.], &[2., 4., 6., 8.]], "line", "more than 1");
+    chart_switch!(chart_many_moments, "before_and_after", "time", "kg", &[&[1., 2., 3., 4.], &[2., 4., 6., 8.], &[3., 6., 9., 12.]], "line", "more than 2");
+    chart_switch!(chart_unbalanced_waterfall, "waterfall", "steps", "kg", &[&[8., -1., 5.]], "ranked_bar", "do not add to the result");
+    chart_switch!(chart_negative_pie, "pie", "names", "kg", &[&[10., 6., -2.]], "ranked_bar", "negative number");
+    chart_switch!(chart_bad_percent_pie, "pie", "names", "%", &[&[58., 22., 12.]], "ranked_bar", "differs from 100");
+    chart_switch!(chart_tied_pie, "pie", "names", "%", &[&[41., 40., 19.]], "ranked_bar", "too close in share");
+    chart_switch!(chart_tied_donut, "donut", "names", "%", &[&[41., 40., 19.]], "share_bar", "too close in share");
+    chart_switch!(chart_crowded_donut, "donut", "names", "kg", &[&[41., 32., 15., 9., 8., 3., 1.]], "ranked_bar", "more than 5");
+    chart_switch!(chart_crowded_share_bar, "share_bar", "names", "kg", &[&[41., 32., 15., 9., 8., 3., 1.]], "ranked_bar", "more than 6");
+    chart_switch!(chart_small_scatter, "scatter", "names", "kg", &[&[1., 2., 3.], &[2., 4., 6.]], "grouped_column", "fewer than 6");
+    chart_switch!(chart_negative_stack, "stacked_column", "names", "kg", &[&[1., 2., 3.], &[2., -4., 6.]], "grouped_column", "negative number");
+
+    #[test]
+    fn chart_with_no_compatible_form_is_discarded() {
+        let mut plan = chart_case("scatter", "names", &[&[1., 2., 3.], &[2., 4., 6.]]);
+        plan["figures"][0]["chart"]["series"][1]["unit"] = json!("seconds");
+        normalize_figure_set(&mut plan).unwrap();
+        assert_eq!(plan["figures"], json!([]));
+    }
+
+    #[test]
+    fn provider_cannot_supply_the_stored_chart_reason() {
+        let (_, mut plan) = ranked_chart_fixture();
+        plan["figures"][0]["chart"]["form_reason"] = json!("supplied by the model");
+        normalize_figure_set(&mut plan).unwrap();
+        assert_eq!(plan["figures"], json!([]));
+    }
+
+    #[test]
+    fn scatter_checks_the_source_units_separately() {
+        let (mut knowledge, _) = ranked_chart_fixture();
+        knowledge["units"][0]["summary"] = json!("We measured 24 kg and waited 5 seconds.");
+        let mut plan = chart_case("scatter", "names", &[&[24.; 6], &[5.; 6]]);
+        let chart = &mut plan["figures"][0]["chart"];
+        chart["series"][1]["unit"] = json!("seconds");
+        for item in chart["series"].as_array_mut().unwrap() {
+            item["values"][0]["origin"] = json!("source");
+        }
+        normalize_figure_plan(&mut plan).unwrap();
+        validate_figures(&knowledge, &plan, None, None).unwrap();
+        plan["figures"][0]["chart"]["series"][1]["unit"] = json!("litres");
+        assert!(validate_figures(&knowledge, &plan, None, None).is_err());
+    }
+
+    #[test]
+    fn two_values_are_allowed_only_for_before_and_after() {
+        let (knowledge, _) = ranked_chart_fixture();
+        let mut plan = chart_case("ranked_bar", "names", &[&[16.5], &[24.]]);
         assert!(normalize_figure_plan(&mut plan).is_err());
         plan["figures"][0]["chart"]["form"] = json!("before_and_after");
         normalize_figure_plan(&mut plan).unwrap();

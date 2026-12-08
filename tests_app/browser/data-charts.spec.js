@@ -1,9 +1,140 @@
 const {test, expect} = require('@playwright/test');
+const fs = require('node:fs/promises');
 const path = require('node:path');
 const {pathToFileURL} = require('node:url');
 const {looks} = require('../../engine/src/look_details.json');
+const {data_charts: {plans}} = require('../fixtures/spec-pages.json');
 
 const fixture = name => pathToFileURL(path.resolve('.feasibility/figure-fixtures', name + '.html')).href;
+const chartFixture = name => pathToFileURL(path.resolve('.feasibility/chart-fixtures', name + '.html')).href;
+const evidence = process.env.DISTILL_CHART_EVIDENCE;
+
+async function picture(locator, name) {
+  if (evidence) {
+    await fs.mkdir(evidence, {recursive: true});
+    await locator.screenshot({path: path.join(evidence, name + '.png'), animations: 'disabled'});
+  }
+}
+
+const accent = {light: '#205e5b', dark: '#94d8c9'};
+const display = (mark, unit) => mark.text ?? mark.value + (unit === '%' || !unit ? unit : ' ' + unit);
+
+async function paintedPoint(svg, fill) {
+  await svg.scrollIntoViewIfNeeded();
+  return svg.evaluate((node, fill) => {
+    for (const mark of node.querySelectorAll('path[fill="' + fill + '"]')) {
+      const box = mark.getBoundingClientRect();
+      for (const y of [.5, .3, .7]) {
+        for (const x of [.5, .3, .7, .15, .85]) {
+          const point = {x: box.left + box.width * x, y: box.top + box.height * y};
+          if (document.elementFromPoint(point.x, point.y) === mark) return point;
+        }
+      }
+    }
+    return null;
+  }, fill);
+}
+
+function expectedValues(plan) {
+  const {chart} = plan;
+  return chart.categories.flatMap((category, i) => [
+    category, ...chart.series.map(item => display(item.values[i], item.unit ?? chart.unit)),
+  ]);
+}
+
+for (const [form, plan] of Object.entries(plans)) {
+  test('chart form ' + form + ' draws and reads on the page and slide', async ({browser, page}) => {
+    const highlighted = plan.chart.categories.indexOf(plan.chart.highlight);
+    const possible = plan.chart.series.map(item => display(item.values[highlighted], item.unit ?? plan.chart.unit));
+    const exactValue = new RegExp(possible.map(value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'));
+    const expected = possible[0];
+    for (const width of [1280, 375]) {
+      const mobile = width === 375;
+      const reader = await browser.newPage({hasTouch: mobile, viewport: {width, height: 820}});
+      try {
+        const errors = [];
+        reader.on('pageerror', error => errors.push(error.message));
+        await reader.goto(chartFixture(form));
+        const figure = reader.locator('[data-figure-type="chart"]');
+        const chart = figure.locator('.data-chart');
+        const svg = chart.locator('svg').first();
+        await expect(chart).toHaveAttribute('data-chart-form', form);
+        await expect(figure.locator('.chart-finding')).toHaveText(plan.chart.finding);
+        await expect(figure.locator('tbody td')).toHaveText(expectedValues(plan));
+        const layout = mobile ? 'narrow' : 'wide';
+        await expect(chart).toHaveAttribute('data-layout', layout);
+        for (const theme of ['light', 'dark']) {
+          await reader.mouse.move(1, 1);
+          await reader.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+          await expect(svg.locator(`path[fill="${accent[theme]}"]`).first()).toBeVisible();
+          expect(await reader.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+          if (theme === 'light') await picture(figure, form + '-page-' + width);
+          if (form === 'ranked_bar') {
+            const row = chart.getByRole('button', {name: new RegExp(plan.chart.highlight)});
+            await (mobile ? row.tap() : row.hover());
+          } else {
+            const point = await paintedPoint(svg, accent[theme]);
+            expect(point, form + ' highlighted mark must be hit-testable').not.toBeNull();
+            await (mobile ? reader.touchscreen.tap(point.x, point.y) : reader.mouse.move(point.x, point.y));
+          }
+          const readout = chart.locator('output').first();
+          await expect(readout).toContainText(plan.chart.highlight);
+          await expect(readout).toContainText(exactValue);
+        }
+        expect(errors).toEqual([]);
+      } finally {
+        await reader.close();
+      }
+    }
+    await page.setViewportSize({width: 1366, height: 820});
+    await page.goto(chartFixture(form + '-deck'));
+    const frame = page.locator('.slide-frame').filter({has: page.locator('.data-chart')});
+    await expect(frame).toHaveCount(1);
+    await page.goto(chartFixture(form + '-deck') + '#' + await frame.getAttribute('id'));
+    await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+    const slide = frame.locator('.slide');
+    const svg = slide.locator('.data-chart svg').first();
+    await expect(svg).toBeVisible();
+    await expect(slide.getByRole('heading', {level: 2})).toHaveText(plan.chart.finding);
+    await expect(svg.locator('text').filter({hasText: expected}).first()).toBeVisible();
+    for (const value of new Set(plan.chart.series.flatMap(item =>
+      item.values.map(mark => display(mark, item.unit ?? plan.chart.unit))))) {
+      await expect(svg.locator('text').filter({hasText: value}).first()).toBeVisible();
+    }
+    expect(await slide.evaluate(node => [node.offsetWidth, node.offsetHeight])).toEqual([1280, 720]);
+    expect(await svg.locator('text').evaluateAll(nodes =>
+      nodes.every(node => parseFloat(getComputedStyle(node).fontSize) >= 18))).toBe(true);
+    const chartBox = await slide.locator('.data-chart').boundingBox();
+    const footer = await slide.locator('.slide-foot').boundingBox();
+    expect(chartBox.y + chartBox.height).toBeLessThanOrEqual(footer.y + 1);
+    await picture(slide, form + '-slide');
+    await page.locator('#notes-toggle').click();
+    await expect(frame.locator('.notes tbody td')).toHaveText(expectedValues(plan));
+  });
+}
+
+test('each chart form keeps its finding and full table with scripts off', async ({browser}) => {
+  const page = await browser.newPage({javaScriptEnabled: false, viewport: {width: 375, height: 820}});
+  try {
+    for (const [form, plan] of Object.entries(plans)) {
+      await page.goto(chartFixture(form));
+      const figure = page.locator('[data-figure-type="chart"]');
+      await expect(figure.locator('.chart-finding')).toHaveText(plan.chart.finding);
+      await expect(figure.getByRole('table')).toBeVisible();
+      await expect(figure.locator('tbody td')).toHaveText(expectedValues(plan));
+      await expect(figure.locator('svg')).toHaveCount(0);
+    }
+  } finally {
+    await page.close();
+  }
+});
+
+test('grouped columns draw the checked plan on the learning page', async ({page}) => {
+  await page.goto(chartFixture('grouped_column'));
+  const figure = page.locator('[data-figure-type="chart"]');
+  await expect(figure.getByRole('table')).toContainText('16.5 kg');
+  await expect(figure.locator('svg')).toBeVisible({timeout: 3000});
+});
 
 test('ranked bars reveal exact labels and values and redraw in the available width and theme', async ({page, browser}) => {
   const errors = [];

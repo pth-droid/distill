@@ -12,6 +12,19 @@
   padding:2px 8px;border:1px solid var(--line);border-radius:4px;background:var(--surface);
   color:var(--ink);font-size:.84rem;overflow-wrap:anywhere}
 .chart-numbers{min-width:0;overflow-wrap:anywhere}
+.chart-svg-form{height:320px}
+.data-chart[data-layout=narrow] .chart-svg-form{height:270px}
+.data-chart[data-chart-mode=slide] .chart-svg-form{height:414px}
+.chart-key{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--ink);font-size:.85rem}
+.chart-key:empty{display:none}
+.chart-key-item{min-width:0;overflow-wrap:anywhere}
+.chart-key-item::before{content:"";display:inline-block;width:10px;height:10px;
+  background:var(--chart-key-color);margin-inline-end:6px;border-radius:2px}
+.data-chart[data-chart-mode=slide] .chart-key{font-size:18px;line-height:1.15}
+.chart-center{position:absolute;inset:50% auto auto 50%;transform:translate(-50%,-50%);
+  max-width:22%;color:var(--ink);font-size:.9rem;font-weight:700;text-align:center;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none}
+.data-chart[data-chart-mode=slide] .chart-center{font-size:24px}
 .data-chart[data-chart-mode=slide] .chart-series-label{
   font-size:18px;line-height:1.2;display:-webkit-box;-webkit-box-orient:vertical;
   -webkit-line-clamp:2;overflow:hidden

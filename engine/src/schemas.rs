@@ -39,5 +39,8 @@ pub fn lecture_frame() -> Value {
 }
 
 pub fn figure_set() -> Value {
-    parse(include_str!("schemas/figure_set.json"))
+    let mut schema = parse(include_str!("schemas/figure_set.json"));
+    schema["$defs"]["ChartSpec"]["properties"]["form"]["enum"] =
+        serde_json::json!(crate::chart_map::forms().keys().collect::<Vec<_>>());
+    schema
 }
