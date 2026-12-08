@@ -1027,17 +1027,32 @@ async fn delete_generation(State(state): State<AppState>, RoutePath(id): RoutePa
     let job_id: String = row.try_get("job_id").unwrap_or_default();
     let result = async {
         let mut transaction = pool.begin().await?;
+        // Jobs that added slides to this deck go with it; a running one finds the deck gone and
+        // stops with a plain message, so none is left waiting on a deck that is not there.
+        let edits: Vec<String> = sqlx::query(
+            "SELECT id FROM jobs WHERE json_extract(input,'$.kind')='slide_add' AND json_extract(input,'$.generation_id')=? AND lease_owner IS NULL",
+        )
+        .bind(&id)
+        .fetch_all(&mut *transaction)
+        .await?
+        .iter()
+        .filter_map(|row| row.try_get::<String, _>("id").ok())
+        .collect();
         sqlx::query("DELETE FROM generations WHERE id = ?").bind(&id).execute(&mut *transaction).await?;
-        sqlx::query("DELETE FROM jobs WHERE id = ?").bind(&job_id).execute(&mut *transaction).await?;
-        transaction.commit().await
+        for job in std::iter::once(&job_id).chain(edits.iter()) {
+            sqlx::query("DELETE FROM jobs WHERE id = ?").bind(job).execute(&mut *transaction).await?;
+        }
+        transaction.commit().await.map(|()| edits)
     }
     .await;
-    if result.is_err() {
+    let Ok(edits) = result else {
         return missing(StatusCode::SERVICE_UNAVAILABLE);
-    }
-    if let Some(folder) = artifact_dir(&state.storage(), &job_id) {
-        if folder.exists() {
-            let _ = std::fs::remove_dir_all(folder);
+    };
+    for job in std::iter::once(&job_id).chain(edits.iter()) {
+        if let Some(folder) = artifact_dir(&state.storage(), job) {
+            if folder.exists() {
+                let _ = std::fs::remove_dir_all(folder);
+            }
         }
     }
     Json(json!({"deleted": true})).into_response()
@@ -2913,6 +2928,12 @@ async fn recover_import(
         Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
     };
     let job_state = job.get("state").and_then(Value::as_str).unwrap_or_default();
+    if job.pointer("/input/kind").and_then(Value::as_str) == Some("slide_add") {
+        return detail_error(
+            StatusCode::CONFLICT,
+            "Adding slides uses no transcript. Retry it, or ask for the slides again.",
+        );
+    }
     if ACTIVE_STATES.contains(&job_state) || job_state == "queued" || job_state == "complete" {
         return detail_error(
             StatusCode::CONFLICT,
@@ -5255,6 +5276,126 @@ async fn edit_structure(
     }
 }
 
+/// Ask the AI for slides at an insert bar's place (AC-S6): a worker job in the queue like any AI
+/// work, with the provider that wrote the deck and the same paid-use approval. The job puts the
+/// slides in itself, as an edit step Undo takes out; it runs later, so it checks the records
+/// version again and adds nothing if the deck changed. The edit page saves its unsaved work
+/// before it asks, so the version it sends is the deck as the person sees it.
+async fn add_slides(
+    State(state): State<AppState>,
+    RoutePath(id): RoutePath<String>,
+    Json(body): Json<Value>,
+) -> Response {
+    let (pool, generation) = match lecture_generation(&state, &id, "Only lecture slides can have slides added.").await {
+        Ok(found) => found,
+        Err(response) => return response,
+    };
+    let Some(map) = body.as_object() else {
+        return invalid_body("body");
+    };
+    let mut fields: Vec<String> = map
+        .keys()
+        .filter(|key| !["version", "part", "at", "content", "paid_usage_approved"].contains(&key.as_str()))
+        .map(|key| format!("body.{key}"))
+        .collect();
+    let version = map.get("version").and_then(Value::as_str).filter(|value| valid_version(value));
+    if version.is_none() {
+        fields.push("body.version".into());
+    }
+    for key in ["part", "at"] {
+        if !map.get(key).is_some_and(|value| number_in(value, 0, 99)) {
+            fields.push(format!("body.{key}"));
+        }
+    }
+    let content = map.get("content").and_then(Value::as_str).map(str::trim).unwrap_or_default();
+    if content.is_empty() || content.chars().count() > 4000 {
+        fields.push("body.content".into());
+    }
+    let paid = match map.get("paid_usage_approved") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => {
+            fields.push("body.paid_usage_approved".into());
+            false
+        }
+    };
+    if !fields.is_empty() {
+        return invalid_fields(&fields);
+    }
+    let (version, part, at) = (
+        version.unwrap_or_default().to_string(),
+        map["part"].as_u64().unwrap_or(0) as usize,
+        map["at"].as_u64().unwrap_or(0) as usize,
+    );
+    let running = sqlx::query(
+        "SELECT 1 FROM jobs WHERE json_extract(input,'$.kind')='slide_add' AND json_extract(input,'$.generation_id')=? AND state NOT IN ('complete','failed','cancelled') LIMIT 1",
+    )
+    .bind(&id)
+    .fetch_optional(&pool)
+    .await;
+    match running {
+        Ok(Some(_)) => {
+            return detail_error(StatusCode::CONFLICT, "Slides are already being added to this deck. Wait for them, or cancel that job.")
+        }
+        Ok(None) => {}
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    }
+    let unreadable = "The saved slides cannot be read again, so slides cannot be added.";
+    let Ok(deck) = share::deck_path(&state.storage(), &generation) else {
+        return detail_error(StatusCode::GONE, unreadable);
+    };
+    let folder = deck.parent().map(Path::to_path_buf).unwrap_or_default();
+    match deck_edits::records_version(&folder) {
+        Ok(current) if current == version => {}
+        Ok(_) => return detail_error(StatusCode::CONFLICT, "These slides changed in another window. Cancel, then edit them again."),
+        Err(_) => return detail_error(StatusCode::GONE, unreadable),
+    }
+    let Ok((_, _, lecture, _)) = share::deck_records(&folder) else {
+        return detail_error(StatusCode::GONE, unreadable);
+    };
+    if let Err(error) = deck_edits::check_point(&lecture, part, at) {
+        return deck_route_error(deck_edits::DeckFailure::Edit(error), unreadable);
+    }
+    // The provider that wrote the deck writes its new slides, with the same paid-use gate.
+    let Ok(Some(row)) = sqlx::query("SELECT job_id, provider FROM generations WHERE id=?").bind(&id).fetch_optional(&pool).await else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let job_id: String = row.try_get("job_id").unwrap_or_default();
+    let provider: String = row.try_get("provider").unwrap_or_else(|_| "codex".into());
+    let original = job_row(&pool, &job_id).await.ok().flatten();
+    let made_with = original
+        .as_ref()
+        .and_then(|job| job.pointer("/input/preferences"))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_else(|| {
+            let mut values = Map::new();
+            values.insert("provider".into(), json!(provider));
+            values
+        });
+    let preferences = match resolve_preferences(&state, made_with, paid).await {
+        Ok(preferences) => preferences,
+        Err(response) => return response,
+    };
+    let title = generation.get("title").and_then(Value::as_str).unwrap_or("these slides");
+    let input = json!({
+        "kind": "slide_add", "generation_id": id, "title": format!("Adding slides to {title}"), "deck_title": title,
+        "version": version, "part": part, "at": at, "content": content, "preferences": preferences,
+    });
+    let Ok(new_id) = create_job_row(&pool, &input, "queued").await else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let _ = sqlx::query("UPDATE jobs SET progress=? WHERE id=?")
+        .bind(json!({"stage": "queued", "message": "Waiting for the worker. Other AI work runs first."}).to_string())
+        .bind(&new_id)
+        .execute(&pool)
+        .await;
+    match job_row(&pool, &new_id).await {
+        Ok(Some(job)) => (StatusCode::CREATED, Json(json!({"job": job}))).into_response(),
+        _ => missing(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
 /// The look a deck shows in: its metadata's, or the fallback the engine draws it in when that names none.
 async fn deck_look_get(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> Response {
     let (_, generation) = match lecture_generation(&state, &id, "Only lecture slides have a look.").await {
@@ -5836,6 +5977,7 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}/slides/edit", get(slides_edit))
         .route("/api/generations/{id}/slides", put(save_slides))
         .route("/api/generations/{id}/slides/structure", post(edit_structure))
+        .route("/api/generations/{id}/slides/add", post(add_slides))
         .route("/api/generations/{id}/look", get(deck_look_get).put(deck_look_put))
         .route("/api/generations/{id}/slides/layout-options", get(slide_layout_options))
         .route("/api/generations/{id}/slides/layout-preview", get(slide_layout_preview))

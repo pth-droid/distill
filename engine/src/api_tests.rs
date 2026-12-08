@@ -428,3 +428,173 @@ fn connections_accept_the_gemini_format() {
     assert_eq!(api_connection_value(&saved, "body.api_connections.api_gemini").unwrap()["protocol"], "gemini");
     assert!(api_connection_value(&json!({"protocol": "bogus"}), "body.api_connections.api_x").is_err());
 }
+
+/// A JSON block the edit page carries, by its id.
+fn page_json(page: &str, id: &str) -> Value {
+    let marker = format!(r#"<script type="application/json" id="{id}">"#);
+    let start = page.find(&marker).unwrap_or_else(|| panic!("{id} is on the page")) + marker.len();
+    let end = start + page[start..].find("</script>").unwrap();
+    serde_json::from_str(&page[start..end]).unwrap()
+}
+
+async fn edit_page_of(library: &Library, id: &str) -> String {
+    let (status, page) = body_of(slides_edit(State(library.state.clone()), RoutePath(id.to_string())).await).await;
+    assert_eq!(status, StatusCode::OK);
+    page.as_str().unwrap().to_string()
+}
+
+async fn structure_op(library: &Library, id: &str, body: Value) -> (StatusCode, Value) {
+    body_of(edit_structure(State(library.state.clone()), RoutePath(id.to_string()), Json(body)).await).await
+}
+
+/// AC-S4, AC-S5: the edit page says where each slide's bars put a slide; a template goes in there at
+/// once with the pending work, as an edit step, its texts listed as placeholders until typed over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blank_slide_goes_in_at_a_bar_and_its_placeholders_go_as_they_are_typed_over() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let page = edit_page_of(&library, &id).await;
+    let points = page_json(&page, "distill-insert");
+    let offered: Vec<&Value> = points.as_object().unwrap().values().collect();
+    assert!(offered.contains(&&json!({"before": [0, 0], "after": [0, 1]})), "{points}");
+    assert!(offered.contains(&&json!({"before": [0, 1], "after": [0, 2]})), "{points}");
+    assert_eq!(page_json(&page, "distill-placeholders"), json!([]));
+
+    let version = deck_edits::records_version(&folder).unwrap();
+    let refused = json!({"version": version, "op": {"type": "add", "layout": "points", "part": 0, "index": 3}});
+    let (status, value) = structure_op(&library, &id, refused).await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::CONFLICT, Some("A slide cannot go there. Cancel, then edit again.")));
+    // Text changes, then removals, then the new slide: the places the page showed stay true.
+    let body = json!({"version": version, "changes": [{"field": "parts.0.slides.1.title", "span": "", "text": "Bảng mới"}],
+                      "removals": ["parts.0.slides.0.points.0"], "op": {"type": "add", "layout": "compare", "part": 0, "index": 1}});
+    let (status, value) = structure_op(&library, &id, body).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["at"], "0.1");
+    let plan = saved_plan(&folder);
+    let slides = plan["parts"][0]["slides"].as_array().unwrap();
+    assert_eq!(slides.len(), 3);
+    assert_eq!(slides[0]["points"], json!(["Hai", "Ba"]));
+    assert_eq!((slides[1]["layout"].as_str(), slides[1]["title"].as_str()), (Some("compare"), Some("Tiêu đề slide")));
+    assert_eq!(slides[2]["title"], "Bảng mới");
+    let page = edit_page_of(&library, &id).await;
+    let placeholders = page_json(&page, "distill-placeholders");
+    assert!(placeholders.as_array().unwrap().contains(&json!("parts.0.slides.1.columns.1.points.2")), "{placeholders}");
+
+    let version = deck_edits::records_version(&folder).unwrap();
+    let body = json!({"version": version, "changes": [{"field": "parts.0.slides.1.title", "span": "", "text": "Hai cách rang"}],
+                      "removals": ["parts.0.slides.1.columns.0.points.0"]});
+    let (status, value) = body_of(save_slides(State(library.state.clone()), RoutePath(id.clone()), Json(body)).await).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let added = &saved_plan(&folder)["parts"][0]["slides"][1];
+    let left = added["placeholders"].as_array().unwrap();
+    assert!(!left.contains(&json!("title")) && left.contains(&json!("columns.0.points.1")) && !left.contains(&json!("columns.0.points.2")), "{left:?}");
+
+    for _ in 0..2 {
+        let version = deck_edits::records_version(&folder).unwrap();
+        let (status, value) = structure_op(&library, &id, json!({"version": version, "op": {"type": "undo"}})).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+    }
+    assert_eq!(saved_plan(&folder)["parts"][0]["slides"].as_array().unwrap().len(), 2);
+}
+
+async fn ask_for_slides(library: &Library, id: &str, body: Value) -> (StatusCode, Value) {
+    body_of(add_slides(State(library.state.clone()), RoutePath(id.to_string()), Json(body)).await).await
+}
+
+/// AC-S6: asking for slides queues a slide_add job; the worker writes them with the fixture provider
+/// and puts them in as one edit step, without a new library page, and Undo takes them out.
+#[tokio::test(flavor = "multi_thread")]
+async fn ai_slides_are_queued_written_and_put_in_as_one_undoable_step() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let pool = library.state.pool().unwrap();
+    let version = deck_edits::records_version(&folder).unwrap();
+    let content = "Rang nhẹ\nGiữ hương gốc\nVị chua sáng\n\nRang đậm\nVị đắng rõ";
+    for (body, field) in [
+        (json!({"version": version, "part": 0, "at": 1, "content": "  "}), "body.content"),
+        (json!({"version": version, "part": 0, "at": 1, "content": "x".repeat(4001)}), "body.content"),
+        (json!({"version": version, "part": -1, "at": 1, "content": "x"}), "body.part"),
+        (json!({"version": version, "part": 0, "at": 1, "content": "x", "extra": 1}), "body.extra"),
+    ] {
+        let (status, value) = ask_for_slides(&library, &id, body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{value}");
+        assert!(value["fields"].as_array().unwrap().contains(&json!(field)), "{value}");
+    }
+    let (status, value) = ask_for_slides(&library, &id, json!({"version": version, "part": 0, "at": 5, "content": content})).await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::CONFLICT, Some("A slide cannot go there. Cancel, then edit again.")));
+
+    let (status, value) = ask_for_slides(&library, &id, json!({"version": version, "part": 0, "at": 1, "content": content})).await;
+    assert_eq!(status, StatusCode::CREATED, "{value}");
+    let job = &value["job"];
+    assert_eq!((job["state"].as_str(), job["input"]["kind"].as_str()), (Some("queued"), Some("slide_add")));
+    assert_eq!(job["input"]["title"], "Adding slides to Rang cà phê");
+    let (status, _) = ask_for_slides(&library, &id, json!({"version": version, "part": 0, "at": 1, "content": content})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "one request at a time per deck");
+
+    assert!(worker::run_next_job(library.state.clone()).await);
+    let job = job_row(&pool, job["id"].as_str().unwrap()).await.unwrap().unwrap();
+    assert_eq!(job["state"], "complete", "{job}");
+    assert_eq!((job["generation_id"].as_str(), job["progress"]["at"].as_str(), job["progress"]["count"].as_u64()), (Some(id.as_str()), Some("0.1"), Some(2)));
+    let generations: i64 = sqlx::query("SELECT count(*) FROM generations").fetch_one(&pool).await.unwrap().get(0);
+    assert_eq!(generations, 1, "adding slides publishes no library page");
+    let plan = saved_plan(&folder);
+    let slides = plan["parts"][0]["slides"].as_array().unwrap();
+    assert_eq!(slides.len(), 4);
+    assert_eq!((slides[1]["title"].as_str(), slides[1]["added"].as_bool(), slides[1]["unit_ids"].clone()), (Some("Rang nhẹ"), Some(true), json!([])));
+    assert_eq!(slides[2]["points"], json!(["Vị đắng rõ"]));
+    let page = std::fs::read_to_string(folder.join("page.html")).unwrap();
+    assert!(page.contains(r#"<span class="added-mark">Người trình bày bổ sung</span>"#));
+
+    let version = deck_edits::records_version(&folder).unwrap();
+    let (status, value) = structure_op(&library, &id, json!({"version": version, "op": {"type": "undo"}})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(saved_plan(&folder)["parts"][0]["slides"].as_array().unwrap().len(), 2);
+}
+
+/// AC-S6: the job runs later, so a deck that changed meanwhile gets nothing and a plain message; a
+/// deck deleted meanwhile takes its waiting job with it; a provider that may charge needs approval.
+#[tokio::test(flavor = "multi_thread")]
+async fn ai_slides_add_nothing_to_a_changed_deck_and_go_with_a_deleted_one() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let pool = library.state.pool().unwrap();
+    let version = deck_edits::records_version(&folder).unwrap();
+    let body = json!({"version": version, "part": 0, "at": 0, "content": "Một ý mới"});
+    let (status, value) = ask_for_slides(&library, &id, body.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{value}");
+    let job_id = value["job"]["id"].as_str().unwrap().to_string();
+    let edit = json!({"version": version, "changes": [{"field": "parts.0.slides.0.title", "span": "", "text": "Đổi tên"}]});
+    let (status, _) = body_of(save_slides(State(library.state.clone()), RoutePath(id.clone()), Json(edit)).await).await;
+    assert_eq!(status, StatusCode::OK);
+    let before = std::fs::read_to_string(folder.join("lecture.json")).unwrap();
+    assert!(worker::run_next_job(library.state.clone()).await);
+    let job = job_row(&pool, &job_id).await.unwrap().unwrap();
+    assert_eq!(job["state"], "failed");
+    assert_eq!(job["error"]["message"], deck_edits::CHANGED);
+    assert_eq!(std::fs::read_to_string(folder.join("lecture.json")).unwrap(), before);
+
+    // The deck was made with a provider that may charge: asking again needs the same approval.
+    let original: String = sqlx::query("SELECT job_id FROM generations WHERE id=?").bind(&id).fetch_one(&pool).await.unwrap().get(0);
+    let mut preferences = Value::Object(default_settings());
+    preferences["provider"] = json!("deepseek");
+    sqlx::query("UPDATE jobs SET input=? WHERE id=?")
+        .bind(json!({"kind": "import", "preferences": preferences}).to_string()).bind(&original).execute(&pool).await.unwrap();
+    let version = deck_edits::records_version(&folder).unwrap();
+    let body = json!({"version": version, "part": 0, "at": 0, "content": "Một ý mới"});
+    let (status, value) = ask_for_slides(&library, &id, body.clone()).await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::CONFLICT, Some("Approve API use for this page before continuing. Hosted providers may charge.")));
+    let mut approved = body.clone();
+    approved["paid_usage_approved"] = json!(true);
+    let (status, value) = ask_for_slides(&library, &id, approved).await;
+    assert_eq!(status, StatusCode::CREATED, "{value}");
+    assert_eq!(value["job"]["input"]["preferences"]["provider"], "deepseek");
+    let waiting = value["job"]["id"].as_str().unwrap().to_string();
+
+    let response = delete_generation(State(library.state.clone()), RoutePath(id.clone())).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(job_row(&pool, &waiting).await.unwrap().is_none(), "the waiting job went with its deck");
+    assert!(!worker::run_next_job(library.state.clone()).await, "nothing is left in the queue");
+}

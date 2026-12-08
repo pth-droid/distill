@@ -155,6 +155,33 @@ pub fn semantic_response(prompt: &str, schema: &Value) -> Option<Value> {
                 .collect::<Vec<_>>();
             json!({"parts": parts})
         }
+        // Slides a presenter asked for in edit mode: one points slide per paragraph of their content,
+        // its first line the title and the other lines its points, citing no idea.
+        "AddedSlides" => {
+            let most = body.get("most_slides").and_then(Value::as_u64).unwrap_or(1) as usize;
+            let content = body.get("presenter_content").and_then(Value::as_str).unwrap_or_default();
+            let clip = |text: &str, limit: usize| text.trim().chars().take(limit).collect::<String>();
+            let slides: Vec<Value> = content
+                .replace("\r\n", "\n")
+                .split("\n\n")
+                .map(str::trim)
+                .filter(|paragraph| !paragraph.is_empty())
+                .take(most.max(1))
+                .map(|paragraph| {
+                    let lines: Vec<&str> = paragraph.lines().map(str::trim).filter(|line| !line.is_empty()).collect();
+                    let points: Vec<String> = if lines.len() > 1 {
+                        lines[1..].iter().take(6).map(|line| clip(line, 260)).collect()
+                    } else {
+                        vec![clip(paragraph, 260)]
+                    };
+                    json!({
+                        "layout": "points", "title": clip(lines[0], 140), "points": points,
+                        "columns": [], "entries": [], "unit_ids": [], "notes": "Explain the presenter's point.",
+                    })
+                })
+                .collect();
+            json!({"slides": slides})
+        }
         "LectureFrame" => {
             let title: String = body
                 .get("source_title")

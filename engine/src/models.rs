@@ -1635,7 +1635,7 @@ fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
         .unwrap_or(&[])
 }
 
-fn units_by_id(knowledge: &Value) -> std::collections::HashMap<String, Value> {
+pub fn units_by_id(knowledge: &Value) -> std::collections::HashMap<String, Value> {
     list(knowledge, "units")
         .iter()
         .filter_map(|unit| {
@@ -1646,7 +1646,7 @@ fn units_by_id(knowledge: &Value) -> std::collections::HashMap<String, Value> {
         .collect()
 }
 
-fn strings(value: &Value, key: &str) -> Vec<String> {
+pub(crate) fn strings(value: &Value, key: &str) -> Vec<String> {
     value
         .get(key)
         .and_then(Value::as_array)
@@ -1836,7 +1836,7 @@ pub fn validate_lecture(knowledge: &Value, lecture: &Value) -> Result<(), String
 }
 
 /// The slide as check_lecture_slide sees it when its figures need no check.
-fn without_stats(slide: &Value) -> Value {
+pub fn without_stats(slide: &Value) -> Value {
     let mut copy = slide.clone();
     if copy.get("layout").and_then(Value::as_str) == Some("stats") {
         copy["layout"] = json!("points");

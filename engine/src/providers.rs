@@ -111,7 +111,7 @@ impl Provider {
     }
 
     /// The worker's stop check, as `make_provider` takes it.
-    #[cfg(feature = "test-fixtures")]
+    #[cfg(any(test, feature = "test-fixtures"))]
     pub fn with_cancelled(mut self, cancelled: Option<Cancelled>) -> Self {
         self.cancelled = cancelled;
         self

@@ -149,6 +149,9 @@ impl Worker {
             .ok_or_else(|| Failure::new("storage", "The job folder is unavailable."))?;
         std::fs::create_dir_all(&work_dir)
             .map_err(|_| Failure::new("storage", "The job folder could not be created."))?;
+        if input.get("kind").and_then(Value::as_str) == Some("slide_add") {
+            return self.add_slides(pool, &job_id, &input, &work_dir).await;
+        }
         let source = crate::load_checkpoint_value(pool, &job_id, "source").await;
         if source.is_none() {
             self.progress(
@@ -379,71 +382,9 @@ impl Worker {
             return Err(Failure::cancelled());
         }
         let preferences_value = Value::Object(preferences.clone());
-        let cancelled: Cancelled = {
-            let pool = pool.clone();
-            let job_id = job_id.clone();
-            let owner = self.owner.clone();
-            let stop = self.stop.clone();
-            Arc::new(move || {
-                if stop.load(Ordering::SeqCst) {
-                    return true;
-                }
-                block_on(owner_state(&pool, &job_id))
-                    .map(|(cancel_requested, current, _)| {
-                        cancel_requested || current.as_deref() != Some(owner.as_str())
-                    })
-                    .unwrap_or(true)
-            })
-        };
-        #[cfg(feature = "test-fixtures")]
-        let provider = if crate::test_hooks::enabled() {
-            crate::test_hooks::fixture_provider(Some(cancelled.clone()))
-        } else {
-            crate::providers::make_provider(&preferences_value, Some(cancelled.clone()))
-                .map_err(provider_failure)?
-        };
-        #[cfg(not(feature = "test-fixtures"))]
-        let provider = crate::providers::make_provider(&preferences_value, Some(cancelled.clone()))
-            .map_err(provider_failure)?;
-        let profile = provider
-            .profile(Some(&self.state.storage().join("model-profiles.json")))
-            .map_err(|_| {
-                Failure::new(
-                    "configuration",
-                    "Check model-profiles.json in the library folder. Its model settings are invalid.",
-                )
-            })?;
-        let progress: StageProgress = {
-            let pool = pool.clone();
-            let job_id = job_id.clone();
-            let owner = self.owner.clone();
-            Arc::new(move |stage: &str, event: Value| {
-                let stage = match stage {
-                    "selecting visuals" | "visuals" => "selecting_visuals",
-                    "segmentation" | "extracting" | "synthesizing" => "analyzing",
-                    "grounding" => "validating",
-                    other => other,
-                };
-                let stage = if ACTIVE_STATES.contains(&stage) {
-                    stage
-                } else {
-                    "analyzing"
-                };
-                let mut payload = serde_json::Map::new();
-                payload.insert("stage".into(), json!(stage));
-                if let Some(map) = event.as_object() {
-                    for (key, value) in map {
-                        payload.insert(key.clone(), value.clone());
-                    }
-                }
-                block_on(update_job(
-                    &pool,
-                    &job_id,
-                    &owner,
-                    &[("state", json!(stage)), ("progress", Value::Object(payload))],
-                ));
-            }) as StageProgress
-        };
+        let cancelled = self.cancel_check(pool, &job_id);
+        let (provider, profile) = self.job_provider(&preferences_value, &cancelled)?;
+        let progress = self.stage_progress(pool, &job_id);
         let save_checkpoint: Arc<dyn Fn(&str, &Value) + Send + Sync> = {
             let pool = pool.clone();
             let job_id = job_id.clone();
@@ -487,6 +428,166 @@ impl Worker {
             PublishError::Cancelled => Failure::cancelled(),
             PublishError::Invalid(message) => Failure::new("processing_failed", &message),
         })?;
+        Ok(())
+    }
+
+    /// Whether the job should stop: the owner cancelled it, another worker took it, or the app is closing.
+    fn cancel_check(&self, pool: &SqlitePool, job_id: &str) -> Cancelled {
+        let pool = pool.clone();
+        let job_id = job_id.to_string();
+        let owner = self.owner.clone();
+        let stop = self.stop.clone();
+        Arc::new(move || {
+            if stop.load(Ordering::SeqCst) {
+                return true;
+            }
+            block_on(owner_state(&pool, &job_id))
+                .map(|(cancel_requested, current, _)| {
+                    cancel_requested || current.as_deref() != Some(owner.as_str())
+                })
+                .unwrap_or(true)
+        })
+    }
+
+    /// The job's AI provider and its model profile. Browser tests answer with the fixture provider.
+    fn job_provider(
+        &self,
+        preferences: &Value,
+        cancelled: &Cancelled,
+    ) -> Result<(crate::providers::Provider, crate::model_profiles::ModelProfile), Failure> {
+        // Unit tests never reach a real model: the authored fixture answers.
+        #[cfg(test)]
+        let provider = {
+            let _ = preferences;
+            crate::providers::Provider::fixture(|prompt: &str, schema: &Value| {
+                crate::fixture_provider::semantic_response(prompt, schema).unwrap_or_else(|| json!({}))
+            })
+            .with_cancelled(Some(cancelled.clone()))
+        };
+        #[cfg(all(not(test), feature = "test-fixtures"))]
+        let provider = if crate::test_hooks::enabled() {
+            crate::test_hooks::fixture_provider(Some(cancelled.clone()))
+        } else {
+            crate::providers::make_provider(preferences, Some(cancelled.clone()))
+                .map_err(provider_failure)?
+        };
+        #[cfg(all(not(test), not(feature = "test-fixtures")))]
+        let provider = crate::providers::make_provider(preferences, Some(cancelled.clone()))
+            .map_err(provider_failure)?;
+        let profile = provider
+            .profile(Some(&self.state.storage().join("model-profiles.json")))
+            .map_err(|_| {
+                Failure::new(
+                    "configuration",
+                    "Check model-profiles.json in the library folder. Its model settings are invalid.",
+                )
+            })?;
+        Ok((provider, profile))
+    }
+
+    fn stage_progress(&self, pool: &SqlitePool, job_id: &str) -> StageProgress {
+        let pool = pool.clone();
+        let job_id = job_id.to_string();
+        let owner = self.owner.clone();
+        Arc::new(move |stage: &str, event: Value| {
+            let stage = match stage {
+                "selecting visuals" | "visuals" => "selecting_visuals",
+                "segmentation" | "extracting" | "synthesizing" => "analyzing",
+                "grounding" => "validating",
+                other => other,
+            };
+            let stage = if ACTIVE_STATES.contains(&stage) {
+                stage
+            } else {
+                "analyzing"
+            };
+            let mut payload = serde_json::Map::new();
+            payload.insert("stage".into(), json!(stage));
+            if let Some(map) = event.as_object() {
+                for (key, value) in map {
+                    payload.insert(key.clone(), value.clone());
+                }
+            }
+            block_on(update_job(
+                &pool,
+                &job_id,
+                &owner,
+                &[("state", json!(stage)), ("progress", Value::Object(payload))],
+            ));
+        }) as StageProgress
+    }
+
+    /// Slides a person asked for in a deck's edit mode (AC-S6): written with the deck's provider
+    /// and put into the deck as one edit step. That is the job's whole result, so it finishes
+    /// without publishing a library page; the job points at the deck it added to.
+    async fn add_slides(&self, pool: &SqlitePool, job_id: &str, input: &Value, work_dir: &Path) -> Result<(), Failure> {
+        self.progress(pool, job_id, "analyzing", "Reading the slides").await?;
+        let generation_id = input.get("generation_id").and_then(Value::as_str).unwrap_or_default();
+        let plain = |error: crate::deck_edits::DeckFailure| match error {
+            crate::deck_edits::DeckFailure::Edit(error) => Failure::new("processing_failed", &error.message),
+            crate::deck_edits::DeckFailure::Read(_) => {
+                Failure::new("processing_failed", "The saved slides cannot be read again, so nothing was added.")
+            }
+        };
+        let deleted = || Failure::new("processing_failed", "These slides were deleted, so nothing was added.");
+        let generation = crate::generation_record(pool, generation_id).await.map_err(|_| deleted())?;
+        let storage = self.state.storage();
+        let deck = crate::share::deck_path(&storage, &generation).map_err(|_| deleted())?;
+        let folder = deck.parent().ok_or_else(deleted)?.to_path_buf();
+        let version = input.get("version").and_then(Value::as_str).unwrap_or_default();
+        if crate::deck_edits::records_version(&folder).ok().as_deref() != Some(version) {
+            return Err(Failure::new("processing_failed", crate::deck_edits::CHANGED));
+        }
+        let (source, knowledge, lecture, _) = crate::share::deck_records(&folder)
+            .map_err(|_| plain(crate::deck_edits::DeckFailure::Read(String::new())))?;
+        let preferences = input.get("preferences").cloned().unwrap_or_else(|| json!({}));
+        let cancelled = self.cancel_check(pool, job_id);
+        let (provider, profile) = self.job_provider(&preferences, &cancelled)?;
+        let pipeline = Pipeline::new(
+            provider,
+            profile,
+            Some(self.stage_progress(pool, job_id)),
+            Some(cancelled),
+            None,
+            None,
+            work_dir,
+        );
+        let number = |key: &str| input.get(key).and_then(Value::as_u64).unwrap_or(0) as usize;
+        let (part, at) = (number("part"), number("at"));
+        let content = input.get("content").and_then(Value::as_str).unwrap_or_default();
+        let slides = pipeline
+            .added_slides(&source, &knowledge, &lecture, &preferences, part, at, content, work_dir)
+            .await
+            .map_err(pipeline_failure)?;
+        if self.is_cancelled(pool, job_id).await {
+            return Err(Failure::cancelled());
+        }
+        self.progress(pool, job_id, "rendering", "Putting the new slides into the deck").await?;
+        let place = match crate::deck_edits::insert_slides(Some(pool), &storage, &generation, version, part, at, &slides, content).await {
+            Ok(place) => place,
+            // The deck was deleted while the AI wrote: its files are gone, and nothing was added.
+            Err(_) if crate::generation_record(pool, generation_id).await.is_err() => return Err(deleted()),
+            Err(error) => return Err(plain(error)),
+        };
+        let count = slides.len();
+        let progress = json!({
+            "stage": "complete",
+            "message": format!("{count} {} added to the deck.", if count == 1 { "slide" } else { "slides" }),
+            "at": place,
+            "count": count,
+        });
+        update_job(
+            pool,
+            job_id,
+            &self.owner,
+            &[
+                ("state", json!("complete")),
+                ("generation_id", json!(generation_id)),
+                ("progress", progress),
+                ("error", Value::Null),
+            ],
+        )
+        .await;
         Ok(())
     }
 
@@ -1215,6 +1316,19 @@ async fn cleanup_audio(pool: &SqlitePool, storage: &Path, older_than_seconds: f6
         }
     }
     removed
+}
+
+/// Route tests run the next queued job once, as the app's worker would, with the fixture provider.
+#[cfg(test)]
+pub(crate) async fn run_next_job(state: AppState) -> bool {
+    let Some(pool) = state.pool() else { return false };
+    let worker = Worker {
+        state,
+        owner: format!("test-{}", crate::random_hex(5)),
+        lease_seconds: LEASE_SECONDS,
+        stop: Arc::new(AtomicBool::new(false)),
+    };
+    worker.run_once(&pool).await.unwrap_or(false)
 }
 
 #[cfg(test)]

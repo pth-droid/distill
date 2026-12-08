@@ -118,6 +118,20 @@ fn change(
         return Err(EditError::new("This edit is not known.", 422));
     }
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
+    if kind == "add" && op.get("layout").is_some() {
+        // A blank slide from a template, at the place an insert bar offered (AC-S5). The place is
+        // checked against the plan after the pending changes went in; removals never take a whole
+        // slide, so the places the page showed are still the plan's.
+        let part = index(op.get("part")).ok_or_else(gone)?;
+        let at = index(op.get("index")).ok_or_else(gone)?;
+        deck_edits::check_point(lecture, part, at)?;
+        let language = knowledge.get("language").and_then(Value::as_str).unwrap_or("en");
+        let layout = op.get("layout").and_then(Value::as_str).unwrap_or_default();
+        let slide = deck_edits::blank_slide(layout, language)?;
+        let parts = lecture.get_mut("parts").and_then(Value::as_array_mut).ok_or_else(gone)?;
+        slides_of_mut(parts, part)?.insert(at, slide);
+        return Ok((Some(format!("{part}.{at}")), Vec::new()));
+    }
     let parts = lecture
         .get_mut("parts")
         .and_then(Value::as_array_mut)
@@ -517,6 +531,26 @@ mod tests {
         assert_eq!(at.0.as_deref(), Some("1.0"));
         assert_eq!(lecture["parts"][0]["slides"].as_array().unwrap().len(), 1);
         assert_eq!(lecture["parts"][1]["slides"][0]["title"], "Một");
+    }
+
+    /// AC-S5: the add edit with a template layout puts a blank slide at the named place, marked added
+    /// and citing no idea (SE-D13); a place no bar offers, a full part or an unknown layout is refused.
+    #[test]
+    fn a_template_slide_goes_in_at_the_place_a_bar_offered() {
+        let mut lecture = plan();
+        let at = change(&mut lecture, &knowledge(), &json!({"type": "add", "layout": "stats", "part": 0, "index": 1})).unwrap();
+        assert_eq!(at.0.as_deref(), Some("0.1"));
+        let slide = &lecture["parts"][0]["slides"][1];
+        assert_eq!((slide["layout"].as_str(), slide["added"].clone(), slide["unit_ids"].clone()), (Some("stats"), json!(true), json!([])));
+        assert_eq!(slide["entries"][0]["label"], "0%");
+        assert_eq!(lecture["parts"][0]["slides"][2]["title"], "Hai");
+        let error = change(&mut lecture, &knowledge(), &json!({"type": "add", "layout": "points", "part": 0, "index": 9})).unwrap_err();
+        assert_eq!(error.status, 409);
+        let error = change(&mut lecture, &knowledge(), &json!({"type": "add", "layout": "quote", "part": 0, "index": 0})).unwrap_err();
+        assert_eq!(error.status, 422);
+        lecture["parts"][1]["slides"] = json!(vec![lecture["parts"][1]["slides"][0].clone(); 12]);
+        let error = change(&mut lecture, &knowledge(), &json!({"type": "add", "layout": "points", "part": 1, "index": 0})).unwrap_err();
+        assert!(error.message.starts_with("This part already holds 12 slides."));
     }
 
     #[test]
