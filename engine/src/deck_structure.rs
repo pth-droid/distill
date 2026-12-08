@@ -2,7 +2,7 @@
 //! add slides, change a slide's layout, undo and redo.
 //!
 //! Decks are records, not free canvases: a plan is parts, a part holds one to
-//! six slides, and a slide is addressed by its part and place, both from 0.
+//! twelve slides (six in the AI's first draft), and a slide is addressed by its part and place, both from 0.
 //! A structure edit changes the saved plan and draws the deck again, and the
 //! grounding rules still hold. Text changes not saved yet travel with the edit.
 
@@ -18,7 +18,8 @@ use crate::deck_edits::{
 use crate::deck_convert;
 use crate::share;
 
-pub const PART_SLIDES: usize = 6;
+/// A saved part holds up to twelve slides once a presenter adds some; the AI's first draft keeps six.
+pub const PART_SLIDES: usize = crate::models::PART_CAP;
 const OPS: [&str; 9] = [
     "hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo",
 ];
@@ -497,16 +498,16 @@ mod tests {
     }
 
     #[test]
-    fn a_part_keeps_one_to_six_slides() {
+    fn a_part_keeps_one_to_twelve_slides() {
         let mut lecture = plan();
         let mut knowledge = knowledge();
         knowledge["language"] = json!("vi");
         change(&mut lecture, &knowledge, &json!({"type": "delete", "slide": [1, 0]})).unwrap_err();
-        for _ in 0..4 {
+        for _ in 0..10 {
             change(&mut lecture, &knowledge, &json!({"type": "add", "part": 0})).unwrap();
         }
         let error = change(&mut lecture, &knowledge, &json!({"type": "add", "part": 0})).unwrap_err();
-        assert!(error.message.contains("at most 6"));
+        assert!(error.message.contains("at most 12"));
     }
 
     #[test]
