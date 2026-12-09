@@ -96,7 +96,8 @@ fn default_settings() -> Map<String, Value> {
         "groq_free_only": true,
         "local_whisper_model": "large-v3-turbo",
         "allow_paid_llm": false,
-        "retain_audio": false
+        "retain_audio": false,
+        "author_spelling_hints": true
     });
     value.as_object().cloned().unwrap_or_default()
 }
@@ -1430,11 +1431,12 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
     let mut fields: Vec<String> = Vec::new();
     let mut preferences = Map::new();
     let mut reserved = false;
-    const PREF_KEYS: [&str; 19] = [
+    const PREF_KEYS: [&str; 20] = [
         "provider", "language", "output_language", "source_language", "knowledge_level",
         "learning_goal", "codex_model", "claude_code_model", "deepseek_model", "api_connections",
         "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
         "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
+        "author_spelling_hints",
     ];
     for (key, item) in object {
         // Pydantic accepts null for every optional field; exclude_none then drops it.
@@ -1569,7 +1571,7 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
                 }
                 _ => fields.push(field),
             },
-            "groq_free_only" | "allow_paid_llm" | "retain_audio" => match as_bool(item) {
+            "groq_free_only" | "allow_paid_llm" | "retain_audio" | "author_spelling_hints" => match as_bool(item) {
                 Some(value) => {
                     preferences.insert(key.clone(), Value::Bool(value));
                 }

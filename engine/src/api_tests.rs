@@ -82,6 +82,23 @@ async fn settings_are_validated_like_the_python_preferences_model() {
     assert_eq!(value["preferences"]["transcription_providers"], json!({"meeting": "local"}));
 }
 
+/// Y3 (M2): spelling hints from a video description are on by default, a setting turns them
+/// off, and the choice reaches a new job's preferences, which the pipeline reads.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_spelling_hint_setting_is_on_by_default_and_can_be_turned_off() {
+    let library = library().await;
+    assert_eq!(saved_settings(&library).await["author_spelling_hints"], true);
+    let (status, value) = put_settings(&library, json!({"author_spelling_hints": "maybe"})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(value["fields"].as_array().unwrap().iter().any(|item| item == "body.author_spelling_hints"), "{value}");
+    let (status, value) = put_settings(&library, json!({"author_spelling_hints": false})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["preferences"]["author_spelling_hints"], false);
+    assert_eq!(saved_settings(&library).await["author_spelling_hints"], false);
+    let resolved = resolve_preferences(&library.state, Map::new(), false).await.ok().unwrap();
+    assert_eq!(resolved["author_spelling_hints"], false);
+}
+
 fn python_stamp(value: &str) -> bool {
     // datetime.now(timezone.utc).isoformat(): microseconds and the +00:00 offset.
     let bytes = value.as_bytes();
