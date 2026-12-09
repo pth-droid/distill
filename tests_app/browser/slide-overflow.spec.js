@@ -167,6 +167,8 @@ for (const deck of DECKS) for (const suffix of ['', '-phone']) {
         next: frames[frames.length - 1].querySelector('.kind-limits') !== null,
       };
     });
+    // Every slide of these decks fits: none is cut (spec point 4 is only a last resort).
+    expect(await page.locator('.slide.cut').count()).toBe(0);
     expect(facts.counter).toBe(`1 / ${facts.total}`);
     expect(facts.heads.every(Boolean)).toBe(true);
     expect(facts.outline.length).toBe(facts.total);
@@ -189,3 +191,69 @@ for (const deck of DECKS) for (const suffix of ['', '-phone']) {
     expect(sent).toEqual({type: 'distill-slide', slide: b.number});
   });
 }
+
+// AC-S5 (spec point 4): a slide that still does not fit after the safe start, both text levels and the split is cut
+// at the foot of its content area, with a mark at the cut; nothing is drawn over the foot line or out of the slide.
+// The deck "recap-cut" has a conclusion near the schema's limit, so slide A of its summary cannot fit. Its full text
+// stays in the stacked reading of the deck (narrow screens), which is never cut.
+const CUT_VIEWS = [VIEWS[0], VIEWS[3], VIEWS[4]];
+for (const view of CUT_VIEWS) for (const media of ['screen', 'print']) {
+  if (media === 'print' && view !== VIEWS[0]) continue;
+  test(`slide overflow: recap-cut, ${view.name}, ${media}: the slide that cannot fit is cut at its area with a mark`, async ({page}) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.setViewportSize({width: view.width, height: view.height});
+    await page.goto(page_('recap-cut' + view.suffix));
+    await page.evaluate(() => document.fonts.ready);
+    const number = await page.evaluate(() => [...document.querySelectorAll('.slide')].findIndex(slide => slide.querySelector('.conclusion')) + 1);
+    await page.evaluate(n => { location.hash = `#slide-${n}`; }, number);
+    // The deck's own bars float over the slide's edges while presenting; they are not the slide's text.
+    await page.addStyleTag({content: '.slide-frame{visibility:visible!important}.deck-bar,.deck-nav{visibility:hidden!important}'});
+    await page.evaluate(() => {
+      document.querySelectorAll('.build-pending').forEach(item => item.classList.remove('build-pending'));
+      for (const animation of document.getAnimations()) try { animation.finish(); } catch {}
+    });
+    if (media === 'print') await page.emulateMedia({media: 'print'});
+    const facts = await page.evaluate(n => {
+      const slides = [...document.querySelectorAll('.slide')];
+      const slide = slides[n - 1];
+      const content = slide.querySelector('.slide-content'), foot = slide.querySelector('.slide-foot');
+      const mark = getComputedStyle(content, '::after');
+      const box = content.getBoundingClientRect(), footBox = foot.getBoundingClientRect(), slideBox = slide.getBoundingClientRect();
+      const name = foot.querySelector('.deck-name').getBoundingClientRect();
+      const top = document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2);
+      return {
+        cut: slides.map((item, index) => item.classList.contains('cut') ? index + 1 : 0).filter(Boolean),
+        level: slide.classList.contains('denser'),
+        mark: mark.content, markShown: mark.display !== 'none' && mark.visibility !== 'hidden',
+        clipped: getComputedStyle(content).overflowY === 'hidden' && content.scrollHeight > content.clientHeight,
+        clear: box.bottom <= footBox.top + 1 && box.bottom <= slideBox.bottom,
+        footOnTop: Boolean(top && foot.contains(top)),
+      };
+    }, number);
+    expect(facts.cut).toEqual([number]);
+    expect(facts).toMatchObject({level: true, mark: '"…"', markShown: true, clipped: true, clear: true});
+    if (media === 'screen') expect(facts.footOnTop).toBe(true);
+    // Only lines cut by the content area of that slide, nothing over the title, the foot line or other text.
+    const problems = await page.evaluate(measure);
+    expect(problems.filter(item => !(item.slide === number && item.problem === 'cut at the slide edge'))).toEqual([]);
+    expect(problems.some(item => item.slide === number)).toBe(true);
+    expect(errors).toEqual([]);
+  });
+}
+
+test('slide overflow: recap-cut, stacked reading: the whole text of the slide that is cut on the canvas is there', async ({page}) => {
+  await page.setViewportSize({width: 375, height: 667});
+  await page.goto(page_('recap-cut'));
+  const facts = await page.evaluate(() => {
+    const slide = [...document.querySelectorAll('.slide')].find(item => item.querySelector('.conclusion'));
+    const content = slide.querySelector('.slide-content'), conclusion = slide.querySelector('.conclusion');
+    return {cut: slide.classList.contains('cut'), overflow: getComputedStyle(content).overflowY,
+      mark: getComputedStyle(content, '::after').content, length: conclusion.textContent.length,
+      end: conclusion.textContent.trim().slice(-39), caveats: slide.querySelectorAll('.caveats>li').length,
+      shown: content.scrollHeight <= content.clientHeight + 1};
+  });
+  expect(facts).toMatchObject({cut: false, overflow: 'visible', mark: 'none', caveats: 3, shown: true});
+  expect(facts.length).toBeGreaterThan(1250);
+  expect(facts.end).toBe('cũng không nêu ngân sách cho từng việc.');
+});

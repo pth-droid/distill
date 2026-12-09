@@ -257,9 +257,9 @@ mod tests {
     #[test]
     fn counts_the_files_it_wrote() {
         let out = Output::new();
-        // 2 figure pages + 2 figure decks + 4 decks in 7 looks + 7 grammar pages + 3 overflow decks, their phone
-        // copies and 3 more drawings of one of them.
-        assert_eq!(write_pages(&description(), &out.0).unwrap(), 4 + 28 + 7 + 6 + 3);
+        // 2 figure pages + 2 figure decks + 4 decks in 7 looks + 7 grammar pages + 4 overflow decks (runs 3, 5, 6 and
+        // the deck that is cut as a last resort), their phone copies and 3 more drawings of one of them.
+        assert_eq!(write_pages(&description(), &out.0).unwrap(), 4 + 28 + 7 + 8 + 3);
     }
 
     #[test]
@@ -300,7 +300,7 @@ mod tests {
         let out = Output::new();
         write_pages(&description(), &out.0).unwrap();
         let recaps = |file: &str| out.read(file).matches("kind-recap").count();
-        for run in ["run3", "run5", "run6"] {
+        for run in ["run3", "run5", "run6", "cut"] {
             assert_eq!(recaps(&format!("overflow-fixtures/recap-{run}.html")), 2, "{run}");
             assert_eq!(recaps(&format!("overflow-fixtures/recap-{run}-phone.html")), 2, "{run} phone");
         }

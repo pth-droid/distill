@@ -92,6 +92,16 @@
   .layout-circle-stats.variant-2 .rings,
   .layout-circle-stats.variant-2 .rings>li,
   .layout-circle-stats.variant-4 .rings{align-content:safe center}
+
+  /* Last resort (change slide-overflow, spec point 4): content that still reaches the foot line at the smallest text
+     level is cut at the foot of its area, never drawn over the foot line, and a mark sits at the cut. The deck's fit step
+     sets "cut" only then, so a slide that fits never changes. Layouts that place the content's parts in the slide's
+     own grid cut the body, which ends at the foot line (their content box draws nothing itself). */
+  .slide.cut:not(.layout-accent-left-fit,.layout-accent-right-fit,.layout-section) .slide-content,
+  .slide.cut:is(.layout-accent-left-fit,.layout-accent-right-fit) .body{overflow:hidden;position:relative}
+  .slide.cut:not(.layout-accent-left-fit,.layout-accent-right-fit,.layout-section) .slide-content::after,
+  .slide.cut:is(.layout-accent-left-fit,.layout-accent-right-fit) .body::after{content:"…";position:absolute;right:0;bottom:0;z-index:2;
+    padding:0 .5em;border-radius:999px;font:700 26px/1.15 var(--sans);color:var(--c-on-accent);background:var(--c-accent)}
 }
 
 /* === Phones: the same slides as a readable stacked list, no fixed canvas === */

@@ -7377,6 +7377,33 @@
      "schema_version": "1.1",
      "layout_seed": "slide-overflow-run6"
     }
+   },
+   {
+    "name": "recap-cut",
+    "about": "The last resort (spec point 4): the run 6 deck with a conclusion near the schema's limit of 1,400 characters and two long caveats. Slide A of its split summary is higher than its area even at the smallest text level, so the deck cuts it at the foot of the content area and marks the cut.",
+    "knowledge": {
+     "main_conclusion": "Theo báo cáo (số liệu minh họa để kiểm thử), doanh thu của chuỗi tăng đều qua bốn quý, từ 4,2 tỷ đồng ở quý một lên 4,8 tỷ đồng ở quý hai, 5,9 tỷ đồng ở quý ba và 7,1 tỷ đồng ở quý bốn. Người trình bày cho rằng lý do chính là mùa du lịch cuối năm và việc mở khung giờ buổi tối từ tháng chín, nhưng báo cáo không đưa dữ liệu riêng để tách hai lý do này khỏi nhau. Cà phê pha máy là nhóm sản phẩm chính với 46% doanh thu; trà và nước trái cây chiếm 27%, bánh ngọt 18% và hạt cà phê đóng gói 9%. Quy trình phục vụ có bốn bước: nhận món, pha, kiểm tra và giao món; báo cáo coi bước kiểm tra là nơi dễ dồn khách nhất vào giờ cao điểm. Đổi máy pha ở Bạch Đằng giúp thời gian chờ trung bình của một khách giảm từ 6,5 phút xuống 3,8 phút, và người trình bày nói số khách bỏ hàng vào giờ cao điểm cũng giảm, dù không đưa con số. Trong quý bốn, Bạch Đằng dẫn đầu với 41.200 lượt khách, Nguyễn Văn Linh có 33.500 lượt và Sơn Trà có 18.900 lượt. Sơn Trà mới mở từ tháng mười và chưa có chỗ đỗ xe, nên việc so sánh với hai chi nhánh còn lại không tương đương. Năm tới, chuỗi ưu tiên thêm chỗ đỗ xe cho Sơn Trà, đào tạo lại bước kiểm tra món cho nhân viên mới và thử bán hạt cà phê đóng gói qua kênh trực tuyến. Báo cáo không nói rõ các ưu tiên này được chọn theo thứ tự nào, cũng không nêu ngân sách cho từng việc.",
+     "main_conclusion_status": "uncertain",
+     "main_conclusion_caveats": [
+      "Kết luận nêu số lượt khách của ba chi nhánh trong quý bốn nhưng nguồn chỉ so sánh lượt khách của quý bốn, không phải cả năm (s000006). Câu về bước kiểm tra món là cách người trình bày mô tả nơi dồn khách; báo cáo không có số đo thời gian của từng bước để chứng minh điều này. Câu về số khách bỏ hàng giảm chỉ là lời khẳng định định tính, vì nguồn không đưa con số.",
+      "Ba ưu tiên của năm tới được nêu ở các đoạn khác nhau (s000008, s000009). Không đoạn nào nói chúng có thứ tự hay ngân sách, nên câu cuối của kết luận là suy luận từ việc nguồn không nói, chứ không phải điều người trình bày nói ra trực tiếp. Mọi số liệu đều được ghi là minh họa để kiểm thử (s000001).",
+      "Kết luận gộp lời giải thích của người trình bày với các con số của báo cáo trong cùng một đoạn. Người đọc dễ hiểu các lý do (mùa du lịch, khung giờ buổi tối, thiếu chỗ đỗ xe) là kết quả đã được đo, trong khi nguồn chỉ nêu chúng như nhận định. Nên tách phần số liệu và phần giải thích thành hai câu riêng."
+     ]
+    },
+    "lecture": {
+     "title": "Kết quả năm của chuỗi cà phê Sông Hàn: bản tóm tắt dài nhất",
+     "objectives": [
+      "Giải thích doanh thu tăng qua bốn quý và các lý do người trình bày nêu ra.",
+      "So sánh lượt khách quý bốn của ba chi nhánh và liên hệ với các ưu tiên năm tới."
+     ],
+     "takeaways": [
+      "Doanh thu tăng từ 4,2 tỷ đồng (quý một) lên 7,1 tỷ đồng (quý bốn); đây là số liệu minh họa để kiểm thử.",
+      "Cà phê pha máy chiếm 46% doanh thu.",
+      "Năm tới chuỗi ưu tiên thêm chỗ đỗ xe cho Sơn Trà."
+     ],
+     "schema_version": "1.1",
+     "layout_seed": "slide-overflow-run6"
+    }
    }
   ]
  }

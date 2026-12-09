@@ -53,13 +53,15 @@
   // not the lists and grids around them, which may be as tall as the area by design. Panels placed on their own are
   // not in the flow, so they are left out.
   const visible = node => node.matches('img, svg, canvas, video, iframe') || [...node.childNodes].some(child => child.nodeType === 3 && child.data.trim());
-  function overflows(slide) {
+  // With toFoot, only content that reaches the foot line (or the slide's edge) counts: the gap above the foot line is
+  // free space, and content that ends in it covers nothing, so the last resort leaves it alone.
+  function overflows(slide, toFoot = false) {
     if (slide.scrollHeight > slide.clientHeight + 1) return true;
     const content = slide.querySelector('.slide-content');
     if (!content) return false;
     const scale = slide.getBoundingClientRect().width / slide.offsetWidth || 1;
     const foot = slide.querySelector('.slide-foot');
-    const bottom = getComputedStyle(content).display !== 'contents' ? content.getBoundingClientRect().bottom
+    const bottom = !toFoot && getComputedStyle(content).display !== 'contents' ? content.getBoundingClientRect().bottom
       : foot ? foot.getBoundingClientRect().top : slide.getBoundingClientRect().bottom;
     const placed = node => /absolute|fixed/.test(getComputedStyle(node).position) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
     const walker = document.createTreeWalker(content, NodeFilter.SHOW_ELEMENT, {acceptNode: placed});
@@ -71,17 +73,19 @@
     return false;
   }
   // Shrink text that would overflow the fixed canvas instead of cutting it off. Measured with motion off:
-  // a part still rising into place is translated down and would count as overflow.
+  // a part still rising into place is translated down and would count as overflow. Content still too high at the
+  // smallest level is cut at the foot of its area with a mark (the last resort); the stacked reading shows it whole.
   function tighten() {
     if (!presenting()) return;
     root.classList.add('fitting');
     for (const slide of document.querySelectorAll('.slide')) {
-      slide.classList.remove('dense', 'denser');
+      slide.classList.remove('dense', 'denser', 'cut');
       for (const level of ['dense', 'denser']) {
         if (!overflows(slide)) break;
         slide.classList.remove('dense');
         slide.classList.add(level);
       }
+      if (slide.classList.contains('denser') && overflows(slide, true)) slide.classList.add('cut');
     }
     root.classList.remove('fitting');
   }
