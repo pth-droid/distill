@@ -216,6 +216,17 @@ Fourth run (owner approval "Cho chạy"), provider `claude_code`, engine built f
 - The limitation line names the wrong cause for these drops (limit already noted for C5d).
 - Open for the owner: record the name of the shape rule for `form` drops; accept a series unit that is empty or equal to the chart unit; then one more real run.
 
+C5e (owner: "Chốt và chạy lại"), commit `a82a7fd` (Claude Opus agent; its commit trailer names Opus 5.5), reviewed by the lead:
+- A drop with reason `form` or `other` now stores `rule`, one of 32 closed codes named at the call site of each shape check. The limitation line has two sentences by cause (numbers / description). On a non-scatter form a series `unit` that is empty or equal to the chart unit is accepted and removed; a different one drops the chart (`series_unit_differs`).
+- Lead's run on the candidate: `test result: ok. 181 passed; 0 failed; 10 ignored` (with fixtures). The first run showed `180 passed; 1 failed` on `security_tests::a_change_during_a_library_move_is_kept` (code not touched by this change); it then passed three times alone and in the full re-run. Recorded as an unstable old test. Builder: plain `155 passed; 0 failed; 8 ignored`; mutation check on the unit removal fails two tests. Browser tests not run (no asset changed).
+- The builder's table of places where the schema allows what the shape check rejects is in `C5e\report.md` in the evidence folder; not acted on.
+
+Fifth run (same owner approval), provider `claude_code`, engine built from `a82a7fd`: COMPLETE in 157.751 s. **AC-C1 MET for three charts** made by a real model.
+- Kept: `doanh_thu_quy` (line, 4,2 / 4,8 / 5,9 / 7,1 tỷ đồng, highlight Quý 4), `co_cau_san_pham` (pie, 46 / 27 / 18 / 9 %), `thoi_gian_cho` (before_and_after, 6,5 and 3,8 phút). All values `source`, citing extraction ideas. Pictures of the three slides: evidence folder `live5\that-1.png` to `that-3.png`; no page error.
+- Dropped: `{"figure_id":"luot_khach_chi_nhanh","form":"ranked_bar","reason":"value_text"}`; the reader line is `1 chart was left out because its numbers could not be matched to the source.` Cause by reading the code (the model's text is not stored): `chart_value_text` reads "41.200" as 41.2 because it changes "," to "." and parses; it does not know grouped thousands. D9 gave the idea texts that reading, not the value text.
+- Seen in the pictures: axis ticks use "4.5" while labels use "4,5" (Vietnamese piece); the single category of before_and_after is cut to "Thời gian ch…".
+- D11 (proof by source snippets) was not exercised: the model cited extraction ideas this time.
+
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
 - Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).
