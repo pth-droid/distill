@@ -95,7 +95,7 @@ pub fn render_page(
     figures: Option<&Value>,
 ) -> Result<std::path::PathBuf, String> {
     models::validate_bundle(source, knowledge, presentation)?;
-    let checked_figures = crate::figures::figure_plan_for_render(knowledge, figures)?;
+    let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
     let figures = checked_figures.as_deref();
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
@@ -858,7 +858,7 @@ pub fn lecture_page(
     editable: bool,
 ) -> Result<String, String> {
     models::validate_lecture(knowledge, lecture)?;
-    let checked_figures = crate::figures::figure_plan_for_render(knowledge, figures)?;
+    let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
     let figures = checked_figures.as_deref();
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
     let video_id = source.get("video_id").and_then(Value::as_str);

@@ -1357,28 +1357,30 @@ pub fn figure_slides(knowledge: &Value, figure: &Value, number: usize) -> Vec<Va
 }
 
 /// The page renderer validates the plan before it draws anything.
-pub fn check_page_figures(knowledge: &Value, plan: Option<&Value>) -> Result<(), String> {
+pub fn check_page_figures(knowledge: &Value, source: &Value, plan: Option<&Value>) -> Result<(), String> {
     if let Some(plan) = plan {
-        validate_figures(knowledge, plan, None, None)?;
+        validate_figures(knowledge, plan, None, None, Some(source))?;
     }
     Ok(())
 }
 
-/// Use the original plan for legacy pieces and omit invalid charts before rendering.
+/// Use the original plan for legacy pieces and omit invalid charts before
+/// rendering. A chart value may be proved by the source passages its ideas
+/// cite (D11). The plan's `dropped` record is not read here.
 pub fn figure_plan_for_render<'a>(
-    knowledge: &Value, plan: Option<&'a Value>,
+    knowledge: &Value, source: &Value, plan: Option<&'a Value>,
 ) -> Result<Option<std::borrow::Cow<'a, Value>>, String> {
     let Some(plan) = plan else { return Ok(None) };
     let plan = if plan["figures"].as_array().is_some_and(|figures| {
         figures.iter().any(|figure| figure["type"] == "chart")
     }) {
         let mut checked = plan.clone();
-        crate::models::discard_invalid_charts(knowledge, &mut checked, None);
+        crate::models::discard_invalid_charts(knowledge, &mut checked, None, Some(source));
         std::borrow::Cow::Owned(checked)
     } else {
         std::borrow::Cow::Borrowed(plan)
     };
-    check_page_figures(knowledge, Some(&plan))?;
+    check_page_figures(knowledge, source, Some(&plan))?;
     Ok(Some(plan))
 }
 

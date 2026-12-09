@@ -2715,12 +2715,52 @@ fn chart_number_texts(unit: &Value, style: NumberStyle) -> impl Iterator<Item = 
             .map(|text| (text, NumberStyle::Either)))
 }
 
-fn check_chart(
-    figure: &Value,
-    chart: &Value,
-    units: &std::collections::HashMap<String, Value>,
+/// What may prove a chart value: the cited ideas, and (D11) the source
+/// passages those ideas cite as evidence. Without a source only the ideas
+/// count, as before.
+struct ChartProof<'a> {
+    units: std::collections::HashMap<String, Value>,
     style: NumberStyle,
-) -> Result<(), String> {
+    snippets: std::collections::HashMap<&'a str, &'a str>,
+    source_style: NumberStyle,
+}
+
+impl<'a> ChartProof<'a> {
+    fn new(knowledge: &Value, source: Option<&'a Value>) -> Self {
+        let snippets = source
+            .map(|source| {
+                list(source, "snippets").iter()
+                    .filter_map(|snippet| Some((snippet.get("id")?.as_str()?, snippet.get("text")?.as_str()?)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self {
+            units: units_by_id(knowledge),
+            style: number_style(knowledge),
+            snippets,
+            source_style: source.map_or(NumberStyle::Either, number_style),
+        }
+    }
+
+    /// The idea states the value in the unit, or a source passage it cites
+    /// does. A snippet id that is not in the source proves nothing.
+    fn states(&self, unit: &Value, value: f64, declared: &str) -> bool {
+        chart_number_texts(unit, self.style)
+            .any(|(text, style)| idea_states_chart_value(text, value, declared, style))
+            || list(unit, "evidence").iter()
+                .flat_map(|item| list(item, "snippet_ids"))
+                .filter_map(Value::as_str)
+                .filter_map(|id| self.snippets.get(id))
+                .any(|text| idea_states_chart_value(text, value, declared, self.source_style))
+    }
+}
+
+const CHART_VALUE_RULE: &str = "A chart value must be a number its cited ideas state in its unit: ";
+const CHART_SUPPLIED_REASON: &str = "A chart must not supply first_form or form_reason";
+const FIGURE_IDS_UNIQUE: &str = "Figure IDs must be unique";
+const FIGURE_UNKNOWN_IDEAS: &str = "cites ideas that were not supplied";
+
+fn check_chart(figure: &Value, chart: &Value, proof: &ChartProof) -> Result<(), String> {
     let ids = strings(figure, "unit_ids");
     for series in list(chart, "series") {
         let declared = crate::chart_map::series_unit(chart, series);
@@ -2733,14 +2773,81 @@ fn check_chart(
                 continue;
             }
             let value = mark["value"].as_f64().ok_or("Chart value must be numeric")?;
-            if !cited.iter().filter_map(|id| units.get(id)).flat_map(|unit| chart_number_texts(unit, style))
-                .any(|(text, style)| idea_states_chart_value(text, value, declared, style))
-            {
-                return Err(format!("A chart value must be a number its cited ideas state in its unit: {value} {declared}"));
+            if !cited.iter().filter_map(|id| proof.units.get(id)).any(|unit| proof.states(unit, value, declared)) {
+                return Err(format!("{CHART_VALUE_RULE}{value} {declared}"));
             }
         }
     }
     Ok(())
+}
+
+/// The closed set of reasons stored for a chart the app left out (D12).
+pub const CHART_DROP_REASONS: [&str; 6] =
+    ["form", "unit_ids", "value_not_in_source", "value_text", "duplicate_id", "other"];
+
+/// The one place where today's error texts become a stored reason code.
+/// `normalising` is true when the error came from reading the chart's form.
+fn chart_drop_reason(message: &str, normalising: bool) -> &'static str {
+    if message.starts_with(CHART_VALUE_RULE) {
+        "value_not_in_source"
+    } else if message == "Chart value text must match the number and chart unit" {
+        "value_text"
+    } else if message == FIGURE_IDS_UNIQUE {
+        "duplicate_id"
+    } else if message == "Each chart value must cite an idea from its figure"
+        || message.ends_with(FIGURE_UNKNOWN_IDEAS)
+        || message.starts_with("unit_ids ")
+    {
+        "unit_ids"
+    } else if normalising || message == "Chart value must be numeric" || message == CHART_SUPPLIED_REASON {
+        "form"
+    } else {
+        "other"
+    }
+}
+
+/// One stored record for a dropped chart. It holds only the model's own chart
+/// content (id, form, number, unit), never source text.
+fn chart_drop_record(figure_id: &str, form: Option<&str>, message: &str, normalising: bool) -> Value {
+    let reason = chart_drop_reason(message, normalising);
+    debug_assert!(CHART_DROP_REASONS.contains(&reason));
+    let mut record = Map::new();
+    record.insert("figure_id".into(), json!(figure_id.chars().take(80).collect::<String>()));
+    if let Some(form) = form.filter(|form| !form.is_empty()) {
+        record.insert("form".into(), json!(form.chars().take(32).collect::<String>()));
+    }
+    record.insert("reason".into(), json!(reason));
+    if let Some((value, unit)) = message.strip_prefix(CHART_VALUE_RULE).and_then(|rest| rest.split_once(' ')) {
+        if let Ok(value) = value.parse::<f64>() {
+            record.insert("value".into(), json!(value));
+            record.insert("unit".into(), json!(unit));
+        }
+    }
+    Value::Object(record)
+}
+
+/// The id and form of a chart as the model wrote them, read before normalising.
+fn chart_identity(figure: &Value) -> (String, Option<String>) {
+    let id = figure.get("id").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+    let chart = figure.get("chart").unwrap_or(&Value::Null);
+    let form = chart.get("first_form").and_then(Value::as_str)
+        .or_else(|| chart.get("form").and_then(Value::as_str))
+        .map(|form| form.trim().to_string());
+    (id, form)
+}
+
+/// Add drop records to a figure answer under `dropped`; nothing is added
+/// when the list is empty.
+pub fn record_dropped_charts(plan: &mut Value, dropped: Vec<Value>) {
+    if dropped.is_empty() {
+        return;
+    }
+    if let Some(map) = plan.as_object_mut() {
+        let entry = map.entry("dropped").or_insert_with(|| json!([]));
+        if let Some(items) = entry.as_array_mut() {
+            items.extend(dropped);
+        }
+    }
 }
 
 fn normalize_figure(value: &mut Value) -> Result<(), String> {
@@ -2820,7 +2927,8 @@ fn normalize_figure(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-fn normalize_figures_inner(value: &mut Value, drop_invalid_charts: bool) -> Result<(), String> {
+/// Returns the records of the charts it left out (only when dropping).
+fn normalize_figures_inner(value: &mut Value, drop_invalid_charts: bool) -> Result<Vec<Value>, String> {
     let map = object_mut(value)?;
     let figures = map
         .get_mut("figures")
@@ -2829,14 +2937,26 @@ fn normalize_figures_inner(value: &mut Value, drop_invalid_charts: bool) -> Resu
     if figures.len() > 4 {
         return Err("figures has too many items".into());
     }
+    let mut dropped = Vec::new();
     if drop_invalid_charts {
         figures.retain_mut(|figure| {
             if figure["type"] != "chart" {
                 return true;
             }
+            let (id, form) = chart_identity(figure);
             let chart = &figure["chart"];
-            chart.get("first_form").is_none() && chart.get("form_reason").is_none()
-                && normalize_figure(figure).is_ok()
+            let checked = if chart.get("first_form").is_some() || chart.get("form_reason").is_some() {
+                Err(CHART_SUPPLIED_REASON.to_string())
+            } else {
+                normalize_figure(figure)
+            };
+            match checked {
+                Ok(()) => true,
+                Err(message) => {
+                    dropped.push(chart_drop_record(&id, form.as_deref(), &message, true));
+                    false
+                }
+            }
         });
     }
     for figure in figures.iter_mut() {
@@ -2844,33 +2964,42 @@ fn normalize_figures_inner(value: &mut Value, drop_invalid_charts: bool) -> Resu
             normalize_figure(figure)?;
         }
     }
-    Ok(())
+    Ok(dropped)
 }
 
-/// Provider output for the figure stage: only the `figures` list.
+/// Provider output for the figure stage: only the `figures` list. The app
+/// adds `dropped` when it left a chart out.
 pub fn normalize_figure_set(value: &mut Value) -> Result<(), String> {
     strip(value);
     {
         let map = object_mut(value)?;
         check_keys(map, &["figures"])?;
     }
-    normalize_figures_inner(value, true)?;
+    let dropped = normalize_figures_inner(value, true)?;
     let map = object_mut(value)?;
     *object_mut(value)? = canonical(map, &["figures"]);
+    record_dropped_charts(value, dropped);
     Ok(())
 }
 
-/// The saved plan adds the schema version after the figures list.
+/// The saved plan adds the schema version after the figures list, and keeps
+/// the app's record of dropped charts when there is one. Readers ignore it.
 pub fn normalize_figure_plan(value: &mut Value) -> Result<(), String> {
     strip(value);
-    {
+    let dropped = {
         let map = object_mut(value)?;
-        check_keys(map, &["figures", "schema_version"])?;
+        check_keys(map, &["figures", "schema_version", "dropped"])?;
         default_text(map, "schema_version", SCHEMA_VERSION);
-    }
+        match map.get("dropped") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(items)) => items.clone(),
+            Some(_) => return Err("dropped must be a list".into()),
+        }
+    };
     normalize_figures_inner(value, false)?;
     let map = object_mut(value)?;
     *object_mut(value)? = canonical(map, &["figures", "schema_version"]);
+    record_dropped_charts(value, dropped);
     Ok(())
 }
 
@@ -2905,18 +3034,22 @@ pub fn figure_unit_ids(figure: &Value) -> std::collections::HashSet<String> {
 }
 
 /// Reject only the bad chart. Other figure forms keep their existing validation path.
+/// `source`, when given, lets a chart value be proved by the passages its
+/// cited ideas cite (D11). Returns one record per chart left out (D12).
 pub fn discard_invalid_charts(
     knowledge: &Value,
     plan: &mut Value,
     allowed: Option<&std::collections::HashSet<String>>,
-) {
+    source: Option<&Value>,
+) -> Vec<Value> {
+    let mut dropped = Vec::new();
     let Some(figures) = plan.get_mut("figures").and_then(Value::as_array_mut) else {
-        return;
+        return dropped;
     };
     if !figures.iter().any(|figure| figure["type"] == "chart") {
-        return;
+        return dropped;
     }
-    let units = units_by_id(knowledge);
+    let proof = ChartProof::new(knowledge, source);
     let mut used_ids: std::collections::HashSet<String> = figures.iter()
         .filter(|figure| figure["type"] != "chart")
         .filter_map(|figure| figure["id"].as_str().map(str::to_string))
@@ -2926,13 +3059,29 @@ pub fn discard_invalid_charts(
             return true;
         }
         strip(figure);
-        normalize_figure(figure).is_ok()
-            && figure_unit_ids(figure).iter().all(|id| {
-                units.contains_key(id) && allowed.is_none_or(|ids| ids.contains(id))
-            })
-            && check_chart(figure, &figure["chart"], &units, number_style(knowledge)).is_ok()
-            && used_ids.insert(figure["id"].as_str().unwrap_or_default().to_string())
+        let (id, form) = chart_identity(figure);
+        let checked = normalize_figure(figure).map_err(|message| (message, true)).and_then(|()| {
+            let known = figure_unit_ids(figure).iter().all(|id| {
+                proof.units.contains_key(id) && allowed.is_none_or(|ids| ids.contains(id))
+            });
+            if !known {
+                return Err((format!("Figure {id} {FIGURE_UNKNOWN_IDEAS}"), false));
+            }
+            check_chart(figure, &figure["chart"], &proof).map_err(|message| (message, false))?;
+            if !used_ids.insert(figure["id"].as_str().unwrap_or_default().to_string()) {
+                return Err((FIGURE_IDS_UNIQUE.to_string(), false));
+            }
+            Ok(())
+        });
+        match checked {
+            Ok(()) => true,
+            Err((message, normalising)) => {
+                dropped.push(chart_drop_record(&id, form.as_deref(), &message, normalising));
+                false
+            }
+        }
     });
+    dropped
 }
 
 pub fn validate_figures(
@@ -2940,9 +3089,11 @@ pub fn validate_figures(
     plan: &Value,
     allowed_units: Option<&std::collections::HashSet<String>>,
     allowed_relationships: Option<&std::collections::HashSet<String>>,
+    source: Option<&Value>,
 ) -> Result<(), String> {
     use crate::apparatus;
-    let units = units_by_id(knowledge);
+    let proof = ChartProof::new(knowledge, source);
+    let units = &proof.units;
     let relationships: std::collections::HashMap<String, Value> = list(knowledge, "relationships")
         .iter()
         .filter_map(|relationship| {
@@ -2972,17 +3123,17 @@ pub fn validate_figures(
         .collect();
     let unique: std::collections::HashSet<&str> = ids.iter().copied().collect();
     if unique.len() != ids.len() {
-        return Err("Figure IDs must be unique".into());
+        return Err(FIGURE_IDS_UNIQUE.into());
     }
     for figure in figures {
         let id = figure.get("id").and_then(Value::as_str).unwrap_or_default();
         if !figure_unit_ids(figure).is_subset(&allowed_units) {
-            return Err(format!("Figure {id} cites ideas that were not supplied"));
+            return Err(format!("Figure {id} {FIGURE_UNKNOWN_IDEAS}"));
         }
         if figure["type"] == "chart" {
             let mut chart = figure.get("chart").ok_or("A chart needs a description")?.clone();
             normalize_chart_spec(&mut chart)?;
-            check_chart(figure, &chart, &units, number_style(knowledge))?;
+            check_chart(figure, &chart, &proof)?;
         }
         if let Some(process) = figure.get("process").filter(|value| !value.is_null()) {
             for series in list(process, "series") {
@@ -3504,7 +3655,7 @@ mod tests {
     fn ranked_chart_accepts_stated_numbers_from_its_ideas() {
         let (knowledge, mut plan) = ranked_chart_fixture();
         normalize_figure_plan(&mut plan).unwrap();
-        validate_figures(&knowledge, &plan, None, None).unwrap();
+        validate_figures(&knowledge, &plan, None, None, None).unwrap();
         assert_eq!(plan["figures"][0]["chart"]["series"][0]["values"][1]["text"], "16,50 kg");
     }
 
@@ -3635,29 +3786,219 @@ mod tests {
     fn vietnamese_ideas_reach_the_chart_check_with_their_language() {
         let (knowledge, plan) = vietnamese_chart("vi", "%",
             &["Tỷ lệ tăng từ 12 lên 18%.", "Tỷ lệ tăng từ 12 lên 18%.", "Quầy B đạt 24 phần trăm."], &[12., 18., 24.]);
-        validate_figures(&knowledge, &plan, None, None).unwrap();
+        validate_figures(&knowledge, &plan, None, None, None).unwrap();
 
         let ideas = ["Quầy A có 41.200 lượt khách.", "Cả năm có 1.250.000 lượt khách.", "Quầy C có 3.000 lượt khách."];
         let (knowledge, plan) = vietnamese_chart("vi", "lượt khách", &ideas, &[41200., 1250000., 3000.]);
-        validate_figures(&knowledge, &plan, None, None).unwrap();
+        validate_figures(&knowledge, &plan, None, None, None).unwrap();
         let mut kept = plan.clone();
-        discard_invalid_charts(&knowledge, &mut kept, None);
+        discard_invalid_charts(&knowledge, &mut kept, None, None);
         assert_eq!(kept["figures"].as_array().unwrap().len(), 1);
 
         let (english, plan) = vietnamese_chart("en", "lượt khách", &ideas, &[41200., 1250000., 3000.]);
-        assert!(validate_figures(&english, &plan, None, None).is_err());
+        assert!(validate_figures(&english, &plan, None, None, None).is_err());
         let mut quoted = english.clone();
         for unit in quoted["units"].as_array_mut().unwrap() {
             let summary = unit.as_object_mut().unwrap().remove("summary").unwrap();
             unit["evidence"] = json!([{"quote": summary}]);
         }
-        validate_figures(&quoted, &plan, None, None).unwrap();
+        validate_figures(&quoted, &plan, None, None, None).unwrap();
 
         let (knowledge, mut plan) = vietnamese_chart("vi", "đồng",
             &["Quầy A thu 16,5 tỷ đồng.", "Quầy B thu 12 đồng.", "Quầy C thu 8 đồng."], &[16.5, 12., 8.]);
-        assert!(validate_figures(&knowledge, &plan, None, None).is_err());
-        discard_invalid_charts(&knowledge, &mut plan, None);
+        assert!(validate_figures(&knowledge, &plan, None, None, None).is_err());
+        discard_invalid_charts(&knowledge, &mut plan, None, None);
         assert_eq!(plan["figures"], json!([]));
+    }
+
+    /// Trimmed from the live run of 2026-12-09 (lead-written test text,
+    /// Claude Code provider): the source passages and the ideas that cite them.
+    /// Extraction ideas quote each number with its unit; synthesised ideas
+    /// write a list with the unit once.
+    fn live_run_fixture() -> (Value, Value) {
+        let source = json!({"language": "vi", "snippets": [
+            {"id": "s000001", "text": "Báo cáo năm của chuỗi quán cà phê Sông Hàn (số liệu minh họa để kiểm thử)"},
+            {"id": "s000003", "text": "Phần một là doanh thu theo quý. Quý một, doanh thu đạt 4,2 tỷ đồng. Quý hai, doanh thu đạt 4,8 tỷ đồng. Quý ba, doanh thu đạt 5,9 tỷ đồng. Quý bốn, doanh thu đạt 7,1 tỷ đồng. Như vậy doanh thu tăng liên tục qua bốn quý, và quý bốn là quý cao nhất. Lý do chính là mùa du lịch cuối năm và việc mở thêm khung giờ buổi tối từ tháng chín."},
+            {"id": "s000004", "text": "Phần hai là cơ cấu doanh thu cả năm theo nhóm sản phẩm. Cà phê pha máy chiếm 46% doanh thu. Trà và nước trái cây chiếm 27% doanh thu. Bánh ngọt chiếm 18% doanh thu. Hạt cà phê đóng gói chiếm 9% doanh thu. Cà phê pha máy vẫn là nguồn thu lớn nhất, gần bằng một nửa tổng doanh thu."},
+            {"id": "s000006", "text": "Phần bốn là so sánh ba chi nhánh trong quý bốn. Chi nhánh Bạch Đằng phục vụ 41.200 lượt khách. Chi nhánh Nguyễn Văn Linh phục vụ 33.500 lượt khách. Chi nhánh Sơn Trà phục vụ 18.900 lượt khách. Bạch Đằng dẫn đầu vì nằm trên tuyến đi bộ ven sông. Sơn Trà thấp nhất vì mới mở từ tháng mười và chưa có chỗ đỗ xe."},
+            {"id": "s000009", "text": "Cả năm, quầy A thu 16,5 tỷ đồng, quầy B thu 12 tỷ đồng và quầy C thu 8 tỷ đồng."}
+        ]});
+        let knowledge = json!({"language": "vi", "units": [
+            {"id": "extraction_0000_u1", "title": "Doanh thu tăng liên tục qua bốn quý",
+             "summary": "Doanh thu tăng từ 4,2 tỷ (Q1) lên 4,8; 5,9 và 7,1 tỷ đồng (Q4).",
+             "evidence": [{"snippet_ids": ["s000003"], "quote": "Quý một, doanh thu đạt 4,2 tỷ đồng. Quý hai, doanh thu đạt 4,8 tỷ đồng. Quý ba, doanh thu đạt 5,9 tỷ đồng. Quý bốn, doanh thu đạt 7,1 tỷ đồng."}]},
+            {"id": "s00g0000_p1", "title": "Doanh thu tăng qua bốn quý và nguyên nhân được nêu",
+             "summary": "Doanh thu theo quý là 4,2; 4,8; 5,9 và 7,1 tỷ đồng, cao nhất ở quý bốn.",
+             "explanation": "Doanh thu tăng đều qua cả bốn quý.",
+             "evidence": [
+                {"snippet_ids": ["s000003"], "quote": "Như vậy doanh thu tăng liên tục qua bốn quý, và quý bốn là quý cao nhất."},
+                {"snippet_ids": ["s000001"], "quote": "Báo cáo năm của chuỗi quán cà phê Sông Hàn (số liệu minh họa để kiểm thử)"}]},
+            {"id": "s00g0000_p2", "title": "Cơ cấu doanh thu theo nhóm sản phẩm",
+             "summary": "Cà phê pha máy chiếm 46%, trà và nước trái cây 27%, bánh ngọt 18%, hạt cà phê đóng gói 9%.",
+             "evidence": [{"snippet_ids": ["s000004"], "quote": "Cà phê pha máy vẫn là nguồn thu lớn nhất, gần bằng một nửa tổng doanh thu."}]},
+            {"id": "s00g0000_p4", "title": "So sánh lượt khách ba chi nhánh trong quý bốn",
+             "summary": "Bạch Đằng có 41.200 lượt khách, Nguyễn Văn Linh 33.500 và Sơn Trà 18.900.",
+             "explanation": "Bạch Đằng dẫn đầu vì nằm trên tuyến đi bộ ven sông.",
+             "evidence": [{"snippet_ids": ["s000006"], "quote": "Bạch Đằng dẫn đầu vì nằm trên tuyến đi bộ ven sông. Sơn Trà thấp nhất vì mới mở từ tháng mười và chưa có chỗ đỗ xe."}]},
+            {"id": "counters", "title": "Doanh thu ba quầy", "summary": "Quầy A, B và C thu 16,5; 12 và 8 tỷ.",
+             "evidence": [{"snippet_ids": ["s000009"], "quote": "Cả năm, quầy A thu 16,5 tỷ đồng"}]},
+            {"id": "lost_passage", "title": "Lượt khách", "summary": "Bạch Đằng 41.200, Nguyễn Văn Linh 33.500 và Sơn Trà 18.900.",
+             "evidence": [{"snippet_ids": ["s000099"], "quote": "Chi nhánh"}]},
+            {"id": "no_passage", "title": "Lượt khách", "summary": "Bạch Đằng 41.200, Nguyễn Văn Linh 33.500 và Sơn Trà 18.900.",
+             "evidence": []}
+        ]});
+        (source, knowledge)
+    }
+
+    fn live_chart(id: &str, form: &str, axis: &str, unit: &str, rows: &[(&str, f64)], cited: &str) -> Value {
+        json!({
+            "id": id, "type": "chart", "title": "Số liệu", "reader_question": "Số nào lớn nhất?",
+            "unit_ids": [cited],
+            "chart": {"form": form, "axis": axis, "finding": "Số đầu tiên khác các số còn lại.", "unit": unit,
+                "categories": rows.iter().map(|(name, _)| name).collect::<Vec<_>>(),
+                "series": [{"label": "Giá trị", "values": rows.iter().map(|(_, value)| json!({
+                    "value": value, "origin": "source", "unit_ids": [cited]
+                })).collect::<Vec<_>>()}]}
+        })
+    }
+
+    const QUARTERS: [(&str, f64); 4] = [("Quý 1", 4.2), ("Quý 2", 4.8), ("Quý 3", 5.9), ("Quý 4", 7.1)];
+    const BRANCHES: [(&str, f64); 3] = [("Bạch Đằng", 41200.0), ("Nguyễn Văn Linh", 33500.0), ("Sơn Trà", 18900.0)];
+
+    fn kept_ids(plan: &Value) -> Vec<&str> {
+        list(plan, "figures").iter().filter_map(|figure| figure["id"].as_str()).collect()
+    }
+
+    #[test]
+    fn list_style_ideas_are_proved_by_the_passages_they_cite() {
+        let (source, knowledge) = live_run_fixture();
+        let plan = json!({"figures": [
+            live_chart("quarterly-revenue", "line", "time", "tỷ đồng", &QUARTERS, "s00g0000_p1"),
+            live_chart("branch-visits", "ranked_bar", "names", "lượt khách", &BRANCHES, "s00g0000_p4"),
+        ]});
+        let mut ideas_only = plan.clone();
+        discard_invalid_charts(&knowledge, &mut ideas_only, None, None);
+        assert_eq!(kept_ids(&ideas_only), Vec::<&str>::new(), "today's rule alone drops both");
+        let mut with_source = plan.clone();
+        let dropped = discard_invalid_charts(&knowledge, &mut with_source, None, Some(&source));
+        assert_eq!(dropped, Vec::<Value>::new());
+        assert_eq!(kept_ids(&with_source), ["quarterly-revenue", "branch-visits"]);
+        validate_figures(&knowledge, &with_source, None, None, Some(&source)).unwrap();
+        assert!(validate_figures(&knowledge, &with_source, None, None, None).is_err());
+    }
+
+    #[test]
+    fn source_passages_prove_only_what_a_cited_idea_cites() {
+        let (source, knowledge) = live_run_fixture();
+        let mut wrong = QUARTERS;
+        wrong[1].1 = 4.9;
+        let counters = [("Quầy A", 16.5), ("Quầy B", 12.0), ("Quầy C", 8.0)];
+        let cases = [
+            // a value stated nowhere in the cited idea or its passages
+            (live_chart("nowhere", "line", "time", "tỷ đồng", &wrong, "s00g0000_p1"), 4.9, "tỷ đồng"),
+            // the numbers stand in a passage that the cited idea does not cite
+            (live_chart("not-cited", "ranked_bar", "names", "lượt khách", &BRANCHES, "s00g0000_p1"), 41200.0, "lượt khách"),
+            // "16,5 tỷ đồng" is not 16.5 "đồng"
+            (live_chart("scale-word", "ranked_bar", "names", "đồng", &counters, "counters"), 16.5, "đồng"),
+            // the cited snippet id is not in the source
+            (live_chart("lost-passage", "ranked_bar", "names", "lượt khách", &BRANCHES, "lost_passage"), 41200.0, "lượt khách"),
+            // the idea cites no passage at all
+            (live_chart("no-passage", "ranked_bar", "names", "lượt khách", &BRANCHES, "no_passage"), 41200.0, "lượt khách"),
+        ];
+        for (chart, value, unit) in cases {
+            let id = chart["id"].as_str().unwrap().to_string();
+            let mut plan = json!({"figures": [chart]});
+            let dropped = discard_invalid_charts(&knowledge, &mut plan, None, Some(&source));
+            assert_eq!(kept_ids(&plan), Vec::<&str>::new(), "{id}");
+            assert_eq!(dropped.len(), 1, "{id}");
+            assert_eq!(dropped[0]["reason"], "value_not_in_source", "{id}");
+            assert_eq!(dropped[0]["value"], json!(value), "{id}");
+            assert_eq!(dropped[0]["unit"], unit, "{id}");
+        }
+        // The same counts kept through the passage the idea does cite.
+        let mut plan = json!({"figures": [live_chart("cited", "ranked_bar", "names", "lượt khách", &BRANCHES, "s00g0000_p4")]});
+        let mut moved = knowledge.clone();
+        moved["units"][5]["evidence"][0]["snippet_ids"] = json!(["s000006"]);
+        let mut lost = plan.clone();
+        lost["figures"][0] = live_chart("lost-passage", "ranked_bar", "names", "lượt khách", &BRANCHES, "lost_passage");
+        assert!(discard_invalid_charts(&moved, &mut lost, None, Some(&source)).is_empty());
+        assert!(discard_invalid_charts(&knowledge, &mut plan, None, Some(&source)).is_empty());
+    }
+
+    fn reasons(dropped: &[Value]) -> Vec<&str> {
+        dropped.iter().map(|record| record["reason"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn each_dropped_chart_is_recorded_with_a_closed_reason() {
+        let (source, knowledge) = live_run_fixture();
+        let good = live_chart("quarterly-revenue", "line", "time", "tỷ đồng", &QUARTERS, "s00g0000_p1");
+        let mut form = good.clone();
+        form["id"] = json!("x".repeat(100));
+        form["chart"]["form"] = json!("unknown-form");
+        let mut unknown_idea = good.clone();
+        unknown_idea["id"] = json!("unknown-idea");
+        unknown_idea["unit_ids"] = json!(["s00g0000_p1", "invented"]);
+        let mut outside_figure = good.clone();
+        outside_figure["id"] = json!("outside-figure");
+        outside_figure["chart"]["series"][0]["values"][0]["unit_ids"] = json!(["s00g0000_p2"]);
+        let mut value = good.clone();
+        value["id"] = json!("value");
+        value["chart"]["series"][0]["values"][2]["value"] = json!(5.8);
+        let mut value_text = good.clone();
+        value_text["id"] = json!("value-text");
+        value_text["chart"]["series"][0]["values"][0]["text"] = json!("4,3 tỷ đồng");
+        let mut plan = json!({"figures": [form, unknown_idea, outside_figure, value]});
+        let dropped = discard_invalid_charts(&knowledge, &mut plan, None, Some(&source));
+        assert_eq!(reasons(&dropped), ["form", "unit_ids", "unit_ids", "value_not_in_source"]);
+        assert_eq!(dropped[0]["figure_id"].as_str().unwrap().chars().count(), 80);
+        assert_eq!(dropped[0]["form"], "unknown-form");
+        assert_eq!(dropped[3], json!({"figure_id": "value", "form": "line", "reason": "value_not_in_source",
+            "value": 5.8, "unit": "tỷ đồng"}));
+        assert!(dropped[..3].iter().all(|record| record.get("value").is_none() && record.get("unit").is_none()));
+
+        let mut plan = json!({"figures": [value_text, good.clone(), good.clone()]});
+        let dropped = discard_invalid_charts(&knowledge, &mut plan, None, Some(&source));
+        assert_eq!(reasons(&dropped), ["value_text", "duplicate_id"]);
+        assert_eq!(kept_ids(&plan), ["quarterly-revenue"]);
+
+        // A supplied idea list narrower than the knowledge is also unit_ids.
+        let allowed: std::collections::HashSet<String> = ["s00g0000_p4".to_string()].into();
+        let mut plan = json!({"figures": [good.clone()]});
+        let dropped = discard_invalid_charts(&knowledge, &mut plan, Some(&allowed), Some(&source));
+        assert_eq!(reasons(&dropped), ["unit_ids"]);
+
+        // The provider path records the charts that its normalising drops.
+        let mut supplied = good.clone();
+        supplied["chart"]["form_reason"] = json!("supplied by the model");
+        let mut answer = json!({"figures": [supplied]});
+        normalize_figure_set(&mut answer).unwrap();
+        assert_eq!(answer["figures"], json!([]));
+        assert_eq!(answer["dropped"], json!([{"figure_id": "quarterly-revenue", "form": "line", "reason": "form"}]));
+        let mut clean = json!({"figures": [good]});
+        normalize_figure_set(&mut clean).unwrap();
+        assert!(clean.get("dropped").is_none());
+
+        assert_eq!(chart_drop_reason("A new rule nobody mapped", false), "other");
+        assert_eq!(chart_drop_reason("A new rule nobody mapped", true), "form");
+        assert!(CHART_DROP_REASONS.contains(&chart_drop_reason("A new rule nobody mapped", false)));
+    }
+
+    #[test]
+    fn a_saved_plan_keeps_its_dropped_record_and_readers_ignore_it() {
+        let (source, knowledge) = live_run_fixture();
+        let good = live_chart("quarterly-revenue", "line", "time", "tỷ đồng", &QUARTERS, "s00g0000_p1");
+        let record = json!({"figure_id": "branch-visits", "form": "ranked_bar", "reason": "value_not_in_source",
+            "value": 33500.0, "unit": "lượt khách"});
+        let mut plan = json!({"figures": [good.clone()], "schema_version": SCHEMA_VERSION, "dropped": [record.clone()]});
+        normalize_figure_plan(&mut plan).unwrap();
+        assert_eq!(plan["dropped"], json!([record]));
+        validate_figures(&knowledge, &plan, None, None, Some(&source)).unwrap();
+        let mut without = json!({"figures": [good], "dropped": []});
+        normalize_figure_plan(&mut without).unwrap();
+        assert_eq!(without, json!({"figures": [without["figures"][0].clone()], "schema_version": SCHEMA_VERSION}));
+        let mut bad = json!({"figures": [], "dropped": "text"});
+        assert!(normalize_figure_plan(&mut bad).is_err());
     }
 
     fn chart_case(form: &str, axis: &str, series: &[&[f64]]) -> Value {
@@ -3749,9 +4090,9 @@ mod tests {
             item["values"][0]["origin"] = json!("source");
         }
         normalize_figure_plan(&mut plan).unwrap();
-        validate_figures(&knowledge, &plan, None, None).unwrap();
+        validate_figures(&knowledge, &plan, None, None, None).unwrap();
         plan["figures"][0]["chart"]["series"][1]["unit"] = json!("litres");
-        assert!(validate_figures(&knowledge, &plan, None, None).is_err());
+        assert!(validate_figures(&knowledge, &plan, None, None, None).is_err());
     }
 
     #[test]
@@ -3761,7 +4102,7 @@ mod tests {
         assert!(normalize_figure_plan(&mut plan).is_err());
         plan["figures"][0]["chart"]["form"] = json!("before_and_after");
         normalize_figure_plan(&mut plan).unwrap();
-        validate_figures(&knowledge, &plan, None, None).unwrap();
+        validate_figures(&knowledge, &plan, None, None, None).unwrap();
     }
 
     #[test]

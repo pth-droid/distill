@@ -18,7 +18,9 @@ use crate::skills;
 
 pub const PIPELINE_REVISION: &str = "2.0";
 pub const PRESENTATION_REVISION: &str = "2";
-pub const FIGURE_REVISION: &str = "2";
+/// "3": a chart value may be proved by the source passages its ideas cite
+/// (D11), so a stored answer made under the "2" rule is not reused.
+pub const FIGURE_REVISION: &str = "3";
 const LEGACY_FIGURE_REVISION: &str = "1";
 pub const LECTURE_REVISION: &str = "1";
 const LECTURE_PARTS_INSTRUCTION: &str = "Write lecture slides for each supplied chapter, one part per chapter in the supplied order. Use the chapter's slide range. Cite only that chapter's supplied idea IDs.";
@@ -1217,7 +1219,7 @@ impl Pipeline {
         let name = format!("figures_r{revision}");
         let mut plan: Option<Value> = self.load_stage(&name).and_then(|mut cached| {
             let valid = models::normalize_figure_plan(&mut cached).is_ok()
-                && models::validate_figures(knowledge, &cached, None, None).is_ok();
+                && models::validate_figures(knowledge, &cached, None, None, Some(source)).is_ok();
             if valid {
                 Some(cached)
             } else {
@@ -1408,13 +1410,23 @@ impl Pipeline {
             let knowledge_for_validator = knowledge.clone();
             let ids_for_validator = ids.clone();
             let relationships_for_validator = allowed_relationships.clone();
+            let source_for_validator = source.clone();
+            // Each attempt validates its own answer value, so the `dropped`
+            // record returned below belongs to the accepted answer only.
             let validator = move |value: &mut Value| -> Result<(), String> {
-                models::discard_invalid_charts(&knowledge_for_validator, value, Some(&ids_for_validator));
+                let dropped = models::discard_invalid_charts(
+                    &knowledge_for_validator,
+                    value,
+                    Some(&ids_for_validator),
+                    Some(&source_for_validator),
+                );
+                models::record_dropped_charts(value, dropped);
                 models::validate_figures(
                     &knowledge_for_validator,
                     value,
                     Some(&ids_for_validator),
                     Some(&relationships_for_validator),
+                    Some(&source_for_validator),
                 )
             };
             let result = self
@@ -1427,10 +1439,12 @@ impl Pipeline {
                     Some(&validator),
                 )
                 .await?;
-            plan = Some(json!({
+            let mut answer = json!({
                 "figures": result.get("figures").cloned().unwrap_or(json!([])),
                 "schema_version": SCHEMA_VERSION,
-            }));
+            });
+            models::record_dropped_charts(&mut answer, array(&result, "dropped"));
+            plan = Some(answer);
             if let Some(value) = plan.clone() {
                 self.save_stage(&name, value)?;
             }
@@ -2024,6 +2038,15 @@ impl Pipeline {
         let (figures, figure_revision) = self
             .figures(&source, &knowledge, &normalized_preferences, work_dir)
             .await?;
+        let dropped_charts = array(&figures, "dropped");
+        if let Some(line) = dropped_charts_limitation(dropped_charts.len()) {
+            if let Some(items) = knowledge.get_mut("limitations").and_then(Value::as_array_mut) {
+                if !items.contains(&json!(line)) {
+                    items.push(json!(line));
+                    write_json(&knowledge_path, &knowledge)?;
+                }
+            }
+        }
         let mut lecture: Option<Value> = None;
         let page_path = if output_format == "lecture" {
             lecture = Some(
@@ -2073,6 +2096,7 @@ impl Pipeline {
                 .iter()
                 .map(|figure| figure.get("type").cloned().unwrap_or(Value::Null))
                 .collect::<Vec<_>>(),
+            "dropped_charts": dropped_charts,
             "analysis_windows": self.completed_windows.load(Ordering::SeqCst),
             "initial_analysis_windows": total_windows,
             "model_profile": self.profile.as_value(),
@@ -2563,6 +2587,16 @@ fn lecture_chapter_body(
 
 fn truncate(text: &str, limit: usize) -> String {
     text.chars().take(limit).collect()
+}
+
+/// The reader's note when the app left charts out (D12). App-written
+/// limitation lines are English.
+fn dropped_charts_limitation(count: usize) -> Option<String> {
+    match count {
+        0 => None,
+        1 => Some("1 chart was left out because its numbers could not be matched to the source.".into()),
+        count => Some(format!("{count} charts were left out because their numbers could not be matched to the source.")),
+    }
 }
 
 fn safe_reason(message: &str) -> String {
@@ -3068,9 +3102,193 @@ mod tests {
         let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
         let generated = pipeline.run(&chart_fixture_source(), &json!({"language": "vi"})).await.unwrap();
         assert_eq!(output.read("figures.json")["figures"], json!([]));
+        assert_eq!(output.read("figures.json")["dropped"],
+            json!([{"figure_id": "counter-rates", "form": "ranked_bar", "reason": "form"}]));
         let html = std::fs::read_to_string(generated.page_path).unwrap();
         assert!(html.contains("learning-data"));
         assert!(!html.contains("distill-chart-library"));
+    }
+
+    /// The live run's passages (2026-12-09, lead-written test text), one per snippet.
+    const LIVE_LIST_PASSAGES: [&str; 3] = [
+        "Phần một là doanh thu theo quý. Quý một, doanh thu đạt 4,2 tỷ đồng. Quý hai, doanh thu đạt 4,8 tỷ đồng. Quý ba, doanh thu đạt 5,9 tỷ đồng. Quý bốn, doanh thu đạt 7,1 tỷ đồng. Như vậy doanh thu tăng liên tục qua bốn quý, và quý bốn là quý cao nhất.",
+        "Phần hai là cơ cấu doanh thu cả năm theo nhóm sản phẩm. Cà phê pha máy chiếm 46% doanh thu. Trà và nước trái cây chiếm 27% doanh thu. Bánh ngọt chiếm 18% doanh thu. Hạt cà phê đóng gói chiếm 9% doanh thu.",
+        "Phần bốn là so sánh ba chi nhánh trong quý bốn. Chi nhánh Bạch Đằng phục vụ 41.200 lượt khách. Chi nhánh Nguyễn Văn Linh phục vụ 33.500 lượt khách. Chi nhánh Sơn Trà phục vụ 18.900 lượt khách. Bạch Đằng dẫn đầu vì nằm trên tuyến đi bộ ven sông.",
+    ];
+    const DROPPED_LINE: &str = "1 chart was left out because its numbers could not be matched to the source.";
+
+    fn live_list_source() -> Value {
+        let snippets: Vec<_> = LIVE_LIST_PASSAGES.iter().enumerate()
+            .map(|(index, text)| json!({
+                "id": format!("s{}", index + 1), "text": text, "start": index * 10,
+                "end": index * 10 + 9, "timing_basis": "speech"
+            }))
+            .collect();
+        json!({"source_id": "live-list", "title": "Báo cáo năm của chuỗi quán cà phê Sông Hàn", "language": "vi",
+            "origin": "authored_test_fixture", "snippets": snippets})
+    }
+
+    fn live_list_unit(id: &str, title: &str, summary: &str, snippet: &str, quote: &str) -> Value {
+        json!({"id": id, "title": title, "summary": summary, "explanation": "", "kind": "evidence",
+            "status": "source", "evidence": [{"snippet_ids": [snippet], "quote": quote}], "child_ids": []})
+    }
+
+    fn live_list_chart(id: &str, form: &str, axis: &str, unit: &str, rows: &[(&str, f64)], cited: &Value) -> Value {
+        json!({"id": id, "type": "chart", "title": "Số liệu", "reader_question": "Số nào lớn nhất?",
+            "unit_ids": [cited],
+            "chart": {"form": form, "axis": axis, "finding": format!("{id}: số liệu theo nguồn."), "unit": unit,
+                "categories": rows.iter().map(|(name, _)| name).collect::<Vec<_>>(),
+                "series": [{"label": "Giá trị", "values": rows.iter().map(|(_, value)| json!({
+                    "value": value, "origin": "source", "unit_ids": [cited]
+                })).collect::<Vec<_>>()}]}})
+    }
+
+    /// Extraction quotes one number per idea; synthesis writes the lists with
+    /// the unit once, as the real model did; the figure answer cites only the
+    /// synthesised ideas, plus one chart whose numbers the source never states.
+    fn live_list_response(prompt: &str, schema: &Value) -> Value {
+        let body = fixture_body(prompt);
+        match schema["title"].as_str().unwrap_or_default() {
+            "Extraction" => json!({
+                "units": [
+                    live_list_unit("u1", "Doanh thu theo quý", "Quý một đạt 4,2 tỷ đồng.", "s1", "Quý một, doanh thu đạt 4,2 tỷ đồng."),
+                    live_list_unit("u2", "Cơ cấu doanh thu", "Cà phê pha máy chiếm 46% doanh thu.", "s2", "Cà phê pha máy chiếm 46% doanh thu."),
+                    live_list_unit("u3", "Lượt khách", "Bạch Đằng phục vụ 41.200 lượt khách.", "s3", "Chi nhánh Bạch Đằng phục vụ 41.200 lượt khách."),
+                ],
+                "sections": [{"id": "section", "title": "Báo cáo năm", "snippet_ids": ["s1", "s2", "s3"],
+                    "unit_ids": ["u1", "u2", "u3"]}],
+                "relationships": [],
+                "limitations": [],
+            }),
+            "Synthesis" => {
+                let ids: Vec<Value> = array(&body, "units").iter().filter_map(|unit| unit.get("id").cloned()).collect();
+                let mut quarters = live_list_unit("p1", "Doanh thu tăng qua bốn quý",
+                    "Doanh thu theo quý là 4,2; 4,8; 5,9 và 7,1 tỷ đồng, cao nhất ở quý bốn.",
+                    "s1", "Như vậy doanh thu tăng liên tục qua bốn quý");
+                quarters["child_ids"] = json!(ids[..ids.len() - 1]);
+                let mut branches = live_list_unit("p2", "So sánh ba chi nhánh",
+                    "Bạch Đằng có 41.200 lượt khách, Nguyễn Văn Linh 33.500 và Sơn Trà 18.900.",
+                    "s3", "Bạch Đằng dẫn đầu vì nằm trên tuyến đi bộ ven sông.");
+                branches["child_ids"] = json!(ids[ids.len() - 1..]);
+                json!({
+                    "main_question": "Năm vừa qua chuỗi quán đạt kết quả gì?",
+                    "main_conclusion": "Doanh thu tăng qua bốn quý.",
+                    "main_conclusion_evidence": quarters["evidence"].clone(),
+                    "units": [quarters, branches],
+                    "relationships": [],
+                    "limitations": [],
+                })
+            }
+            "FigureSet" => {
+                let find = |start: &str| array(&body, "units").into_iter()
+                    .find(|unit| unit["summary"].as_str().is_some_and(|summary| summary.starts_with(start)))
+                    .map(|unit| unit["id"].clone())
+                    .unwrap_or_else(|| panic!("the figure request lacks the idea {start}"));
+                let (quarters, branches) = (find("Doanh thu theo quý là"), find("Bạch Đằng có"));
+                json!({"figures": [
+                    live_list_chart("quarterly-revenue", "line", "time", "tỷ đồng",
+                        &[("Quý 1", 4.2), ("Quý 2", 4.8), ("Quý 3", 5.9), ("Quý 4", 7.1)], &quarters),
+                    live_list_chart("branch-visits", "ranked_bar", "names", "lượt khách",
+                        &[("Bạch Đằng", 41200.0), ("Nguyễn Văn Linh", 33500.0), ("Sơn Trà", 18900.0)], &branches),
+                    live_list_chart("made-up", "ranked_bar", "names", "tỷ đồng",
+                        &[("A", 1.0), ("B", 2.0), ("C", 3.0)], &quarters),
+                ]})
+            }
+            _ => fixture_response(prompt, schema),
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn list_style_ideas_get_their_charts_and_a_dropped_chart_is_recorded() {
+        for output_format in ["page", "lecture"] {
+            let output = FixtureOutput::new();
+            let provider = Provider::fixture(live_list_response);
+            let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+            let generated = pipeline.run(&live_list_source(), &json!({"language": "vi", "output_format": output_format}))
+                .await.unwrap();
+            let plan = output.read("figures.json");
+            let kept: Vec<Value> = array(&plan, "figures").iter().map(|figure| figure["id"].clone()).collect();
+            assert_eq!(kept, [json!("quarterly-revenue"), json!("branch-visits")], "{output_format}");
+            let record = json!([{"figure_id": "made-up", "form": "ranked_bar", "reason": "value_not_in_source",
+                "value": 1.0, "unit": "tỷ đồng"}]);
+            assert_eq!(plan["dropped"], record);
+            assert_eq!(output.read("checkpoints/figures_r3.json")["data"]["dropped"], record);
+            let manifest = output.read("generation.json");
+            assert_eq!(manifest["figure_revision"], "3");
+            assert_eq!(manifest["figures"], json!(["chart", "chart"]));
+            assert_eq!(manifest["dropped_charts"], record);
+            assert!(array(&manifest, "limitations").contains(&json!(DROPPED_LINE)));
+            assert!(array(&output.read("knowledge.json"), "limitations").contains(&json!(DROPPED_LINE)));
+            assert!(generated.warnings.iter().any(|line| line == DROPPED_LINE));
+            let html = std::fs::read_to_string(&generated.page_path).unwrap();
+            assert!(html.contains("distill-chart-library"));
+            assert!(html.contains("quarterly-revenue: số liệu theo nguồn."));
+            assert!(html.contains("branch-visits: số liệu theo nguồn."));
+            assert!(!html.contains("made-up: số liệu theo nguồn."));
+            assert!(html.contains(DROPPED_LINE));
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn only_the_accepted_figure_answer_records_its_dropped_charts() {
+        let output = FixtureOutput::new();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let provider = Provider::fixture(move |prompt: &str, schema: &Value| {
+            let mut value = live_list_response(prompt, schema);
+            if schema["title"] == "FigureSet" && counter.fetch_add(1, Ordering::SeqCst) == 0 {
+                // The first answer fails as a whole (a figure cites an invented idea)
+                // and also carries a chart the app would drop.
+                let mut first = value["figures"][2].clone();
+                first["id"] = json!("first-answer");
+                let mut process = figure_fixture_response(prompt, schema)["figures"][0].clone();
+                process["unit_ids"] = json!(["invented-idea"]);
+                value["figures"] = json!([first, process]);
+            }
+            value
+        });
+        let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+        pipeline.run(&live_list_source(), &json!({"language": "vi"})).await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        let plan = output.read("figures.json");
+        assert_eq!(array(&plan, "dropped").iter().map(|record| record["figure_id"].clone()).collect::<Vec<_>>(),
+            [json!("made-up")]);
+        assert_eq!(output.read("generation.json")["dropped_charts"], plan["dropped"]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_saved_chart_piece_renders_the_same_bytes_with_or_without_the_dropped_record() {
+        for output_format in ["page", "lecture"] {
+            let output = FixtureOutput::new();
+            let provider = Provider::fixture(fixture_response);
+            let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+            let mut source = chart_fixture_source();
+            source["retrieved_at"] = json!("2026-01-01T00:00:00+00:00");
+            let generated = pipeline.run(&source, &json!({"language": "vi", "output_format": output_format}))
+                .await.unwrap();
+            let saved = std::fs::read(&generated.page_path).unwrap();
+            let plan = output.read("figures.json");
+            assert!(plan.get("dropped").is_none(), "nothing was dropped");
+            assert!(!array(&output.read("knowledge.json"), "limitations").iter()
+                .any(|line| line.as_str().is_some_and(|line| line.contains("left out"))));
+            let mut with_record = plan.clone();
+            with_record["dropped"] = json!([{"figure_id": "older", "form": "pie", "reason": "value_not_in_source",
+                "value": 3.0, "unit": "%"}]);
+            let (saved_source, knowledge) = (output.read("source.json"), output.read("knowledge.json"));
+            for candidate in [&plan, &with_record] {
+                let rendered = if output_format == "page" {
+                    let target = output.0.join("rerender.html");
+                    crate::renderer::render_page(&saved_source, &knowledge, &output.read("presentation.json"),
+                        &target, Some(candidate)).unwrap();
+                    std::fs::read(target).unwrap()
+                } else {
+                    crate::renderer::lecture_page(&saved_source, &knowledge, &output.read("lecture.json"),
+                        Some(candidate), "forest", false, false).unwrap().into_bytes()
+                };
+                assert_eq!(rendered, saved, "{output_format}");
+            }
+            println!("chart fixture {output_format}: {} bytes, SHA256 {:x}", saved.len(), Sha256::digest(&saved));
+        }
     }
 
     fn gate_fixture() -> Value {
@@ -3136,18 +3354,22 @@ mod tests {
         });
         let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
         let legacy = json!({"figures": [], "schema_version": SCHEMA_VERSION});
-        pipeline.save_stage("figures_r1", legacy).unwrap();
+        pipeline.save_stage("figures_r1", legacy.clone()).unwrap();
+        // An empty answer stored under the "2" rule (before D11) is not reused either.
+        pipeline.save_stage("figures_r2", legacy).unwrap();
         let mut knowledge = gate_fixture();
-        pipeline.figures(&json!({}), &knowledge, &json!({}), &output.0).await.unwrap();
+        let (_, revision) = pipeline.figures(&json!({}), &knowledge, &json!({}), &output.0).await.unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 0, "process-only cache should be reused");
+        assert_eq!(revision, "1");
         knowledge["units"].as_array_mut().unwrap().extend([
             json!({"id": "north", "summary": "North recorded 24 kg."}),
             json!({"id": "south", "summary": "South recorded 18 kg."}),
             json!({"id": "east", "summary": "East recorded 8 kg."}),
         ]);
-        pipeline.figures(&json!({}), &knowledge, &json!({}), &output.0).await.unwrap();
-        assert_eq!(calls.load(Ordering::SeqCst), 1, "the figure stage must not reuse r1 for numeric ideas");
-        assert!(output.0.join("checkpoints/figures_r2.json").is_file());
+        let (_, revision) = pipeline.figures(&json!({}), &knowledge, &json!({}), &output.0).await.unwrap();
+        assert_eq!(calls.load(Ordering::SeqCst), 1, "the figure stage must not reuse r1 or r2 for numeric ideas");
+        assert_eq!(revision, "3");
+        assert!(output.0.join("checkpoints/figures_r3.json").is_file());
         pipeline.figures(&json!({}), &knowledge, &json!({}), &output.0).await.unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 1, "the new matching cache should be reusable");
     }
