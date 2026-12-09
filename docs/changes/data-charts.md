@@ -192,6 +192,17 @@ Live run (the one approved paid run): FAILED before the figure stage, so AC-C1 i
 - This change does not edit the extraction stage (diff of `pipeline.rs` and `models.rs` against `147f29f` read). The exact validation message is not stored, so the cause is not known.
 - Second run, approved by the owner ("Chạy qua Claude"), provider `claude_code`: stopped twice at the first request with `"code":"authentication","message":"Your Claude Code sign-in has expired. Run claude, then /login, then retry."` and `"input_tokens":0,"output_tokens":0`. The second try removed this session's `CLAUDE*` and `ANTHROPIC*` variables from the engine's environment; the result was the same. The Claude CLI on this machine needs the owner's sign-in. No model output was produced, so AC-C1 is still not verified on a real model.
 
+Third run (after the owner signed in to the Claude CLI), provider `claude_code` (`claude-opus-5-5`), engine built from `1c6697d`: COMPLETE, but AC-C1 is NOT MET.
+- Result lines: `03:36:10 complete | {"stage":"complete","message":"Your lecture slides are ready."}`; `duration_seconds` 183.126; 14 requests; the figure request was 40,807 characters and the model wrote 1,896 output tokens for it.
+- `figures.json` and the checkpoint `figures_r2.json` hold `"figures":[]`. The deck has no chart and does not carry the chart library. The source states four quarter revenues, four shares, three branch counts and a before/after pair.
+- The answer of the model is not stored and no reason is recorded, so what it wrote is not known.
+- Free check by the lead (a temporary ignored test on the `knowledge.json` of this run, removed afterwards; no model call): a correct chart is kept or dropped by the idea it cites.
+  - Quarter revenues, unit "tỷ đồng": citing the synthesised idea `s00g0000_p1` ("4,2; 4,8; 5,9 và 7,1 tỷ đồng") is dropped with `A chart value must be a number its cited ideas state in its unit: 4.2 tỷ đồng`; citing the extraction idea `extraction_0000_u1` (its quote repeats the unit for each number) is kept.
+  - Branch counts, unit "lượt khách": citing `s00g0000_p4` ("41.200 lượt khách, Nguyễn Văn Linh 33.500 và Sơn Trà 18.900") is dropped at 33500; citing `extraction_0000_u5` is kept.
+  - Shares, unit "%", citing `s00g0000_p2` ("46%, ... 27%, ... 18%, ... 9%"): kept.
+- Finding: a real model writes a list of numbers with the unit once. The rule after D9 covers a range of two numbers, not a list. Synthesised ideas, which are the ideas a piece is built on, are written this way. The shares chart would have passed, so at least one more cause exists and is not known.
+- Not delivered: a chart on a real piece. Open for the owner: a rule based on the source passages that an idea cites, and a stored reason for each dropped chart.
+
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
 - Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).
