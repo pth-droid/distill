@@ -6169,6 +6169,19 @@ mod startup_tests {
         parse_options(args.iter().map(|arg| arg.to_string()))
     }
 
+    /// Y1: only a YouTube fetch stores the video's metadata; an imported file has none of it.
+    #[test]
+    fn an_imported_file_has_no_video_metadata() {
+        let srt = "1\n00:00:01,000 --> 00:00:03,000\nHello there\n";
+        for (data, name) in [(srt, "talk.srt"), ("Plain text talk.", "talk.txt")] {
+            let source = parse_import(data.as_bytes(), name, Map::new()).unwrap();
+            let metadata = source["metadata"].as_object().unwrap();
+            for key in ["duration", "upload_date", "description", "description_note", "chapters", "author_chapters", "heatmap"] {
+                assert!(!metadata.contains_key(key), "{name}: {key}");
+            }
+        }
+    }
+
     #[test]
     fn defaults_to_any_free_port() {
         let parsed = options(&[]);

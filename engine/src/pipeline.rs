@@ -3749,6 +3749,66 @@ mod tests {
         let _ = std::fs::remove_dir_all(&plain_dir);
     }
 
+    /// A YouTube source as saved before Y1: today's metadata keys, none of the video metadata.
+    fn old_youtube_source() -> Value {
+        let mut source = fixture_source();
+        source["origin"] = json!("generated_captions");
+        source["retrieved_at"] = json!("2026-01-01T00:00:00+00:00");
+        source["metadata"] = json!({
+            "caption_language_name": "English (auto-generated)", "available_languages": [],
+            "caption_route": "yt-dlp", "timing_note": "Caption duration is display time.",
+            "language_selection": "original", "original_language": "en-US", "author": "Channel",
+            "thumbnail_url": "https://i.ytimg.com/vi/L_Guz73e6fw/hq720.jpg", "language_note": "",
+        });
+        source
+    }
+
+    fn real_info(video_id: &str) -> Value {
+        let all: Value = serde_json::from_str(include_str!("testdata/youtube_info.json")).unwrap();
+        all[video_id].clone()
+    }
+
+    async fn run_fixture(source: &Value, output_format: &str) -> (FixtureOutput, Vec<u8>) {
+        let output = FixtureOutput::new();
+        let provider = Provider::fixture(fixture_response);
+        let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+        let generated = pipeline.run(source, &json!({"language": "en", "output_format": output_format})).await.unwrap();
+        let bytes = std::fs::read(&generated.page_path).unwrap();
+        (output, bytes)
+    }
+
+    /// Y1 (AC-M6): an old source.json loads and validates unchanged, re-renders from its saved
+    /// records to the same bytes, and the new video metadata alone changes nothing the reader sees.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_old_source_json_without_video_metadata_renders_as_before() {
+        let old = old_youtube_source();
+        let mut loaded = old.clone();
+        models::normalize_transcript(&mut loaded).unwrap();
+        assert_eq!(loaded["metadata"], old["metadata"], "loading adds no field");
+        let mut with_metadata = old.clone();
+        for (key, value) in crate::downloader::video_metadata(&real_info("TjPFZaMe2yw")) {
+            with_metadata["metadata"][key] = value;
+        }
+        assert_eq!(with_metadata["metadata"]["author_chapters"], false);
+        for output_format in ["page", "lecture"] {
+            let (output, saved) = run_fixture(&old, output_format).await;
+            let (source, knowledge) = (output.read("source.json"), output.read("knowledge.json"));
+            assert_eq!(source["metadata"], old["metadata"]);
+            let rendered = if output_format == "page" {
+                let target = output.0.join("rerender.html");
+                crate::renderer::render_page(&source, &knowledge, &output.read("presentation.json"), &target, None).unwrap();
+                std::fs::read(target).unwrap()
+            } else {
+                crate::renderer::lecture_page(&source, &knowledge, &output.read("lecture.json"), None, "forest", false, false)
+                    .unwrap()
+                    .into_bytes()
+            };
+            assert_eq!(rendered, saved, "{output_format}: re-render");
+            let (_, fresh) = run_fixture(&with_metadata, output_format).await;
+            assert_eq!(fresh, saved, "{output_format}: video metadata without author chapters");
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     #[ignore]
     async fn pipeline_fixture_live() {
