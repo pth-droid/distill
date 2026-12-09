@@ -99,7 +99,7 @@ fn default_settings() -> Map<String, Value> {
         "local_whisper_model": "large-v3-turbo",
         "allow_paid_llm": false,
         "retain_audio": false,
-        "author_spelling_hints": true
+        "author_spelling_hints": false
     });
     value.as_object().cloned().unwrap_or_default()
 }
