@@ -244,6 +244,14 @@ C5g, commit `e30650b` (Claude Opus agent), reviewed by the lead:
 - Evidence: lead's run `test result: ok. 185 passed; 0 failed; 10 ignored` (with fixtures); builder browser `64 passed (1.4m)`, RED line `past the chart right edge: 1293.49755859375 > 1288.1103057861328`. The lead read the diff and looked at `C5g\screenshots\live-vi-ranked_bar-highlight-slide.png` (bold label complete) and `-deck-320.png` (two-line labels, nothing cut). The builder's first engine run failed once on the known unstable test `security_tests::a_change_during_a_library_move_is_kept` ("Access is denied. (os error 5)").
 - Limits: a value text without a space cannot break; the same measuring weakness in column, waterfall and share_bar can only cause overlap, not a cut, and was not changed; a highlighted before_and_after or line chart at narrow widths has no fixture.
 
+Owner check and final checks (2026-12-09):
+- The owner looked at the real piece of the sixth run and the pictures and answered "Được" (charts accepted). The piece was built before C5g; the C5g picture was sent before the answer.
+- Lead's runs on code candidate `e30650b` (HEAD at the time `1d21908`, record commits only after it): `cargo test --features test-fixtures` `185 passed; 0 failed; 10 ignored`; `cargo test` `159 passed; 0 failed; 8 ignored`; full `npx playwright test` on port 8781 `122 passed (5.0m)`, `18 failed`. The 18 are in `start.spec.js` (8), `provider-hub.spec.js` (6), `lecture.spec.js` (2), `looks.spec.js` (1), `workspace.spec.js` (1); none in the chart or figure specs. Same count and files as the old E-01 failures (AdGuard on loopback, present on `f81b25a` before this change); the error text was not read again in this run.
+- Not run: process checks (`verify-lifecycle`), package and installer smoke (the shell and installer are not changed).
+- Not verified: D11 with a real model; real phones, Safari, paper print, PDF/PNG export of Vietnamese charts; the server phone-share route.
+- Found by the owner after the check, outside this change: on the recap slide ("Điều cần nhớ", `kind-recap layout-bullets`) a long conclusion overlaps the title (title 85 to 125 px, conclusion from 103 px at 1280x720). Present in the real pieces of runs 3, 5 and 6; the slide layout files are not changed by this change. Waiting for the owner's choice: separate change or this branch.
+- Status: READY_FOR_PR for candidate `e30650b`, with the 18 old browser failures as a known environment limit. Push, PR and merge are not authorized.
+
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
 - Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).
