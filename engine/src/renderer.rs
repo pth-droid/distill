@@ -24,8 +24,16 @@ const SLIDE_DATA_CSS: &str = include_str!("../assets/reader/slide-data.css");
 const SLIDE_LOOKS_CSS: &str = include_str!("../assets/reader/slide-looks.css");
 const FIGURES_CSS: &str = include_str!("../assets/reader/figures.css");
 const FIGURES_JS: &str = include_str!("../assets/reader/figures.js");
+const CHART_LIBRARY: &str = include_str!("../assets/reader/echarts.charts.min.js");
+const CHARTS_CSS: &str = include_str!("../assets/reader/charts.css");
+const CHARTS_JS: &str = include_str!("../assets/reader/charts.js");
 const LECTURE_EDIT_CSS: &str = include_str!("../assets/reader/lecture-edit.css");
 const LECTURE_EDIT_JS: &str = include_str!("../assets/reader/lecture-edit.js");
+const SOURCE_CARD_CSS: &str = include_str!("../assets/reader/source-card.css");
+const SOURCE_CARD_JS: &str = include_str!("../assets/reader/source-card.js");
+const LECTURE_SOURCE_CSS: &str = include_str!("../assets/reader/lecture-source.css");
+const REPLAYED_CSS: &str = include_str!("../assets/reader/replayed.css");
+const REPLAYED_JS: &str = include_str!("../assets/reader/replayed.js");
 const LOOK_DETAILS: &str = include_str!("look_details.json");
 const BRICOLAGE: &[u8] = include_bytes!("../../ui/fonts/bricolage-grotesque.woff2");
 
@@ -51,6 +59,7 @@ fn learning_data_json(
     source: &Value,
     knowledge: &Value,
     presentation: &Value,
+    replayed_sections: &[String],
 ) -> String {
     let mut source = source.clone();
     if let Some(map) = source.as_object_mut() {
@@ -60,14 +69,30 @@ fn learning_data_json(
     data.insert("source".into(), source);
     data.insert("knowledge".into(), knowledge.clone());
     data.insert("presentation".into(), presentation.clone());
-    data.insert(
-        "reader".into(),
-        json!({"note_leaf_limits": crate::chapters::note_leaf_limits_value()}),
-    );
+    let mut reader = json!({"note_leaf_limits": crate::chapters::note_leaf_limits_value()});
+    // Only a page that marks a section carries the list, so other pages keep their bytes.
+    if !replayed_sections.is_empty() {
+        reader["replayed_sections"] = json!(replayed_sections);
+    }
+    data.insert("reader".into(), reader);
     pyjson::dumps(&Value::Object(data))
         .replace('<', "\\u003c")
         .replace('\u{2028}', "\\u2028")
         .replace('\u{2029}', "\\u2029")
+}
+
+fn has_chart(plan: Option<&Value>) -> bool {
+    plan.and_then(|plan| plan["figures"].as_array()).is_some_and(|figures| {
+        figures.iter().any(|figure| figure["type"] == "chart")
+    })
+}
+
+fn append_chart_assets(css: &mut String, scripts: &mut String) {
+    css.push_str(CHARTS_CSS);
+    let styles = crate::chart_map::drawing_styles().to_string().replace('<', "\\u003c");
+    scripts.push_str(&format!(r#"<script type="application/json" id="distill-chart-styles">{styles}</script>"#));
+    scripts.push_str(&format!(r#"<script id="distill-chart-library">{CHART_LIBRARY}</script>"#));
+    scripts.push_str(&format!("<script>{CHARTS_JS}</script>"));
 }
 
 pub fn render_page(
@@ -78,11 +103,24 @@ pub fn render_page(
     figures: Option<&Value>,
 ) -> Result<std::path::PathBuf, String> {
     models::validate_bundle(source, knowledge, presentation)?;
-    crate::figures::check_page_figures(knowledge, figures)?;
+    let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
+    let figures = checked_figures.as_deref();
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let encoded = learning_data_json(source, knowledge, presentation);
+    // The page shows section times in its timeline view: a section whose passages meet a part that
+    // viewers replayed most is marked there (Y4b), by a script added only to such a page.
+    let replayed = crate::most_replayed::counted_parts(source);
+    let page_snippets = map_by_id(source, "snippets");
+    let replayed_sections: Vec<String> = array(knowledge, "sections")
+        .iter()
+        .filter(|section| {
+            passage_span(&strings(section, "snippet_ids"), &page_snippets)
+                .is_some_and(|(start, end)| crate::most_replayed::overlaps(&replayed, start, end))
+        })
+        .filter_map(|section| section.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    let encoded = learning_data_json(source, knowledge, presentation, &replayed_sections);
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
 
     let mut fallback = String::new();
@@ -121,6 +159,25 @@ pub fn render_page(
         css.push_str(FIGURES_CSS);
         scripts.push_str(&format!("<script>{FIGURES_JS}</script>"));
     }
+    if has_chart(figures) {
+        append_chart_assets(&mut css, &mut scripts);
+    }
+    // A YouTube piece with stored video details shows its source card; other pages keep their bytes.
+    let card = crate::source_card::of(source, vi);
+    if card.is_some() {
+        css.push('\n');
+        css.push_str(SOURCE_CARD_CSS);
+    }
+    // Y3r (F1): a card that shows the length replaces the page's own "Source span" item.
+    if card.as_ref().is_some_and(|card| !card.length.is_empty()) {
+        scripts.push_str(&format!("<script>{SOURCE_CARD_JS}</script>"));
+    }
+    let card = card.map(|card| card.page_html(vi)).unwrap_or_default();
+    if !replayed_sections.is_empty() {
+        css.push('\n');
+        css.push_str(REPLAYED_CSS);
+        scripts.push_str(&format!("<script>{REPLAYED_JS}</script>"));
+    }
     let page = format!(
         r##"<!doctype html>
 <html lang="{language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -133,7 +190,7 @@ pub fn render_page(
 <button id="print-button" type="button">{print}</button></header>
 <main id="reader"><section id="overview" class="orientation"><p class="eyebrow">{big_picture}</p>
 <h1>{title}</h1><p class="main-question">{main_question}</p><p class="conclusion">{main_conclusion}</p>
-<div id="source-meta" class="source-meta"></div><div id="global-limitations"></div></section>
+<div id="source-meta" class="source-meta"></div>{card}<div id="global-limitations"></div></section>
 <nav id="view-nav" class="view-nav" aria-label="{learning_views}"></nav>
 <div class="learning-layout"><div id="visuals">{figure_sections}</div>
 <aside id="detail-panel" class="detail-panel" aria-label="{idea_detail}"><div id="detail-content"></div></aside></div>
@@ -149,6 +206,7 @@ pub fn render_page(
         title = escape(text(source, "title")),
         css = css,
         figure_sections = figure_sections,
+        card = card,
         skip = if vi { "Đến nội dung" } else { "Skip to content" },
         offline = if vi {
             "Trang đã lưu · đọc ngoại tuyến"
@@ -221,7 +279,7 @@ const DATA_LAYOUTS: [&str; 9] = [
 const STILL: [&str; 6] = ["title", "objectives", "question", "agenda", "divider", "limits"];
 
 /// Python `time.strftime`-free clock: hours only when present.
-fn clock(seconds: f64) -> String {
+pub(crate) fn clock(seconds: f64) -> String {
     let total = seconds as i64;
     let hours = total / 3600;
     let minutes = total % 3600 / 60;
@@ -353,6 +411,72 @@ fn source_times(
         .map(|start| time_link(video_id, *start))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// First start to last end of the given snippets, in seconds; a missing or zero end counts as the
+/// start. `None` when no snippet has a time.
+fn passage_span(snippet_ids: &[String], snippets: &HashMap<String, Value>) -> Option<(f64, f64)> {
+    let mut span: Option<(f64, f64)> = None;
+    for snippet in snippet_ids.iter().filter_map(|id| snippets.get(id)) {
+        let Some(start) = snippet.get("start").and_then(Value::as_f64) else {
+            continue;
+        };
+        let end = snippet
+            .get("end")
+            .and_then(Value::as_f64)
+            .filter(|end| *end != 0.0)
+            .unwrap_or(start)
+            .max(start);
+        span = Some(match span {
+            None => (start, end),
+            Some((first, last)) => (first.min(start), last.max(end)),
+        });
+    }
+    span
+}
+
+/// The "often replayed" label of a slide's foot line (Y4b, AC-M7), or nothing.
+///
+/// The slide's range comes from the passages its ideas cite: the first evidence of each idea (the
+/// passages whose times the foot line shows), from the first start to the last end. The slide shows
+/// the label when that range overlaps a counted part. A slide with no timed passage (an added
+/// slide, an untimed source) has no range and no label; app-written slides (title, objectives,
+/// question, agenda, dividers, recap, limits) cite no ideas here and never show it.
+fn replayed_label(
+    ids: &[String],
+    units: &HashMap<String, Value>,
+    snippets: &HashMap<String, Value>,
+    parts: &[crate::most_replayed::Part],
+    vi: bool,
+) -> String {
+    if parts.is_empty() {
+        return String::new();
+    }
+    let cited_ids: Vec<String> = cited(ids, units)
+        .iter()
+        .flat_map(|evidence| strings(evidence, "snippet_ids"))
+        .collect();
+    let Some((start, end)) = passage_span(&cited_ids, snippets) else {
+        return String::new();
+    };
+    if !crate::most_replayed::overlaps(parts, start, end) {
+        return String::new();
+    }
+    let (label, meaning) = if vi {
+        (
+            "Được xem lại nhiều",
+            "Người xem đã xem lại đoạn này của video nhiều hơn các đoạn khác. Đây là hành vi của người xem, không phải mức độ quan trọng.",
+        )
+    } else {
+        (
+            "Often replayed",
+            "Viewers replayed this part of the video more than the rest. This shows viewer behaviour, not importance.",
+        )
+    };
+    format!(
+        r#"<span class="replayed" title="{meaning}">{label}<span class="sr-only"> ({meaning})</span></span>"#,
+        meaning = escape(meaning),
+    )
 }
 
 fn badges(statuses: &HashSet<String>, vi: bool) -> String {
@@ -838,7 +962,8 @@ pub fn lecture_page(
     editable: bool,
 ) -> Result<String, String> {
     models::validate_lecture(knowledge, lecture)?;
-    crate::figures::check_page_figures(knowledge, figures)?;
+    let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
+    let figures = checked_figures.as_deref();
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
     let video_id = source.get("video_id").and_then(Value::as_str);
     let units = map_by_id(knowledge, "units");
@@ -846,6 +971,8 @@ pub fn lecture_page(
     let sections = map_by_id(knowledge, "sections");
     let chapters = map_by_id(knowledge, "chapters");
     let source_title = source.get("title").and_then(Value::as_str).unwrap_or_default();
+    // Decided at render time from the stored curve, so the label follows edits and re-renders.
+    let replayed = crate::most_replayed::counted_parts(source);
 
     let mut slides: Vec<deck::Slide> = Vec::new();
     let mut added_any = false;
@@ -935,17 +1062,48 @@ pub fn lecture_page(
         if vi { "Số phần" } else { "Parts" }.to_string(),
         parts.len().to_string(),
     ));
-    let cover = format!(
-        r#"<p class="lead" data-part="1">{}</p><dl class="meta" data-part="2">{}</dl>"#,
-        escape(excerpt(source_title, 120)),
-        meta.iter()
-            .map(|(name, value)| format!(
-                "<div><dt>{}</dt><dd>{}</dd></div>",
-                escape(name),
-                escape(value)
-            ))
-            .collect::<String>()
-    );
+    let card = crate::source_card::of(source, vi);
+    let cover = match &card {
+        None => format!(
+            r#"<p class="lead" data-part="1">{}</p><dl class="meta" data-part="2">{}</dl>"#,
+            escape(excerpt(source_title, 120)),
+            meta.iter()
+                .map(|(name, value)| format!(
+                    "<div><dt>{}</dt><dd>{}</dd></div>",
+                    escape(name),
+                    escape(value)
+                ))
+                .collect::<String>()
+        ),
+        // The source card joins the cover's details: channel and date first, the video's exact
+        // length in place of the transcript's rounded one, the link last. It is not editable.
+        Some(card) => {
+            let length = crate::source_card::length_label(vi);
+            let rows = card.rows(vi);
+            let (video, details) = rows.split_last().expect("a card always has its link");
+            let exact = details.iter().find(|(label, _)| *label == length);
+            let mut items: Vec<(String, String)> = details
+                .iter()
+                .filter(|(label, _)| *label != length)
+                .chain(exact)
+                .map(|(label, value)| (label.to_string(), value.clone()))
+                .collect();
+            for (name, value) in &meta {
+                if !(exact.is_some() && name == length) {
+                    items.push((escape(name), escape(value)));
+                }
+            }
+            items.push((video.0.to_string(), video.1.clone()));
+            format!(
+                r#"<p class="lead" data-part="1">{}</p><dl class="meta source-card" data-part="2">{}</dl>"#,
+                escape(excerpt(source_title, 120)),
+                items
+                    .iter()
+                    .map(|(name, value)| format!("<div><dt>{name}</dt><dd>{value}</dd></div>"))
+                    .collect::<String>()
+            )
+        }
+    };
     let mut title_variants = vec![1, 2, 3, 4];
     if lecture_title.chars().count() as f64 > 48.0 * deck::ROOM {
         title_variants = vec![1, 2, 4];
@@ -1118,6 +1276,14 @@ pub fn lecture_page(
                     .unwrap_or_default()
                     .to_string();
                 let note_ids = &ids[..ids.len().min(6)];
+                let chart_note = text(&figure_slide, "note");
+                let notes_text = if chart_note.is_empty() {
+                    note_text.clone()
+                } else {
+                    format!("{note_text}\n{chart_note}")
+                };
+                let mut notes = notes_for(&notes_text, note_ids, &units, &snippets, video_id, vi, None);
+                notes.push_str(figure_slide["notes_table"].as_str().unwrap_or_default());
                 placed.entry(key).or_default().push(deck::Slide {
                     kind: "figure".to_string(),
                     title: title.clone(),
@@ -1129,8 +1295,12 @@ pub fn lecture_page(
                         .unwrap_or_default()
                         .to_string(),
                     heading: deck::Slide::heading(&title),
-                    notes: notes_for(&note_text, note_ids, &units, &snippets, video_id, vi, None),
-                    footer: source_times(&ids, &units, &snippets, video_id),
+                    notes,
+                    footer: format!(
+                        "{}{}",
+                        replayed_label(&ids, &units, &snippets, &replayed, vi),
+                        source_times(&ids, &units, &snippets, video_id)
+                    ),
                     choices: None,
                     at: String::new(),
                     hidden: false,
@@ -1314,7 +1484,12 @@ pub fn lecture_page(
                 String::new()
             };
             // A slide the presenter added teaches their content, not the source: its foot line says so.
-            let mut footer = source_times(&unit_ids, &units, &snippets, video_id);
+            // The label leads the times, so a narrow foot line shortens the times, not the label.
+            let mut footer = format!(
+                "{}{}",
+                replayed_label(&unit_ids, &units, &snippets, &replayed, vi),
+                source_times(&unit_ids, &units, &snippets, video_id)
+            );
             if part_slide.get("added").and_then(Value::as_bool) == Some(true) {
                 added_any = true;
                 footer.push_str(&format!(
@@ -1373,33 +1548,55 @@ pub fn lecture_page(
     } else {
         deck::items(&caveat_values, "caveats", "ul", false)
     };
-    let summary_length = main_conclusion.chars().count()
-        + takeaways.iter().map(|value| value.chars().count()).sum::<usize>()
-        + caveat_values
-            .iter()
-            .map(|value| value.chars().count())
-            .sum::<usize>();
-    let mut recap = vec![choice(
-        "bullets",
-        if summary_length <= 600 { &[3] } else { &[1] },
-        format!(
-            "{}{}{}",
-            conclusion,
+    // A summary over its size budget becomes two slides (change slide-overflow): A keeps the conclusion, its status
+    // and its caveats; B the takeaways. Both are fixed frames drawn from the same saved fields as one slide was.
+    let split = deck::recap_splits(main_conclusion, &takeaways, &caveat_values);
+    let short_takeaways = (2..=4).contains(&takeaways.len()) && deck::fits(&takeaways, 56.0);
+    let mut recap = Vec::new();
+    let mut more = Vec::new();
+    if split {
+        recap.push(choice("bullets", &[1], format!("{conclusion}{caveats}")));
+        more.push(choice(
+            "bullets",
+            &[1, 3],
             deck::items(&takeaways, "bullets", "ul", false),
-            caveats
-        ),
-    )];
-    if (2..=4).contains(&takeaways.len()) && deck::fits(&takeaways, 56.0) {
+        ));
+        if short_takeaways {
+            more.push(choice(
+                "big-bullets",
+                &[1, 2, 3, 4],
+                deck::items(&takeaways, "big-list", "ol", false),
+            ));
+        }
+    } else {
+        let summary_length = main_conclusion.chars().count()
+            + takeaways.iter().map(|value| value.chars().count()).sum::<usize>()
+            + caveat_values
+                .iter()
+                .map(|value| value.chars().count())
+                .sum::<usize>();
         recap.push(choice(
-            "big-bullets",
-            &[1, 2, 3, 4],
+            "bullets",
+            if summary_length <= 600 { &[3] } else { &[1] },
             format!(
                 "{}{}{}",
                 conclusion,
-                deck::items(&takeaways, "big-list", "ol", false),
+                deck::items(&takeaways, "bullets", "ul", false),
                 caveats
             ),
         ));
+        if short_takeaways {
+            recap.push(choice(
+                "big-bullets",
+                &[1, 2, 3, 4],
+                format!(
+                    "{}{}{}",
+                    conclusion,
+                    deck::items(&takeaways, "big-list", "ol", false),
+                    caveats
+                ),
+            ));
+        }
     }
     let conclusion_evidence = array(knowledge, "main_conclusion_evidence");
     let recap_notes = if conclusion_evidence.is_empty() {
@@ -1438,6 +1635,25 @@ pub fn lecture_page(
         "",
         false,
     ));
+    if split {
+        slides.push(slide(
+            "recap",
+            if vi {
+                "Điều cần nhớ (tiếp)"
+            } else {
+                "What to remember (continued)"
+            },
+            "",
+            if vi { "TÓM TẮT" } else { "SUMMARY" },
+            None,
+            "",
+            "",
+            "",
+            more,
+            "",
+            false,
+        ));
+    }
 
     let limitations: Vec<deck::Text> = strings(knowledge, "limitations")
         .into_iter()
@@ -1596,9 +1812,16 @@ pub fn lecture_page(
         SLIDE_LOOKS_CSS,
         lecture_css(&layouts, has_figures)
     );
+    if card.is_some() || slides.iter().any(|slide| slide.footer.contains(r#"<span class="replayed""#)) {
+        css.push('\n');
+        css.push_str(LECTURE_SOURCE_CSS);
+    }
     let mut scripts = format!("<script>{LECTURE_JS}</script>");
     if has_figures {
         scripts.push_str(&format!("<script>{FIGURES_JS}</script>"));
+    }
+    if has_chart(figures) {
+        append_chart_assets(&mut css, &mut scripts);
     }
     let mut mode = String::new();
     let mut viewport = "width=device-width,initial-scale=1".to_string();
@@ -1721,7 +1944,7 @@ mod tests {
     #[test]
     fn escapes_script_breakouts_in_page_data() {
         let source = json!({"title": "</script><x>", "snippets": []});
-        let data = learning_data_json(&source, &json!({}), &json!({}));
+        let data = learning_data_json(&source, &json!({}), &json!({}), &[]);
         assert!(data.contains("\\u003c/script>"));
         assert!(!data.contains("</script>"));
     }
@@ -1795,6 +2018,342 @@ mod tests {
         let page = lecture_page(&source, &vietnamese, &lecture, None, "forest", false, false).unwrap();
         assert!(frame(&page, "0.0").contains("Người trình bày bổ sung"));
         assert!(page.contains("không đối chiếu với nguồn"));
+    }
+
+    /// The authored coffee piece of the browser specs, made a YouTube piece with stored video details.
+    pub(crate) fn youtube_bundle(metadata: Value) -> (Value, Value, Value, Value) {
+        let spec: Value =
+            serde_json::from_str(include_str!("../../tests_app/fixtures/spec-pages.json")).unwrap();
+        let figures = &spec["figures"];
+        let mut source = figures["source"].clone();
+        source["origin"] = json!("generated_captions");
+        source["metadata"] = metadata;
+        (source, figures["knowledge"].clone(), figures["presentation"].clone(), figures["lecture"].clone())
+    }
+
+    fn video_details() -> Value {
+        json!({
+            "author": "Lex <Fridman> & \"Co\"", "duration": 5350, "upload_date": "2020-02-20",
+            "description": "Watch at https://evil.example/watch?v=L_Guz73e6fw", "heatmap": [],
+            "chapters": [], "author_chapters": false,
+        })
+    }
+
+    /// Y3r (F1): a reading page whose card shows a length shows no second length: the card's
+    /// script takes out the "Source span" item. A card without a length leaves the item, and
+    /// a page without a card gets no script (its bytes stay as they were).
+    #[test]
+    fn a_page_with_the_card_shows_one_length() {
+        let (source, knowledge, presentation, _) = youtube_bundle(video_details());
+        let page = page_of(&source, &knowledge, &presentation);
+        assert!(page.contains(SOURCE_CARD_JS), "the card's page carries the script");
+        assert!(SOURCE_CARD_JS.contains("Source span: ") && SOURCE_CARD_JS.contains("Thời lượng nguồn: "));
+        let mut dated = source.clone();
+        dated["metadata"]["duration"] = Value::Null;
+        let page = page_of(&dated, &knowledge, &presentation);
+        assert!(page.contains(r#"<dl class="source-card""#) && !page.contains(SOURCE_CARD_JS), "a card without a length");
+        let mut plain = source.clone();
+        plain["metadata"] = json!({});
+        let page = page_of(&plain, &knowledge, &presentation);
+        assert!(!page.contains("source-card") && !page.contains(SOURCE_CARD_JS), "a page without a card");
+    }
+
+    /// Y6 (review L5): a length that is not a finite number of seconds from 1 s to 24 hours
+    /// shows no length in the card, on the page and on the first slide: both read as for a
+    /// source without a length, and the rest of the card stays.
+    #[test]
+    fn an_absurd_length_shows_no_length_and_keeps_the_card() {
+        let deck_of = |source: &Value, knowledge: &Value, lecture: &Value| {
+            lecture_page(source, knowledge, lecture, None, "forest", false, false).unwrap()
+        };
+        let mut unknown = video_details();
+        unknown["duration"] = Value::Null;
+        let (source, knowledge, presentation, lecture) = youtube_bundle(unknown);
+        let (page, deck) = (page_of(&source, &knowledge, &presentation), deck_of(&source, &knowledge, &lecture));
+        assert!(page.contains(r#"<dl class="source-card""#) && deck.contains("meta source-card"));
+        for duration in [json!(1e300), json!(0), json!(-5), json!(0.5), json!(86_401), json!("480"), json!("NaN")] {
+            let mut details = video_details();
+            details["duration"] = duration.clone();
+            let (source, knowledge, presentation, lecture) = youtube_bundle(details);
+            assert!(page_of(&source, &knowledge, &presentation) == page, "{duration}: page");
+            assert!(deck_of(&source, &knowledge, &lecture) == deck, "{duration}: first slide");
+        }
+    }
+
+    fn page_of(source: &Value, knowledge: &Value, presentation: &Value) -> String {
+        let folder = std::env::temp_dir().join(format!("distill-card-{}", crate::random_hex(8)));
+        let target = render_page(source, knowledge, presentation, &folder.join("page.html"), None).unwrap();
+        let page = std::fs::read_to_string(&target).unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+        page
+    }
+
+    fn card_of(page: &str) -> &str {
+        let start = page.find(r#"<dl class="source-card""#).expect("the page shows the card");
+        &page[start..start + page[start..].find("</dl>").unwrap()]
+    }
+
+    /// AC-M5 (Y4): a YouTube piece shows channel, date, length and the video link on the page and
+    /// on the first slide, escaped; the link is built from the stored video id, never from the
+    /// description or the stored URL.
+    #[test]
+    fn a_youtube_source_shows_its_card_on_the_page_and_the_first_slide() {
+        let (mut source, mut knowledge, presentation, lecture) = youtube_bundle(video_details());
+        source["url"] = json!("https://evil.example/elsewhere");
+        let page = page_of(&source, &knowledge, &presentation);
+        let card = card_of(&page);
+        for expected in [
+            "<dt>Kênh</dt><dd>Lex &lt;Fridman&gt; &amp; &quot;Co&quot;</dd>",
+            "<dt>Ngày đăng</dt><dd>20 tháng 2, 2020</dd>",
+            "<dt>Thời lượng</dt><dd>1:29:10</dd>",
+            r#"<a href="https://www.youtube.com/watch?v=L_Guz73e6fw" target="_blank" rel="noopener noreferrer">youtube.com/watch?v=L_Guz73e6fw</a>"#,
+        ] {
+            assert!(card.contains(expected), "{expected} in {card}");
+        }
+        assert!(!card.contains("evil.example"), "{card}");
+        assert!(!page.contains("Lex <Fridman>"), "the channel is escaped everywhere");
+
+        let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        let first = &deck[deck.find(r#"id="slide-1""#).unwrap()..deck.find(r#"id="slide-2""#).unwrap()];
+        for expected in [
+            "<dt>Kênh</dt><dd>Lex &lt;Fridman&gt; &amp; &quot;Co&quot;</dd>",
+            "<dt>Ngày đăng</dt><dd>20 tháng 2, 2020</dd>",
+            "<dt>Thời lượng</dt><dd>1:29:10</dd>",
+            r#"href="https://www.youtube.com/watch?v=L_Guz73e6fw""#,
+        ] {
+            assert!(first.contains(expected), "{expected} in {first}");
+        }
+        assert!(first.contains(r#"class="meta source-card""#), "{first}");
+        assert!(!first.contains("<dd>8 phút</dd>"), "the exact length replaces the rounded one: {first}");
+        assert_eq!(deck.matches(r#"class="meta source-card""#).count(), 1);
+        assert!(!deck.contains("evil.example"));
+
+        // The card is written by the app: the slide editor does not offer it for editing.
+        let editor = lecture_page(&source, &knowledge, &lecture, None, "forest", false, true).unwrap();
+        let start = editor.find(r#"class="meta source-card""#).unwrap();
+        let card = &editor[start..start + editor[start..].find("</dl>").unwrap()];
+        assert!(!card.contains("data-field"), "{card}");
+
+        knowledge["language"] = json!("en");
+        let page = page_of(&source, &knowledge, &presentation);
+        let card = card_of(&page);
+        for expected in ["<dt>Channel</dt>", "<dt>Published</dt><dd>February 20, 2020</dd>", "<dt>Length</dt><dd>1:29:10</dd>", "<dt>Video</dt>"] {
+            assert!(card.contains(expected), "{expected} in {card}");
+        }
+    }
+
+    /// AC-M5, AC-M6 (Y4): a piece without video details (old pieces, imported files, a stored id
+    /// that is not a YouTube id) renders byte for byte as before, with no card.
+    #[test]
+    fn a_piece_without_video_details_renders_as_before() {
+        let old = json!({"author": "Channel", "thumbnail_url": "https://i.ytimg.com/vi/x/hq720.jpg", "original_language": "en"});
+        let empty = json!({"duration": null, "upload_date": "", "author": "Channel", "heatmap": []});
+        let cases: Vec<(&str, Value, Box<dyn Fn(&mut Value)>)> = vec![
+            ("old piece", old, Box::new(|_| {})),
+            ("no length and no date", empty, Box::new(|_| {})),
+            ("imported file", video_details(), Box::new(|source| source["origin"] = json!("import"))),
+            ("no video id", video_details(), Box::new(|source| source["video_id"] = Value::Null)),
+            ("not a YouTube id", video_details(), Box::new(|source| source["video_id"] = json!("x\" onclick=\"y"))),
+            ("imported file with a curve", replayed_details(480.0, 31.0, 50.0), Box::new(|source| source["origin"] = json!("import"))),
+            ("no video id with a curve", replayed_details(480.0, 31.0, 50.0), Box::new(|source| source["video_id"] = Value::Null)),
+        ];
+        for (name, metadata, change) in cases {
+            let (mut source, knowledge, presentation, lecture) = youtube_bundle(metadata);
+            change(&mut source);
+            let mut bare = source.clone();
+            bare["metadata"] = json!({});
+            let page = page_of(&source, &knowledge, &presentation);
+            assert_eq!(page, page_of(&bare, &knowledge, &presentation), "{name}: page");
+            assert!(!page.contains("source-card"), "{name}");
+            assert!(!page.contains("replayed"), "{name}");
+            for (phone, editable) in [(false, false), (true, false), (false, true)] {
+                let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
+                let before = lecture_page(&bare, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
+                assert!(deck == before, "{name}: deck phone={phone} editable={editable}");
+                assert!(!deck.contains("source-card"), "{name}");
+                assert!(!deck.contains("replayed"), "{name}");
+            }
+        }
+    }
+
+    /// Video details with a replay curve of 100 points over `duration` seconds: a quiet baseline and
+    /// one clear peak from `from` to `to` (seconds).
+    fn replayed_details(duration: f64, from: f64, to: f64) -> Value {
+        let step = duration / 100.0;
+        let heatmap: Vec<Value> = (0..100)
+            .map(|index| {
+                let start = index as f64 * step;
+                let value = if start >= from && start < to { 1.0 } else { 0.1 };
+                json!({"start": start, "end": start + step, "value": value})
+            })
+            .collect();
+        let mut details = video_details();
+        details["duration"] = json!(duration);
+        details["heatmap"] = Value::Array(heatmap);
+        details
+    }
+
+    const REPLAYED_VI: &str = r#"<span class="replayed" title="Người xem đã xem lại đoạn này của video nhiều hơn các đoạn khác. Đây là hành vi của người xem, không phải mức độ quan trọng.">Được xem lại nhiều<span class="sr-only"> (Người xem đã xem lại đoạn này của video nhiều hơn các đoạn khác. Đây là hành vi của người xem, không phải mức độ quan trọng.)</span></span>"#;
+
+    fn footers(deck: &str) -> Vec<(String, String)> {
+        deck.split(r#"<article class="slide-frame""#)
+            .skip(1)
+            .map(|frame| {
+                let kind = frame[frame.find("class=\"slide kind-").unwrap() + 18..].split([' ', '"']).next().unwrap().to_string();
+                let start = frame.find(r#"<span class="sources">"#).unwrap() + 22;
+                let end = start + frame[start..].find(r#"<span class="deck-name">"#).unwrap();
+                (kind, frame[start..end].to_string())
+            })
+            .collect()
+    }
+
+    /// AC-M7 (Y4b): the slide whose cited passages meet a counted part shows the label beside its
+    /// time, in the deck, the phone copy and the editor; no other slide does, and app-written slides
+    /// never do. The first slide cites 0:30-0:55; the second cites 5:00-5:25 and 6:00-6:25.
+    #[test]
+    fn the_footer_says_often_replayed_where_a_slide_meets_a_counted_part() {
+        for (from, to, labelled) in [(31.0, 50.0, "0.0"), (360.0, 380.0, "1.0"), (335.0, 352.0, "1.0"), (130.0, 160.0, "")] {
+            let (source, knowledge, _, lecture) = youtube_bundle(replayed_details(480.0, from, to));
+            for (phone, editable) in [(false, false), (true, false), (false, true)] {
+                let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
+                for at in ["0.0", "1.0"] {
+                    let foot = frame(&deck, at);
+                    let foot = &foot[foot.find(r#"<span class="sources">"#).unwrap()..];
+                    assert_eq!(foot.contains(REPLAYED_VI), at == labelled, "peak {from}-{to}, slide {at}, phone={phone} editable={editable}: {foot}");
+                }
+                for (kind, foot) in footers(&deck) {
+                    if ["title", "objectives", "question", "agenda", "divider", "recap", "limits"].contains(&kind.as_str()) {
+                        assert!(!foot.contains("replayed"), "{kind}: {foot}");
+                    }
+                }
+                assert_eq!(deck.matches(r#"<span class="replayed""#).count(), usize::from(!labelled.is_empty()), "peak {from}-{to}");
+            }
+        }
+        let (source, mut knowledge, _, lecture) = youtube_bundle(replayed_details(480.0, 31.0, 50.0));
+        knowledge["language"] = json!("en");
+        let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        assert!(frame(&deck, "0.0").contains(r#"<span class="replayed" title="Viewers replayed this part of the video more than the rest. This shows viewer behaviour, not importance.">Often replayed<span class="sr-only">"#));
+    }
+
+    /// AC-M7 (Y4b): the reading page shows section times in its timeline view, so it marks the
+    /// sections that meet a counted part, through its page data; a page without one is unchanged.
+    #[test]
+    fn the_page_names_the_sections_that_meet_a_counted_part() {
+        let (source, knowledge, presentation, _) = youtube_bundle(replayed_details(480.0, 360.0, 380.0));
+        let page = page_of(&source, &knowledge, &presentation);
+        assert!(page.contains(r#""replayed_sections": ["extraction"]"#), "the section 5:00-7:55");
+        assert!(page.contains("Được xem lại nhiều") && page.contains("data.reader.replayed_sections"));
+        let (source, knowledge, presentation, _) = youtube_bundle(replayed_details(600.0, 540.0, 580.0));
+        let page = page_of(&source, &knowledge, &presentation);
+        assert!(!page.contains("replayed"), "a peak after the last passage marks nothing");
+    }
+
+    /// The small deck with a summary of real length (the sizes of run 3): a 520-character conclusion that is an
+    /// inference, two long caveats and five long takeaways.
+    fn long_summary_deck() -> (Value, Value, Value) {
+        let (source, mut knowledge, mut lecture) = untitled_deck();
+        let words = |count: usize, word: &str| -> String {
+            let mut text = String::new();
+            while text.chars().count() < count {
+                text.push_str(word);
+                text.push(' ');
+            }
+            text.trim_end().to_string()
+        };
+        knowledge["main_conclusion"] = json!(words(520, "conclusion"));
+        knowledge["main_conclusion_status"] = json!("inference");
+        knowledge["main_conclusion_caveats"] = json!([words(346, "caveat"), words(287, "caveat")]);
+        lecture["takeaways"] = json!((0..5).map(|index| words(150, &format!("takeaway{index}"))).collect::<Vec<_>>());
+        (source, knowledge, lecture)
+    }
+
+    /// The frames of a deck, in order.
+    fn frames(page: &str) -> Vec<&str> {
+        page.split(r#"<article class="slide-frame""#).skip(1).map(|rest| &rest[..rest.find("</article>").unwrap()]).collect()
+    }
+
+    /// AC-S2: a summary over its size budget is drawn as two slides of kind recap: A with the conclusion, its status
+    /// mark, its caveats and the source notes, under today's title; B with the takeaways, under a title that says it
+    /// goes on. The slide count, the head of every slide, the outline, the notes and the phone copy agree with it.
+    #[test]
+    fn a_summary_over_its_budget_becomes_two_slides_and_every_count_agrees() {
+        let (source, knowledge, lecture) = long_summary_deck();
+        let (_, short_knowledge, short) = untitled_deck();
+        let before = frames(&lecture_page(&source, &short_knowledge, &short, None, "forest", false, false).unwrap()).len();
+        for phone in [false, true] {
+            let page = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, false).unwrap();
+            let all = frames(&page);
+            let total = all.len();
+            assert_eq!(total, before + 1, "phone {phone}");
+            assert_eq!(crate::slide_export::slide_count(&page), total);
+            assert!(page.contains(&format!(r#"<span id="counter">1 / {total}</span>"#)));
+            assert_eq!(page.matches("data-go=\"").count(), total);
+            assert_eq!(page.matches(r#"<aside class="notes""#).count(), total);
+            for (index, frame) in all.iter().enumerate() {
+                let number = index + 1;
+                assert!(frame.starts_with(&format!(r#" id="slide-{number}""#)), "{frame}");
+                assert!(frame.contains(&format!(r#"aria-label="{number} / {total}: "#)), "{frame}");
+                assert!(frame.contains(&format!("{number:02} / {total:02}</span>")), "{frame}");
+            }
+            let recaps: Vec<&&str> = all.iter().filter(|frame| frame.contains("kind-recap")).collect();
+            assert_eq!(recaps.len(), 2);
+            let (a, b) = (recaps[0], recaps[1]);
+            assert!(all[total - 3] == *a && all[total - 2] == *b && all[total - 1].contains("kind-limits"));
+            assert!(a.contains(": What to remember\"") && a.contains("<h2 data-part=\"0\">What to remember</h2>"));
+            assert!(a.contains("conclusion conclusion") && a.contains(r#"class="caveats""#) && !a.contains("takeaway0"));
+            assert!(a.contains(r#"<span class="status inference">Inference</span>"#));
+            assert!(b.contains(": What to remember (continued)\"") && b.contains(">What to remember (continued)</h2>"));
+            assert!(b.contains(r#"class="bullets""#) || b.contains(r#"class="big-list""#));
+            assert!((0..5).all(|index| b.contains(&format!("takeaway{index}"))), "{b}");
+            assert!(!b.contains("conclusion conclusion") && !b.contains("caveat") && !b.contains("class=\"status"));
+            assert!(b.contains("No presenter notes for this slide."));
+            assert!(page.contains(">What to remember</button></li><li><button type=\"button\" data-go=\""));
+            assert!(page.contains(">What to remember (continued)</button></li>"));
+        }
+        let mut vietnamese = knowledge.clone();
+        vietnamese["language"] = json!("vi");
+        let page = lecture_page(&source, &vietnamese, &lecture, None, "forest", false, false).unwrap();
+        assert!(page.contains(">Điều cần nhớ</h2>") && page.contains(">Điều cần nhớ (tiếp)</h2>"));
+        assert!(page.contains("Slide này không có ghi chú."));
+    }
+
+    /// AC-S2: a summary under the budget is one slide, drawn as before the change.
+    #[test]
+    fn a_summary_under_its_budget_stays_one_slide() {
+        let (source, knowledge, lecture) = untitled_deck();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        assert_eq!(page.matches("kind-recap").count(), 1);
+        assert!(!page.contains("What to remember (continued)"));
+    }
+
+    /// AC-S6: in edit mode the two summary slides are fixed frames like the one before them: no slide place, so no
+    /// insert bars and no slide tools. A takeaway on slide B saves to `takeaways.N` as before, and the summary still
+    /// keeps at least two takeaways.
+    #[test]
+    fn the_editor_changes_takeaways_on_the_second_summary_slide_and_keeps_the_frames_fixed() {
+        let (source, knowledge, lecture) = long_summary_deck();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, true).unwrap();
+        let all = frames(&page);
+        let recaps: Vec<usize> = (0..all.len()).filter(|index| all[*index].contains("kind-recap")).collect();
+        assert_eq!(recaps.len(), 2);
+        let (a, b) = (all[recaps[0]], all[recaps[1]]);
+        for index in 0..5 {
+            assert!(b.contains(&format!(r#"<span data-field="takeaways.{index}" data-limit="260">"#)), "{b}");
+        }
+        assert!(!a.contains("data-field=\"takeaways."));
+        for frame in [a, b] {
+            assert!(!frame.contains("data-slide=") && !frame.contains("data-divider="));
+        }
+        let points = crate::deck_edits::insert_points(&page, &lecture);
+        for index in &recaps {
+            assert!(!points.contains_key(&(index + 1).to_string()), "{points:?}");
+        }
+        let mut records = json!({"lecture": lecture.clone(), "knowledge": knowledge.clone()});
+        crate::deck_edits::apply(&mut records, &[json!({"field": "takeaways.4", "text": "Changed on slide B."})]).unwrap();
+        assert_eq!(records["lecture"]["takeaways"][4], "Changed on slide B.");
+        let error = crate::deck_edits::remove(&mut records, &["takeaways.0", "takeaways.1", "takeaways.2", "takeaways.3"].map(String::from))
+            .unwrap_err();
+        assert_eq!(error.message, "The summary needs at least two takeaways.");
     }
 
     #[test]

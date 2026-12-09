@@ -1,0 +1,13 @@
+/* Distill's YouTube additions to the deck (Y4, Y4b). The renderer adds this file only to a deck that
+   shows them, so other decks keep their bytes.
+   Y4: the cover's details list carries the source card. The link takes the entry's own colour:
+   some title compositions fill the slide with the accent. */
+.source-card dd{overflow-wrap:anywhere}
+.source-card a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}
+/* Y4b: "often replayed" leads the source times in the foot line, in the foot line's own colour on a
+   faint tint of it, so it keeps the line's height and is not clipped. A foot line with the label keeps
+   its sources whole and shortens the running title (its ellipsis) instead; the sources themselves
+   cut the last times. */
+.replayed{display:inline-block;margin-right:14px;padding:0 7px;border-radius:4px;background:color-mix(in srgb,currentColor 7%,transparent);
+  font-weight:700;text-transform:uppercase;letter-spacing:.1em;white-space:nowrap}
+.sources:has(.replayed){flex-shrink:0;max-width:100%}

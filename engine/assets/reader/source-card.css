@@ -1,0 +1,8 @@
+/* The source card of a YouTube piece (Y4): channel, date, length and the video link, text only.
+   The renderer adds this file only to a page that shows the card, so other pages keep their bytes. */
+.source-card{display:flex;flex-wrap:wrap;gap:10px 28px;margin:18px 0 0;padding:12px 16px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);font-size:.85rem;line-height:1.35}
+.source-card>div{min-width:0;max-width:100%}
+.source-card dt{font-size:.7rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.source-card dd{margin:2px 0 0;color:var(--ink);overflow-wrap:anywhere}
+.source-card a{color:var(--accent);text-underline-offset:3px}
+@media print{.source-card{background:none;border-color:#999}.source-card dt,.source-card dd,.source-card a{color:black}}

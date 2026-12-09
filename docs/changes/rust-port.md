@@ -22,7 +22,7 @@ The Rust desktop app (Tauri shell + Rust engine, no Python) does everything the 
 | D-01 | Tests use temporary libraries and stubbed credentials only; the owner's real library and Credential Manager entries are never touched by tests. | Default, from project-setup |
 | D-02 | Test hooks (fixture AI provider, no-network captions) are compiled only behind a Cargo feature that release builds do not enable. | Default, can be changed |
 | D-03 | Installer: NSIS, per-user install, unsigned, built with the NSIS already on this machine (`%LOCALAPPDATA%\tauri\NSIS`), no new package dependency. WebView2 is present on Windows 11; the installer checks for it. | Default, can be changed |
-| D-04 | ffmpeg/ffprobe are NOT bundled (the local full build is 222 MB each). As in the Python app, they are found on PATH and Settings reports when they are missing; only the audio fallback needs them. | Default, can be changed |
+| D-04 | ffmpeg/ffprobe are NOT bundled (the local full build is 222 MB each). They are found beside the app, on PATH, or in the app's own config folder. When missing, an audio job installs them once (pinned release, SHA-256 checked) before it starts; Settings shows the state and offers the same install (change ffmpeg-autoinstall, 2026-12-05). The first version of this row said Settings reported them; it did not until then. | Default, can be changed |
 | D-05 | One real end-to-end run on a short YouTube video with the default Codex subscription connector (captions path), to prove the app works with real data. It uses a small part of the owner's subscription allowance. | Default under the owner's "test throughout" instruction, can be changed |
 
 ## Acceptance criteria

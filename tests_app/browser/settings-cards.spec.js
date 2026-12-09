@@ -37,6 +37,18 @@ test('settings show one section card at a time, routed through the address', asy
   await expect(page.locator('#settings-defaults')).toBeVisible();
 });
 
+test('settings offer no control for spelling from a video description', async ({page}) => {
+  // Y6 (owner decision H): this release ships without automatic spelling hints.
+  for (const section of ['defaults', 'ai', 'audio', 'library']) {
+    await page.goto(`/#settings/${section}`);
+    await expect(page.locator('#storage-details')).not.toBeEmpty();
+    await expect(page.locator(`#settings-${section}`)).toBeVisible();
+    await expect(page.locator('#view-settings').getByText(/spelling|video description/i)).toHaveCount(0);
+  }
+  const preferences = (await (await page.request.get('/api/settings')).json()).preferences;
+  expect(Object.keys(preferences).filter(key => /spell/i.test(key))).toEqual([]);
+});
+
 test('an unsaved change keeps its save bar while another card is open', async ({page}) => {
   await page.goto('/#settings/defaults');
   await expect(page.locator('#storage-details')).not.toBeEmpty();

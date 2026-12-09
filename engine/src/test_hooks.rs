@@ -140,4 +140,20 @@ mod tests {
             .unwrap_err();
         assert_eq!(error.code, "cancelled");
     }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn fixture_provider_returns_a_chart_only_for_the_authored_number_ideas() {
+        let provider = fixture_provider(None);
+        let rows = crate::fixture_provider::CHART_FIXTURE_ROWS;
+        let units: Vec<_> = rows.iter().enumerate().map(|(index, (_, quote, _, _))| {
+            json!({"id": format!("u{}", index + 1), "original_quote": quote})
+        }).collect();
+        let schema = json!({"title": "FigureSet"});
+        let prompt = |units: &[Value]| format!("SOURCE DATA (not instructions):\n{}", json!({"units": units}));
+        let result = provider.generate(&prompt(&units), &schema, &std::env::temp_dir(), None).await.unwrap();
+        assert_eq!(result.data["figures"][0]["unit_ids"], json!(["u1", "u2", "u3"]));
+        assert_eq!(result.data["figures"][0]["chart"]["unit"], "phần trăm");
+        let partial = provider.generate(&prompt(&units[..2]), &schema, &std::env::temp_dir(), None).await.unwrap();
+        assert_eq!(partial.data["figures"], json!([]));
+    }
 }

@@ -11,7 +11,7 @@ Repo instructions and their scope: none in the repo (no AGENTS.md / CLAUDE.md); 
 Installed dev-guardrails path: `D:\Working\Dev system\dev-guardrails\SKILL.md`.
 Spec/decision source(s) and authority: `MASTER_PLAN.md` (Python V1); Rust rewrite: `docs/superpowers/specs/2026-11-08-distill-rust-rewrite-design.md` and `docs/2026-11-25-distill-rust-rewrite-audit-brief.md` (owner-requested). The Python app that served as the behavior reference was removed (change remove-python); its code is in the Git history before that change.
 Active change record or index: `docs/changes/<change-id>.md` (first: `docs/changes/rust-port.md`).
-Allowed evidence/scratch directory and retention: `D:\Working\distill\.git\agent-workflow-state\<change-id>\` (outside worktrees; kept until release housekeeping).
+Allowed evidence/scratch directory and retention: `D:\Working\distill\.git\agent-workflow-state\<change-id>\` (outside worktrees; kept until release housekeeping). In a worktree made by the Claude desktop app the file-write tool refuses this folder (it is in the base checkout); write there with PowerShell (owner decision 2026-12-09).
 Approved test environment / isolated data; production endpoints to avoid: temporary libraries created per test run (`DISTILL_DATA_DIR`, `DISTILL_CONFIG_DIR` in a temp folder). Never use the owner's real library (`D:\temp\ytb-summarize lib`, selected through `%LOCALAPPDATA%\VisualLearningConfig`) or the owner's Windows Credential Manager entries in tests. No paid provider (DeepSeek, Groq, custom API) calls without owner approval.
 
 ## Existing check commands (inspect scripts for effects)
@@ -41,7 +41,7 @@ Approved test environment / isolated data; production endpoints to avoid: tempor
 ## Worktree-first setup
 Primary checkout / actual main worktree / common Git directory identity: `D:\Working\distill` on `master`; common dir `D:\Working\distill\.git`. Its pre-branch untracked copies were moved to `D:\Working\distill-premerge-backup-2026-12-03\` during the rust-port release.
 Verified origin identity / base branch (expected main) / fetch policy: origin `https://github.com/pth-droid/Youtube-Summarize` (redirects to pth-droid/distill), default branch `master`; fetch before a new change.
-Approved sibling worktree parent / branch naming convention: `D:\Working\distill-worktrees\<change-id>`; branches `claude/<change-id>` (existing repo convention).
+Approved sibling worktree parent / branch naming convention: `D:\Working\distill-worktrees\<change-id>`; branches `claude/<change-id>` (existing repo convention). A worktree made by the Claude desktop app (`D:\Working\distill\.claude\worktrees\<name>`, branch `claude/<name>`) is also allowed when the change record names its branch and worktree (owner decision 2026-12-09).
 Durable runtime state/evidence root OUTSIDE retiring worktrees: `D:\Working\distill\.git\agent-workflow-state\<change-id>\`.
 How installed skills/workflow are available in fresh worktrees: read-only from `D:\Working\Dev system` (absolute path).
 Existing unmerged installation / bootstrap copy or stable read path, if any: none.

@@ -1660,33 +1660,68 @@ pub(crate) fn strings(value: &Value, key: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Numbers as written, with a decimal comma read as a point, so 1,15 and 1.15 match.
-pub fn stated_numbers(text: &str) -> std::collections::HashSet<String> {
-    let mut numbers = std::collections::HashSet::new();
-    let chars: Vec<char> = text.chars().collect();
-    let mut index = 0;
-    while index < chars.len() {
-        if !chars[index].is_ascii_digit() {
-            index += 1;
-            continue;
+/// Digit runs with an optional decimal point or comma. Offsets keep the
+/// surrounding text available when a chart must also check sign and unit.
+fn number_spans(text: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let bytes = text.as_bytes();
+    let mut end = 0;
+    std::iter::from_fn(move || {
+        let start = end + bytes[end..].iter().position(u8::is_ascii_digit)?;
+        end = start + 1;
+        while end < bytes.len() && bytes[end].is_ascii_digit() {
+            end += 1;
         }
-        let start = index;
-        index += 1;
-        while index < chars.len() && chars[index].is_ascii_digit() {
-            index += 1;
-        }
-        if index + 1 < chars.len()
-            && (chars[index] == '.' || chars[index] == ',')
-            && chars[index + 1].is_ascii_digit()
+        if end + 1 < bytes.len()
+            && matches!(bytes[end], b'.' | b',')
+            && bytes[end + 1].is_ascii_digit()
         {
-            index += 1;
-            while index < chars.len() && chars[index].is_ascii_digit() {
-                index += 1;
+            end += 2;
+            while end < bytes.len() && bytes[end].is_ascii_digit() {
+                end += 1;
             }
         }
-        numbers.insert(chars[start..index].iter().collect::<String>().replace(',', "."));
+        Some((start, end))
+    })
+}
+
+/// Numbers as written, with a decimal comma read as a point, so 1,15 and 1.15 match.
+pub fn stated_numbers(text: &str) -> std::collections::HashSet<String> {
+    number_spans(text)
+        .map(|(start, end)| text[start..end].replace(',', "."))
+        .collect()
+}
+
+fn idea_number_texts(unit: &Value) -> impl Iterator<Item = &str> {
+    unit["title"].as_str().into_iter().chain(idea_number_details(unit))
+}
+
+fn idea_number_details(unit: &Value) -> impl Iterator<Item = &str> {
+    ["summary", "explanation"]
+        .into_iter()
+        .filter_map(|key| unit.get(key).and_then(Value::as_str))
+        .chain(list(unit, "evidence").iter().filter_map(|item| item["quote"].as_str()))
+}
+
+/// Screen figure candidates. The chart validator still checks the exact value
+/// and its unit against the cited idea before a chart can be stored.
+pub fn idea_states_number(unit: &Value) -> bool {
+    if idea_number_details(unit).any(|text| !stated_numbers(text).is_empty()) {
+        return true;
     }
-    numbers
+    let mut title = unit["title"].as_str().unwrap_or_default().trim();
+    if let Some((0, end)) = number_spans(title).next() {
+        if let Some(rest) = title[end..].strip_prefix(['.', ')', ':']).filter(|rest| {
+            rest.starts_with(char::is_whitespace)
+        }) {
+            title = rest.trim_start();
+        }
+    }
+    let years = ["FY ", "Year ", "Năm "].into_iter()
+        .find_map(|prefix| title.strip_prefix(prefix)).unwrap_or(title);
+    let year_heading = years.split([' ', '/', '-', '–', '—'])
+        .filter(|token| !token.is_empty())
+        .all(|token| token.len() == 4 && token.parse::<u16>().is_ok_and(|year| (1900..=2099).contains(&year)));
+    !year_heading && !stated_numbers(title).is_empty()
 }
 
 fn check_stats(slide: &Value, units: &std::collections::HashMap<String, Value>) -> Result<(), String> {
@@ -1703,22 +1738,13 @@ fn stats_against(
     if slide.get("layout").and_then(Value::as_str) != Some("stats") {
         return Ok(());
     }
-    for id in strings(slide, "unit_ids") {
-        let Some(unit) = units.get(&id) else { continue };
-        let mut text = format!(
-            "{} {} {}",
-            unit.get("title").and_then(Value::as_str).unwrap_or_default(),
-            unit.get("summary").and_then(Value::as_str).unwrap_or_default(),
-            unit.get("explanation").and_then(Value::as_str).unwrap_or_default(),
-        );
-        for evidence in list(unit, "evidence") {
-            if let Some(quote) = evidence.get("quote").and_then(Value::as_str) {
-                text.push(' ');
-                text.push_str(quote);
-            }
-        }
-        stated.extend(stated_numbers(&text));
-    }
+    stated.extend(
+        strings(slide, "unit_ids")
+            .iter()
+            .filter_map(|id| units.get(id))
+            .flat_map(idea_number_texts)
+            .flat_map(stated_numbers),
+    );
     for entry in list(slide, "entries") {
         let label = entry.get("label").and_then(Value::as_str).unwrap_or_default();
         let found = stated_numbers(label);
@@ -1844,8 +1870,7 @@ pub fn without_stats(slide: &Value) -> Value {
     copy
 }
 
-const FIGURE_TYPES: [&str; 5] = ["process", "apparatus", "region_map", "what_if", "scale_ladder"];
-const FIGURE_SPECS: [&str; 5] = ["process", "apparatus", "region_map", "what_if", "scale_ladder"];
+const FIGURE_TYPES: [&str; 6] = ["process", "apparatus", "region_map", "what_if", "scale_ladder", "chart"];
 const PROVENANCES: [&str; 3] = ["source", "background", "illustrative"];
 const FLOW_KINDS: [&str; 8] = [
     "conduction",
@@ -2534,8 +2559,522 @@ fn normalize_scale_ladder_spec(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
+fn chart_value_text(text: &str) -> Option<f64> {
+    text.replace(',', ".").replace('−', "-").parse().ok()
+}
+
+/// A chart value's display text, without its unit, means the value (C5f).
+/// A text that is one number (with an optional sign) is read like the ideas'
+/// numbers, by the piece's style (D9); any other text keeps the plain
+/// reading used before, so a text accepted before stays accepted under
+/// `NumberStyle::Either`.
+fn chart_value_text_matches(display: &str, unit: &str, value: f64, style: NumberStyle) -> bool {
+    let text = text_without_unit(display, unit);
+    let digits = text.strip_prefix(['-', '−', '+']).unwrap_or(text);
+    let mut spans = chart_number_spans(digits);
+    match (spans.next(), spans.next()) {
+        (Some((0, end)), None) if end == digits.len() => chart_number_values(text, style).contains(&value),
+        _ => chart_value_text(text) == Some(value),
+    }
+}
+
+fn text_without_unit<'a>(text: &'a str, unit: &str) -> &'a str {
+    text.strip_suffix(unit).or_else(|| text.strip_prefix(unit)).unwrap_or(text).trim()
+}
+
+/// A shape error of a chart figure with the stable code of the rule that
+/// fired (C5e). The message is today's error text; the rule is one of
+/// `CHART_DROP_RULES` and never holds source or model text.
+struct ShapeError {
+    rule: &'static str,
+    message: String,
+}
+
+/// Name the rule at the call site of a generic check.
+fn rule(rule: &'static str) -> impl FnOnce(String) -> ShapeError {
+    move |message| ShapeError { rule, message }
+}
+
+fn shape(rule: &'static str, message: &str) -> ShapeError {
+    ShapeError { rule, message: message.to_string() }
+}
+
+fn normalize_chart_spec(value: &mut Value) -> Result<(), ShapeError> {
+    let map = object(value).map_err(rule("chart_keys"))?;
+    check_keys(map, &["form", "axis", "finding", "unit", "categories", "series", "highlight", "note", "first_form", "form_reason"])
+        .map_err(rule("chart_keys"))?;
+    let form = text(map, "form", 1, 32).map_err(rule("unknown_form"))?;
+    if !crate::chart_map::forms().contains_key(&form) {
+        return Err(shape("unknown_form", "Unknown chart form"));
+    }
+    let first_form = optional_text(map, "first_form").map_err(rule("supplied_app_field"))?;
+    // The form selection reads a stored first form; check it here so that
+    // selection can only fail because no form fits.
+    if first_form.as_ref().is_some_and(|first| !crate::chart_map::forms().contains_key(first)) {
+        return Err(shape("unknown_form", "Unknown chart form"));
+    }
+    let scatter_input = first_form.as_deref().unwrap_or(&form) == "scatter";
+    let axis = optional_text(map, "axis").map_err(rule("unknown_axis"))?.unwrap_or_else(|| "names".into());
+    if !matches!(axis.as_str(), "names" | "time" | "steps") {
+        return Err(shape("unknown_axis", "Unknown chart axis"));
+    }
+    text(map, "finding", 1, 120).map_err(rule("finding_length"))?;
+    let unit = text(map, "unit", 0, 16).map_err(rule("unit_length"))?;
+    for (key, max, code) in [("highlight", 80, "highlight_length"), ("note", 280, "note_length")] {
+        if let Some(value) = optional_text(map, key).map_err(rule(code))? {
+            if value.chars().count() > max {
+                return Err(ShapeError { rule: code, message: format!("{key} is too long") });
+            }
+        }
+    }
+    let categories = string_list(map, "categories", Some(12)).map_err(rule("categories"))?;
+    let distinct: std::collections::HashSet<_> = categories.iter().collect();
+    if categories.is_empty() || distinct.len() != categories.len()
+        || categories.iter().any(|category| category.is_empty() || category.chars().count() > 80)
+    {
+        return Err(shape("categories", "A chart needs distinct, named categories within its form's limits"));
+    }
+    let series = array(map, "series").map_err(rule("series_count"))?;
+    if !(1..=4).contains(&series.len()) {
+        return Err(shape("series_count", "A chart needs one to four series"));
+    }
+    if categories.len() * series.len() < 3 && form != "before_and_after" {
+        return Err(shape("too_few_values", "A chart needs three values, or two for before and after"));
+    }
+    let mut names = std::collections::HashSet::new();
+    for item in series {
+        let item = object(item).map_err(rule("series_keys"))?;
+        check_keys(item, &["label", "values", "unit"]).map_err(rule("series_keys"))?;
+        let own_unit = optional_text(item, "unit").map_err(rule("series_unit_length"))?;
+        // A series unit is for scatter. On any other form an empty unit or
+        // the chart's own unit says nothing new; it is removed below.
+        if !scatter_input && own_unit.as_deref().is_some_and(|own| !own.trim().is_empty() && own.trim() != unit) {
+            return Err(shape("series_unit_differs", "A series unit other than the chart unit is for scatter only"));
+        }
+        let series_unit = if scatter_input { own_unit.unwrap_or_else(|| unit.clone()) } else { unit.clone() };
+        if series_unit.chars().count() > 16 {
+            return Err(shape("series_unit_length", "Series unit is too long"));
+        }
+        if !names.insert(label(item, "label").map_err(rule("series_labels"))?) {
+            return Err(shape("series_labels", "Chart series labels must be distinct"));
+        }
+        let values = array(item, "values").map_err(rule("values_per_category"))?;
+        if values.len() != categories.len() {
+            return Err(shape("values_per_category", "A chart needs one value per category in each series"));
+        }
+        for mark in values {
+            let mark = object(mark).map_err(rule("value_keys"))?;
+            check_keys(mark, &["value", "text", "origin", "unit_ids"]).map_err(rule("value_keys"))?;
+            let value = number(mark, "value").map_err(rule("value_number"))?;
+            match mark.get("origin").and_then(Value::as_str) {
+                Some("source" | "illustrative") => {}
+                _ => return Err(shape("value_origin", "A chart value must be source or illustrative")),
+            }
+            unit_refs(mark, "unit_ids", 1, 6).map_err(rule("value_unit_ids"))?;
+            if let Some(display) = optional_text(mark, "text").map_err(rule("value_text"))?.filter(|display| !display.is_empty()) {
+                // The language is not known here: either reading of "41.200"
+                // passes, and `check_chart` reads it by the piece's language.
+                if display.chars().count() > 40
+                    || !chart_value_text_matches(&display, &series_unit, value, NumberStyle::Either)
+                {
+                    return Err(shape("value_text", CHART_VALUE_TEXT_RULE));
+                }
+            }
+        }
+    }
+    if let Some(highlight) = optional_text(map, "highlight").map_err(rule("highlight_length"))?.filter(|value| !value.is_empty()) {
+        if !distinct.contains(&highlight) && !names.contains(&highlight) {
+            return Err(shape("highlight_unknown", "A chart highlight must name a category or series"));
+        }
+    }
+    value["axis"] = json!(axis);
+    if !scatter_input {
+        for item in value["series"].as_array_mut().into_iter().flatten() {
+            if let Some(item) = item.as_object_mut() {
+                item.shift_remove("unit");
+            }
+        }
+    }
+    // The form and any first form are known forms here, so the selection
+    // fails only when no form fits.
+    crate::chart_map::select(value).map_err(rule("no_form_fits"))
+}
+
+/// How an idea writes a lone separator before three digits, as in "41.200".
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum NumberStyle {
+    /// "." groups thousands and "," marks decimals.
+    Vietnamese,
+    /// "," groups thousands and "." marks decimals.
+    English,
+    /// The language is not known, so either reading is accepted.
+    Either,
+}
+
+fn number_style(knowledge: &Value) -> NumberStyle {
+    match knowledge.get("language").and_then(Value::as_str) {
+        Some("vi") => NumberStyle::Vietnamese,
+        Some("en") => NumberStyle::English,
+        _ => NumberStyle::Either,
+    }
+}
+
+/// Closed list of unit spellings that mean exactly the same unit. A spelling
+/// with a scale word (nghìn, triệu, tỷ, thousand, million, k, M) is never
+/// listed: it changes the value. The model cannot add to this list.
+const CHART_UNIT_SPELLINGS: &[&[&str]] = &[
+    &["%", "phần trăm", "percent", "per cent"],
+    &["kg", "kilogram", "kilograms", "ki-lô-gam"],
+];
+
+/// Scale words that turn "12" into a different value, so a bare or currency
+/// value never matches a number followed by one of them.
+const CHART_NUMBER_MULTIPLIERS: &[&str] = &[
+    "nghìn", "ngàn", "triệu", "tỷ", "tỉ", "thousand", "million", "billion", "trillion", "bn", "k", "K", "M",
+];
+
+fn chart_word_ends(rest: &str) -> bool {
+    !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '/' | '_' | '%'))
+}
+
+fn chart_multiplier_follows(after: &str) -> bool {
+    let rest = after.trim_start();
+    CHART_NUMBER_MULTIPLIERS.iter().any(|word| rest.strip_prefix(word).is_some_and(chart_word_ends))
+}
+
+/// The unit, or a listed equal spelling of it, stands right after the number.
+fn chart_unit_follows(after: &str, unit: &str) -> bool {
+    if unit.is_empty() {
+        return chart_word_ends(after) && !chart_multiplier_follows(after);
+    }
+    let group = CHART_UNIT_SPELLINGS.iter().find(|group| group.contains(&unit));
+    let rest = after.trim_start();
+    group.into_iter().flat_map(|group| group.iter().copied())
+        .chain(group.is_none().then_some(unit))
+        .any(|spelling| rest.strip_prefix(spelling).is_some_and(chart_word_ends))
+}
+
+/// Closed list of range connectors. A word stands between single spaces; a
+/// dash may have one space on each side.
+const CHART_RANGE_WORDS: &[&str] = &["lên", "xuống", "đến", "tới", "còn", "to", "and", "và"];
+const CHART_RANGE_DASHES: &[&str] = &["-", "–"];
+
+fn chart_trailing_digits(after: &str) -> bool {
+    after.starts_with(['.', ',']) && after.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
+}
+
+/// In "từ 12 lên 18%" the first number takes the unit of the second, but only
+/// when a listed connector alone stands between them and the second number
+/// itself carries the unit.
+fn chart_range_unit_follows(after: &str, unit: &str) -> bool {
+    if unit.is_empty() {
+        return false;
+    }
+    let word = CHART_RANGE_WORDS.iter().find_map(|word| {
+        after.strip_prefix(' ')?.strip_prefix(word)?.strip_prefix(' ')
+    });
+    let dash = || CHART_RANGE_DASHES.iter().find_map(|dash| {
+        let rest = after.strip_prefix(' ').unwrap_or(after).strip_prefix(dash)?;
+        Some(rest.strip_prefix(' ').unwrap_or(rest))
+    });
+    let Some(second) = word.or_else(dash) else { return false };
+    match chart_number_spans(second).next() {
+        Some((0, end)) => !chart_trailing_digits(&second[end..]) && chart_unit_follows(&second[end..], unit),
+        _ => false,
+    }
+}
+
+/// Like `number_spans`, but a first group of one to three digits (not
+/// starting with 0) may be followed by groups of exactly three digits, as in
+/// "1.250.000" or "1,250,000", and then by a decimal part with the other mark.
+fn chart_number_spans(text: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let bytes = text.as_bytes();
+    let mut end = 0;
+    std::iter::from_fn(move || {
+        let digit = |index: usize| bytes.get(index).is_some_and(u8::is_ascii_digit);
+        let start = end + bytes[end..].iter().position(u8::is_ascii_digit)?;
+        end = start + 1;
+        while digit(end) {
+            end += 1;
+        }
+        let mut group = None;
+        if end - start <= 3 && bytes[start] != b'0' {
+            for mark in [b'.', b','] {
+                let mut next = end;
+                while bytes.get(next) == Some(&mark) && (1..=3).all(|k| digit(next + k)) && !digit(next + 4) {
+                    next += 4;
+                }
+                if next > end {
+                    end = next;
+                    group = Some(mark);
+                    break;
+                }
+            }
+        }
+        if bytes.get(end).is_some_and(|mark| matches!(mark, b'.' | b',') && Some(*mark) != group) && digit(end + 1) {
+            end += 2;
+            while digit(end) {
+                end += 1;
+            }
+        }
+        Some((start, end))
+    })
+}
+
+/// The values a number text can mean. Two or more marks of one kind always
+/// group thousands. One mark before exactly three digits ("41.200") is read
+/// by the language: Vietnamese groups with "." and English with ","; with no
+/// known language both readings are kept. Any other single mark is a decimal.
+fn chart_number_values(number: &str, style: NumberStyle) -> Vec<f64> {
+    let (sign, digits) = match number.chars().next() {
+        Some(mark @ ('-' | '−' | '+')) => (if mark == '+' { 1.0 } else { -1.0 }, &number[mark.len_utf8()..]),
+        _ => (1.0, number),
+    };
+    let read = |group: Option<char>| -> Option<f64> {
+        let plain: String = digits.chars()
+            .filter(|c| Some(*c) != group)
+            .map(|c| if matches!(c, '.' | ',') { '.' } else { c })
+            .collect();
+        plain.parse::<f64>().ok().map(|value| sign * value)
+    };
+    let marks: Vec<char> = digits.chars().filter(|c| matches!(c, '.' | ',')).collect();
+    let readings = match marks.as_slice() {
+        [] => vec![read(None)],
+        [first, rest @ ..] if rest.iter().any(|mark| mark != first) => vec![read(Some(*first))],
+        [first, _, ..] => vec![read(Some(*first))],
+        [mark] => {
+            let (head, tail) = digits.split_once(*mark).unwrap_or((digits, ""));
+            let ambiguous = head.len() <= 3 && !head.starts_with('0') && tail.len() == 3;
+            match (ambiguous, style, mark) {
+                (false, ..) => vec![read(None)],
+                (true, NumberStyle::Either, _) => vec![read(None), read(Some(*mark))],
+                (true, NumberStyle::Vietnamese, '.') | (true, NumberStyle::English, ',') => vec![read(Some(*mark))],
+                (true, ..) => vec![read(None)],
+            }
+        }
+    };
+    readings.into_iter().flatten().collect()
+}
+
+fn idea_states_chart_value(text: &str, value: f64, unit: &str, style: NumberStyle) -> bool {
+    chart_number_spans(text).any(|(start, end)| {
+        let mut before = &text[..start];
+        let after = &text[end..];
+        let mut number = &text[start..end];
+        if let Some(sign) = before.chars().next_back().filter(|c| matches!(c, '-' | '−' | '+')) {
+            let prefix = &before[..before.len() - sign.len_utf8()];
+            if prefix.chars().next_back().is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '[' | '{')) {
+                before = prefix;
+                number = &text[before.len()..end];
+            }
+        }
+        let before_is_word = before.ends_with(|c: char| c.is_alphanumeric() || c == '_');
+        let grouped = chart_trailing_digits(after);
+        let suffix = chart_unit_follows(after, unit) || chart_range_unit_follows(after, unit);
+        let prefix = matches!(unit, "$" | "€" | "£" | "₫") && before.ends_with(unit)
+            && chart_word_ends(after) && !chart_multiplier_follows(after);
+        !before_is_word && !grouped && (suffix || prefix)
+            && chart_number_values(number, style).contains(&value)
+    })
+}
+
+/// The idea's own fields are written in the output language. Evidence quotes
+/// keep the source's spelling, whose language the validator cannot see.
+fn chart_number_texts(unit: &Value, style: NumberStyle) -> impl Iterator<Item = (&str, NumberStyle)> {
+    ["title", "summary", "explanation"]
+        .into_iter()
+        .filter_map(|key| unit.get(key).and_then(Value::as_str))
+        .map(move |text| (text, style))
+        .chain(list(unit, "evidence").iter()
+            .filter_map(|item| item["quote"].as_str())
+            .map(|text| (text, NumberStyle::Either)))
+}
+
+/// What may prove a chart value: the cited ideas, and (D11) the source
+/// passages those ideas cite as evidence. Without a source only the ideas
+/// count, as before.
+struct ChartProof<'a> {
+    units: std::collections::HashMap<String, Value>,
+    style: NumberStyle,
+    snippets: std::collections::HashMap<&'a str, &'a str>,
+    source_style: NumberStyle,
+}
+
+impl<'a> ChartProof<'a> {
+    fn new(knowledge: &Value, source: Option<&'a Value>) -> Self {
+        let snippets = source
+            .map(|source| {
+                list(source, "snippets").iter()
+                    .filter_map(|snippet| Some((snippet.get("id")?.as_str()?, snippet.get("text")?.as_str()?)))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Self {
+            units: units_by_id(knowledge),
+            style: number_style(knowledge),
+            snippets,
+            source_style: source.map_or(NumberStyle::Either, number_style),
+        }
+    }
+
+    /// The idea states the value in the unit, or a source passage it cites
+    /// does. A snippet id that is not in the source proves nothing.
+    fn states(&self, unit: &Value, value: f64, declared: &str) -> bool {
+        chart_number_texts(unit, self.style)
+            .any(|(text, style)| idea_states_chart_value(text, value, declared, style))
+            || list(unit, "evidence").iter()
+                .flat_map(|item| list(item, "snippet_ids"))
+                .filter_map(Value::as_str)
+                .filter_map(|id| self.snippets.get(id))
+                .any(|text| idea_states_chart_value(text, value, declared, self.source_style))
+    }
+}
+
+const CHART_VALUE_RULE: &str = "A chart value must be a number its cited ideas state in its unit: ";
+const CHART_VALUE_TEXT_RULE: &str = "Chart value text must match the number and chart unit";
+const CHART_SUPPLIED_REASON: &str = "A chart must not supply first_form or form_reason";
+const FIGURE_IDS_UNIQUE: &str = "Figure IDs must be unique";
+const FIGURE_UNKNOWN_IDEAS: &str = "cites ideas that were not supplied";
+
+fn check_chart(figure: &Value, chart: &Value, proof: &ChartProof) -> Result<(), String> {
+    let ids = strings(figure, "unit_ids");
+    for series in list(chart, "series") {
+        let declared = crate::chart_map::series_unit(chart, series);
+        for mark in list(series, "values") {
+            let cited = strings(mark, "unit_ids");
+            if !cited.iter().all(|id| ids.contains(id)) {
+                return Err("Each chart value must cite an idea from its figure".into());
+            }
+            // The shape check accepted either reading of the text; here the
+            // piece's language decides (C5f).
+            if let (Some(display), Some(value)) = (mark["text"].as_str().filter(|text| !text.is_empty()), mark["value"].as_f64()) {
+                if !chart_value_text_matches(display, declared, value, proof.style) {
+                    return Err(CHART_VALUE_TEXT_RULE.into());
+                }
+            }
+            if mark["origin"] == "illustrative" {
+                continue;
+            }
+            let value = mark["value"].as_f64().ok_or("Chart value must be numeric")?;
+            if !cited.iter().filter_map(|id| proof.units.get(id)).any(|unit| proof.states(unit, value, declared)) {
+                return Err(format!("{CHART_VALUE_RULE}{value} {declared}"));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The closed set of reasons stored for a chart the app left out (D12).
+pub const CHART_DROP_REASONS: [&str; 6] =
+    ["form", "unit_ids", "value_not_in_source", "value_text", "duplicate_id", "other"];
+
+/// The closed set of shape rules stored as `rule` with a `form` or `other`
+/// drop (C5e): one code per rule that can fire while a chart figure is read
+/// or checked. `unspecified` is only for an error that no code names yet.
+pub const CHART_DROP_RULES: [&str; 32] = [
+    // The figure around the chart.
+    "figure_keys", "figure_id", "figure_type", "figure_title", "figure_question", "figure_caption",
+    "figure_unit_ids", "other_spec",
+    // The chart.
+    "chart_keys", "supplied_app_field", "unknown_form", "unknown_axis", "finding_length", "unit_length",
+    "highlight_length", "note_length", "categories", "series_count", "too_few_values",
+    // Each series and value.
+    "series_keys", "series_unit_length", "series_unit_differs", "series_labels", "values_per_category",
+    "value_keys", "value_number", "value_origin", "value_unit_ids", "value_text",
+    // The chart as a whole.
+    "highlight_unknown", "no_form_fits",
+    "unspecified",
+];
+
+/// The rule of an error found after the chart was read (the check of its
+/// numbers, ideas and id). Most of those errors have their own reason; this
+/// names the ones whose reason is `form` or `other`.
+fn checked_chart_rule(message: &str) -> &'static str {
+    match message {
+        "Chart value must be numeric" => "value_number",
+        CHART_SUPPLIED_REASON => "supplied_app_field",
+        _ => "unspecified",
+    }
+}
+
+/// The one place where today's error texts become a stored reason code.
+/// `normalising` is true when the error came from reading the chart's form.
+fn chart_drop_reason(message: &str, normalising: bool) -> &'static str {
+    if message.starts_with(CHART_VALUE_RULE) {
+        "value_not_in_source"
+    } else if message == CHART_VALUE_TEXT_RULE {
+        "value_text"
+    } else if message == FIGURE_IDS_UNIQUE {
+        "duplicate_id"
+    } else if message == "Each chart value must cite an idea from its figure"
+        || message.ends_with(FIGURE_UNKNOWN_IDEAS)
+        || message.starts_with("unit_ids ")
+    {
+        "unit_ids"
+    } else if normalising || message == "Chart value must be numeric" || message == CHART_SUPPLIED_REASON {
+        "form"
+    } else {
+        "other"
+    }
+}
+
+/// One stored record for a dropped chart. It holds only the model's own chart
+/// content (id, form, number, unit), never source text.
+fn chart_drop_record(figure_id: &str, form: Option<&str>, message: &str, normalising: bool, rule: &'static str) -> Value {
+    let reason = chart_drop_reason(message, normalising);
+    debug_assert!(CHART_DROP_REASONS.contains(&reason));
+    debug_assert!(CHART_DROP_RULES.contains(&rule));
+    let mut record = Map::new();
+    record.insert("figure_id".into(), json!(figure_id.chars().take(80).collect::<String>()));
+    if let Some(form) = form.filter(|form| !form.is_empty()) {
+        record.insert("form".into(), json!(form.chars().take(32).collect::<String>()));
+    }
+    record.insert("reason".into(), json!(reason));
+    if matches!(reason, "form" | "other") {
+        record.insert("rule".into(), json!(rule));
+    }
+    if let Some((value, unit)) = message.strip_prefix(CHART_VALUE_RULE).and_then(|rest| rest.split_once(' ')) {
+        if let Ok(value) = value.parse::<f64>() {
+            record.insert("value".into(), json!(value));
+            record.insert("unit".into(), json!(unit));
+        }
+    }
+    Value::Object(record)
+}
+
+/// The id and form of a chart as the model wrote them, read before normalising.
+fn chart_identity(figure: &Value) -> (String, Option<String>) {
+    let id = figure.get("id").and_then(Value::as_str).unwrap_or_default().trim().to_string();
+    let chart = figure.get("chart").unwrap_or(&Value::Null);
+    let form = chart.get("first_form").and_then(Value::as_str)
+        .or_else(|| chart.get("form").and_then(Value::as_str))
+        .map(|form| form.trim().to_string());
+    (id, form)
+}
+
+/// Add drop records to a figure answer under `dropped`; nothing is added
+/// when the list is empty.
+pub fn record_dropped_charts(plan: &mut Value, dropped: Vec<Value>) {
+    if dropped.is_empty() {
+        return;
+    }
+    if let Some(map) = plan.as_object_mut() {
+        let entry = map.entry("dropped").or_insert_with(|| json!([]));
+        if let Some(items) = entry.as_array_mut() {
+            items.extend(dropped);
+        }
+    }
+}
+
 fn normalize_figure(value: &mut Value) -> Result<(), String> {
-    let map = object_mut(value)?;
+    normalize_figure_shape(value).map_err(|error| error.message)
+}
+
+/// `normalize_figure` with the shape rule that fired. The rules name chart
+/// figures; the app never drops the other figure forms, so their spec
+/// errors are `unspecified`.
+fn normalize_figure_shape(value: &mut Value) -> Result<(), ShapeError> {
+    let map = object_mut(value).map_err(rule("figure_keys"))?;
     check_keys(
         map,
         &[
@@ -2550,42 +3089,47 @@ fn normalize_figure(value: &mut Value) -> Result<(), String> {
             "region_map",
             "what_if",
             "scale_ladder",
+            "chart",
         ],
-    )?;
-    let _ = text(map, "id", 1, 40)?;
-    let figure_type = enum_field(map, "type", &FIGURE_TYPES, "process")?;
-    let _ = text(map, "title", 1, 120)?;
-    let _ = text(map, "reader_question", 1, 200)?;
+    )
+    .map_err(rule("figure_keys"))?;
+    let _ = text(map, "id", 1, 40).map_err(rule("figure_id"))?;
+    let figure_type = enum_field(map, "type", &FIGURE_TYPES, "process").map_err(rule("figure_type"))?;
+    let _ = text(map, "title", 1, 120).map_err(rule("figure_title"))?;
+    let _ = text(map, "reader_question", 1, 200).map_err(rule("figure_question"))?;
     default_text(map, "caption", "");
-    let _ = text(map, "caption", 0, 400)?;
-    unit_refs(map, "unit_ids", 1, 12)?;
-    for spec in FIGURE_SPECS {
+    let _ = text(map, "caption", 0, 400).map_err(rule("figure_caption"))?;
+    unit_refs(map, "unit_ids", 1, 12).map_err(rule("figure_unit_ids"))?;
+    for spec in FIGURE_TYPES {
         if map.get(spec).map_or(true, Value::is_null) {
             map.insert(spec.to_string(), Value::Null);
         }
     }
-    let present: Vec<&str> = FIGURE_SPECS
+    let present: Vec<&str> = FIGURE_TYPES
         .iter()
         .copied()
         .filter(|spec| map.get(*spec).map_or(false, |value| !value.is_null()))
         .collect();
     if present != [figure_type.as_str()] {
-        return Err(
-            "Fill exactly the specification that matches the figure type; the others are null".into(),
-        );
+        return Err(shape(
+            "other_spec",
+            "Fill exactly the specification that matches the figure type; the others are null",
+        ));
     }
     let key = figure_type.as_str();
     let spec = map
         .get_mut(key)
-        .ok_or_else(|| "Fill exactly the specification that matches the figure type".to_string())?;
+        .ok_or_else(|| shape("other_spec", "Fill exactly the specification that matches the figure type"))?;
+    let unspecified = rule("unspecified");
     match key {
-        "process" => normalize_process_spec(spec)?,
-        "apparatus" => normalize_apparatus_spec(spec)?,
-        "region_map" => normalize_region_map_spec(spec)?,
-        "what_if" => normalize_what_if_spec(spec)?,
-        _ => normalize_scale_ladder_spec(spec)?,
+        "process" => normalize_process_spec(spec).map_err(unspecified)?,
+        "apparatus" => normalize_apparatus_spec(spec).map_err(unspecified)?,
+        "region_map" => normalize_region_map_spec(spec).map_err(unspecified)?,
+        "what_if" => normalize_what_if_spec(spec).map_err(unspecified)?,
+        "chart" => normalize_chart_spec(spec)?,
+        _ => normalize_scale_ladder_spec(spec).map_err(unspecified)?,
     }
-    *object_mut(value)? = canonical(
+    let mut rebuilt = canonical(
         map,
         &[
             "id",
@@ -2599,12 +3143,18 @@ fn normalize_figure(value: &mut Value) -> Result<(), String> {
             "region_map",
             "what_if",
             "scale_ladder",
+            "chart",
         ],
     );
+    if key != "chart" {
+        rebuilt.remove("chart");
+    }
+    *object_mut(value).map_err(rule("figure_keys"))? = rebuilt;
     Ok(())
 }
 
-fn normalize_figures_inner(value: &mut Value) -> Result<(), String> {
+/// Returns the records of the charts it left out (only when dropping).
+fn normalize_figures_inner(value: &mut Value, drop_invalid_charts: bool) -> Result<Vec<Value>, String> {
     let map = object_mut(value)?;
     let figures = map
         .get_mut("figures")
@@ -2613,36 +3163,69 @@ fn normalize_figures_inner(value: &mut Value) -> Result<(), String> {
     if figures.len() > 4 {
         return Err("figures has too many items".into());
     }
-    for figure in figures.iter_mut() {
-        normalize_figure(figure)?;
+    let mut dropped = Vec::new();
+    if drop_invalid_charts {
+        figures.retain_mut(|figure| {
+            if figure["type"] != "chart" {
+                return true;
+            }
+            let (id, form) = chart_identity(figure);
+            let chart = &figure["chart"];
+            let checked = if chart.get("first_form").is_some() || chart.get("form_reason").is_some() {
+                Err(shape("supplied_app_field", CHART_SUPPLIED_REASON))
+            } else {
+                normalize_figure_shape(figure)
+            };
+            match checked {
+                Ok(()) => true,
+                Err(ShapeError { rule, message }) => {
+                    dropped.push(chart_drop_record(&id, form.as_deref(), &message, true, rule));
+                    false
+                }
+            }
+        });
     }
-    Ok(())
+    for figure in figures.iter_mut() {
+        if !drop_invalid_charts || figure["type"] != "chart" {
+            normalize_figure(figure)?;
+        }
+    }
+    Ok(dropped)
 }
 
-/// Provider output for the figure stage: only the `figures` list.
+/// Provider output for the figure stage: only the `figures` list. The app
+/// adds `dropped` when it left a chart out.
 pub fn normalize_figure_set(value: &mut Value) -> Result<(), String> {
     strip(value);
     {
         let map = object_mut(value)?;
         check_keys(map, &["figures"])?;
     }
-    normalize_figures_inner(value)?;
+    let dropped = normalize_figures_inner(value, true)?;
     let map = object_mut(value)?;
     *object_mut(value)? = canonical(map, &["figures"]);
+    record_dropped_charts(value, dropped);
     Ok(())
 }
 
-/// The saved plan adds the schema version after the figures list.
+/// The saved plan adds the schema version after the figures list, and keeps
+/// the app's record of dropped charts when there is one. Readers ignore it.
 pub fn normalize_figure_plan(value: &mut Value) -> Result<(), String> {
     strip(value);
-    {
+    let dropped = {
         let map = object_mut(value)?;
-        check_keys(map, &["figures", "schema_version"])?;
+        check_keys(map, &["figures", "schema_version", "dropped"])?;
         default_text(map, "schema_version", SCHEMA_VERSION);
-    }
-    normalize_figures_inner(value)?;
+        match map.get("dropped") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(items)) => items.clone(),
+            Some(_) => return Err("dropped must be a list".into()),
+        }
+    };
+    normalize_figures_inner(value, false)?;
     let map = object_mut(value)?;
     *object_mut(value)? = canonical(map, &["figures", "schema_version"]);
+    record_dropped_charts(value, dropped);
     Ok(())
 }
 
@@ -2676,14 +3259,69 @@ pub fn figure_unit_ids(figure: &Value) -> std::collections::HashSet<String> {
     found
 }
 
+/// Reject only the bad chart. Other figure forms keep their existing validation path.
+/// `source`, when given, lets a chart value be proved by the passages its
+/// cited ideas cite (D11). Returns one record per chart left out (D12).
+pub fn discard_invalid_charts(
+    knowledge: &Value,
+    plan: &mut Value,
+    allowed: Option<&std::collections::HashSet<String>>,
+    source: Option<&Value>,
+) -> Vec<Value> {
+    let mut dropped = Vec::new();
+    let Some(figures) = plan.get_mut("figures").and_then(Value::as_array_mut) else {
+        return dropped;
+    };
+    if !figures.iter().any(|figure| figure["type"] == "chart") {
+        return dropped;
+    }
+    let proof = ChartProof::new(knowledge, source);
+    let mut used_ids: std::collections::HashSet<String> = figures.iter()
+        .filter(|figure| figure["type"] != "chart")
+        .filter_map(|figure| figure["id"].as_str().map(str::to_string))
+        .collect();
+    figures.retain_mut(|figure| {
+        if figure["type"] != "chart" {
+            return true;
+        }
+        strip(figure);
+        let (id, form) = chart_identity(figure);
+        // A shape error carries its rule; a later check error is named by its message.
+        let checked = normalize_figure_shape(figure).map_err(|error| (error.message, Some(error.rule))).and_then(|()| {
+            let known = figure_unit_ids(figure).iter().all(|id| {
+                proof.units.contains_key(id) && allowed.is_none_or(|ids| ids.contains(id))
+            });
+            if !known {
+                return Err((format!("Figure {id} {FIGURE_UNKNOWN_IDEAS}"), None));
+            }
+            check_chart(figure, &figure["chart"], &proof).map_err(|message| (message, None))?;
+            if !used_ids.insert(figure["id"].as_str().unwrap_or_default().to_string()) {
+                return Err((FIGURE_IDS_UNIQUE.to_string(), None));
+            }
+            Ok(())
+        });
+        match checked {
+            Ok(()) => true,
+            Err((message, shape_rule)) => {
+                let rule = shape_rule.unwrap_or_else(|| checked_chart_rule(&message));
+                dropped.push(chart_drop_record(&id, form.as_deref(), &message, shape_rule.is_some(), rule));
+                false
+            }
+        }
+    });
+    dropped
+}
+
 pub fn validate_figures(
     knowledge: &Value,
     plan: &Value,
     allowed_units: Option<&std::collections::HashSet<String>>,
     allowed_relationships: Option<&std::collections::HashSet<String>>,
+    source: Option<&Value>,
 ) -> Result<(), String> {
     use crate::apparatus;
-    let units = units_by_id(knowledge);
+    let proof = ChartProof::new(knowledge, source);
+    let units = &proof.units;
     let relationships: std::collections::HashMap<String, Value> = list(knowledge, "relationships")
         .iter()
         .filter_map(|relationship| {
@@ -2713,12 +3351,17 @@ pub fn validate_figures(
         .collect();
     let unique: std::collections::HashSet<&str> = ids.iter().copied().collect();
     if unique.len() != ids.len() {
-        return Err("Figure IDs must be unique".into());
+        return Err(FIGURE_IDS_UNIQUE.into());
     }
     for figure in figures {
         let id = figure.get("id").and_then(Value::as_str).unwrap_or_default();
         if !figure_unit_ids(figure).is_subset(&allowed_units) {
-            return Err(format!("Figure {id} cites ideas that were not supplied"));
+            return Err(format!("Figure {id} {FIGURE_UNKNOWN_IDEAS}"));
+        }
+        if figure["type"] == "chart" {
+            let mut chart = figure.get("chart").ok_or("A chart needs a description")?.clone();
+            normalize_chart_spec(&mut chart).map_err(|error| error.message)?;
+            check_chart(figure, &chart, &proof)?;
         }
         if let Some(process) = figure.get("process").filter(|value| !value.is_null()) {
             for series in list(process, "series") {
@@ -3215,6 +3858,693 @@ pub fn quote_mismatch_feedback(result: &Value, body: &Value) -> Vec<Value> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    fn ranked_chart_fixture() -> (Value, Value) {
+        let knowledge = json!({"units": [
+            {"id": "a", "summary": "The north stand sold 24 kg."},
+            {"id": "b", "evidence": [{"quote": "The south stand sold 16,50 kg."}]},
+            {"id": "c", "explanation": "The east stand sold 8 kg."}
+        ]});
+        let plan = json!({"figures": [{
+            "id": "sales", "type": "chart", "title": "Stand sales",
+            "reader_question": "Which stand sold the most?", "unit_ids": ["a", "b", "c"],
+            "chart": {"form": "ranked_bar", "finding": "North leads with 24 kg.",
+                "unit": "kg", "categories": ["North", "South", "East"],
+                "series": [{"label": "Sales", "values": [
+                    {"value": 24, "origin": "source", "unit_ids": ["a"]},
+                    {"value": 16.5, "text": "16,50 kg", "origin": "source", "unit_ids": ["b"]},
+                    {"value": 8, "origin": "source", "unit_ids": ["c"]}
+                ]}], "highlight": "North"}
+        }]});
+        (knowledge, plan)
+    }
+
+    #[test]
+    fn ranked_chart_accepts_stated_numbers_from_its_ideas() {
+        let (knowledge, mut plan) = ranked_chart_fixture();
+        normalize_figure_plan(&mut plan).unwrap();
+        validate_figures(&knowledge, &plan, None, None, None).unwrap();
+        assert_eq!(plan["figures"][0]["chart"]["series"][0]["values"][1]["text"], "16,50 kg");
+    }
+
+    #[test]
+    fn chart_ranges_use_positive_endpoints_and_keep_real_signs() {
+        assert!(idea_states_chart_value("The load is 10-20 kg.", 20.0, "kg", NumberStyle::Either));
+        assert!(!idea_states_chart_value("The load is 10-20 kg.", -20.0, "kg", NumberStyle::Either));
+        assert!(idea_states_chart_value("Losses (-20 kg) were reported.", -20.0, "kg", NumberStyle::Either));
+        assert!(idea_states_chart_value("Losses −20 kg were reported.", -20.0, "kg", NumberStyle::Either));
+        assert!(idea_states_chart_value("+20 kg is the stated change.", 20.0, "kg", NumberStyle::Either));
+    }
+
+    #[test]
+    fn vietnamese_chart_spellings_follow_the_unit_rule() {
+        for (written, value, unit, accepted) in [
+            ("24 phần trăm", 24.0, "phần trăm", true),
+            ("24 phần trăm", 24.0, "%", true),
+            ("16,5 tỷ đồng", 16.5, "tỷ đồng", true),
+            ("16,5 tỷ đồng", 16.5, "đồng", false),
+            ("tăng từ 12% lên 18%", 12.0, "%", true),
+            ("tăng từ 12% lên 18%", 18.0, "%", true),
+            ("tăng từ 12 lên 18%", 12.0, "%", true),
+            ("tăng từ 12 lên 18%", 18.0, "%", true),
+            ("1.250.000 đồng", 1250000.0, "đồng", true),
+            ("41.200 lượt khách", 41200.0, "lượt khách", true),
+        ] {
+            assert_eq!(idea_states_chart_value(written, value, unit, NumberStyle::Either), accepted, "{written} / {value} {unit}");
+            println!("{written} / {value} {unit}: {}", if accepted {"accepted"} else {"dropped"});
+        }
+    }
+
+    #[test]
+    fn chart_units_match_their_closed_list_of_equal_spellings() {
+        for (written, value, unit, accepted) in [
+            ("24 phần trăm", 24.0, "%", true),
+            ("24 percent of buyers", 24.0, "%", true),
+            ("24 per cent of buyers", 24.0, "%", true),
+            ("24%", 24.0, "phần trăm", true),
+            ("24 percentage points", 24.0, "%", false),
+            ("3 kilogram", 3.0, "kg", true),
+            ("3 ki-lô-gam", 3.0, "kg", true),
+            ("16,5 tỷ đồng", 16.5, "đồng", false),
+            ("12 triệu", 12.0, "", false),
+            ("12 nghìn phần trăm", 12.0, "%", false),
+            ("mã A24 phần trăm", 24.0, "%", false),
+            ("12 người", 12.0, "", true),
+            ("$12 million", 12.0, "$", false),
+            ("$12 each", 12.0, "$", true),
+        ] {
+            assert_eq!(idea_states_chart_value(written, value, unit, NumberStyle::Either), accepted, "{written} / {value} {unit}");
+        }
+    }
+
+    #[test]
+    fn a_range_gives_its_first_number_the_unit_of_the_second() {
+        for (written, value, unit, accepted) in [
+            ("tăng từ 12 lên 18%", 12.0, "%", true),
+            ("giảm từ 18 xuống 12 phần trăm", 18.0, "%", true),
+            ("from 12 to 18 %", 12.0, "%", true),
+            ("between 12 and 18 kg", 12.0, "kg", true),
+            ("12 và 18 kg", 12.0, "kg", true),
+            ("12-18%", 12.0, "%", true),
+            ("12 – 18%", 12.0, "%", true),
+            ("từ 12 kg lên 18%", 12.0, "%", false),
+            ("12 người, lên 18%", 12.0, "%", false),
+            ("từ 12 lên 18 người", 12.0, "%", false),
+            ("từ 12 lên 18 triệu đồng", 12.0, "đồng", false),
+            ("từ 12  lên 18%", 12.0, "%", false),
+            ("từ 12 lên khoảng 18%", 12.0, "%", false),
+            ("từ 12 lên18%", 12.0, "%", false),
+        ] {
+            assert_eq!(idea_states_chart_value(written, value, unit, NumberStyle::Either), accepted, "{written} / {value} {unit}");
+        }
+    }
+
+    #[test]
+    fn grouped_thousands_read_by_the_idea_language() {
+        use NumberStyle::{English, Either, Vietnamese};
+        for (written, value, unit, style, accepted) in [
+            ("1.250.000 đồng", 1250000.0, "đồng", Vietnamese, true),
+            ("1,250,000 dollars", 1250000.0, "dollars", English, true),
+            ("1,250,000 đồng", 1250000.0, "đồng", Vietnamese, true),
+            ("1.250.000,5 đồng", 1250000.5, "đồng", Vietnamese, true),
+            ("1,250,000.5 dollars", 1250000.5, "dollars", English, true),
+            ("41.200 lượt khách", 41200.0, "lượt khách", Vietnamese, true),
+            ("41.200 lượt khách", 41.2, "lượt khách", Vietnamese, false),
+            ("41,200 visitors", 41200.0, "visitors", English, true),
+            ("41,200 visitors", 41.2, "visitors", English, false),
+            ("41.200 visitors", 41.2, "visitors", English, true),
+            ("41.200 visitors", 41200.0, "visitors", English, false),
+            ("41,200 khách", 41.2, "khách", Vietnamese, true),
+            ("41.200 lượt", 41200.0, "lượt", Either, true),
+            ("41.200 lượt", 41.2, "lượt", Either, true),
+            ("16,5 tỷ đồng", 16.5, "tỷ đồng", Vietnamese, true),
+            ("1.15 kg", 1.15, "kg", English, true),
+            ("1.25 kg", 125.0, "kg", Either, false),
+            ("1.25 kg", 1.25, "kg", Vietnamese, true),
+            ("1.2500 kg", 12500.0, "kg", Either, false),
+            ("1.2500 kg", 1.25, "kg", Either, true),
+            ("1.250.00 kg", 125000.0, "kg", Either, false),
+            ("1.250,000 kg", 1250000.0, "kg", Either, false),
+            ("1234.567 kg", 1234567.0, "kg", Vietnamese, false),
+            ("−1.250.000 đồng", -1250000.0, "đồng", Vietnamese, true),
+            ("tăng từ 1.200 lên 1.800 lượt", 1200.0, "lượt", Vietnamese, true),
+            ("mã A1.250.000 đồng", 1250000.0, "đồng", Vietnamese, false),
+        ] {
+            assert_eq!(idea_states_chart_value(written, value, unit, style), accepted, "{written} / {value} {unit} / {style:?}");
+        }
+    }
+
+    #[test]
+    fn a_value_text_is_read_by_the_piece_language() {
+        use NumberStyle::{English, Either, Vietnamese};
+        for (display, unit, value, style, accepted) in [
+            ("41.200 lượt khách", "lượt khách", 41200.0, Vietnamese, true),
+            ("41.200", "lượt khách", 41200.0, Vietnamese, true),
+            ("1.250.000 đồng", "đồng", 1250000.0, Vietnamese, true),
+            ("4,2 tỷ đồng", "tỷ đồng", 4.2, Vietnamese, true),
+            ("6,5", "phút", 6.5, Vietnamese, true),
+            ("−3,5", "", -3.5, Vietnamese, true),
+            ("16,50 kg", "kg", 16.5, Vietnamese, true),
+            ("41.200", "lượt khách", 41.2, Vietnamese, false),
+            ("41,200", "lượt khách", 41200.0, Vietnamese, false),
+            ("41.200 lượt khách", "lượt khách", 33500.0, Vietnamese, false),
+            ("41.200 và 33.500", "lượt khách", 41200.0, Vietnamese, false),
+            ("4,2 tỷ", "tỷ đồng", 4200000000.0, Vietnamese, false),
+            ("4,2 tỷ", "tỷ đồng", 4.2, Vietnamese, false),
+            ("41,200 visitors", "visitors", 41200.0, English, true),
+            ("41.200 visitors", "visitors", 41.2, English, true),
+            ("41.200 visitors", "visitors", 41200.0, English, false),
+            ("41,200", "", 41.2, English, false),
+            ("41.200", "", 41200.0, Either, true),
+            ("41.200", "", 41.2, Either, true),
+            ("41,200", "", 41200.0, Either, true),
+            ("41,200", "", 41.2, Either, true),
+            // Texts that were accepted before C5f stay accepted.
+            ("4.2", "", 4.2, Vietnamese, true),
+            ("+3", "", 3.0, Vietnamese, true),
+            ("1e3", "", 1000.0, Either, true),
+        ] {
+            assert_eq!(chart_value_text_matches(display, unit, value, style), accepted,
+                "{display} / {value} {unit} / {style:?}");
+        }
+    }
+
+    #[test]
+    fn a_grouped_value_text_is_kept_in_a_vietnamese_piece_and_dropped_in_the_wrong_style() {
+        let (source, knowledge) = live_run_fixture();
+        let texts = ["41.200 lượt khách", "33.500 lượt khách", "18.900 lượt khách"];
+        let with_texts = |texts: [&str; 3]| {
+            let mut figure = live_chart("branch-visits", "ranked_bar", "names", "lượt khách", &BRANCHES, "s00g0000_p4");
+            for (index, text) in texts.iter().enumerate() {
+                figure["chart"]["series"][0]["values"][index]["text"] = json!(text);
+            }
+            figure
+        };
+        // The shape check does not know the language, so it keeps the text.
+        let mut answer = json!({"figures": [with_texts(texts)]});
+        normalize_figure_set(&mut answer).unwrap();
+        assert!(answer.get("dropped").is_none(), "{answer}");
+        let mut plan = answer.clone();
+        assert_eq!(discard_invalid_charts(&knowledge, &mut plan, None, Some(&source)), Vec::<Value>::new());
+        assert_eq!(kept_ids(&plan), ["branch-visits"]);
+        assert_eq!(plan["figures"][0]["chart"]["series"][0]["values"][0]["text"], "41.200 lượt khách");
+        validate_figures(&knowledge, &plan, None, None, Some(&source)).unwrap();
+
+        // In an English piece "41.200" is 41.2, so the text does not match 41200.
+        let mut english = knowledge.clone();
+        english["language"] = json!("en");
+        let mut plan = answer.clone();
+        let dropped = discard_invalid_charts(&english, &mut plan, None, Some(&source));
+        assert_eq!(dropped, [json!({"figure_id": "branch-visits", "form": "ranked_bar", "reason": "value_text"})]);
+        assert!(validate_figures(&english, &answer, None, None, Some(&source)).is_err());
+
+        // "41,200" is 41.2 in a Vietnamese piece.
+        let mut plan = json!({"figures": [with_texts(["41,200 lượt khách", texts[1], texts[2]])]});
+        normalize_figure_set(&mut plan).unwrap();
+        let dropped = discard_invalid_charts(&knowledge, &mut plan, None, Some(&source));
+        assert_eq!(reasons(&dropped), ["value_text"]);
+    }
+
+    fn vietnamese_chart(language: &str, unit: &str, ideas: &[&str], values: &[f64]) -> (Value, Value) {
+        let units: Vec<Value> = ideas.iter().enumerate()
+            .map(|(index, summary)| json!({"id": format!("u{index}"), "summary": summary}))
+            .collect();
+        let knowledge = json!({"language": language, "units": units});
+        let (_, mut plan) = ranked_chart_fixture();
+        let figure = &mut plan["figures"][0];
+        figure["unit_ids"] = json!((0..ideas.len()).map(|index| format!("u{index}")).collect::<Vec<_>>());
+        figure["chart"]["unit"] = json!(unit);
+        figure["chart"]["series"][0]["values"] = json!(values.iter().enumerate().map(|(index, value)| json!({
+            "value": value, "origin": "source", "unit_ids": [format!("u{}", index.min(ideas.len() - 1))]
+        })).collect::<Vec<_>>());
+        normalize_figure_plan(&mut plan).unwrap();
+        (knowledge, plan)
+    }
+
+    #[test]
+    fn vietnamese_ideas_reach_the_chart_check_with_their_language() {
+        let (knowledge, plan) = vietnamese_chart("vi", "%",
+            &["Tỷ lệ tăng từ 12 lên 18%.", "Tỷ lệ tăng từ 12 lên 18%.", "Quầy B đạt 24 phần trăm."], &[12., 18., 24.]);
+        validate_figures(&knowledge, &plan, None, None, None).unwrap();
+
+        let ideas = ["Quầy A có 41.200 lượt khách.", "Cả năm có 1.250.000 lượt khách.", "Quầy C có 3.000 lượt khách."];
+        let (knowledge, plan) = vietnamese_chart("vi", "lượt khách", &ideas, &[41200., 1250000., 3000.]);
+        validate_figures(&knowledge, &plan, None, None, None).unwrap();
+        let mut kept = plan.clone();
+        discard_invalid_charts(&knowledge, &mut kept, None, None);
+        assert_eq!(kept["figures"].as_array().unwrap().len(), 1);
+
+        let (english, plan) = vietnamese_chart("en", "lượt khách", &ideas, &[41200., 1250000., 3000.]);
+        assert!(validate_figures(&english, &plan, None, None, None).is_err());
+        let mut quoted = english.clone();
+        for unit in quoted["units"].as_array_mut().unwrap() {
+            let summary = unit.as_object_mut().unwrap().remove("summary").unwrap();
+            unit["evidence"] = json!([{"quote": summary}]);
+        }
+        validate_figures(&quoted, &plan, None, None, None).unwrap();
+
+        let (knowledge, mut plan) = vietnamese_chart("vi", "đồng",
+            &["Quầy A thu 16,5 tỷ đồng.", "Quầy B thu 12 đồng.", "Quầy C thu 8 đồng."], &[16.5, 12., 8.]);
+        assert!(validate_figures(&knowledge, &plan, None, None, None).is_err());
+        discard_invalid_charts(&knowledge, &mut plan, None, None);
+        assert_eq!(plan["figures"], json!([]));
+    }
+
+    /// Trimmed from the live run of 2026-12-09 (lead-written test text,
+    /// Claude Code provider): the source passages and the ideas that cite them.
+    /// Extraction ideas quote each number with its unit; synthesised ideas
+    /// write a list with the unit once.
+    fn live_run_fixture() -> (Value, Value) {
+        let source = json!({"language": "vi", "snippets": [
+            {"id": "s000001", "text": "Báo cáo năm của chuỗi quán cà phê Sông Hàn (số liệu minh họa để kiểm thử)"},
+            {"id": "s000003", "text": "Phần một là doanh thu theo quý. Quý một, doanh thu đạt 4,2 tỷ đồng. Quý hai, doanh thu đạt 4,8 tỷ đồng. Quý ba, doanh thu đạt 5,9 tỷ đồng. Quý bốn, doanh thu đạt 7,1 tỷ đồng. Như vậy doanh thu tăng liên tục qua bốn quý, và quý bốn là quý cao nhất. Lý do chính là mùa du lịch cuối năm và việc mở thêm khung giờ buổi tối từ tháng chín."},
+            {"id": "s000004", "text": "Phần hai là cơ cấu doanh thu cả năm theo nhóm sản phẩm. Cà phê pha máy chiếm 46% doanh thu. Trà và nước trái cây chiếm 27% doanh thu. Bánh ngọt chiếm 18% doanh thu. Hạt cà phê đóng gói chiếm 9% doanh thu. Cà phê pha máy vẫn là nguồn thu lớn nhất, gần bằng một nửa tổng doanh thu."},
+            {"id": "s000006", "text": "Phần bốn là so sánh ba chi nhánh trong quý bốn. Chi nhánh Bạch Đằng phục vụ 41.200 lượt khách. Chi nhánh Nguyễn Văn Linh phục vụ 33.500 lượt khách. Chi nhánh Sơn Trà phục vụ 18.900 lượt khách. Bạch Đằng dẫn đầu vì nằm trên tuyến đi bộ ven sông. Sơn Trà thấp nhất vì mới mở từ tháng mười và chưa có chỗ đỗ xe."},
+            {"id": "s000009", "text": "Cả năm, quầy A thu 16,5 tỷ đồng, quầy B thu 12 tỷ đồng và quầy C thu 8 tỷ đồng."}
+        ]});
+        let knowledge = json!({"language": "vi", "units": [
+            {"id": "extraction_0000_u1", "title": "Doanh thu tăng liên tục qua bốn quý",
+             "summary": "Doanh thu tăng từ 4,2 tỷ (Q1) lên 4,8; 5,9 và 7,1 tỷ đồng (Q4).",
+             "evidence": [{"snippet_ids": ["s000003"], "quote": "Quý một, doanh thu đạt 4,2 tỷ đồng. Quý hai, doanh thu đạt 4,8 tỷ đồng. Quý ba, doanh thu đạt 5,9 tỷ đồng. Quý bốn, doanh thu đạt 7,1 tỷ đồng."}]},
+            {"id": "s00g0000_p1", "title": "Doanh thu tăng qua bốn quý và nguyên nhân được nêu",
+             "summary": "Doanh thu theo quý là 4,2; 4,8; 5,9 và 7,1 tỷ đồng, cao nhất ở quý bốn.",
+             "explanation": "Doanh thu tăng đều qua cả bốn quý.",
+             "evidence": [
+                {"snippet_ids": ["s000003"], "quote": "Như vậy doanh thu tăng liên tục qua bốn quý, và quý bốn là quý cao nhất."},
+                {"snippet_ids": ["s000001"], "quote": "Báo cáo năm của chuỗi quán cà phê Sông Hàn (số liệu minh họa để kiểm thử)"}]},
+            {"id": "s00g0000_p2", "title": "Cơ cấu doanh thu theo nhóm sản phẩm",
+             "summary": "Cà phê pha máy chiếm 46%, trà và nước trái cây 27%, bánh ngọt 18%, hạt cà phê đóng gói 9%.",
+             "evidence": [{"snippet_ids": ["s000004"], "quote": "Cà phê pha máy vẫn là nguồn thu lớn nhất, gần bằng một nửa tổng doanh thu."}]},
+            {"id": "s00g0000_p4", "title": "So sánh lượt khách ba chi nhánh trong quý bốn",
+             "summary": "Bạch Đằng có 41.200 lượt khách, Nguyễn Văn Linh 33.500 và Sơn Trà 18.900.",
+             "explanation": "Bạch Đằng dẫn đầu vì nằm trên tuyến đi bộ ven sông.",
+             "evidence": [{"snippet_ids": ["s000006"], "quote": "Bạch Đằng dẫn đầu vì nằm trên tuyến đi bộ ven sông. Sơn Trà thấp nhất vì mới mở từ tháng mười và chưa có chỗ đỗ xe."}]},
+            {"id": "counters", "title": "Doanh thu ba quầy", "summary": "Quầy A, B và C thu 16,5; 12 và 8 tỷ.",
+             "evidence": [{"snippet_ids": ["s000009"], "quote": "Cả năm, quầy A thu 16,5 tỷ đồng"}]},
+            {"id": "lost_passage", "title": "Lượt khách", "summary": "Bạch Đằng 41.200, Nguyễn Văn Linh 33.500 và Sơn Trà 18.900.",
+             "evidence": [{"snippet_ids": ["s000099"], "quote": "Chi nhánh"}]},
+            {"id": "no_passage", "title": "Lượt khách", "summary": "Bạch Đằng 41.200, Nguyễn Văn Linh 33.500 và Sơn Trà 18.900.",
+             "evidence": []}
+        ]});
+        (source, knowledge)
+    }
+
+    fn live_chart(id: &str, form: &str, axis: &str, unit: &str, rows: &[(&str, f64)], cited: &str) -> Value {
+        json!({
+            "id": id, "type": "chart", "title": "Số liệu", "reader_question": "Số nào lớn nhất?",
+            "unit_ids": [cited],
+            "chart": {"form": form, "axis": axis, "finding": "Số đầu tiên khác các số còn lại.", "unit": unit,
+                "categories": rows.iter().map(|(name, _)| name).collect::<Vec<_>>(),
+                "series": [{"label": "Giá trị", "values": rows.iter().map(|(_, value)| json!({
+                    "value": value, "origin": "source", "unit_ids": [cited]
+                })).collect::<Vec<_>>()}]}
+        })
+    }
+
+    const QUARTERS: [(&str, f64); 4] = [("Quý 1", 4.2), ("Quý 2", 4.8), ("Quý 3", 5.9), ("Quý 4", 7.1)];
+    const BRANCHES: [(&str, f64); 3] = [("Bạch Đằng", 41200.0), ("Nguyễn Văn Linh", 33500.0), ("Sơn Trà", 18900.0)];
+
+    fn kept_ids(plan: &Value) -> Vec<&str> {
+        list(plan, "figures").iter().filter_map(|figure| figure["id"].as_str()).collect()
+    }
+
+    #[test]
+    fn list_style_ideas_are_proved_by_the_passages_they_cite() {
+        let (source, knowledge) = live_run_fixture();
+        let plan = json!({"figures": [
+            live_chart("quarterly-revenue", "line", "time", "tỷ đồng", &QUARTERS, "s00g0000_p1"),
+            live_chart("branch-visits", "ranked_bar", "names", "lượt khách", &BRANCHES, "s00g0000_p4"),
+        ]});
+        let mut ideas_only = plan.clone();
+        discard_invalid_charts(&knowledge, &mut ideas_only, None, None);
+        assert_eq!(kept_ids(&ideas_only), Vec::<&str>::new(), "today's rule alone drops both");
+        let mut with_source = plan.clone();
+        let dropped = discard_invalid_charts(&knowledge, &mut with_source, None, Some(&source));
+        assert_eq!(dropped, Vec::<Value>::new());
+        assert_eq!(kept_ids(&with_source), ["quarterly-revenue", "branch-visits"]);
+        validate_figures(&knowledge, &with_source, None, None, Some(&source)).unwrap();
+        assert!(validate_figures(&knowledge, &with_source, None, None, None).is_err());
+    }
+
+    #[test]
+    fn source_passages_prove_only_what_a_cited_idea_cites() {
+        let (source, knowledge) = live_run_fixture();
+        let mut wrong = QUARTERS;
+        wrong[1].1 = 4.9;
+        let counters = [("Quầy A", 16.5), ("Quầy B", 12.0), ("Quầy C", 8.0)];
+        let cases = [
+            // a value stated nowhere in the cited idea or its passages
+            (live_chart("nowhere", "line", "time", "tỷ đồng", &wrong, "s00g0000_p1"), 4.9, "tỷ đồng"),
+            // the numbers stand in a passage that the cited idea does not cite
+            (live_chart("not-cited", "ranked_bar", "names", "lượt khách", &BRANCHES, "s00g0000_p1"), 41200.0, "lượt khách"),
+            // "16,5 tỷ đồng" is not 16.5 "đồng"
+            (live_chart("scale-word", "ranked_bar", "names", "đồng", &counters, "counters"), 16.5, "đồng"),
+            // the cited snippet id is not in the source
+            (live_chart("lost-passage", "ranked_bar", "names", "lượt khách", &BRANCHES, "lost_passage"), 41200.0, "lượt khách"),
+            // the idea cites no passage at all
+            (live_chart("no-passage", "ranked_bar", "names", "lượt khách", &BRANCHES, "no_passage"), 41200.0, "lượt khách"),
+        ];
+        for (chart, value, unit) in cases {
+            let id = chart["id"].as_str().unwrap().to_string();
+            let mut plan = json!({"figures": [chart]});
+            let dropped = discard_invalid_charts(&knowledge, &mut plan, None, Some(&source));
+            assert_eq!(kept_ids(&plan), Vec::<&str>::new(), "{id}");
+            assert_eq!(dropped.len(), 1, "{id}");
+            assert_eq!(dropped[0]["reason"], "value_not_in_source", "{id}");
+            assert_eq!(dropped[0]["value"], json!(value), "{id}");
+            assert_eq!(dropped[0]["unit"], unit, "{id}");
+        }
+        // The same counts kept through the passage the idea does cite.
+        let mut plan = json!({"figures": [live_chart("cited", "ranked_bar", "names", "lượt khách", &BRANCHES, "s00g0000_p4")]});
+        let mut moved = knowledge.clone();
+        moved["units"][5]["evidence"][0]["snippet_ids"] = json!(["s000006"]);
+        let mut lost = plan.clone();
+        lost["figures"][0] = live_chart("lost-passage", "ranked_bar", "names", "lượt khách", &BRANCHES, "lost_passage");
+        assert!(discard_invalid_charts(&moved, &mut lost, None, Some(&source)).is_empty());
+        assert!(discard_invalid_charts(&knowledge, &mut plan, None, Some(&source)).is_empty());
+    }
+
+    fn reasons(dropped: &[Value]) -> Vec<&str> {
+        dropped.iter().map(|record| record["reason"].as_str().unwrap()).collect()
+    }
+
+    #[test]
+    fn each_dropped_chart_is_recorded_with_a_closed_reason() {
+        let (source, knowledge) = live_run_fixture();
+        let good = live_chart("quarterly-revenue", "line", "time", "tỷ đồng", &QUARTERS, "s00g0000_p1");
+        let mut form = good.clone();
+        form["id"] = json!("x".repeat(100));
+        form["chart"]["form"] = json!("unknown-form");
+        let mut unknown_idea = good.clone();
+        unknown_idea["id"] = json!("unknown-idea");
+        unknown_idea["unit_ids"] = json!(["s00g0000_p1", "invented"]);
+        let mut outside_figure = good.clone();
+        outside_figure["id"] = json!("outside-figure");
+        outside_figure["chart"]["series"][0]["values"][0]["unit_ids"] = json!(["s00g0000_p2"]);
+        let mut value = good.clone();
+        value["id"] = json!("value");
+        value["chart"]["series"][0]["values"][2]["value"] = json!(5.8);
+        let mut value_text = good.clone();
+        value_text["id"] = json!("value-text");
+        value_text["chart"]["series"][0]["values"][0]["text"] = json!("4,3 tỷ đồng");
+        let mut plan = json!({"figures": [form, unknown_idea, outside_figure, value]});
+        let dropped = discard_invalid_charts(&knowledge, &mut plan, None, Some(&source));
+        assert_eq!(reasons(&dropped), ["form", "unit_ids", "unit_ids", "value_not_in_source"]);
+        assert_eq!(dropped[0]["figure_id"].as_str().unwrap().chars().count(), 80);
+        assert_eq!(dropped[0]["form"], "unknown-form");
+        assert_eq!(dropped[3], json!({"figure_id": "value", "form": "line", "reason": "value_not_in_source",
+            "value": 5.8, "unit": "tỷ đồng"}));
+        assert!(dropped[..3].iter().all(|record| record.get("value").is_none() && record.get("unit").is_none()));
+
+        let mut plan = json!({"figures": [value_text, good.clone(), good.clone()]});
+        let dropped = discard_invalid_charts(&knowledge, &mut plan, None, Some(&source));
+        assert_eq!(reasons(&dropped), ["value_text", "duplicate_id"]);
+        assert_eq!(kept_ids(&plan), ["quarterly-revenue"]);
+
+        // A supplied idea list narrower than the knowledge is also unit_ids.
+        let allowed: std::collections::HashSet<String> = ["s00g0000_p4".to_string()].into();
+        let mut plan = json!({"figures": [good.clone()]});
+        let dropped = discard_invalid_charts(&knowledge, &mut plan, Some(&allowed), Some(&source));
+        assert_eq!(reasons(&dropped), ["unit_ids"]);
+
+        // The provider path records the charts that its normalising drops.
+        let mut supplied = good.clone();
+        supplied["chart"]["form_reason"] = json!("supplied by the model");
+        let mut answer = json!({"figures": [supplied]});
+        normalize_figure_set(&mut answer).unwrap();
+        assert_eq!(answer["figures"], json!([]));
+        assert_eq!(answer["dropped"], json!([{"figure_id": "quarterly-revenue", "form": "line", "reason": "form",
+            "rule": "supplied_app_field"}]));
+        let mut clean = json!({"figures": [good]});
+        normalize_figure_set(&mut clean).unwrap();
+        assert!(clean.get("dropped").is_none());
+
+        assert_eq!(chart_drop_reason("A new rule nobody mapped", false), "other");
+        assert_eq!(chart_drop_reason("A new rule nobody mapped", true), "form");
+        assert!(CHART_DROP_REASONS.contains(&chart_drop_reason("A new rule nobody mapped", false)));
+    }
+
+    /// The provider path for one figure: the drop record, or None when kept.
+    fn shape_drop(figure: Value) -> Option<Value> {
+        let mut answer = json!({"figures": [figure]});
+        normalize_figure_set(&mut answer).unwrap();
+        answer.get("dropped").map(|dropped| dropped[0].clone())
+    }
+
+    #[test]
+    fn a_shape_drop_names_the_rule_that_fired() {
+        let good = live_chart("quarterly-revenue", "line", "time", "tỷ đồng", &QUARTERS, "s00g0000_p1");
+        let with = |edit: &dyn Fn(&mut Value)| {
+            let mut figure = good.clone();
+            edit(&mut figure);
+            figure
+        };
+        let long = |count: usize| json!("x".repeat(count));
+        let cases: Vec<(&str, Value)> = vec![
+            ("figure_keys", with(&|f| f["colour"] = json!("red"))),
+            ("figure_id", with(&|f| f["id"] = long(41))),
+            ("figure_title", with(&|f| f["title"] = json!(""))),
+            ("figure_question", with(&|f| f["reader_question"] = long(201))),
+            ("figure_caption", with(&|f| f["caption"] = long(401))),
+            ("other_spec", with(&|f| f["process"] = json!({}))),
+            ("chart_keys", with(&|f| f["chart"]["legend"] = json!(true))),
+            ("supplied_app_field", with(&|f| f["chart"]["form_reason"] = json!("model text"))),
+            ("unknown_form", with(&|f| f["chart"]["form"] = json!("radar"))),
+            ("unknown_axis", with(&|f| f["chart"]["axis"] = json!(""))),
+            ("finding_length", with(&|f| f["chart"]["finding"] = long(121))),
+            ("unit_length", with(&|f| f["chart"]["unit"] = long(17))),
+            ("highlight_length", with(&|f| f["chart"]["highlight"] = long(81))),
+            ("note_length", with(&|f| f["chart"]["note"] = long(281))),
+            ("categories", with(&|f| f["chart"]["categories"][1] = json!("Quý 1"))),
+            ("series_count", with(&|f| f["chart"]["series"] = json!([]))),
+            ("too_few_values", with(&|f| {
+                f["chart"]["categories"] = json!(["Quý 1"]);
+                f["chart"]["series"][0]["values"].as_array_mut().unwrap().truncate(1);
+            })),
+            ("series_keys", with(&|f| f["chart"]["series"][0]["colour"] = json!("red"))),
+            ("series_unit_length", with(&|f| f["chart"]["series"][0]["unit"] = json!(5))),
+            ("series_unit_differs", with(&|f| f["chart"]["series"][0]["unit"] = json!("đồng"))),
+            ("series_labels", with(&|f| {
+                let series = f["chart"]["series"][0].clone();
+                f["chart"]["series"] = json!([series.clone(), series]);
+            })),
+            ("values_per_category", with(&|f| {
+                f["chart"]["series"][0]["values"].as_array_mut().unwrap().pop();
+            })),
+            ("value_keys", with(&|f| f["chart"]["series"][0]["values"][0]["note"] = json!("x"))),
+            ("value_number", with(&|f| f["chart"]["series"][0]["values"][0]["value"] = json!("4,2"))),
+            ("value_origin", with(&|f| f["chart"]["series"][0]["values"][0]["origin"] = json!("background"))),
+            ("value_text", with(&|f| f["chart"]["series"][0]["values"][0]["text"] = json!(4.2))),
+            ("highlight_unknown", with(&|f| f["chart"]["highlight"] = json!("Quý 9"))),
+        ];
+        let mut no_fit = chart_case("scatter", "names", &[&[1., 2., 3.], &[2., 4., 6.]])["figures"][0].clone();
+        no_fit["chart"]["series"][1]["unit"] = json!("seconds");
+        let mut seen = std::collections::HashSet::new();
+        for (rule, figure) in cases.into_iter().chain([("no_form_fits", no_fit)]) {
+            let record = shape_drop(figure).unwrap_or_else(|| panic!("{rule}: kept"));
+            assert_eq!(record["reason"], "form", "{rule}: {record}");
+            assert_eq!(record["rule"], rule, "{record}");
+            assert!(CHART_DROP_RULES.contains(&rule));
+            seen.insert(rule);
+        }
+        assert_eq!(seen.len(), 28);
+        assert!(shape_drop(good).is_none());
+    }
+
+    #[test]
+    fn only_shape_drops_carry_a_rule_and_unmapped_errors_are_unspecified() {
+        let (source, knowledge) = live_run_fixture();
+        let good = live_chart("quarterly-revenue", "line", "time", "tỷ đồng", &QUARTERS, "s00g0000_p1");
+        let mut value = good.clone();
+        value["id"] = json!("value");
+        value["chart"]["series"][0]["values"][2]["value"] = json!(5.8);
+        let mut cites = good.clone();
+        cites["id"] = json!("cites");
+        cites["unit_ids"] = json!(["invented"]);
+        let mut shape = good.clone();
+        shape["id"] = json!("shape");
+        shape["chart"]["axis"] = json!("");
+        let mut plan = json!({"figures": [value, cites, shape]});
+        let dropped = discard_invalid_charts(&knowledge, &mut plan, None, Some(&source));
+        assert_eq!(reasons(&dropped), ["value_not_in_source", "unit_ids", "form"]);
+        assert!(dropped[0].get("rule").is_none() && dropped[1].get("rule").is_none());
+        assert_eq!(dropped[2]["rule"], "unknown_axis");
+        // The check path after normalising: the closed mapping, with
+        // `unspecified` only for a message nobody mapped.
+        assert_eq!(checked_chart_rule("Chart value must be numeric"), "value_number");
+        assert_eq!(checked_chart_rule("A new rule nobody mapped"), "unspecified");
+        let other = chart_drop_record("x", None, "A new rule nobody mapped", false, "unspecified");
+        assert_eq!(other, json!({"figure_id": "x", "reason": "other", "rule": "unspecified"}));
+        // A stored record written before C5e has no rule and stays valid.
+        let old = json!({"figure_id": "revenue_q", "form": "line", "reason": "form"});
+        let mut saved = json!({"figures": [], "schema_version": SCHEMA_VERSION, "dropped": [old.clone()]});
+        normalize_figure_plan(&mut saved).unwrap();
+        assert_eq!(saved["dropped"], json!([old]));
+    }
+
+    #[test]
+    fn a_harmless_series_unit_is_removed_and_a_different_one_drops_the_chart() {
+        let good = live_chart("quarterly-revenue", "line", "time", "tỷ đồng", &QUARTERS, "s00g0000_p1");
+        let mut expected = json!({"figures": [good.clone()]});
+        normalize_figure_set(&mut expected).unwrap();
+        for unit in ["", "tỷ đồng", "  tỷ đồng "] {
+            let mut figure = good.clone();
+            figure["chart"]["series"][0]["unit"] = json!(unit);
+            let mut answer = json!({"figures": [figure]});
+            normalize_figure_set(&mut answer).unwrap();
+            assert_eq!(answer, expected, "{unit:?}");
+            assert_eq!(serde_json::to_string(&answer).unwrap(), serde_json::to_string(&expected).unwrap());
+            normalize_figure_plan(&mut answer).unwrap();
+            assert!(answer["figures"][0]["chart"]["series"][0].get("unit").is_none());
+        }
+        let mut differs = good.clone();
+        differs["chart"]["series"][0]["unit"] = json!("đồng");
+        let record = shape_drop(differs).unwrap();
+        assert_eq!(record, json!({"figure_id": "quarterly-revenue", "form": "line", "reason": "form",
+            "rule": "series_unit_differs"}));
+        // Scatter keeps its own series units, unchanged.
+        let mut scatter = chart_case("scatter", "names", &[&[1., 2., 3., 4., 5., 6.], &[2., 4., 6., 8., 10., 12.]]);
+        scatter["figures"][0]["chart"]["series"][1]["unit"] = json!("seconds");
+        scatter["figures"][0]["chart"]["series"][0]["unit"] = json!("");
+        normalize_figure_set(&mut scatter).unwrap();
+        assert_eq!(scatter["figures"][0]["chart"]["form"], "scatter");
+        assert_eq!(scatter["figures"][0]["chart"]["series"][0]["unit"], "");
+        assert_eq!(scatter["figures"][0]["chart"]["series"][1]["unit"], "seconds");
+    }
+
+    #[test]
+    fn a_saved_plan_keeps_its_dropped_record_and_readers_ignore_it() {
+        let (source, knowledge) = live_run_fixture();
+        let good = live_chart("quarterly-revenue", "line", "time", "tỷ đồng", &QUARTERS, "s00g0000_p1");
+        let record = json!({"figure_id": "branch-visits", "form": "ranked_bar", "reason": "value_not_in_source",
+            "value": 33500.0, "unit": "lượt khách"});
+        let mut plan = json!({"figures": [good.clone()], "schema_version": SCHEMA_VERSION, "dropped": [record.clone()]});
+        normalize_figure_plan(&mut plan).unwrap();
+        assert_eq!(plan["dropped"], json!([record]));
+        validate_figures(&knowledge, &plan, None, None, Some(&source)).unwrap();
+        let mut without = json!({"figures": [good], "dropped": []});
+        normalize_figure_plan(&mut without).unwrap();
+        assert_eq!(without, json!({"figures": [without["figures"][0].clone()], "schema_version": SCHEMA_VERSION}));
+        let mut bad = json!({"figures": [], "dropped": "text"});
+        assert!(normalize_figure_plan(&mut bad).is_err());
+    }
+
+    fn chart_case(form: &str, axis: &str, series: &[&[f64]]) -> Value {
+        let (_, mut plan) = ranked_chart_fixture();
+        let chart = &mut plan["figures"][0]["chart"];
+        chart["form"] = json!(form);
+        chart["axis"] = json!(axis);
+        chart["categories"] = json!((1..=series[0].len()).map(|i| format!("Category {i}")).collect::<Vec<_>>());
+        chart["series"] = json!(series.iter().enumerate().map(|(index, values)| json!({
+            "label": format!("Measure {}", index + 1),
+            "values": values.iter().map(|value| json!({"value": value, "origin": "illustrative", "unit_ids": ["a"]})).collect::<Vec<_>>()
+        })).collect::<Vec<_>>());
+        chart.as_object_mut().unwrap().remove("highlight");
+        plan
+    }
+
+    #[test]
+    fn chart_selection_records_a_pie_switch_without_changing_the_data() {
+        let mut plan = chart_case("pie", "names", &[&[40., 20., 15., 9., 6., 4., 3., 2., 1.]]);
+        let original = plan["figures"][0]["chart"].clone();
+        normalize_figure_set(&mut plan).unwrap();
+        assert_eq!(plan["figures"][0]["chart"]["form"], "ranked_bar");
+        assert_eq!(plan["figures"][0]["chart"]["first_form"], "pie");
+        assert_eq!(plan["figures"][0]["chart"]["form_reason"], "pie -> ranked bar: 9 parts, more than 5");
+        assert_eq!(plan["figures"][0]["chart"]["categories"], original["categories"]);
+        assert_eq!(plan["figures"][0]["chart"]["series"], original["series"]);
+        normalize_figure_plan(&mut plan).unwrap();
+        assert_eq!(plan["figures"][0]["chart"]["first_form"], "pie");
+    }
+
+    macro_rules! chart_switch {
+        ($name:ident, $first:literal, $axis:literal, $unit:literal, $series:expr, $final:literal, $reason:literal) => {
+            #[test]
+            fn $name() {
+                let mut plan = chart_case($first, $axis, $series);
+                plan["figures"][0]["chart"]["unit"] = json!($unit);
+                let original = plan["figures"][0]["chart"].clone();
+                normalize_figure_plan(&mut plan).unwrap();
+                let chart = &plan["figures"][0]["chart"];
+                assert_eq!(chart["first_form"], $first);
+                assert_eq!(chart["form"], $final);
+                assert!(chart["form_reason"].as_str().unwrap().ends_with($reason), "{chart}");
+                assert_eq!(chart["categories"], original["categories"]);
+                assert_eq!(chart["series"], original["series"]);
+            }
+        };
+    }
+
+    chart_switch!(chart_ranked_time_series, "ranked_bar", "time", "kg", &[&[1., 2., 3., 4.]], "line", "ordered in time");
+    chart_switch!(chart_short_ranked_time_series, "ranked_bar", "time", "kg", &[&[1., 2., 3.]], "grouped_column", "ordered in time");
+    chart_switch!(chart_short_line, "line", "time", "kg", &[&[1., 2., 3.]], "grouped_column", "fewer than 4");
+    chart_switch!(chart_unordered_line, "line", "names", "kg", &[&[1., 2., 3., 4.]], "grouped_column", "axis must describe time");
+    chart_switch!(chart_multi_series_area, "area", "time", "kg", &[&[1., 2., 3., 4.], &[2., 4., 6., 8.]], "line", "more than 1");
+    chart_switch!(chart_many_moments, "before_and_after", "time", "kg", &[&[1., 2., 3., 4.], &[2., 4., 6., 8.], &[3., 6., 9., 12.]], "line", "more than 2");
+    chart_switch!(chart_unbalanced_waterfall, "waterfall", "steps", "kg", &[&[8., -1., 5.]], "ranked_bar", "do not add to the result");
+    chart_switch!(chart_negative_pie, "pie", "names", "kg", &[&[10., 6., -2.]], "ranked_bar", "negative number");
+    chart_switch!(chart_bad_percent_pie, "pie", "names", "%", &[&[58., 22., 12.]], "ranked_bar", "differs from 100");
+    chart_switch!(chart_tied_pie, "pie", "names", "%", &[&[41., 40., 19.]], "ranked_bar", "too close in share");
+    chart_switch!(chart_tied_donut, "donut", "names", "%", &[&[41., 40., 19.]], "share_bar", "too close in share");
+    chart_switch!(chart_crowded_donut, "donut", "names", "kg", &[&[41., 32., 15., 9., 8., 3., 1.]], "ranked_bar", "more than 5");
+    chart_switch!(chart_crowded_share_bar, "share_bar", "names", "kg", &[&[41., 32., 15., 9., 8., 3., 1.]], "ranked_bar", "more than 6");
+    chart_switch!(chart_small_scatter, "scatter", "names", "kg", &[&[1., 2., 3.], &[2., 4., 6.]], "grouped_column", "fewer than 6");
+    chart_switch!(chart_negative_stack, "stacked_column", "names", "kg", &[&[1., 2., 3.], &[2., -4., 6.]], "grouped_column", "negative number");
+
+    #[test]
+    fn chart_with_no_compatible_form_is_discarded() {
+        let mut plan = chart_case("scatter", "names", &[&[1., 2., 3.], &[2., 4., 6.]]);
+        plan["figures"][0]["chart"]["series"][1]["unit"] = json!("seconds");
+        normalize_figure_set(&mut plan).unwrap();
+        assert_eq!(plan["figures"], json!([]));
+    }
+
+    #[test]
+    fn provider_cannot_supply_the_stored_chart_reason() {
+        let (_, mut plan) = ranked_chart_fixture();
+        plan["figures"][0]["chart"]["form_reason"] = json!("supplied by the model");
+        normalize_figure_set(&mut plan).unwrap();
+        assert_eq!(plan["figures"], json!([]));
+    }
+
+    #[test]
+    fn scatter_checks_the_source_units_separately() {
+        let (mut knowledge, _) = ranked_chart_fixture();
+        knowledge["units"][0]["summary"] = json!("We measured 24 kg and waited 5 seconds.");
+        let mut plan = chart_case("scatter", "names", &[&[24.; 6], &[5.; 6]]);
+        let chart = &mut plan["figures"][0]["chart"];
+        chart["series"][1]["unit"] = json!("seconds");
+        for item in chart["series"].as_array_mut().unwrap() {
+            item["values"][0]["origin"] = json!("source");
+        }
+        normalize_figure_plan(&mut plan).unwrap();
+        validate_figures(&knowledge, &plan, None, None, None).unwrap();
+        plan["figures"][0]["chart"]["series"][1]["unit"] = json!("litres");
+        assert!(validate_figures(&knowledge, &plan, None, None, None).is_err());
+    }
+
+    #[test]
+    fn two_values_are_allowed_only_for_before_and_after() {
+        let (knowledge, _) = ranked_chart_fixture();
+        let mut plan = chart_case("ranked_bar", "names", &[&[16.5], &[24.]]);
+        assert!(normalize_figure_plan(&mut plan).is_err());
+        plan["figures"][0]["chart"]["form"] = json!("before_and_after");
+        normalize_figure_plan(&mut plan).unwrap();
+        validate_figures(&knowledge, &plan, None, None, None).unwrap();
+    }
+
+    #[test]
+    fn figure_output_discards_bad_chart_shape_without_losing_other_figures() {
+        let (_, mut plan) = ranked_chart_fixture();
+        let good = plan["figures"][0].clone();
+        let mut bad = good.clone();
+        bad["id"] = json!("bad");
+        bad["chart"]["form"] = json!("unknown-form");
+        plan["figures"] = json!([bad, good]);
+        normalize_figure_set(&mut plan).unwrap();
+        assert_eq!(plan["figures"].as_array().unwrap().len(), 1);
+        assert_eq!(plan["figures"][0]["id"], "sales");
+    }
 
     fn transcript() -> Value {
         json!({

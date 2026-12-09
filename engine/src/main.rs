@@ -15,18 +15,21 @@ use tower_http::services::ServeDir;
 mod audio;
 mod apparatus;
 mod chapters;
+mod chart_map;
 mod credentials;
 mod deck;
 mod deck_convert;
 mod deck_edits;
 mod deck_structure;
 mod downloader;
+mod ffmpeg;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod fixture_provider;
 mod figures;
 mod metrics;
 mod model_profiles;
 mod models;
+mod most_replayed;
 mod pipeline;
 mod process_guard;
 mod provider_config;
@@ -37,6 +40,7 @@ mod schemas;
 mod share;
 mod skills;
 mod slide_export;
+mod source_card;
 #[cfg(feature = "test-fixtures")]
 mod test_hooks;
 #[cfg(feature = "test-fixtures")]
@@ -2585,7 +2589,9 @@ fn transcript_from_body(body: &Map<String, Value>, now: &str) -> Result<Value, (
     };
     let title = string_field("title", "Imported transcript")?;
     let language = string_field("language", "unknown")?;
-    let _origin = string_field("origin", "import")?;
+    // The file may name an origin (it must be text), but an imported file is always an import:
+    // a caption origin from the file would give it a source card and replay labels (Y6, L2).
+    string_field("origin", "import")?;
     let _schema = string_field("schema_version", "1.1")?;
     let metadata = match body.get("metadata") {
         None => Map::new(),
@@ -2615,8 +2621,8 @@ fn transcript_from_body(body: &Map<String, Value>, now: &str) -> Result<Value, (
         declared,
     )
     .map(|mut transcript| {
-        // Pydantic keeps the supplied origin and schema version on a direct transcript.
-        transcript["origin"] = json!(_origin);
+        // Pydantic keeps the supplied schema version on a direct transcript. The origin stays
+        // "import" (Y6); the Python app kept the supplied origin.
         transcript["schema_version"] = json!(_schema);
         transcript
     })
@@ -3272,7 +3278,7 @@ fn tool_status() -> Value {
     json!({
         "codex": on_path("codex"),
         "claude": on_path("claude"),
-        "ffmpeg": on_path("ffmpeg"),
+        "ffmpeg": ffmpeg::ready(),
         "deno": on_path("deno"),
         "yt-dlp": ytdlp_installed(),
         "local-whisper": audio::model_ready(),
@@ -5874,6 +5880,21 @@ async fn ytdlp_status(
     Json(downloader::status(check).await)
 }
 
+async fn ffmpeg_status() -> impl IntoResponse {
+    Json(ffmpeg::status())
+}
+
+/// The same install a job starts by itself when FFmpeg is missing, started by hand from Settings.
+async fn ffmpeg_install() -> Response {
+    if ffmpeg::installing() {
+        return detail_error(StatusCode::CONFLICT, "FFmpeg is already being installed.");
+    }
+    match ffmpeg::ensure(|_| {}, || false).await {
+        Ok(()) => Json(ffmpeg::status()).into_response(),
+        Err(error) => detail_error(StatusCode::BAD_GATEWAY, &error.message),
+    }
+}
+
 async fn ytdlp_update(State(state): State<AppState>) -> Response {
     if let Some(pool) = state.pool() {
         let rows = sqlx::query("SELECT state FROM jobs")
@@ -6009,6 +6030,8 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/share/{id}", get(shared_phone_copy))
         .route("/api/tools/yt-dlp", get(ytdlp_status))
         .route("/api/tools/yt-dlp/update", post(ytdlp_update))
+        .route("/api/tools/ffmpeg", get(ffmpeg_status))
+        .route("/api/tools/ffmpeg/install", post(ffmpeg_install))
         .route(
             "/",
             get(move || {
@@ -6154,6 +6177,19 @@ mod startup_tests {
 
     fn options(args: &[&str]) -> Options {
         parse_options(args.iter().map(|arg| arg.to_string()))
+    }
+
+    /// Y1: only a YouTube fetch stores the video's metadata; an imported file has none of it.
+    #[test]
+    fn an_imported_file_has_no_video_metadata() {
+        let srt = "1\n00:00:01,000 --> 00:00:03,000\nHello there\n";
+        for (data, name) in [(srt, "talk.srt"), ("Plain text talk.", "talk.txt")] {
+            let source = parse_import(data.as_bytes(), name, Map::new()).unwrap();
+            let metadata = source["metadata"].as_object().unwrap();
+            for key in ["duration", "upload_date", "description", "description_note", "chapters", "author_chapters", "heatmap"] {
+                assert!(!metadata.contains_key(key), "{name}: {key}");
+            }
+        }
     }
 
     #[test]

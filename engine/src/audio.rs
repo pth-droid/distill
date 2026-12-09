@@ -137,7 +137,32 @@ pub fn model_ready() -> bool {
         .unwrap_or(false)
 }
 
+/// FFmpeg is installed on first need, before any audio work starts, so a job
+/// never fails late for want of it.
+async fn ensure_ffmpeg(ctx: &RunCtx) -> Result<(), AudioError> {
+    if crate::ffmpeg::ready() {
+        return Ok(());
+    }
+    crate::ffmpeg::ensure(|message| ctx.say(message), || ctx.cancelled())
+        .await
+        .map_err(|error| {
+            if error.cancelled() {
+                AudioError::cancelled()
+            } else {
+                AudioError::new(error.code, &error.message)
+            }
+        })
+}
+
 fn binary(name: &str) -> Result<PathBuf, AudioError> {
+    if name == "ffmpeg" || name == "ffprobe" {
+        return crate::ffmpeg::find(name).ok_or_else(|| {
+            AudioError::new(
+                "missing_dependency",
+                "FFmpeg is not installed. Start the job again to install it, or install it from Settings.",
+            )
+        });
+    }
     if let Ok(path) = std::env::var(format!("DISTILL_{}", name.to_uppercase())) {
         let path = PathBuf::from(path);
         if path.is_file() {
@@ -2468,6 +2493,7 @@ pub async fn transcribe_file(
         ));
     }
     let approved = validate_approval(approval, source)?;
+    ensure_ffmpeg(ctx).await?;
     transcribe_audio(audio_path, work_dir, approval, source, &approved, ctx).await
 }
 
@@ -2490,6 +2516,7 @@ pub async fn transcribe_youtube(
             &format!("Configure a {label} API key before downloading audio."),
         ));
     }
+    ensure_ffmpeg(ctx).await?;
     std::fs::create_dir_all(work_dir).map_err(|_| {
         AudioError::new("audio_failed", "The job folder could not be created.")
     })?;

@@ -493,6 +493,109 @@ pub fn file_name(title: &str) -> String {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "test-fixtures")]
+    #[tokio::test]
+    #[ignore = "runs the installed headless browser and writes export evidence"]
+    async fn exports_pie_line_and_waterfall() {
+        let evidence = PathBuf::from(std::env::var_os("DISTILL_CHART_EXPORT_DIR")
+            .expect("Set DISTILL_CHART_EXPORT_DIR to the export evidence folder"));
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests_app/fixtures/spec-pages.json"
+        )).unwrap();
+        let (source, knowledge) = crate::test_pages::data_chart_records(&fixture).unwrap();
+        let ids = ["pie", "line", "waterfall"];
+        let forms: Vec<_> = ids.iter().map(|id| &fixture["data_charts"]["plans"][id]).collect();
+        let plan = serde_json::json!({"figures": forms});
+        let page = crate::renderer::lecture_page(
+            &source, &knowledge, &fixture["figures"]["lecture"], Some(&plan), "forest", false, false,
+        ).unwrap();
+        let slides: Vec<usize> = page.split("class=\"slide-frame\"").skip(1).enumerate()
+            .filter(|(_, frame)| frame.contains("data-chart-mode=\"slide\""))
+            .map(|(index, _)| index + 1).collect();
+        assert_eq!(slides.len(), ids.len());
+        let browser = find_browser().unwrap();
+        let pdf = render_pdf(&page, None, "light", Some(&browser)).await.unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
+        std::fs::write(evidence.join("chart-forms.pdf"), &pdf).unwrap();
+        let mut manifest = serde_json::Map::new();
+        let pngs = render_png(&page, &slides, 1, "light", Some(&browser)).await.unwrap();
+        for ((number, data), id) in pngs.iter().zip(ids) {
+            assert!(data.starts_with(b"\x89PNG\r\n\x1a\n"));
+            std::fs::write(evidence.join(format!("{id}.png")), data).unwrap();
+            println!("{id}: slide {number}, PNG {} bytes", data.len());
+            manifest.insert(id.into(), serde_json::json!(number));
+        }
+        std::fs::write(evidence.join("chart-pages.json"), serde_json::to_vec(&manifest).unwrap()).unwrap();
+        println!("{} exported PDF pages, {} bytes", slide_count(&page), pdf.len());
+    }
+
+    #[cfg(feature = "test-fixtures")]
+    #[tokio::test]
+    #[ignore = "runs the installed headless browser and writes export evidence"]
+    async fn exports_ranked_chart_fixture() {
+        let evidence = PathBuf::from(std::env::var_os("DISTILL_CHART_EXPORT_DIR")
+            .expect("Set DISTILL_CHART_EXPORT_DIR to the export evidence folder"));
+        let browser = find_browser().unwrap();
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests_app/fixtures/spec-pages.json"
+        )).unwrap();
+        let figures = &fixture["figures"];
+        let page = crate::renderer::lecture_page(
+            &figures["source"], &figures["knowledge"], &figures["lecture"],
+            fixture.get("ranked_chart"), "forest", false, false,
+        ).unwrap();
+        let chart_slide = page.split("class=\"slide-frame\"").skip(1)
+            .position(|frame| frame.contains("data-chart-mode=\"slide\""))
+            .expect("the chart has its own slide") + 1;
+        let pdf = render_pdf(&page, None, "light", Some(&browser)).await.unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
+        std::fs::write(evidence.join("ranked-chart.pdf"), &pdf).unwrap();
+        println!("exported slide {chart_slide} of {} with {browser}; PDF {} bytes",
+            slide_count(&page), pdf.len());
+        for scale in [1, 2] {
+            let png = render_png(&page, &[chart_slide], scale, "light", Some(&browser)).await.unwrap();
+            let data = &png[0].1;
+            assert!(data.starts_with(b"\x89PNG\r\n\x1a\n"));
+            std::fs::write(evidence.join(format!("ranked-chart-{scale}x.png")), data).unwrap();
+            println!("PNG {scale}x {} bytes", data.len());
+        }
+    }
+
+    /// Y4b (AC-M7): PDF and PNG export keep the "often replayed" label and the source card. Writes
+    /// the first slide and a labelled slide as PNG, and the deck as PDF, for a person to look at.
+    #[cfg(feature = "test-fixtures")]
+    #[tokio::test]
+    #[ignore = "runs the installed headless browser and writes export evidence"]
+    async fn exports_the_youtube_card_and_label() {
+        let evidence = PathBuf::from(std::env::var_os("DISTILL_YOUTUBE_EXPORT_DIR")
+            .expect("Set DISTILL_YOUTUBE_EXPORT_DIR to the export evidence folder"));
+        let browser = find_browser().unwrap();
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../tests_app/fixtures/spec-pages.json"
+        )).unwrap();
+        let variants = &fixture["variants"];
+        let mut source = variants["source"].clone();
+        source["origin"] = serde_json::json!("generated_captions");
+        source["metadata"] = crate::test_pages::youtube_metadata(480.0, &[(210.0, 235.0, 1.0), (390.0, 412.0, 0.8)]);
+        let page = crate::renderer::lecture_page(
+            &source, &variants["knowledge"], &variants["decks"][0]["lecture"], None, "forest", false, false,
+        ).unwrap();
+        let labelled = page.split("class=\"slide-frame\"").skip(1)
+            .position(|frame| frame.contains("<span class=\"replayed\""))
+            .expect("a slide has the label") + 1;
+        let pdf = render_pdf(&page, None, "light", Some(&browser)).await.unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
+        std::fs::write(evidence.join("youtube-deck.pdf"), &pdf).unwrap();
+        for (theme, scale) in [("light", 1), ("dark", 2)] {
+            let pngs = render_png(&page, &[1, labelled], scale, theme, Some(&browser)).await.unwrap();
+            for (number, data) in &pngs {
+                assert!(data.starts_with(b"\x89PNG\r\n\x1a\n"));
+                std::fs::write(evidence.join(format!("youtube-slide-{number}-{theme}-{scale}x.png")), data).unwrap();
+            }
+        }
+        println!("exported slide 1 and labelled slide {labelled} of {}; PDF {} bytes", slide_count(&page), pdf.len());
+    }
+
     #[test]
     fn the_export_page_sets_the_canvas_and_the_light_theme() {
         let page = "<html><head><script>x</script></head><body></body></html>";
