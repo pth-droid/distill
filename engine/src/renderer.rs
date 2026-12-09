@@ -24,6 +24,9 @@ const SLIDE_DATA_CSS: &str = include_str!("../assets/reader/slide-data.css");
 const SLIDE_LOOKS_CSS: &str = include_str!("../assets/reader/slide-looks.css");
 const FIGURES_CSS: &str = include_str!("../assets/reader/figures.css");
 const FIGURES_JS: &str = include_str!("../assets/reader/figures.js");
+const CHART_LIBRARY: &str = include_str!("../assets/reader/echarts.charts.min.js");
+const CHARTS_CSS: &str = include_str!("../assets/reader/charts.css");
+const CHARTS_JS: &str = include_str!("../assets/reader/charts.js");
 const LECTURE_EDIT_CSS: &str = include_str!("../assets/reader/lecture-edit.css");
 const LECTURE_EDIT_JS: &str = include_str!("../assets/reader/lecture-edit.js");
 const LOOK_DETAILS: &str = include_str!("look_details.json");
@@ -70,6 +73,20 @@ fn learning_data_json(
         .replace('\u{2029}', "\\u2029")
 }
 
+fn has_chart(plan: Option<&Value>) -> bool {
+    plan.and_then(|plan| plan["figures"].as_array()).is_some_and(|figures| {
+        figures.iter().any(|figure| figure["type"] == "chart")
+    })
+}
+
+fn append_chart_assets(css: &mut String, scripts: &mut String) {
+    css.push_str(CHARTS_CSS);
+    let styles = crate::chart_map::drawing_styles().to_string().replace('<', "\\u003c");
+    scripts.push_str(&format!(r#"<script type="application/json" id="distill-chart-styles">{styles}</script>"#));
+    scripts.push_str(&format!(r#"<script id="distill-chart-library">{CHART_LIBRARY}</script>"#));
+    scripts.push_str(&format!("<script>{CHARTS_JS}</script>"));
+}
+
 pub fn render_page(
     source: &Value,
     knowledge: &Value,
@@ -78,7 +95,8 @@ pub fn render_page(
     figures: Option<&Value>,
 ) -> Result<std::path::PathBuf, String> {
     models::validate_bundle(source, knowledge, presentation)?;
-    crate::figures::check_page_figures(knowledge, figures)?;
+    let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
+    let figures = checked_figures.as_deref();
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
@@ -120,6 +138,9 @@ pub fn render_page(
         css.push('\n');
         css.push_str(FIGURES_CSS);
         scripts.push_str(&format!("<script>{FIGURES_JS}</script>"));
+    }
+    if has_chart(figures) {
+        append_chart_assets(&mut css, &mut scripts);
     }
     let page = format!(
         r##"<!doctype html>
@@ -838,7 +859,8 @@ pub fn lecture_page(
     editable: bool,
 ) -> Result<String, String> {
     models::validate_lecture(knowledge, lecture)?;
-    crate::figures::check_page_figures(knowledge, figures)?;
+    let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
+    let figures = checked_figures.as_deref();
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
     let video_id = source.get("video_id").and_then(Value::as_str);
     let units = map_by_id(knowledge, "units");
@@ -1118,6 +1140,14 @@ pub fn lecture_page(
                     .unwrap_or_default()
                     .to_string();
                 let note_ids = &ids[..ids.len().min(6)];
+                let chart_note = text(&figure_slide, "note");
+                let notes_text = if chart_note.is_empty() {
+                    note_text.clone()
+                } else {
+                    format!("{note_text}\n{chart_note}")
+                };
+                let mut notes = notes_for(&notes_text, note_ids, &units, &snippets, video_id, vi, None);
+                notes.push_str(figure_slide["notes_table"].as_str().unwrap_or_default());
                 placed.entry(key).or_default().push(deck::Slide {
                     kind: "figure".to_string(),
                     title: title.clone(),
@@ -1129,7 +1159,7 @@ pub fn lecture_page(
                         .unwrap_or_default()
                         .to_string(),
                     heading: deck::Slide::heading(&title),
-                    notes: notes_for(&note_text, note_ids, &units, &snippets, video_id, vi, None),
+                    notes,
                     footer: source_times(&ids, &units, &snippets, video_id),
                     choices: None,
                     at: String::new(),
@@ -1599,6 +1629,9 @@ pub fn lecture_page(
     let mut scripts = format!("<script>{LECTURE_JS}</script>");
     if has_figures {
         scripts.push_str(&format!("<script>{FIGURES_JS}</script>"));
+    }
+    if has_chart(figures) {
+        append_chart_assets(&mut css, &mut scripts);
     }
     let mut mode = String::new();
     let mut viewport = "width=device-width,initial-scale=1".to_string();

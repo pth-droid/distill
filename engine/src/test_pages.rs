@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use crate::test_seed::part;
 
@@ -48,7 +48,165 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
     let text = std::fs::read_to_string(json).map_err(|error| format!("cannot read {}: {error}", json.display()))?;
     let spec: Value =
         serde_json::from_str(&text).map_err(|error| format!("{} is not valid JSON: {error}", json.display()))?;
-    write_pages(&spec, out)
+    let mut written = write_pages(&spec, out)?;
+    if let Some(plan) = spec.get("ranked_chart") {
+        let figures = part(&spec, "figures")?;
+        let folder = folder(out, "figure-fixtures")?;
+        crate::renderer::render_page(
+            part(figures, "source")?, part(figures, "knowledge")?, part(figures, "presentation")?,
+            &folder.join("ranked-chart.html"), Some(plan),
+        ).map_err(|error| format!("ranked chart: {error}"))?;
+        crate::renderer::render_lecture(
+            part(figures, "source")?, part(figures, "knowledge")?, part(figures, "lecture")?,
+            &folder.join("ranked-chart-deck.html"), Some(plan), "forest",
+        ).map_err(|error| format!("ranked chart deck: {error}"))?;
+        written += 2;
+    }
+    if spec.get("data_charts").is_some() {
+        written += write_data_charts(&spec, out)?;
+        written += write_chart_limits(&spec, out)?;
+        written += write_live_charts(&spec, out)?;
+    }
+    Ok(written)
+}
+
+/// The three charts of the fifth live run (2026-12-09) in a Vietnamese piece,
+/// plus the branch counts that run dropped: `chart-fixtures/live-vi-<id>.html`
+/// and `-deck.html` (C5f; ranked bar highlight on the longest bar, C5g).
+fn write_live_charts(spec: &Value, out: &Path) -> Result<usize, String> {
+    let quote = "Doanh thu quý: 4,2 tỷ đồng, 4,8 tỷ đồng, 5,9 tỷ đồng, 7,1 tỷ đồng. \
+        Thời gian chờ: 6,5 phút, 3,8 phút. \
+        Lượt khách: 41.200 lượt khách, 33.500 lượt khách, 18.900 lượt khách.";
+    let (source, knowledge) = chart_records(spec, &json!(quote), "vi")?;
+    let figures = part(spec, "figures")?;
+    let marks = |values: &[(f64, &str)]| -> Value {
+        values.iter().map(|(value, text)| json!({
+            "value": value, "text": text, "origin": "source", "unit_ids": ["chart-measures"]
+        })).collect()
+    };
+    let charts = [
+        ("line", json!({"form": "line", "axis": "time", "unit": "tỷ đồng", "highlight": "Quý 4",
+            "finding": "Doanh thu tăng từ 4,2 tỷ đồng lên 7,1 tỷ đồng.",
+            "categories": ["Quý 1", "Quý 2", "Quý 3", "Quý 4"],
+            "series": [{"label": "Doanh thu", "values": marks(&[(4.2, "4,2 tỷ đồng"), (4.8, "4,8 tỷ đồng"),
+                (5.9, "5,9 tỷ đồng"), (7.1, "7,1 tỷ đồng")])}]})),
+        ("before_and_after", json!({"form": "before_and_after", "axis": "names", "unit": "phút",
+            "finding": "Thời gian chờ giảm từ 6,5 phút xuống 3,8 phút.",
+            "categories": ["Thời gian chờ trung bình tại quầy"],
+            "series": [
+                {"label": "Trước khi đổi máy", "values": marks(&[(6.5, "6,5 phút")])},
+                {"label": "Sau khi đổi máy", "values": marks(&[(3.8, "3,8 phút")])}]})),
+        // The highlight sits on the longest bar, so its bold value label reaches
+        // furthest right (sixth live run, C5g).
+        ("ranked_bar", json!({"form": "ranked_bar", "axis": "names", "unit": "lượt khách",
+            "highlight": "Bạch Đằng",
+            "finding": "Bạch Đằng dẫn đầu với 41.200 lượt khách.",
+            "categories": ["Bạch Đằng", "Nguyễn Văn Linh", "Sơn Trà"],
+            "series": [{"label": "Lượt khách", "values": marks(&[(41200.0, "41.200 lượt khách"),
+                (33500.0, "33.500 lượt khách"), (18900.0, "18.900 lượt khách")])}]})),
+    ];
+    let output = folder(out, "chart-fixtures")?;
+    for (id, chart) in &charts {
+        let plan = json!({"figures": [{
+            "id": id, "type": "chart", "title": "Kết quả năm", "reader_question": "Số liệu nói gì?",
+            "unit_ids": ["chart-measures"], "chart": chart,
+        }]});
+        crate::renderer::render_page(&source, &knowledge, part(figures, "presentation")?,
+            &output.join(format!("live-vi-{id}.html")), Some(&plan))?;
+        crate::renderer::render_lecture(&source, &knowledge, part(figures, "lecture")?,
+            &output.join(format!("live-vi-{id}-deck.html")), Some(&plan), "forest")?;
+    }
+    Ok(charts.len() * 2)
+}
+
+/// Extend the common fixture with an authored snippet that states the chart values.
+pub fn data_chart_records(spec: &Value) -> Result<(Value, Value), String> {
+    chart_records(spec, part(part(spec, "data_charts")?, "source_text")?, "en")
+}
+
+fn chart_records(spec: &Value, quote: &Value, language: &str) -> Result<(Value, Value), String> {
+    let figures = part(spec, "figures")?;
+    let mut source = part(figures, "source")?.clone();
+    let mut knowledge = part(figures, "knowledge")?.clone();
+    source["snippets"].as_array_mut().ok_or("fixture needs snippets")?.push(json!({
+        "id": "chart-observations", "text": quote, "start": 480, "end": 510, "timing_basis": "speech"
+    }));
+    knowledge["language"] = json!(language);
+    knowledge["source_coverage"].as_array_mut().ok_or("fixture needs coverage")?.push(json!("chart-observations"));
+    knowledge["sections"].as_array_mut().ok_or("fixture needs sections")?.push(json!({
+        "id": "chart-section", "title": "Chart observations", "snippet_ids": ["chart-observations"],
+        "unit_ids": ["chart-measures"], "role": "substantive", "depth": "introductory"
+    }));
+    knowledge["units"].as_array_mut().ok_or("fixture needs ideas")?.push(json!({
+        "id": "chart-measures", "title": "Authored chart observations", "kind": "fact", "status": "source",
+        "summary": "The fixture records its observations.", "explanation": "",
+        "evidence": [{"snippet_ids": ["chart-observations"], "quote": quote}]
+    }));
+    Ok((source, knowledge))
+}
+
+fn write_data_charts(spec: &Value, out: &Path) -> Result<usize, String> {
+    let (source, knowledge) = data_chart_records(spec)?;
+    let figures = part(spec, "figures")?;
+    let presentation = part(figures, "presentation")?;
+    let lecture = part(figures, "lecture")?;
+    let plans = spec["data_charts"]["plans"].as_object().ok_or("fixture needs chart plans")?;
+    let out = folder(out, "chart-fixtures")?;
+    crate::renderer::render_page(&source, &knowledge, presentation, &out.join("control.html"), None)?;
+    for (id, figure) in plans {
+        let plan = json!({"figures": [figure]});
+        crate::renderer::render_page(&source, &knowledge, presentation, &out.join(format!("{id}.html")), Some(&plan))?;
+        crate::renderer::render_lecture(&source, &knowledge, lecture, &out.join(format!("{id}-deck.html")), Some(&plan), "forest")?;
+    }
+    let grouped = json!({"figures": [&plans["grouped_column"]]});
+    for (name, phone, editor) in [("chart-phone", true, false), ("chart-editor", false, true)] {
+        let html = crate::renderer::lecture_page(&source, &knowledge, lecture, Some(&grouped), "forest", phone, editor)?;
+        crate::renderer::write_page(&out.join(format!("{name}.html")), &html)?;
+    }
+    Ok(plans.len() * 2 + 3)
+}
+
+fn write_chart_limits(spec: &Value, out: &Path) -> Result<usize, String> {
+    let fixture: Value = serde_json::from_str(include_str!("../../tests_app/fixtures/chart-limits.json"))
+        .map_err(|error| error.to_string())?;
+    let figures = part(spec, "figures")?;
+    let forms = fixture["forms"].as_object().ok_or("fixture needs forms")?;
+    let output = folder(out, "chart-fixtures")?;
+    for (form, limit) in forms {
+        let units = limit["units"].as_array().ok_or("fixture needs units")?;
+        let measures = limit["values"].as_array().ok_or("fixture needs measures")?;
+        let mut evidence = Vec::new();
+        let mut series = Vec::new();
+        for (index, values) in measures.iter().enumerate() {
+            let unit = units.get(index).unwrap_or(&units[0]).as_str().unwrap_or_default();
+            let values: Vec<_> = values.as_array().ok_or("fixture needs values")?.iter().map(|value| {
+                let display = format!("{value}{}{unit}", if unit == "%" { "" } else { " " });
+                evidence.push(display.clone());
+                json!({"value": value, "origin": "source", "text": display, "unit_ids": ["chart-measures"]})
+            }).collect();
+            let mut item = json!({"label": fixture["series"][index], "values": values});
+            if form == "scatter" {
+                item["unit"] = json!(unit);
+            }
+            series.push(item);
+        }
+        let (source, knowledge) = chart_records(spec, &json!(evidence.join(", ") + "."), "vi")?;
+        let categories = &fixture["categories"].as_array().ok_or("fixture needs categories")?
+            [..measures[0].as_array().ok_or("fixture needs values")?.len()];
+        let finding = format!("Bộ số liệu đối chiếu có giá trị {}.", evidence[0]);
+        let plan = json!({"figures": [{
+            "id": form, "type": "chart", "title": "Bộ số liệu đối chiếu",
+            "reader_question": "Các mức được ghi lại thay đổi ra sao?",
+            "unit_ids": ["chart-measures"],
+            "chart": {"form": form, "axis": limit["axis"], "finding": finding,
+                "categories": categories, "unit": units[0], "series": series}
+        }]});
+        crate::renderer::render_page(&source, &knowledge, part(figures, "presentation")?,
+            &output.join(format!("limits-{form}.html")), Some(&plan))?;
+        crate::renderer::render_lecture(&source, &knowledge, part(figures, "lecture")?,
+            &output.join(format!("limits-{form}-deck.html")), Some(&plan), "forest")?;
+    }
+    Ok(forms.len() * 2)
 }
 
 /// Returns how many files it wrote.
@@ -173,6 +331,86 @@ mod tests {
         );
         assert_eq!(option_values(args(&["--port", "1"])), None);
         assert_eq!(option_values(args(&[OPTION, "pages.json"])), None);
+    }
+
+    #[test]
+    fn chart_page_has_a_readable_fallback_and_only_chart_pages_ship_the_library() {
+        let out = Output::new();
+        write_from_file(Path::new(FIXTURE), &out.0).unwrap();
+        let chart = out.read("figure-fixtures/ranked-chart.html");
+        assert!(chart.contains("class=\"chart-finding\">Ra l\u{f2}"));
+        assert!(chart.contains("<td>196\u{b0}C</td>"));
+        assert!(chart.contains("<td>Minh h\u{1ecd}a</td>"));
+        assert!(!chart.contains("73.25 \u{b0}C"));
+        assert!(chart.contains("id=\"distill-chart-library\""));
+        let bundle = include_str!("../assets/reader/echarts.charts.min.js");
+        let figures = &description()["figures"];
+        crate::renderer::render_page(
+            &figures["source"], &figures["knowledge"], &figures["presentation"],
+            &out.0.join("control.html"), None,
+        ).unwrap();
+        let control = out.read("control.html");
+        assert!(chart.contains(bundle));
+        assert!(!control.contains(bundle));
+        assert!(!out.read("figure-fixtures/roast.html").contains(bundle));
+        println!("page size: chart {} bytes, control {} bytes, added {} bytes; library {} bytes",
+            chart.len(), control.len(), chart.len() - control.len(), bundle.len());
+    }
+
+    #[test]
+    fn every_chart_form_embeds_the_bundle_and_the_control_omits_it() {
+        let out = Output::new();
+        write_from_file(Path::new(FIXTURE), &out.0).unwrap();
+        let control = out.read("chart-fixtures/control.html");
+        let bundle = include_str!("../assets/reader/echarts.charts.min.js");
+        assert!(!control.contains(bundle));
+        let mut sizes = Vec::new();
+        for name in crate::chart_map::forms().keys() {
+            let chart = out.read(&format!("chart-fixtures/{name}.html"));
+            assert!(chart.contains(bundle), "{name}");
+            sizes.push(chart.len() - control.len());
+        }
+        println!("chart library {} bytes; chart page increase from {} to {} bytes",
+            bundle.len(), sizes.iter().min().unwrap(), sizes.iter().max().unwrap());
+    }
+
+    #[test]
+    fn an_invalid_chart_is_left_out_of_the_learning_page() {
+        let out = Output::new();
+        let spec = description();
+        let figures = &spec["figures"];
+        let authored = &spec["ranked_chart"];
+        let mut baseline = None;
+        for (field, invalid) in [
+            ("value", json!(999)),
+            ("unit_ids", json!(["crack"])),
+            ("origin", json!("background")),
+            ("text", json!("90 g")),
+        ] {
+            let mut plan = authored.clone();
+            plan["figures"][0]["chart"]["series"][0]["values"][0][field] = invalid;
+            let target = out.0.join("page.html");
+            let render = |figures_plan| {
+                crate::renderer::render_page(
+                    &figures["source"], &figures["knowledge"], &figures["presentation"],
+                    &target, figures_plan,
+                ).unwrap();
+                out.read("page.html")
+            };
+            let baseline = baseline.get_or_insert_with(|| render(None));
+            assert_eq!(&render(Some(&plan)), baseline, "invalid {field} changed the page");
+        }
+        let mut mixed_knowledge = figures["knowledge"].clone();
+        let charge = mixed_knowledge["units"].as_array_mut().unwrap().iter_mut()
+            .find(|unit| unit["id"] == "charge").unwrap();
+        for key in ["title", "summary", "explanation", "evidence"] {
+            charge[key] = json!("The low reading was 90 g.");
+        }
+        crate::renderer::render_page(
+            &figures["source"], &mixed_knowledge, &figures["presentation"],
+            &out.0.join("mixed.html"), Some(authored),
+        ).unwrap();
+        assert!(!out.read("mixed.html").contains("class=\"chart-finding\""));
     }
 
     #[test]

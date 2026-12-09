@@ -15,6 +15,7 @@ use tower_http::services::ServeDir;
 mod audio;
 mod apparatus;
 mod chapters;
+mod chart_map;
 mod credentials;
 mod deck;
 mod deck_convert;
