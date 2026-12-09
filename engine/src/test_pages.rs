@@ -290,7 +290,9 @@ pub fn write_pages(spec: &Value, out: &Path) -> Result<usize, String> {
     let figures = write_figures(part(spec, "figures")?, out).map_err(|error| format!("figures: {error}"))?;
     let decks = write_variants(part(spec, "variants")?, out).map_err(|error| format!("variants: {error}"))?;
     let grammars = write_grammars(part(spec, "grammars")?, out)?;
-    Ok(figures + decks + grammars)
+    let overflow = write_overflow(part(spec, "overflow")?, part(spec, "variants")?, out)
+        .map_err(|error| format!("overflow: {error}"))?;
+    Ok(figures + decks + grammars + overflow)
 }
 
 /// The renderer writes a deck but does not create its folder.
@@ -336,6 +338,47 @@ fn write_variants(variants: &Value, out: &Path) -> Result<usize, String> {
             let target = folder.join(format!("gallery-{first}-{theme}.html"));
             crate::renderer::render_lecture(source, knowledge, lecture, &target, None, theme)
                 .map_err(|error| format!("gallery-{first}-{theme}: {error}"))?;
+            written += 1;
+        }
+    }
+    Ok(written)
+}
+
+/// `overflow-fixtures/<name>.html` and `<name>-phone.html`: decks with the real length of text that live
+/// runs wrote (change slide-overflow), as a deck and as a phone copy, which draws the canvas at every width.
+/// Each deck changes some fields of the variants' knowledge model and shares the overflow parts.
+fn write_overflow(overflow: &Value, variants: &Value, out: &Path) -> Result<usize, String> {
+    let source = part(variants, "source")?;
+    let parts = part(overflow, "parts")?;
+    let decks = part(overflow, "decks")?.as_array().ok_or("decks is not a list")?;
+    let folder = folder(out, "overflow-fixtures")?;
+    let mut written = 0;
+    for deck in decks {
+        let name = part(deck, "name")?.as_str().ok_or("a deck has no name")?;
+        let mut knowledge = part(variants, "knowledge")?.clone();
+        let changes = part(deck, "knowledge")?.as_object().ok_or_else(|| format!("{name}: knowledge is not an object"))?;
+        for (key, value) in changes {
+            knowledge[key] = value.clone();
+        }
+        let mut lecture = part(deck, "lecture")?.clone();
+        lecture["parts"] = parts.clone();
+        let mut pages = vec![(format!("{name}.html"), false), (format!("{name}-phone.html"), true)];
+        // The deck title or seed picks each slide's layout; more seeds draw the same slides in more layouts.
+        let seeds = deck.get("rotations").and_then(Value::as_array).cloned().unwrap_or_default();
+        for seed in &seeds {
+            let seed = seed.as_str().ok_or_else(|| format!("{name}: a rotation is not text"))?;
+            pages.push((format!("{name}-{seed}.html"), false));
+        }
+        for (file, phone) in pages {
+            let mut drawn = lecture.clone();
+            if let Some(seed) = file.strip_prefix(&format!("{name}-")).and_then(|rest| rest.strip_suffix(".html")) {
+                if seed != "phone" {
+                    drawn["layout_seed"] = Value::from(seed);
+                }
+            }
+            let page = crate::renderer::lecture_page(source, &knowledge, &drawn, None, "forest", phone, false)
+                .map_err(|error| format!("{file}: {error}"))?;
+            crate::renderer::write_page(&folder.join(&file), &page).map_err(|error| format!("{file}: {error}"))?;
             written += 1;
         }
     }
@@ -548,8 +591,61 @@ mod tests {
     #[test]
     fn counts_the_files_it_wrote() {
         let out = Output::new();
-        // 2 figure pages + 2 figure decks + 4 decks in 7 looks + 7 grammar pages.
-        assert_eq!(write_pages(&description(), &out.0).unwrap(), 4 + 28 + 7);
+        // 2 figure pages + 2 figure decks + 4 decks in 7 looks + 7 grammar pages + 4 overflow decks (runs 3, 5, 6 and
+        // the deck that is cut as a last resort), their phone copies and 3 more drawings of one of them.
+        assert_eq!(write_pages(&description(), &out.0).unwrap(), 4 + 28 + 7 + 8 + 3);
+    }
+
+    #[test]
+    fn writes_the_real_length_decks_and_their_phone_copies() {
+        let out = Output::new();
+        let spec = description();
+        write_pages(&spec, &out.0).unwrap();
+        for run in ["run3", "run5", "run6"] {
+            let deck = out.read(&format!("overflow-fixtures/recap-{run}.html"));
+            let phone = out.read(&format!("overflow-fixtures/recap-{run}-phone.html"));
+            assert!(deck.contains("kind-recap") && !deck.contains("data-mode=\"phone\""), "recap-{run}");
+            assert!(phone.contains("data-mode=\"phone\""), "recap-{run}-phone");
+            // The deck carries the conclusion of the real piece, not the variants' one-line conclusion.
+            let conclusion = spec["overflow"]["decks"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|deck| deck["name"] == format!("recap-{run}"))
+                .unwrap()["knowledge"]["main_conclusion"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(conclusion.chars().count() > 400, "{run}: {}", conclusion.chars().count());
+            assert!(deck.contains(&crate::renderer::escape(&conclusion)), "{run}");
+        }
+        // Another seed draws the same slides in other layouts.
+        let first = out.read("overflow-fixtures/recap-run6.html");
+        for seed in ["r0", "r10", "r14"] {
+            let other = out.read(&format!("overflow-fixtures/recap-run6-{seed}.html"));
+            assert!(other.contains("kind-recap") && other != first, "{seed}");
+        }
+    }
+
+    /// AC-S2: the summaries of the real runs are over the size budget and become two slides; the short summaries
+    /// of every deck that was there before stay one slide.
+    #[test]
+    fn real_summaries_split_and_the_short_ones_of_the_other_decks_do_not() {
+        let out = Output::new();
+        write_pages(&description(), &out.0).unwrap();
+        let recaps = |file: &str| out.read(file).matches("kind-recap").count();
+        for run in ["run3", "run5", "run6", "cut"] {
+            assert_eq!(recaps(&format!("overflow-fixtures/recap-{run}.html")), 2, "{run}");
+            assert_eq!(recaps(&format!("overflow-fixtures/recap-{run}-phone.html")), 2, "{run} phone");
+        }
+        for look in LOOKS {
+            for first in 0..4 {
+                assert_eq!(recaps(&format!("variant-fixtures/gallery-{first}-{look}.html")), 1, "gallery-{first}-{look}");
+            }
+        }
+        for name in ["roast", "extraction"] {
+            assert_eq!(recaps(&format!("figure-fixtures/{name}-deck.html")), 1, "{name}");
+        }
     }
 
     #[test]
