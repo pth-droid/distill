@@ -2589,7 +2589,9 @@ fn transcript_from_body(body: &Map<String, Value>, now: &str) -> Result<Value, (
     };
     let title = string_field("title", "Imported transcript")?;
     let language = string_field("language", "unknown")?;
-    let _origin = string_field("origin", "import")?;
+    // The file may name an origin (it must be text), but an imported file is always an import:
+    // a caption origin from the file would give it a source card and replay labels (Y6, L2).
+    string_field("origin", "import")?;
     let _schema = string_field("schema_version", "1.1")?;
     let metadata = match body.get("metadata") {
         None => Map::new(),
@@ -2619,8 +2621,8 @@ fn transcript_from_body(body: &Map<String, Value>, now: &str) -> Result<Value, (
         declared,
     )
     .map(|mut transcript| {
-        // Pydantic keeps the supplied origin and schema version on a direct transcript.
-        transcript["origin"] = json!(_origin);
+        // Pydantic keeps the supplied schema version on a direct transcript. The origin stays
+        // "import" (Y6); the Python app kept the supplied origin.
         transcript["schema_version"] = json!(_schema);
         transcript
     })
