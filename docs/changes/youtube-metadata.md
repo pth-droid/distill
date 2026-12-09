@@ -158,3 +158,8 @@ All decisions M1 to M6 are approved by the owner; the numbers set from Y0 are th
 - Note outside M2: the video title (existing) and author chapter titles (Y2) reach prompts as data without a code check after the model; the reviewer names this a wider channel than the hints.
 - Full text: evidence folder `Y3\independent-review-2.md`.
 - Lead's reading: two repair rounds did not make the closeness idea safe; the measure is too loose for names and too strict for real mishearings at the same time. Decision M2 goes back to the owner (card H): ship without a way to turn hints on, or one more repair round, or remove the code.
+
+## Owner decision H (2026-12-09)
+- The owner agreed to release this version with the automatic spelling hints off and no way to turn them on ("đồng ý với cái việc là phát hành tạm thời phiên bản này đi và tiếp tục triển khai"). This replaces "default on" of M2 for this release. The hint code stays in the engine, unreachable from the app; the open findings of the second review stay open and are recorded in the evidence folder.
+- Direction for a later, separate change (owner's words, not yet a spec): the reader corrects a wrong word in place while reading the slide or the page; a correction applies to that piece only; no word list is asked for before a run and no list is carried from one piece to the next, because a word that is right in one piece can be wrong in another.
+- Task Y6 (last repair): remove the checkbox; the settings API and new-job preferences never store "on"; a JSON import always gets `origin: "import"` (review L2); an absurd duration shows no length (review L5).
