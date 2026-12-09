@@ -41,10 +41,10 @@
 .tool:disabled:hover{border-color:var(--line);background:var(--surface)}
 .tool-delete:not(:disabled):hover{border-color:var(--warning);background:var(--warning-bg)}
 
-/* The rail beside the slides: a thumbnail for each, parts headed by their divider. Dragging reorders content slides. */
+/* The rail beside the slides: a thumbnail for each, parts headed by their divider. A content slide drags by its thumbnail. */
 .edit-shell{flex:1;min-height:0;display:flex}
 .edit-shell>.deck{flex:1;min-width:0}
-.edit-rail{flex:none;width:214px;overflow-y:auto;overflow-x:hidden;padding:10px 10px 24px;border-right:1px solid var(--line);background:var(--surface)}
+.edit-rail{position:relative;flex:none;width:214px;overflow-y:auto;overflow-x:hidden;padding:10px 10px 24px;border-right:1px solid var(--line);background:var(--surface)}
 .rail-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
 .rail-item{position:relative;border-radius:8px}
 .rail-open{display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-areas:"num shot" "num title";gap:2px 8px;width:100%;padding:6px;border:2px solid transparent;border-radius:8px;background:none;text-align:left}
@@ -58,11 +58,21 @@
 .rail-shot .slide{animation:none!important}
 .rail-shot [data-part],.rail-shot .build-pending{animation:none!important;opacity:1!important}
 .rail-divider .rail-open{padding-top:12px}
-.rail-slide{cursor:grab}
+.rail-slide .rail-open{cursor:grab}
+/* Selected slides (Shift or Ctrl and a click): an accent wash, and the number in an accent pill. The current slide keeps its
+   solid accent ring, so a slide can show both. */
+.rail-item.is-selected .rail-open{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.rail-item.is-selected .rail-number{align-self:start;border-radius:999px;background:var(--accent);color:var(--surface);box-shadow:0 0 0 3px var(--accent)}
+/* The drag image of a block: the thumbnail with a count badge, drawn off screen while the drag lasts. */
+.rail-ghost{position:fixed;left:-10000px;top:0;box-sizing:border-box;width:180px;padding:6px;border:2px solid var(--accent);border-radius:8px;background:var(--surface)}
+.rail-count{position:absolute;top:-2px;right:-2px;padding:2px 8px;border-radius:999px;font:600 .7rem/1.4 var(--mono);background:var(--accent);color:var(--surface)}
 .rail-slide.dragging{opacity:.4}
-.rail-item.drop-before::before,.rail-item.drop-after::after{content:"";position:absolute;left:4px;right:4px;height:3px;border-radius:2px;background:var(--accent);z-index:2}
-.rail-item.drop-before::before{top:-2px}
-.rail-item.drop-after::after{bottom:-2px}
+/* The drop line: where the dragged slides land, laid over the rail so nothing moves under the pointer. lecture-edit.js
+   sets its place and width (a thumbnail's) through custom properties. It jumps from gap to gap with no animation. */
+.rail-drop-line{position:absolute;top:0;left:0;z-index:3;width:var(--drop-width,0);height:3px;border-radius:2px;background:var(--accent);pointer-events:none;
+  transform:translate(var(--drop-x,0),calc(var(--drop-y,0) - 1.5px))}
+.rail-drop-line::before{content:"";position:absolute;left:-5px;top:-3px;width:9px;height:9px;box-sizing:border-box;border:2px solid var(--accent);border-radius:50%;background:var(--surface)}
+.rail-drop-line[hidden]{display:none}
 .rail-tag{position:absolute;top:10px;right:10px;padding:1px 7px;border-radius:99px;font:600 .62rem/1.5 var(--mono);letter-spacing:.08em;text-transform:uppercase;background:var(--ink);color:var(--surface)}
 .rail-item.is-hidden .rail-shot,.rail-item.is-hidden .rail-title{opacity:.45}
 
