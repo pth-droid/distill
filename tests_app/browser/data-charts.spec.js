@@ -548,6 +548,61 @@ test('a Vietnamese ranked bar shows the grouped value text and draws by the numb
   await picture(frame.locator('.slide'), 'live-vi-ranked_bar-slide');
 });
 
+// C5g: the highlighted longest bar has a bold value label; the room at the right
+// of the bars must be measured with that weight, or the label is cut.
+// The bold texts are the lines of the highlighted value label (one line, or
+// number over unit on a narrow slide).
+async function boldLabelProblems(chart, text, frame) {
+  const box = await chart.locator('svg').first().evaluate(svg => {
+    const bold = [...svg.querySelectorAll('text')].filter(node => node.getBoundingClientRect().width > 0 &&
+      ['bold', '700'].includes(node.getAttribute('font-weight') || getComputedStyle(node).fontWeight));
+    const rects = bold.map(node => node.getBoundingClientRect());
+    const frame = svg.getBoundingClientRect();
+    return {text: bold.map(node => node.textContent).join(' '), svgLeft: frame.left, svgRight: frame.right,
+      left: Math.min(...rects.map(rect => rect.left)), right: Math.max(...rects.map(rect => rect.right))};
+  });
+  const slide = await frame.locator('.slide').boundingBox();
+  const problems = [];
+  if (box.text !== text) problems.push('bold text: ' + box.text);
+  if (box.right > box.svgRight + .5) problems.push('past the chart right edge: ' + box.right + ' > ' + box.svgRight);
+  if (box.left < box.svgLeft - .5) problems.push('past the chart left edge: ' + box.left);
+  if (box.right > slide.x + slide.width + .5) problems.push('past the slide edge: ' + box.right);
+  return problems;
+}
+// A resize redraws on the next frame, so the check waits for the settled picture.
+const valueLabelInside = (chart, text, where, frame) =>
+  expect.poll(() => boldLabelProblems(chart, text, frame), where).toEqual([]);
+
+test('the bold value label of a highlighted longest bar is not cut on slide or page', async ({browser, page}) => {
+  const frame = await openSlide(page, liveVi('ranked_bar-deck'));
+  const chart = frame.locator('.data-chart');
+  await valueLabelInside(chart, '41.200 lượt khách', 'slide', frame);
+  await picture(frame.locator('.slide'), 'live-vi-ranked_bar-highlight-slide');
+  for (const width of [1280, 768, 375, 320]) {
+    await page.setViewportSize({width, height: 820});
+    await valueLabelInside(chart, '41.200 lượt khách', 'deck ' + width, frame);
+    await expect.poll(() => labelOverlaps(chart), 'deck ' + width).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth), 'deck ' + width).toBeLessThanOrEqual(width);
+    if (width <= 375) await picture(frame.locator('.slide'), 'live-vi-ranked_bar-highlight-deck-' + width);
+  }
+  // A reading page shows the values in the readout and table, not on the bars;
+  // nothing it draws may pass the chart edge or scroll the page sideways.
+  for (const width of [1280, 768, 375, 320]) {
+    const {reader, errors} = await readerPage(browser, liveVi('ranked_bar'), width);
+    try {
+      const chart = reader.locator('.data-chart');
+      expect(await labelOverlaps(chart), 'page ' + width).toEqual([]);
+      expect(await reader.evaluate(() => document.documentElement.scrollWidth), 'page ' + width).toBeLessThanOrEqual(width);
+      if (width === 1280 || width === 320) {
+        await picture(reader.locator('[data-figure-type="chart"]'), 'live-vi-ranked_bar-highlight-page-' + width);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await reader.close();
+    }
+  }
+});
+
 test('a long single before-and-after category stays readable on slide, page and phone', async ({browser, page}) => {
   const words = 'Thời gian chờ trung bình tại quầy'.split(' ');
   const expectReadable = async (chart, where) => {

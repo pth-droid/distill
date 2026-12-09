@@ -69,19 +69,35 @@
     });
 
     const measure = slide ? document.createElement('canvas').getContext('2d') : null;
+    const oneLine = text => [text];
+    const numberAndUnit = text => {
+      const at = text.indexOf(' ');
+      return at > 0 ? [text.slice(0, at), text.slice(at + 1)] : [text];
+    };
     function draw() {
       if (!root.clientWidth) return;
       const narrow = root.clientWidth < 500;
       root.dataset.layout = narrow ? 'narrow' : 'wide';
       const {style, numeric, label, token, fontSize, textStyle, color, outline} = chartContext(root, spec);
-      if (measure) measure.font = label.fontWeight + ' ' + fontSize + 'px ' + textStyle.fontFamily;
+      // Measure each value label with the weight it is drawn with: a highlighted bar's label is bold.
+      const labelSize = (text, highlighted) => {
+        measure.font = (highlighted ? 700 : label.fontWeight) + ' ' + fontSize + 'px ' + textStyle.fontFamily;
+        return measure.measureText(text).width;
+      };
       for (const plot of plots) {
         const {canvas, marks, series, index} = plot;
         const width = canvas.clientWidth;
         if (!width) continue;
         const left = Math.floor(Math.min(width * (narrow ? .4 : .34), narrow ? 125 : 215));
-        const labelWidth = measure ? Math.max(...marks.map(mark => measure.measureText(mark.display).width)) : 0;
-        const right = Math.min(Math.ceil(labelWidth) + 12, Math.floor(width * .58));
+        const highlightedAt = i => spec.highlight === series.label || spec.highlight === categories[i];
+        const widest = lines => measure ? Math.ceil(Math.max(...marks.map((mark, i) =>
+          Math.max(...lines(mark.display).map(text => labelSize(text, highlightedAt(i))))))) : 0;
+        const most = Math.floor(width * .58);
+        // On a narrow slide a value label that cannot keep one line breaks after
+        // the number ("41.200" over "lượt khách"), when the rows have room for two lines.
+        const wrapValues = slide && widest(oneLine) + 12 > most && rowHeight >= 2 * (fontSize + 4);
+        const lines = wrapValues ? numberAndUnit : oneLine;
+        const right = Math.min(widest(lines) + 12, most);
         if (!plot.instance) {
           plot.instance = echarts.init(canvas, null, {renderer: 'svg'});
         } else {
@@ -102,10 +118,11 @@
             type: 'bar', silent: true, barWidth: slide ? Math.min(style.bar_width * .6, rowHeight - 10) : narrow ? 15 : 21,
             label: {
               ...label, show: slide, position: 'right', distance: 6,
-              formatter: ({dataIndex}) => marks[dataIndex].display,
+              ...(wrapValues ? {lineHeight: fontSize + 4} : {}),
+              formatter: ({dataIndex}) => lines(marks[dataIndex].display).join('\n'),
             },
             data: marks.map((mark, i) => {
-              const highlighted = spec.highlight === series.label || spec.highlight === categories[i];
+              const highlighted = highlightedAt(i);
               return {
                 value: mark.value / scale,
                 itemStyle: {

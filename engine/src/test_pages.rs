@@ -72,7 +72,7 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
 
 /// The three charts of the fifth live run (2026-12-09) in a Vietnamese piece,
 /// plus the branch counts that run dropped: `chart-fixtures/live-vi-<id>.html`
-/// and `-deck.html` (C5f).
+/// and `-deck.html` (C5f; ranked bar highlight on the longest bar, C5g).
 fn write_live_charts(spec: &Value, out: &Path) -> Result<usize, String> {
     let quote = "Doanh thu quý: 4,2 tỷ đồng, 4,8 tỷ đồng, 5,9 tỷ đồng, 7,1 tỷ đồng. \
         Thời gian chờ: 6,5 phút, 3,8 phút. \
@@ -96,7 +96,10 @@ fn write_live_charts(spec: &Value, out: &Path) -> Result<usize, String> {
             "series": [
                 {"label": "Trước khi đổi máy", "values": marks(&[(6.5, "6,5 phút")])},
                 {"label": "Sau khi đổi máy", "values": marks(&[(3.8, "3,8 phút")])}]})),
+        // The highlight sits on the longest bar, so its bold value label reaches
+        // furthest right (sixth live run, C5g).
         ("ranked_bar", json!({"form": "ranked_bar", "axis": "names", "unit": "lượt khách",
+            "highlight": "Bạch Đằng",
             "finding": "Bạch Đằng dẫn đầu với 41.200 lượt khách.",
             "categories": ["Bạch Đằng", "Nguyễn Văn Linh", "Sơn Trà"],
             "series": [{"label": "Lượt khách", "values": marks(&[(41200.0, "41.200 lượt khách"),
