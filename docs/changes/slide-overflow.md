@@ -1,6 +1,6 @@
 # Change: slide-overflow
 
-Status: decisions S1 to S5 APPROVED by the owner on 2026-12-09 ("Chốt S1-S5") as recommended below. Branch `claude/slide-overflow`, worktree `D:Workingdistill-worktreesslide-overflow`, base `origin/master` (`07b2d2b`). Evidence root `D:Workingdistill.gitagent-workflow-stateslide-overflow` (real pieces in `real-pieces`). The change `data-charts` (branch `claude/compassionate-swirles-c57f0c`) is not merged and is not needed here.
+Status: decisions S1 to S5 APPROVED by the owner on 2026-12-09 ("Chốt S1-S5") as recommended below. Branch `claude/slide-overflow`, worktree `D:\Working\distill-worktrees\slide-overflow`, base `origin/master` (`07b2d2b`). Evidence root `D:\Working\distill\.git\agent-workflow-state\slide-overflow\` (real pieces in `real-pieces\`). The change `data-charts` (branch `claude/compassionate-swirles-c57f0c`) is not merged and is not needed here.
 Written 2026-12-09 by the lead after the owner's report (picture of the slide "Điều cần nhớ" with text on top of the title). The owner chose a separate change ("Thay đổi riêng").
 
 ## Goal
