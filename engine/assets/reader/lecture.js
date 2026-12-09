@@ -76,18 +76,61 @@
   // a part still rising into place is translated down and would count as overflow. Content still too high at the
   // smallest level is cut at the foot of its area with a mark (the last resort); the stacked reading shows it whole.
   function tighten() {
+    // Not presenting (the stacked reading, or print): the classes stay as presented, so print shows the slide as the
+    // room saw it; the stacked reading's styles neither cut nor show the copy in the notes.
     if (!presenting()) return;
     root.classList.add('fitting');
     for (const slide of document.querySelectorAll('.slide')) {
-      slide.classList.remove('dense', 'denser', 'cut');
+      uncut(slide);
+      slide.classList.remove('dense', 'denser');
       for (const level of ['dense', 'denser']) {
         if (!overflows(slide)) break;
         slide.classList.remove('dense');
         slide.classList.add(level);
       }
-      if (slide.classList.contains('denser') && overflows(slide, true)) slide.classList.add('cut');
+      if (slide.classList.contains('denser') && overflows(slide, true)) cut(slide);
     }
     root.classList.remove('fitting');
+  }
+  // A cut slide's notes begin with the whole text of its content, in reading order, so nothing is lost (AC-S5): a copy
+  // of the content without pictures, controls, hidden helper text or attributes (no ids, no edit fields twice). The
+  // mark at the cut names that place and opens the notes; on the phone copy, which never shows notes, it only names
+  // the cut. Print shows the slide as it is presented, and notes do not print.
+  const vi = root.lang === 'vi';
+  function cut(slide) {
+    slide.classList.add('cut');
+    const notes = slide.closest('.slide-frame')?.querySelector('.notes');
+    if (notes) {
+      const copy = slide.querySelector('.slide-content').cloneNode(true);
+      copy.querySelectorAll('img, svg, canvas, video, iframe, picture, audio, script, style, template, button, input, select, textarea, .sr-only, .glyph, [aria-hidden="true"], [hidden]').forEach(node => node.remove());
+      for (const node of [copy, ...copy.querySelectorAll('*')]) for (const {name} of [...node.attributes]) node.removeAttribute(name);
+      const block = document.createElement('div');
+      block.className = 'cut-text';
+      const label = document.createElement('p');
+      label.className = 'notes-label';
+      label.textContent = vi ? 'Toàn văn của slide' : 'Full text of this slide';
+      block.append(label, ...copy.childNodes);
+      notes.prepend(block);
+    }
+    const area = slide.matches('.layout-accent-left-fit, .layout-accent-right-fit') ? slide.querySelector('.body')
+      : slide.matches('.layout-section') ? null : slide.querySelector('.slide-content');
+    // Only where the deck's styles clip the area: elsewhere nothing is hidden on the slide.
+    if (!area || getComputedStyle(area).overflowY !== 'hidden') return;
+    const mark = document.createElement(phone ? 'span' : 'button');
+    mark.className = 'cut-mark';
+    mark.textContent = '…';
+    if (phone) { mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', vi ? 'Slide bị cắt bớt' : 'This slide is cut off'); }
+    else {
+      mark.type = 'button';
+      mark.setAttribute('aria-label', vi ? 'Slide bị cắt bớt: toàn văn ở phần ghi chú' : 'This slide is cut off: the full text is in the notes');
+      mark.addEventListener('click', () => { setNotes(true); if (notes) notes.scrollTop = 0; });
+    }
+    area.append(mark);
+  }
+  function uncut(slide) {
+    slide.classList.remove('cut');
+    slide.querySelectorAll('.cut-mark').forEach(node => node.remove());
+    slide.closest('.slide-frame')?.querySelectorAll('.notes .cut-text').forEach(node => node.remove());
   }
   // Arriving forwards shows the first build item; arriving backwards shows the slide fully built.
   // The arrival names the motion: forward staggers in, back fades once, instant lands with none.

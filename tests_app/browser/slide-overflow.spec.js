@@ -46,7 +46,8 @@ function measure() {
     for (let node = walker.nextNode(); node; node = walker.nextNode()) {
       if (!node.data.trim()) continue;
       const element = node.parentElement;
-      if (element.closest('.sr-only')) continue;
+      // The cut mark sits over the cut content by design (spec point 4).
+      if (element.closest('.sr-only, .cut-mark')) continue;
       const style = getComputedStyle(element);
       if (style.visibility === 'hidden') continue;
       let block = element;
@@ -218,21 +219,25 @@ for (const view of CUT_VIEWS) for (const media of ['screen', 'print']) {
       const slides = [...document.querySelectorAll('.slide')];
       const slide = slides[n - 1];
       const content = slide.querySelector('.slide-content'), foot = slide.querySelector('.slide-foot');
-      const mark = getComputedStyle(content, '::after');
+      const marks = slide.querySelectorAll('.cut-mark'), mark = marks[0] && getComputedStyle(marks[0]);
+      const markBox = marks[0]?.getBoundingClientRect();
       const box = content.getBoundingClientRect(), footBox = foot.getBoundingClientRect(), slideBox = slide.getBoundingClientRect();
       const name = foot.querySelector('.deck-name').getBoundingClientRect();
       const top = document.elementFromPoint(name.left + name.width / 2, name.top + name.height / 2);
       return {
         cut: slides.map((item, index) => item.classList.contains('cut') ? index + 1 : 0).filter(Boolean),
         level: slide.classList.contains('denser'),
-        mark: mark.content, markShown: mark.display !== 'none' && mark.visibility !== 'hidden',
+        mark: marks.length === 1 && content.contains(marks[0]) ? marks[0].textContent : null,
+        markShown: Boolean(mark) && mark.display !== 'none' && mark.visibility !== 'hidden' && markBox.width > 0
+          && markBox.bottom <= box.bottom + 1 && markBox.right <= box.right + 1,
+        marks: document.querySelectorAll('.cut-mark').length,
         clipped: getComputedStyle(content).overflowY === 'hidden' && content.scrollHeight > content.clientHeight,
         clear: box.bottom <= footBox.top + 1 && box.bottom <= slideBox.bottom,
         footOnTop: Boolean(top && foot.contains(top)),
       };
     }, number);
     expect(facts.cut).toEqual([number]);
-    expect(facts).toMatchObject({level: true, mark: '"…"', markShown: true, clipped: true, clear: true});
+    expect(facts).toMatchObject({level: true, mark: '…', markShown: true, marks: 1, clipped: true, clear: true});
     if (media === 'screen') expect(facts.footOnTop).toBe(true);
     // Only lines cut by the content area of that slide, nothing over the title, the foot line or other text.
     const problems = await page.evaluate(measure);
@@ -249,11 +254,71 @@ test('slide overflow: recap-cut, stacked reading: the whole text of the slide th
     const slide = [...document.querySelectorAll('.slide')].find(item => item.querySelector('.conclusion'));
     const content = slide.querySelector('.slide-content'), conclusion = slide.querySelector('.conclusion');
     return {cut: slide.classList.contains('cut'), overflow: getComputedStyle(content).overflowY,
-      mark: getComputedStyle(content, '::after').content, length: conclusion.textContent.length,
+      mark: document.querySelectorAll('.cut-mark, .cut-text').length, length: conclusion.textContent.length,
       end: conclusion.textContent.trim().slice(-39), caveats: slide.querySelectorAll('.caveats>li').length,
       shown: content.scrollHeight <= content.clientHeight + 1};
   });
-  expect(facts).toMatchObject({cut: false, overflow: 'visible', mark: 'none', caveats: 3, shown: true});
+  expect(facts).toMatchObject({cut: false, overflow: 'visible', mark: 0, caveats: 3, shown: true});
   expect(facts.length).toBeGreaterThan(1250);
   expect(facts.end).toBe('cũng không nêu ngân sách cho từng việc.');
+});
+
+// AC-S5, task S4b: the notes of a cut slide begin with the whole text of its content, under a heading the app writes,
+// and the mark tells where it is: it has a name and opens the notes. A slide that is no longer cut loses the block.
+test('slide overflow: recap-cut: the full text of the cut slide is in its notes and the mark opens them', async ({page}) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.setViewportSize({width: 1280, height: 720});
+  await page.goto(page_('recap-cut'));
+  await page.evaluate(() => document.fonts.ready);
+  const number = await page.evaluate(() => [...document.querySelectorAll('.slide')].findIndex(slide => slide.querySelector('.conclusion')) + 1);
+  await page.evaluate(n => { location.hash = `#slide-${n}`; }, number);
+  await expect(page.locator('#counter')).toHaveText(new RegExp(`^${number} / `));
+  const frame = page.locator('.slide-frame').nth(number - 1);
+  const facts = await page.evaluate(n => {
+    const frames = [...document.querySelectorAll('.slide-frame')];
+    const frame = frames[n - 1], notes = frame.querySelector('.notes');
+    const block = notes.querySelector('.cut-text');
+    return {
+      first: notes.firstElementChild === block,
+      heading: block?.querySelector('.notes-label')?.textContent,
+      text: block?.textContent.replace(/\s+/g, ' ') || '',
+      caveats: [...frame.querySelectorAll('.slide .caveats>li')].map(item => item.textContent.replace(/\s+/g, ' ').trim()),
+      conclusion: frame.querySelector('.slide .conclusion').textContent.replace(/\s+/g, ' ').trim(),
+      others: frames.filter(item => item !== frame && item.querySelector('.cut-text')).length,
+      fields: block ? block.querySelectorAll('[data-field], [id], [contenteditable]').length : -1,
+    };
+  }, number);
+  expect(facts).toMatchObject({first: true, heading: 'Toàn văn của slide', others: 0, fields: 0});
+  expect(facts.text).toContain('cũng không nêu ngân sách cho từng việc.');
+  expect(facts.text).toContain(facts.conclusion);
+  expect(facts.caveats.length).toBe(3);
+  for (const caveat of facts.caveats) expect(facts.text).toContain(caveat);
+  // The mark has a name, and Enter on it opens the notes without moving the deck.
+  const mark = frame.getByRole('button', {name: 'Slide bị cắt bớt: toàn văn ở phần ghi chú'});
+  await expect(mark).toHaveCount(1);
+  await expect(page.locator('body')).not.toHaveClass(/show-notes/);
+  await mark.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('body')).toHaveClass(/show-notes/);
+  await expect(frame.locator('.notes .cut-text')).toBeVisible();
+  await expect(page.locator('#counter')).toHaveText(new RegExp(`^${number} / `));
+  // A click opens them too, and does not advance either.
+  await page.locator('#notes-toggle').click();
+  await expect(page.locator('body')).not.toHaveClass(/show-notes/);
+  await mark.click();
+  await expect(page.locator('body')).toHaveClass(/show-notes/);
+  await expect(page.locator('#counter')).toHaveText(new RegExp(`^${number} / `));
+  // The text becomes short enough to fit; the deck fits again when the screen changes width: no cut, no block, no mark.
+  await page.evaluate(n => { document.querySelectorAll('.slide')[n - 1].querySelector('.conclusion').textContent = 'Ngắn.'; }, number);
+  // The stacked reading on a narrow screen shows the slide whole: no mark, no copy in the notes.
+  await page.setViewportSize({width: 700, height: 720});
+  await expect(frame.locator('.slide .conclusion')).toBeVisible();
+  await expect(frame.locator('.cut-mark')).toBeHidden();
+  await expect(frame.locator('.notes .cut-text')).toBeHidden();
+  await page.setViewportSize({width: 1280, height: 720});
+  await expect(frame.locator('.slide')).not.toHaveClass(/\bcut\b/);
+  await expect(frame.locator('.cut-text')).toHaveCount(0);
+  await expect(frame.locator('.cut-mark')).toHaveCount(0);
+  expect(errors).toEqual([]);
 });

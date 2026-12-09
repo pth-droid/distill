@@ -96,16 +96,21 @@
   /* Last resort (change slide-overflow, spec point 4): content that still reaches the foot line at the smallest text
      level is cut at the foot of its area, never drawn over the foot line, and a mark sits at the cut. The deck's fit step
      sets "cut" only then, so a slide that fits never changes. Layouts that place the content's parts in the slide's
-     own grid cut the body, which ends at the foot line (their content box draws nothing itself). */
+     own grid cut the body, which ends at the foot line (their content box draws nothing itself). The mark is an element
+     the fit step adds (lecture.js), so it can be named and open the notes, where the slide's full text then is. */
   .slide.cut:not(.layout-accent-left-fit,.layout-accent-right-fit,.layout-section) .slide-content,
   .slide.cut:is(.layout-accent-left-fit,.layout-accent-right-fit) .body{overflow:hidden;position:relative}
-  .slide.cut:not(.layout-accent-left-fit,.layout-accent-right-fit,.layout-section) .slide-content::after,
-  .slide.cut:is(.layout-accent-left-fit,.layout-accent-right-fit) .body::after{content:"…";position:absolute;right:0;bottom:0;z-index:2;
+  .slide.cut .cut-mark{display:inline-block;position:absolute;right:0;bottom:0;z-index:2;margin:0;border:0;min-width:0;min-height:0;cursor:pointer;
     padding:0 .5em;border-radius:999px;font:700 26px/1.15 var(--sans);color:var(--c-on-accent);background:var(--c-accent)}
+  .slide.cut span.cut-mark{cursor:default}
+  .slide.cut .cut-mark:focus-visible{outline:3px solid var(--c-accent);outline-offset:3px}
 }
+/* The mark belongs to the cut canvas only; the stacked reading is never cut. */
+.cut-mark{display:none}
 
 /* === Phones: the same slides as a readable stacked list, no fixed canvas === */
 @media screen and (max-width:760px){
+  .cut-text{display:none}
   .slide{gap:12px}
   .slide h1{font-size:1.7rem;line-height:1.1}
   .slide h2{font-size:1.35rem;line-height:1.15}
