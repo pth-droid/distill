@@ -190,7 +190,7 @@ Live run (the one approved paid run): FAILED before the figure stage, so AC-C1 i
 - Setup: debug engine built from `1c6697d`, temporary `DISTILL_DATA_DIR` and `DISTILL_CONFIG_DIR`, provider DeepSeek `deepseek-flash`, a lead-written Vietnamese text (about 3,500 bytes: numbers by quarter, shares, before/after, three branches).
 - Result line: `"error":{"code":"processing_failed","message":"The model returned invalid extraction data after three attempts. Saved progress can be retried.","diagnostics":{"stage":"extraction","stage_attempts":3,"validation":{"type":"ValueError","rule":"other_validation_error"}}}`.
 - This change does not edit the extraction stage (diff of `pipeline.rs` and `models.rs` against `147f29f` read). The exact validation message is not stored, so the cause is not known.
-- A second run needs a new approval from the owner.
+- Second run, approved by the owner ("Chạy qua Claude"), provider `claude_code`: stopped twice at the first request with `"code":"authentication","message":"Your Claude Code sign-in has expired. Run claude, then /login, then retry."` and `"input_tokens":0,"output_tokens":0`. The second try removed this session's `CLAUDE*` and `ANTHROPIC*` variables from the engine's environment; the result was the same. The Claude CLI on this machine needs the owner's sign-in. No model output was produced, so AC-C1 is still not verified on a real model.
 
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
