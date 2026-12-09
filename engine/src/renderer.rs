@@ -2058,6 +2058,28 @@ mod tests {
         assert!(!page.contains("source-card") && !page.contains(SOURCE_CARD_JS), "a page without a card");
     }
 
+    /// Y6 (review L5): a length that is not a finite number of seconds from 1 s to 24 hours
+    /// shows no length in the card, on the page and on the first slide: both read as for a
+    /// source without a length, and the rest of the card stays.
+    #[test]
+    fn an_absurd_length_shows_no_length_and_keeps_the_card() {
+        let deck_of = |source: &Value, knowledge: &Value, lecture: &Value| {
+            lecture_page(source, knowledge, lecture, None, "forest", false, false).unwrap()
+        };
+        let mut unknown = video_details();
+        unknown["duration"] = Value::Null;
+        let (source, knowledge, presentation, lecture) = youtube_bundle(unknown);
+        let (page, deck) = (page_of(&source, &knowledge, &presentation), deck_of(&source, &knowledge, &lecture));
+        assert!(page.contains(r#"<dl class="source-card""#) && deck.contains("meta source-card"));
+        for duration in [json!(1e300), json!(0), json!(-5), json!(0.5), json!(86_401), json!("480"), json!("NaN")] {
+            let mut details = video_details();
+            details["duration"] = duration.clone();
+            let (source, knowledge, presentation, lecture) = youtube_bundle(details);
+            assert!(page_of(&source, &knowledge, &presentation) == page, "{duration}: page");
+            assert!(deck_of(&source, &knowledge, &lecture) == deck, "{duration}: first slide");
+        }
+    }
+
     fn page_of(source: &Value, knowledge: &Value, presentation: &Value) -> String {
         let folder = std::env::temp_dir().join(format!("distill-card-{}", crate::random_hex(8)));
         let target = render_page(source, knowledge, presentation, &folder.join("page.html"), None).unwrap();

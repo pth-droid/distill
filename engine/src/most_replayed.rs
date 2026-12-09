@@ -71,11 +71,15 @@ pub fn counted_parts(source: &Value) -> Vec<Part> {
         return Vec::new();
     }
     points.sort_by(|left, right| left.0.total_cmp(&right.0));
-    let duration = metadata
-        .get("duration")
-        .and_then(Value::as_f64)
-        .filter(|seconds| seconds.is_finite() && *seconds > 0.0)
-        .unwrap_or_else(|| points.iter().map(|point| point.1).fold(0.0, f64::max));
+    // A stored length must be plausible, or the source is ignored (Y6, review L5); without a
+    // stored length the curve's end stands in for it.
+    let duration = match metadata.get("duration") {
+        None | Some(Value::Null) => points.iter().map(|point| point.1).fold(0.0, f64::max),
+        Some(stored) => match crate::source_card::plausible_length(stored) {
+            Some(seconds) => seconds,
+            None => return Vec::new(),
+        },
+    };
     let rest: Vec<&(f64, f64, f64)> = points
         .iter()
         .filter(|point| point.0 >= SKIP_OPENING_SHARE * duration)
@@ -187,6 +191,26 @@ mod tests {
             .map(|(index, value)| json!({"start": index as f64 * 10.0, "end": index as f64 * 10.0 + 10.0, "value": value}))
             .collect();
         youtube(json!({"duration": values.len() as f64 * 10.0, "heatmap": points}))
+    }
+
+    /// Y6 (review L5): a stored length that is not a finite number of seconds from 1 s to
+    /// 24 hours makes the rule ignore the source; a missing length still uses the curve's end.
+    #[test]
+    fn an_absurd_length_gives_no_parts() {
+        let mut values = vec![0.1; 100];
+        values[50] = 1.0;
+        let good = curve(&values);
+        assert_eq!(counted_parts(&good).len(), 1);
+        for duration in [json!(1e300), json!(0), json!(-5), json!(0.5), json!(86_401), json!("480"), json!("NaN")] {
+            let mut source = good.clone();
+            source["metadata"]["duration"] = duration.clone();
+            assert_eq!(counted_parts(&source), [], "{duration}");
+        }
+        let mut missing = good.clone();
+        missing["metadata"].as_object_mut().unwrap().remove("duration");
+        assert_eq!(counted_parts(&missing).len(), 1, "no stored length");
+        missing["metadata"]["duration"] = Value::Null;
+        assert_eq!(counted_parts(&missing).len(), 1, "a null length");
     }
 
     #[test]

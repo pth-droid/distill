@@ -19,6 +19,17 @@ pub struct SourceCard {
     pub video_id: String,
 }
 
+/// The longest video length that is shown or used, in seconds (24 hours).
+pub const MAX_LENGTH_SECONDS: f64 = 86_400.0;
+
+/// A stored video length that can be true: a finite number of seconds from 1 s to 24 hours
+/// (Y6, review L5). Anything else (a string, 0, a negative or a huge number) is no length.
+pub fn plausible_length(value: &Value) -> Option<f64> {
+    value
+        .as_f64()
+        .filter(|seconds| seconds.is_finite() && (1.0..=MAX_LENGTH_SECONDS).contains(seconds))
+}
+
 /// A YouTube video id as the app stores it: 11 letters, digits, `-` or `_`.
 pub fn is_video_id(value: &str) -> bool {
     value.len() == 11
@@ -35,12 +46,7 @@ pub fn of(source: &Value, vi: bool) -> Option<SourceCard> {
     }
     let video_id = source.get("video_id").and_then(Value::as_str).filter(|id| is_video_id(id))?;
     let metadata = source.get("metadata")?;
-    let length = metadata
-        .get("duration")
-        .and_then(Value::as_f64)
-        .filter(|seconds| seconds.is_finite() && *seconds >= 1.0)
-        .map(clock)
-        .unwrap_or_default();
+    let length = metadata.get("duration").and_then(plausible_length).map(clock).unwrap_or_default();
     let published = metadata
         .get("upload_date")
         .and_then(Value::as_str)
@@ -193,6 +199,21 @@ mod tests {
             let mut other = source(json!({"duration": 60}));
             other["video_id"] = id;
             assert_eq!(of(&other, false), None);
+        }
+    }
+
+    /// Y6 (review L5): only a finite length from 1 s to 24 hours is shown; any other value
+    /// leaves the length out and keeps the rest of the card.
+    #[test]
+    fn shows_only_a_plausible_length() {
+        for duration in [json!(1e300), json!(0), json!(-5), json!(0.5), json!(86_401), json!("480"), json!("NaN"), json!(true)] {
+            let card = of(&source(json!({"author": "X", "duration": duration.clone(), "upload_date": "2026-12-03"})), false)
+                .unwrap_or_else(|| panic!("{duration}: the card stays"));
+            assert_eq!((card.length.as_str(), card.published.as_str(), card.channel.as_str()), ("", "December 3, 2026", "X"), "{duration}");
+            assert_eq!(of(&source(json!({"duration": duration.clone()})), false), None, "{duration}: nothing left to show");
+        }
+        for (duration, shown) in [(json!(1), "0:01"), (json!(86_400), "24:00:00"), (json!(480), "8:00")] {
+            assert_eq!(of(&source(json!({"duration": duration})), false).unwrap().length, shown);
         }
     }
 
