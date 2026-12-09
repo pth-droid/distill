@@ -209,6 +209,13 @@ C5d (owner decisions D11 and D12, "Chốt cả hai", 2026-12-09), commit `af1203
 - Evidence: builder lines on the candidate `175 passed; 0 failed; 10 ignored` (with fixtures), `149 passed; 0 failed; 8 ignored`, browser `60 passed (3.2m)`; RED shown on the real run's text (4.2 tỷ đồng and 33500 lượt khách dropped), GREEN after; two mutation checks by the builder; page and lecture hashes of the chart fixture equal to the build of `7847442`. The lead read the diff of the proof and the reason mapping.
 - Limits: the limitation line is English and says "numbers" for every reason; drops at a later re-render of an old piece are not recorded; no real model run yet on this candidate.
 
+Fourth run (owner approval "Cho chạy"), provider `claude_code`, engine built from `551884c` (contains `af12035`): COMPLETE in 185.578 s, AC-C1 still NOT MET.
+- The new record works. Result line: `figures 0 dropped [{"figure_id":"revenue_q","form":"line","reason":"form"},{"figure_id":"revenue_mix","form":"donut","reason":"form"},{"figure_id":"wait_time","form":"before_and_after","reason":"form"},{"figure_id":"branches","form":"ranked_bar","reason":"form"}]`. The limitation line was written: `4 charts were left out because their numbers could not be matched to the source.`
+- The model chose four fitting forms for the four data sets of the source. All four were dropped while their shape was checked (`form`), before the number rule ran. This is the second cause that the third run could not show.
+- The code `form` covers every shape rule, so the exact rule is not known. The model's answer is not stored. One mismatch found by reading: the schema offers `unit` on every series ("for scatter only"), and the shape check rejects a series `unit` on any other form.
+- The limitation line names the wrong cause for these drops (limit already noted for C5d).
+- Open for the owner: record the name of the shape rule for `form` drops; accept a series unit that is empty or equal to the chart unit; then one more real run.
+
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
 - Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).
