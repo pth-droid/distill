@@ -2525,8 +2525,164 @@ fn normalize_chart_spec(value: &mut Value) -> Result<(), String> {
     crate::chart_map::select(value)
 }
 
-fn idea_states_chart_value(text: &str, value: f64, unit: &str) -> bool {
-    number_spans(text).any(|(start, end)| {
+/// How an idea writes a lone separator before three digits, as in "41.200".
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum NumberStyle {
+    /// "." groups thousands and "," marks decimals.
+    Vietnamese,
+    /// "," groups thousands and "." marks decimals.
+    English,
+    /// The language is not known, so either reading is accepted.
+    Either,
+}
+
+fn number_style(knowledge: &Value) -> NumberStyle {
+    match knowledge.get("language").and_then(Value::as_str) {
+        Some("vi") => NumberStyle::Vietnamese,
+        Some("en") => NumberStyle::English,
+        _ => NumberStyle::Either,
+    }
+}
+
+/// Closed list of unit spellings that mean exactly the same unit. A spelling
+/// with a scale word (nghìn, triệu, tỷ, thousand, million, k, M) is never
+/// listed: it changes the value. The model cannot add to this list.
+const CHART_UNIT_SPELLINGS: &[&[&str]] = &[
+    &["%", "phần trăm", "percent", "per cent"],
+    &["kg", "kilogram", "kilograms", "ki-lô-gam"],
+];
+
+/// Scale words that turn "12" into a different value, so a bare or currency
+/// value never matches a number followed by one of them.
+const CHART_NUMBER_MULTIPLIERS: &[&str] = &[
+    "nghìn", "ngàn", "triệu", "tỷ", "tỉ", "thousand", "million", "billion", "trillion", "bn", "k", "K", "M",
+];
+
+fn chart_word_ends(rest: &str) -> bool {
+    !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '/' | '_' | '%'))
+}
+
+fn chart_multiplier_follows(after: &str) -> bool {
+    let rest = after.trim_start();
+    CHART_NUMBER_MULTIPLIERS.iter().any(|word| rest.strip_prefix(word).is_some_and(chart_word_ends))
+}
+
+/// The unit, or a listed equal spelling of it, stands right after the number.
+fn chart_unit_follows(after: &str, unit: &str) -> bool {
+    if unit.is_empty() {
+        return chart_word_ends(after) && !chart_multiplier_follows(after);
+    }
+    let group = CHART_UNIT_SPELLINGS.iter().find(|group| group.contains(&unit));
+    let rest = after.trim_start();
+    group.into_iter().flat_map(|group| group.iter().copied())
+        .chain(group.is_none().then_some(unit))
+        .any(|spelling| rest.strip_prefix(spelling).is_some_and(chart_word_ends))
+}
+
+/// Closed list of range connectors. A word stands between single spaces; a
+/// dash may have one space on each side.
+const CHART_RANGE_WORDS: &[&str] = &["lên", "xuống", "đến", "tới", "còn", "to", "and", "và"];
+const CHART_RANGE_DASHES: &[&str] = &["-", "–"];
+
+fn chart_trailing_digits(after: &str) -> bool {
+    after.starts_with(['.', ',']) && after.as_bytes().get(1).is_some_and(u8::is_ascii_digit)
+}
+
+/// In "từ 12 lên 18%" the first number takes the unit of the second, but only
+/// when a listed connector alone stands between them and the second number
+/// itself carries the unit.
+fn chart_range_unit_follows(after: &str, unit: &str) -> bool {
+    if unit.is_empty() {
+        return false;
+    }
+    let word = CHART_RANGE_WORDS.iter().find_map(|word| {
+        after.strip_prefix(' ')?.strip_prefix(word)?.strip_prefix(' ')
+    });
+    let dash = || CHART_RANGE_DASHES.iter().find_map(|dash| {
+        let rest = after.strip_prefix(' ').unwrap_or(after).strip_prefix(dash)?;
+        Some(rest.strip_prefix(' ').unwrap_or(rest))
+    });
+    let Some(second) = word.or_else(dash) else { return false };
+    match chart_number_spans(second).next() {
+        Some((0, end)) => !chart_trailing_digits(&second[end..]) && chart_unit_follows(&second[end..], unit),
+        _ => false,
+    }
+}
+
+/// Like `number_spans`, but a first group of one to three digits (not
+/// starting with 0) may be followed by groups of exactly three digits, as in
+/// "1.250.000" or "1,250,000", and then by a decimal part with the other mark.
+fn chart_number_spans(text: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let bytes = text.as_bytes();
+    let mut end = 0;
+    std::iter::from_fn(move || {
+        let digit = |index: usize| bytes.get(index).is_some_and(u8::is_ascii_digit);
+        let start = end + bytes[end..].iter().position(u8::is_ascii_digit)?;
+        end = start + 1;
+        while digit(end) {
+            end += 1;
+        }
+        let mut group = None;
+        if end - start <= 3 && bytes[start] != b'0' {
+            for mark in [b'.', b','] {
+                let mut next = end;
+                while bytes.get(next) == Some(&mark) && (1..=3).all(|k| digit(next + k)) && !digit(next + 4) {
+                    next += 4;
+                }
+                if next > end {
+                    end = next;
+                    group = Some(mark);
+                    break;
+                }
+            }
+        }
+        if bytes.get(end).is_some_and(|mark| matches!(mark, b'.' | b',') && Some(*mark) != group) && digit(end + 1) {
+            end += 2;
+            while digit(end) {
+                end += 1;
+            }
+        }
+        Some((start, end))
+    })
+}
+
+/// The values a number text can mean. Two or more marks of one kind always
+/// group thousands. One mark before exactly three digits ("41.200") is read
+/// by the language: Vietnamese groups with "." and English with ","; with no
+/// known language both readings are kept. Any other single mark is a decimal.
+fn chart_number_values(number: &str, style: NumberStyle) -> Vec<f64> {
+    let (sign, digits) = match number.chars().next() {
+        Some(mark @ ('-' | '−' | '+')) => (if mark == '+' { 1.0 } else { -1.0 }, &number[mark.len_utf8()..]),
+        _ => (1.0, number),
+    };
+    let read = |group: Option<char>| -> Option<f64> {
+        let plain: String = digits.chars()
+            .filter(|c| Some(*c) != group)
+            .map(|c| if matches!(c, '.' | ',') { '.' } else { c })
+            .collect();
+        plain.parse::<f64>().ok().map(|value| sign * value)
+    };
+    let marks: Vec<char> = digits.chars().filter(|c| matches!(c, '.' | ',')).collect();
+    let readings = match marks.as_slice() {
+        [] => vec![read(None)],
+        [first, rest @ ..] if rest.iter().any(|mark| mark != first) => vec![read(Some(*first))],
+        [first, _, ..] => vec![read(Some(*first))],
+        [mark] => {
+            let (head, tail) = digits.split_once(*mark).unwrap_or((digits, ""));
+            let ambiguous = head.len() <= 3 && !head.starts_with('0') && tail.len() == 3;
+            match (ambiguous, style, mark) {
+                (false, ..) => vec![read(None)],
+                (true, NumberStyle::Either, _) => vec![read(None), read(Some(*mark))],
+                (true, NumberStyle::Vietnamese, '.') | (true, NumberStyle::English, ',') => vec![read(Some(*mark))],
+                (true, ..) => vec![read(None)],
+            }
+        }
+    };
+    readings.into_iter().flatten().collect()
+}
+
+fn idea_states_chart_value(text: &str, value: f64, unit: &str, style: NumberStyle) -> bool {
+    chart_number_spans(text).any(|(start, end)| {
         let mut before = &text[..start];
         let after = &text[end..];
         let mut number = &text[start..end];
@@ -2537,27 +2693,33 @@ fn idea_states_chart_value(text: &str, value: f64, unit: &str) -> bool {
                 number = &text[before.len()..end];
             }
         }
-        let ends_here = |rest: &str| {
-            !rest.starts_with(|c: char| c.is_alphanumeric() || matches!(c, '/' | '_' | '%'))
-        };
         let before_is_word = before.ends_with(|c: char| c.is_alphanumeric() || c == '_');
-        let grouped = after.starts_with(['.', ','])
-            && after.as_bytes().get(1).is_some_and(u8::is_ascii_digit);
-        let suffix = if unit.is_empty() {
-            ends_here(after)
-        } else {
-            after.trim_start().strip_prefix(unit).is_some_and(ends_here)
-        };
-        let prefix = matches!(unit, "$" | "€" | "£" | "₫") && before.ends_with(unit) && ends_here(after);
+        let grouped = chart_trailing_digits(after);
+        let suffix = chart_unit_follows(after, unit) || chart_range_unit_follows(after, unit);
+        let prefix = matches!(unit, "$" | "€" | "£" | "₫") && before.ends_with(unit)
+            && chart_word_ends(after) && !chart_multiplier_follows(after);
         !before_is_word && !grouped && (suffix || prefix)
-            && chart_value_text(number) == Some(value)
+            && chart_number_values(number, style).contains(&value)
     })
+}
+
+/// The idea's own fields are written in the output language. Evidence quotes
+/// keep the source's spelling, whose language the validator cannot see.
+fn chart_number_texts(unit: &Value, style: NumberStyle) -> impl Iterator<Item = (&str, NumberStyle)> {
+    ["title", "summary", "explanation"]
+        .into_iter()
+        .filter_map(|key| unit.get(key).and_then(Value::as_str))
+        .map(move |text| (text, style))
+        .chain(list(unit, "evidence").iter()
+            .filter_map(|item| item["quote"].as_str())
+            .map(|text| (text, NumberStyle::Either)))
 }
 
 fn check_chart(
     figure: &Value,
     chart: &Value,
     units: &std::collections::HashMap<String, Value>,
+    style: NumberStyle,
 ) -> Result<(), String> {
     let ids = strings(figure, "unit_ids");
     for series in list(chart, "series") {
@@ -2571,8 +2733,8 @@ fn check_chart(
                 continue;
             }
             let value = mark["value"].as_f64().ok_or("Chart value must be numeric")?;
-            if !cited.iter().filter_map(|id| units.get(id)).flat_map(idea_number_texts)
-                .any(|text| idea_states_chart_value(text, value, declared))
+            if !cited.iter().filter_map(|id| units.get(id)).flat_map(|unit| chart_number_texts(unit, style))
+                .any(|(text, style)| idea_states_chart_value(text, value, declared, style))
             {
                 return Err(format!("A chart value must be a number its cited ideas state in its unit: {value} {declared}"));
             }
@@ -2768,7 +2930,7 @@ pub fn discard_invalid_charts(
             && figure_unit_ids(figure).iter().all(|id| {
                 units.contains_key(id) && allowed.is_none_or(|ids| ids.contains(id))
             })
-            && check_chart(figure, &figure["chart"], &units).is_ok()
+            && check_chart(figure, &figure["chart"], &units, number_style(knowledge)).is_ok()
             && used_ids.insert(figure["id"].as_str().unwrap_or_default().to_string())
     });
 }
@@ -2820,7 +2982,7 @@ pub fn validate_figures(
         if figure["type"] == "chart" {
             let mut chart = figure.get("chart").ok_or("A chart needs a description")?.clone();
             normalize_chart_spec(&mut chart)?;
-            check_chart(figure, &chart, &units)?;
+            check_chart(figure, &chart, &units, number_style(knowledge))?;
         }
         if let Some(process) = figure.get("process").filter(|value| !value.is_null()) {
             for series in list(process, "series") {
@@ -3348,28 +3510,154 @@ mod tests {
 
     #[test]
     fn chart_ranges_use_positive_endpoints_and_keep_real_signs() {
-        assert!(idea_states_chart_value("The load is 10-20 kg.", 20.0, "kg"));
-        assert!(!idea_states_chart_value("The load is 10-20 kg.", -20.0, "kg"));
-        assert!(idea_states_chart_value("Losses (-20 kg) were reported.", -20.0, "kg"));
-        assert!(idea_states_chart_value("Losses −20 kg were reported.", -20.0, "kg"));
-        assert!(idea_states_chart_value("+20 kg is the stated change.", 20.0, "kg"));
+        assert!(idea_states_chart_value("The load is 10-20 kg.", 20.0, "kg", NumberStyle::Either));
+        assert!(!idea_states_chart_value("The load is 10-20 kg.", -20.0, "kg", NumberStyle::Either));
+        assert!(idea_states_chart_value("Losses (-20 kg) were reported.", -20.0, "kg", NumberStyle::Either));
+        assert!(idea_states_chart_value("Losses −20 kg were reported.", -20.0, "kg", NumberStyle::Either));
+        assert!(idea_states_chart_value("+20 kg is the stated change.", 20.0, "kg", NumberStyle::Either));
     }
 
     #[test]
-    fn vietnamese_chart_spellings_follow_the_current_exact_unit_rule() {
+    fn vietnamese_chart_spellings_follow_the_unit_rule() {
         for (written, value, unit, accepted) in [
             ("24 phần trăm", 24.0, "phần trăm", true),
-            ("24 phần trăm", 24.0, "%", false),
+            ("24 phần trăm", 24.0, "%", true),
             ("16,5 tỷ đồng", 16.5, "tỷ đồng", true),
             ("16,5 tỷ đồng", 16.5, "đồng", false),
             ("tăng từ 12% lên 18%", 12.0, "%", true),
             ("tăng từ 12% lên 18%", 18.0, "%", true),
-            ("tăng từ 12 lên 18%", 12.0, "%", false),
+            ("tăng từ 12 lên 18%", 12.0, "%", true),
             ("tăng từ 12 lên 18%", 18.0, "%", true),
+            ("1.250.000 đồng", 1250000.0, "đồng", true),
+            ("41.200 lượt khách", 41200.0, "lượt khách", true),
         ] {
-            assert_eq!(idea_states_chart_value(written, value, unit), accepted, "{written} / {value} {unit}");
+            assert_eq!(idea_states_chart_value(written, value, unit, NumberStyle::Either), accepted, "{written} / {value} {unit}");
             println!("{written} / {value} {unit}: {}", if accepted {"accepted"} else {"dropped"});
         }
+    }
+
+    #[test]
+    fn chart_units_match_their_closed_list_of_equal_spellings() {
+        for (written, value, unit, accepted) in [
+            ("24 phần trăm", 24.0, "%", true),
+            ("24 percent of buyers", 24.0, "%", true),
+            ("24 per cent of buyers", 24.0, "%", true),
+            ("24%", 24.0, "phần trăm", true),
+            ("24 percentage points", 24.0, "%", false),
+            ("3 kilogram", 3.0, "kg", true),
+            ("3 ki-lô-gam", 3.0, "kg", true),
+            ("16,5 tỷ đồng", 16.5, "đồng", false),
+            ("12 triệu", 12.0, "", false),
+            ("12 nghìn phần trăm", 12.0, "%", false),
+            ("mã A24 phần trăm", 24.0, "%", false),
+            ("12 người", 12.0, "", true),
+            ("$12 million", 12.0, "$", false),
+            ("$12 each", 12.0, "$", true),
+        ] {
+            assert_eq!(idea_states_chart_value(written, value, unit, NumberStyle::Either), accepted, "{written} / {value} {unit}");
+        }
+    }
+
+    #[test]
+    fn a_range_gives_its_first_number_the_unit_of_the_second() {
+        for (written, value, unit, accepted) in [
+            ("tăng từ 12 lên 18%", 12.0, "%", true),
+            ("giảm từ 18 xuống 12 phần trăm", 18.0, "%", true),
+            ("from 12 to 18 %", 12.0, "%", true),
+            ("between 12 and 18 kg", 12.0, "kg", true),
+            ("12 và 18 kg", 12.0, "kg", true),
+            ("12-18%", 12.0, "%", true),
+            ("12 – 18%", 12.0, "%", true),
+            ("từ 12 kg lên 18%", 12.0, "%", false),
+            ("12 người, lên 18%", 12.0, "%", false),
+            ("từ 12 lên 18 người", 12.0, "%", false),
+            ("từ 12 lên 18 triệu đồng", 12.0, "đồng", false),
+            ("từ 12  lên 18%", 12.0, "%", false),
+            ("từ 12 lên khoảng 18%", 12.0, "%", false),
+            ("từ 12 lên18%", 12.0, "%", false),
+        ] {
+            assert_eq!(idea_states_chart_value(written, value, unit, NumberStyle::Either), accepted, "{written} / {value} {unit}");
+        }
+    }
+
+    #[test]
+    fn grouped_thousands_read_by_the_idea_language() {
+        use NumberStyle::{English, Either, Vietnamese};
+        for (written, value, unit, style, accepted) in [
+            ("1.250.000 đồng", 1250000.0, "đồng", Vietnamese, true),
+            ("1,250,000 dollars", 1250000.0, "dollars", English, true),
+            ("1,250,000 đồng", 1250000.0, "đồng", Vietnamese, true),
+            ("1.250.000,5 đồng", 1250000.5, "đồng", Vietnamese, true),
+            ("1,250,000.5 dollars", 1250000.5, "dollars", English, true),
+            ("41.200 lượt khách", 41200.0, "lượt khách", Vietnamese, true),
+            ("41.200 lượt khách", 41.2, "lượt khách", Vietnamese, false),
+            ("41,200 visitors", 41200.0, "visitors", English, true),
+            ("41,200 visitors", 41.2, "visitors", English, false),
+            ("41.200 visitors", 41.2, "visitors", English, true),
+            ("41.200 visitors", 41200.0, "visitors", English, false),
+            ("41,200 khách", 41.2, "khách", Vietnamese, true),
+            ("41.200 lượt", 41200.0, "lượt", Either, true),
+            ("41.200 lượt", 41.2, "lượt", Either, true),
+            ("16,5 tỷ đồng", 16.5, "tỷ đồng", Vietnamese, true),
+            ("1.15 kg", 1.15, "kg", English, true),
+            ("1.25 kg", 125.0, "kg", Either, false),
+            ("1.25 kg", 1.25, "kg", Vietnamese, true),
+            ("1.2500 kg", 12500.0, "kg", Either, false),
+            ("1.2500 kg", 1.25, "kg", Either, true),
+            ("1.250.00 kg", 125000.0, "kg", Either, false),
+            ("1.250,000 kg", 1250000.0, "kg", Either, false),
+            ("1234.567 kg", 1234567.0, "kg", Vietnamese, false),
+            ("−1.250.000 đồng", -1250000.0, "đồng", Vietnamese, true),
+            ("tăng từ 1.200 lên 1.800 lượt", 1200.0, "lượt", Vietnamese, true),
+            ("mã A1.250.000 đồng", 1250000.0, "đồng", Vietnamese, false),
+        ] {
+            assert_eq!(idea_states_chart_value(written, value, unit, style), accepted, "{written} / {value} {unit} / {style:?}");
+        }
+    }
+
+    fn vietnamese_chart(language: &str, unit: &str, ideas: &[&str], values: &[f64]) -> (Value, Value) {
+        let units: Vec<Value> = ideas.iter().enumerate()
+            .map(|(index, summary)| json!({"id": format!("u{index}"), "summary": summary}))
+            .collect();
+        let knowledge = json!({"language": language, "units": units});
+        let (_, mut plan) = ranked_chart_fixture();
+        let figure = &mut plan["figures"][0];
+        figure["unit_ids"] = json!((0..ideas.len()).map(|index| format!("u{index}")).collect::<Vec<_>>());
+        figure["chart"]["unit"] = json!(unit);
+        figure["chart"]["series"][0]["values"] = json!(values.iter().enumerate().map(|(index, value)| json!({
+            "value": value, "origin": "source", "unit_ids": [format!("u{}", index.min(ideas.len() - 1))]
+        })).collect::<Vec<_>>());
+        normalize_figure_plan(&mut plan).unwrap();
+        (knowledge, plan)
+    }
+
+    #[test]
+    fn vietnamese_ideas_reach_the_chart_check_with_their_language() {
+        let (knowledge, plan) = vietnamese_chart("vi", "%",
+            &["Tỷ lệ tăng từ 12 lên 18%.", "Tỷ lệ tăng từ 12 lên 18%.", "Quầy B đạt 24 phần trăm."], &[12., 18., 24.]);
+        validate_figures(&knowledge, &plan, None, None).unwrap();
+
+        let ideas = ["Quầy A có 41.200 lượt khách.", "Cả năm có 1.250.000 lượt khách.", "Quầy C có 3.000 lượt khách."];
+        let (knowledge, plan) = vietnamese_chart("vi", "lượt khách", &ideas, &[41200., 1250000., 3000.]);
+        validate_figures(&knowledge, &plan, None, None).unwrap();
+        let mut kept = plan.clone();
+        discard_invalid_charts(&knowledge, &mut kept, None);
+        assert_eq!(kept["figures"].as_array().unwrap().len(), 1);
+
+        let (english, plan) = vietnamese_chart("en", "lượt khách", &ideas, &[41200., 1250000., 3000.]);
+        assert!(validate_figures(&english, &plan, None, None).is_err());
+        let mut quoted = english.clone();
+        for unit in quoted["units"].as_array_mut().unwrap() {
+            let summary = unit.as_object_mut().unwrap().remove("summary").unwrap();
+            unit["evidence"] = json!([{"quote": summary}]);
+        }
+        validate_figures(&quoted, &plan, None, None).unwrap();
+
+        let (knowledge, mut plan) = vietnamese_chart("vi", "đồng",
+            &["Quầy A thu 16,5 tỷ đồng.", "Quầy B thu 12 đồng.", "Quầy C thu 8 đồng."], &[16.5, 12., 8.]);
+        assert!(validate_figures(&knowledge, &plan, None, None).is_err());
+        discard_invalid_charts(&knowledge, &mut plan, None);
+        assert_eq!(plan["figures"], json!([]));
     }
 
     fn chart_case(form: &str, axis: &str, series: &[&[f64]]) -> Value {
