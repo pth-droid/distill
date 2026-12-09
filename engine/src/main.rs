@@ -21,6 +21,7 @@ mod deck_convert;
 mod deck_edits;
 mod deck_structure;
 mod downloader;
+mod ffmpeg;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod fixture_provider;
 mod figures;
@@ -3272,7 +3273,7 @@ fn tool_status() -> Value {
     json!({
         "codex": on_path("codex"),
         "claude": on_path("claude"),
-        "ffmpeg": on_path("ffmpeg"),
+        "ffmpeg": ffmpeg::ready(),
         "deno": on_path("deno"),
         "yt-dlp": ytdlp_installed(),
         "local-whisper": audio::model_ready(),
@@ -5868,6 +5869,21 @@ async fn ytdlp_status(
     Json(downloader::status(check).await)
 }
 
+async fn ffmpeg_status() -> impl IntoResponse {
+    Json(ffmpeg::status())
+}
+
+/// The same install a job starts by itself when FFmpeg is missing, started by hand from Settings.
+async fn ffmpeg_install() -> Response {
+    if ffmpeg::installing() {
+        return detail_error(StatusCode::CONFLICT, "FFmpeg is already being installed.");
+    }
+    match ffmpeg::ensure(|_| {}, || false).await {
+        Ok(()) => Json(ffmpeg::status()).into_response(),
+        Err(error) => detail_error(StatusCode::BAD_GATEWAY, &error.message),
+    }
+}
+
 async fn ytdlp_update(State(state): State<AppState>) -> Response {
     if let Some(pool) = state.pool() {
         let rows = sqlx::query("SELECT state FROM jobs")
@@ -6003,6 +6019,8 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/share/{id}", get(shared_phone_copy))
         .route("/api/tools/yt-dlp", get(ytdlp_status))
         .route("/api/tools/yt-dlp/update", post(ytdlp_update))
+        .route("/api/tools/ffmpeg", get(ffmpeg_status))
+        .route("/api/tools/ffmpeg/install", post(ffmpeg_install))
         .route(
             "/",
             get(move || {
