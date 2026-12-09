@@ -27,6 +27,13 @@
 
   /* Limits: the source and the honesty note under the list. */
   .kind-limits .source-line{margin-top:14px;font-size:max(20px,var(--small))}
+
+  /* A slide whose title a person removed: the body takes the heading's place. Most layouts stack, so it simply grows;
+     these give it the heading's column or row, or start it where the heading did under a top band. */
+  .untitled.layout-bullets.variant-2 .slide-content{grid-column:1/-1;border-left:0;padding-left:0}
+  :is(.layout-accent-left-fit,.layout-accent-right-fit).untitled .body{grid-row:2/4}
+  .untitled.layout-accent-top .slide-content{margin-top:calc(var(--band) - 56px)}
+  .untitled.layout-accent-top.variant-2 .slide-content{margin-top:calc(var(--band) - 76px)}
 }
 
 /* === Phones: the same slides as a readable stacked list, no fixed canvas === */

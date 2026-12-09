@@ -145,6 +145,8 @@ pub struct Slide {
     pub choices: Option<Vec<Choice>>,
     pub at: String,
     pub hidden: bool,
+    /// The presented slide shows no heading: a person removed its title (AC-S1).
+    pub untitled: bool,
     pub layout: Option<String>,
     pub variant: Option<u8>,
 }
@@ -1142,6 +1144,7 @@ mod tests {
             ]),
             at: String::new(),
             hidden: false,
+            untitled: false,
             layout: None,
             variant: None,
         };
