@@ -1,0 +1,98 @@
+# Change: youtube-metadata (draft spec)
+
+Status: M1, M2 and M3 APPROVED by the owner on 2026-12-09 as recommended below. M4 APPROVED the same day with a different answer than the first recommendation: show a label in the slide footer ("M4. ok hiển thị nhãn ở chân slide"). All decisions are closed. No build task is assigned yet: this change starts after `data-charts`.
+Written 2026-12-09 by the lead from the code at `1c6697d`. First of three later modules; order proposed: youtube-metadata, video-analysis, ai-illustrations.
+
+## Goal
+For a YouTube source, use the data that `yt-dlp -J` already returns and that the app drops today. The piece gets better section boundaries, correct names and terms, and a clear source card. No AI call is added and no video is downloaded.
+
+## What exists today (read from the code)
+- `downloader::video_info` runs `yt-dlp -J --skip-download` once per link (`engine/src/downloader.rs:105`).
+- From that JSON the app reads only: `subtitles`, `automatic_captions`, `title`, `language`, `channel`/`uploader` (stored as `author`), `thumbnail` (stored as `thumbnail_url`).
+- Not read: `description`, `chapters`, `duration`, `upload_date`, `heatmap`, `tags`.
+- `author` and `thumbnail_url` are stored in `source.json` but no stage and no screen reads them.
+- Chapters of a piece are computed from the text (`engine/src/chapters.rs`: 8 minutes or 7,500 characters per chapter, 12 at most).
+- The model sees only `id`, `text`, `speaker` of each snippet (`models.rs`, `semantic_snippet`).
+- The reader page blocks remote pictures (`img-src data:`). `PRODUCT.md:52` says no thumbnails are stored and cover art must be made in the app.
+
+## Proposed behaviour
+1. Store in `source.json` `metadata`: `duration`, `upload_date`, `author`, `author_chapters` (start, end, title), `description` (length capped), `most_replayed` (the top parts of the heatmap). The content hash covers snippets only, so saved work for old pieces stays valid.
+2. Author chapters: when the video has at least three author chapters that cover the video, the piece uses them as its chapters (titles and boundaries). Otherwise the piece keeps today's computed chapters.
+3. Spelling hints: names and terms from the title, the chapter titles and the description go to the extraction stage as "possible spellings". They can correct a mis-heard word. They cannot add a fact: every idea must still quote the transcript.
+4. Source card on the page and the first slide: channel, upload date, length, a link to the video. Text only.
+5. Most-replayed label (M4): a slide already shows its source time in the footer. When the time range of a slide overlaps one of the most-replayed parts of the video, the footer adds the short label "Được xem lại nhiều" (English pieces: "Often replayed"). The parts that count are the highest peaks of the heatmap, at most five per video and only peaks clearly above the video's average; Y0 fixes the numbers. The label states viewer behaviour, not importance. A video without the data, and every imported source, shows no label. `most_replayed` is also stored for the video-analysis module.
+
+## Non-goals
+- No thumbnail or cover picture (keeps the rule in `PRODUCT.md`).
+- No comments, no channel data, no playlist data.
+- No fact taken from the description into the piece.
+- No change for imported text, audio or video files.
+
+## Decisions for the owner
+| ID | Question | Recommendation | Why |
+| --- | --- | --- | --- |
+| M1 | Author chapters replace computed chapters when present? | Yes, with the rule in point 2 | The author knows the structure; the fallback keeps today's result |
+| M2 | May the description reach the model? | Yes, only as spelling hints, capped at 2,000 characters, links and promotion lines removed | Descriptions carry correct names; they also carry adverts and can carry text written to steer a model, so they are data, never instructions and never evidence |
+| M3 | Show the thumbnail as a cover? | No | Keeps `PRODUCT.md:52`; a remote picture cannot load in the page, and storing it adds a copyright question |
+| M4 | Show "most replayed" marks to the reader? | Owner decision: yes, as a label in the slide footer (point 5). A "video map" slide and silent use were not chosen | Uses the place the slide already has for its time; no new layout; slides without data do not change |
+
+## M2 safeguards (text written by a stranger must not steer the model)
+The description, the title and the chapter titles are written by the video's author. They are data. Five layers, each checked by code, not by trust in the model:
+1. **Narrow channel.** The model never receives the description as text. Code takes candidate terms from it: short phrases (at most 40 characters each, at most 40 terms), no sentences, no links, no hashtags, no e-mail addresses. A long instruction does not fit through this channel.
+2. **Marked as data.** The terms go into the request as a data field named for its use ("possible spellings from the video's author"), apart from the app's own instructions. The app's instruction says they are spellings only.
+3. **Similarity gate, after the model answers.** A term from the description may appear in the piece only if the transcript has a word or phrase that is close to it (same sound or a small spelling difference) in the passage the idea cites. A term with no close match in the speech is removed, and the idea keeps the transcript's wording.
+4. **Evidence stays the transcript.** Every idea must still quote its source passage exactly (existing rule). A hint is never a quote, so a "fact" that exists only in the description has no evidence and is rejected by the existing checks.
+5. **Audit and switch.** The piece records each corrected term (transcript wording, corrected wording, "from the video description") and shows the count to the reader. A setting turns the hints off.
+What already limits the damage: the model has no tools in this pipeline and can return only data in a fixed shape; the page loads nothing from outside.
+Remaining risk: an author can suggest a wrong spelling that is close to a spoken word. The effect is limited to the spelling of that word, and the audit list shows it.
+
+## Y0 result (2026-12-09, measurement agent, read only; data in the session scratchpad `y0\`)
+22 public videos (vi and en; lecture, tutorial, talk, podcast; 5 min to 8 h), fetched anonymously with the app's bundled yt-dlp 2026.12.06 and the engine's own arguments (`--no-playlist -J --skip-download --no-warnings`). No error, rate limit or bot check. One IP, one day: a sample, not a rule.
+- Today the engine reads only `language`, captions, `channel`/`uploader`, `thumbnail`, `title` (`engine/src/downloader.rs:105-155`, `:165`, `:495-516`). It discards `description`, `chapters`, `duration`, `upload_date`, `heatmap`.
+- Always present (22/22): title, duration, upload_date, channel, view_count. Description 21/22. Chapters 15/22. Heatmap 15/22; none of the 7 videos with 43,692 views or fewer had one. `language` was null for one Vietnamese video and "en-US" for some.
+- **M1.** All 15 chapter lists have at least 4 chapters and start at 0, so "covers the video" filters nothing. In 5 of 15 lists no start time appears in the description: probably chapters made by YouTube, not by the author (inference). Shortest chapters 3 s, 14 s, 15 s. One 8-hour video has 44 chapters (today's cap is 12). Some chapters are promotion or filler ("Intro", "Outro", "Coming Up", an advert for the author's courses).
+- **M2.** Description 0 to 3,517 characters, median about 1,344; 8 of 22 over 2,000. A rough extractor found 0 to 52 candidate terms per video (one video over 40, from a supporter name list); about half useful (estimate). Lines to remove first: links, e-mail, `@handle`, hashtag-only, timestamps, credit and supporter blocks. A keyword filter can remove good text ("course" matched "Coursera"): filter by line shape, not by promotion words.
+- **M4.** The heatmap always has 100 points, normalised 0 to 1. The opening 5% is higher than the rest in only 5 of 15 videos. A rule of "k × mean" alone marks too much when the baseline is low (one podcast: mean 0.058).
+
+Numbers the lead sets from Y0 (defaults, can be changed):
+- M1: use the chapters only when there are at least 3, the first starts at 0, and every start time is a timestamp in the description (proof that the author wrote them). Otherwise the computed chapters.
+- M2: caps stay (2,000 characters, 40 terms, 40 characters each). Line-shape filter as above; drop single-syllable Vietnamese words and generic headings.
+- M4: ignore the first 5%; a part counts when its value is at least max(2 × mean of the rest, 0.6); merge parts closer than 2% of the duration; keep at most 5, highest first. In the sample this marks 0 to 4 parts per video (median 2) and at most 7% of the video.
+- `language`: treat a null value as unknown and "en-US" as "en".
+
+M5 and M6 APPROVED by the owner on 2026-12-09 as recommended ("M5 có", "M6 ok"):
+| ID | Question | Recommendation | Why |
+| --- | --- | --- | --- |
+| M5 | Author chapters shorter than 60 s, and lists longer than today's cap of 12 | Merge a chapter under 60 s into the next one; when more than 12 remain, merge neighbours until 12 remain, keeping the author's titles of the first chapter of each group | Keeps the cap that the rest of the pipeline was built for; 60 s is not tested |
+| M6 | Filler and promotion chapters ("Intro", "Outro", adverts) | Keep them as chapters; do not try to detect them | Detection by title words is fragile; a wrong removal loses content |
+
+## Acceptance criteria (draft)
+- AC-M1 A YouTube source with author chapters gives a piece whose chapters have the author's titles and start times.
+- AC-M2 A YouTube source without author chapters gives the same chapters as today.
+- AC-M3 A name that the captions spell wrongly and the description spells correctly appears correctly in the piece; no idea cites the description as evidence.
+- AC-M4 A description that contains an instruction to the model does not change the piece (fixture with such a text).
+- AC-M5 The page and the first slide show channel, date and length. An imported source shows no such card.
+- AC-M6 A piece made before this change opens and re-renders unchanged.
+- AC-M7 For a video with heatmap data, the slides whose time range overlaps a counted peak show the label in the footer, in the deck, in the slide editor thumbnail and in PDF and PNG export; no other slide shows it. For a video without the data and for an imported source, no slide shows it.
+
+## Tasks (draft)
+| ID | Outcome | Evidence | Size / risk |
+| --- | --- | --- | --- |
+| Y0 | Measure: the yt-dlp JSON of 3 to 5 real videos (which fields exist, their size, chapters and heatmap coverage). Free; calls YouTube only | A short note with the numbers | small / low |
+| Y1 | Metadata stored in `source.json`; old pieces unchanged | `cargo test` | small / low |
+| Y2 | Author chapters used with the fallback | `cargo test`, Playwright | medium / medium |
+| Y3 | Spelling hints in extraction, with the injection fixture | `cargo test` | medium / medium |
+| Y4 | Source card on page and slide | Playwright, screenshots | small / low |
+| Y4b | Most-replayed label in the slide footer, with the peak rule from Y0 | `cargo test`, Playwright, export test, screenshots | small / low |
+| Y5 | Owner check on one real video | the built app | — |
+
+## Cost and risk
+- AI cost: no new call. The extraction request grows by the hints (at most about 2,000 characters per window).
+- Risk: chapter titles written as jokes or adverts. The rule "at least three chapters that cover the video" reduces this; Y0 measures it.
+
+## Not verified
+- How often real videos carry `chapters` and `heatmap` (Y0).
+- Whether one real extraction run completes on this machine: the live run of 2026-12-09 failed at extraction with DeepSeek (`docs/changes/data-charts.md`).
+
+## Build start (2026-12-09)
+All decisions M1 to M6 are approved by the owner; the numbers set from Y0 are the lead's defaults. The owner asked the lead to continue dispatching and to work autonomously. Branch `claude/youtube-metadata`, worktree in the approved sibling folder `distill-worktrees/youtube-metadata`, base `origin/master` at `4728a4e` (contains `data-charts`). Evidence root: `.git/agent-workflow-state/youtube-metadata/` of the base checkout. Where the text above says "DRAFT" or "open", this section and the Y0 result section are newer and win.
