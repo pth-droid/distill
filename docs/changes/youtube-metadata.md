@@ -131,3 +131,16 @@ All decisions M1 to M6 are approved by the owner; the numbers set from Y0 are th
 
 ## Y3 independent review (2026-12-09): NEEDS_WORK
 - A read-only reviewer found H1 (the gate accepts another real name or a reversed meaning), M1 (claims pass the term filter), M2 (the gate sees a hint in one written form only), M3 (cost up to about 4 times per window, no cap; a hint can still fail a piece), M4 (later edits not checked again; audit incomplete), L1 to L3. Full text: evidence folder `Y3\independent-review.md`. Repair task Y3r follows; until a second independent review passes, the setting's default is off (lead's temporary default; the owner approved "on" in M2 and decides again after the repair).
+
+## Y3r repair result (2026-12-09, Claude Opus builder; first review by the lead, second independent review requested)
+- Commits `70584e3` (H1), `fae1755` (M1), `39f0dc1` (M2, L3), `9ceee62` (M3), `7f4f8a0` (M4), `6ac5a22` (L1, L2), `763cf6d` (default off), `6be66ef` (F1).
+- H1: word-by-word comparison; only mishearing-type differences; Vietnamese marks must agree when both words carry them. Reject list: 45 pairs, 0 false accepts. Keep list: 12 of 26 accepted; lost: Tengyu Ma, Gini Impurity, Andrew Ng, Geoffrey Hinton, JSON, Feinberg, Gradient Descent, Andrej Karpathy, Yoshua Bengio, Hugging Face, Python, Nguyễn Quốc Tuấn, Bách Khoa Hà Nội, Coursera. The reader sees each correction (up to 8, then "and N more").
+- M1: only name shapes; folded list checks; a term is sent only when the transcript has a close word. The 15 review claims give no term.
+- M2: the gate sees plural, split, hyphenated, joined, zero-width, full-width and Cyrillic/Greek look-alike forms.
+- M3: the first gate failure of a window stops the hinted request; one request without hints follows; after 2 fallback windows the run sends no more hints. Worst case from the code, as reported: about 8 extra calls per run.
+- M4: the corrections and synthesis steps get the same check through their own retry paths (at most 2 rejections per run); the audit lists every use as matched or unmatched; the reader gets a second line for unmatched uses.
+- L1: a missing key counts as off; retry reads the current setting. L2: hints only for a job of kind "youtube" whose `source_downloaded` marker fits the saved source. L3: exemption computed once per hint per window.
+- Default: off in the stored setting, new-job preferences and the checkbox. F1: one length on a page that shows the card.
+- Evidence: lead's run of `cargo test --features test-fixtures` (line below in the commit message of this record); builder plain `255 passed; 0 failed; 9 ignored`; full browser suite `188 passed`, `18 failed` (the old loopback set); four fixture hashes unchanged.
+- Product effect for the owner: the strict gate now corrects fewer than half of the real mishearings in the table.
+- Not verified: a real model run; the real downloader writing the marker.
