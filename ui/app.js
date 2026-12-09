@@ -137,7 +137,10 @@ addEventListener('message',event=>{if(event.source!==$('reader-frame').contentWi
   if(data.type==='distill-layout'&&state.editing&&Array.isArray(data.slide))openLayoutDialog(data.slide);
   if(data.type==='distill-insert'&&state.editing&&Number.isInteger(data.part)&&Number.isInteger(data.at))openInsert(data);});
 document.addEventListener('keydown',event=>{if(event.key.toLowerCase()!=='f'||event.ctrlKey||event.metaKey||event.altKey||!state.readerDeck||$('view-reader').hidden||event.target.closest?.('input, textarea, select'))return;event.preventDefault();toggleReaderFullscreen();});
-$('reader-frame').addEventListener('load',()=>{if(state.readerDeck&&!$('view-reader').hidden)$('reader-frame').focus();if(state.editing)tellFrame({type:'distill-adding',busy:Boolean(state.adding)});});
+// A structure edit loads the edit page again in a second frame under the one on screen (swapFrame); when the new page has
+// loaded, the old one goes, so the owner never sees a blank frame between the two.
+function frameLoaded(event){const frame=event.target;if(frame.id!=='reader-frame')return;document.querySelectorAll('.frame-wrap iframe:not(#reader-frame)').forEach(old=>old.remove());if(state.readerDeck&&!$('view-reader').hidden)frame.focus();if(state.editing)tellFrame({type:'distill-adding',busy:Boolean(state.adding)});}
+$('reader-frame').addEventListener('load',frameLoaded);
 // Share to a phone: the app renders a phone copy, then shows its tailnet link as a QR code, or how to set Tailscale up.
 async function shareToPhone(){const button=$('reader-share');button.disabled=true;try{const share=await json(`/api/generations/${state.readerId}/share`,{method:'POST'});const tailnet=share.tailscale;$('share-ready').hidden=!share.url;$('share-setup').hidden=!!share.url;$('share-download').href=share.download;
   if(share.url){$('share-qr').src=share.qr;$('share-url').href=share.url;$('share-url').textContent=share.url;}
@@ -199,7 +202,10 @@ $('library-browse-button').addEventListener('click',async()=>{const button=$('li
 // changes not saved yet, so a step is never half made; the deck then loads again in edit mode at the slide the server names
 // (#at-P.S), or at the same slide after undo and redo. The frame is sandboxed, so it only asks; this page makes the request.
 const structureNotes={hide:'Slide hidden. Show brings it back.',show:'Slide shown again.',delete:'Slide deleted. Undo brings it back.',duplicate:'Slide duplicated.',move:'Slide moved.',add:'Blank slide added. Type over its marked placeholder texts.',layout:'Layout changed.',undo:'Undone.',redo:'Redone.'};
-function editReload(at){const slide=state.edit.slide;state.edit=blankEdit(slide);$('reader-frame').src=`/api/generations/${state.readerId}/slides/edit?r=${Date.now()}#${at?`at-${at}`:`slide-${slide}`}`;editStatus();}
+// The new frame takes the reader-frame id at once: messages are taken only from that frame, so the old page, still on
+// screen while the new one loads, can no longer change the edit state. A second edit before the swap reloads the new frame.
+function swapFrame(src){const old=$('reader-frame');if(document.querySelector('.frame-leaving')){old.src=src;return;}const next=old.cloneNode(false);next.addEventListener('load',frameLoaded);next.src=src;old.removeAttribute('id');old.classList.add('frame-leaving');old.after(next);}
+function editReload(at){const slide=state.edit.slide;state.edit=blankEdit(slide);swapFrame(`/api/generations/${state.readerId}/slides/edit?r=${Date.now()}#${at?`at-${at}`:`slide-${slide}`}`);editStatus();}
 async function structureOp(op){
   const edit=state.edit;if(state.structuring)return;
   if(state.adding){notice('Slides are being added. Wait for them, or stop adding.',true);return;}
