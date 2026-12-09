@@ -148,3 +148,13 @@ All decisions M1 to M6 are approved by the owner; the numbers set from Y0 are th
 ## Merge of master (2026-12-09, by the lead)
 - Commit `94c589a` merges `origin/master` `6008770` (data-charts and slide-overflow). One conflict, `engine/src/renderer.rs`: both sides added tests at the same place; both groups are kept.
 - Lead's runs on the merged tree: `cargo test --features test-fixtures` gives `test result: ok. 292 passed; 0 failed; 12 ignored`; `cargo test` gives `test result: ok. 263 passed; 0 failed; 9 ignored`; full browser suite `218 passed (6.6m)`, `18 failed` (lecture 2, looks 1, provider-hub 6, start 8, workspace 1; 18 `Parse Error` lines; the old loopback set).
+
+## Y3r second independent review (2026-12-09): safe when off, NEEDS_WORK when on
+- Verdict of the reviewer at `6be66ef`: safe to ship with the setting off by default (by reading: hints are never sent, the gate does not run, no audit line, the fingerprint does not change). Not safe to turn the default on.
+- High: H1 the deck shows only the first 5 limitations and the hint lines come last, so a deck reader does not see them; H2 the closeness measure accepted 112 of 170 adversarial pairs (Vietnamese level-tone syllables match any tone; English sound classes join real words); H3 the gate rejects answers that copy the transcript ("can only" for hint "Canon"), which forces the fallbacks.
+- Medium: M1 and M2 a hint can still make a piece fail (quote rewritten; attempt order in synthesis); M3 a stale mark hides a hinted window from the audit; M4 the audit records the hint, not the written form; M5 detection gaps and no check of presentation, figures, lecture, added slides, edits; M6 the term filter is a word list.
+- Low: L1 bidi characters in the reader line; L2 a JSON import with a caption origin gets a source card and replay labels (provenance only); L3 reader lines in English only; L4, L5.
+- Sound: the setting and the download marker; the term channel; escaping of the source card and replay label in every rendering path; no panic.
+- Note outside M2: the video title (existing) and author chapter titles (Y2) reach prompts as data without a code check after the model; the reviewer names this a wider channel than the hints.
+- Full text: evidence folder `Y3\independent-review-2.md`.
+- Lead's reading: two repair rounds did not make the closeness idea safe; the measure is too loose for names and too strict for real mishearings at the same time. Decision M2 goes back to the owner (card H): ship without a way to turn hints on, or one more repair round, or remove the code.
