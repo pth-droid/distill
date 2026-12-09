@@ -67,7 +67,83 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
         written += write_chart_limits(&spec, out)?;
         written += write_live_charts(&spec, out)?;
     }
+    written += write_youtube(&spec, out)?;
     Ok(written)
+}
+
+/// A replay curve of 100 points, as YouTube gives it: a quiet baseline, a loud opening (which the
+/// rule ignores) and two peaks over the given seconds.
+pub fn youtube_heatmap(duration: f64, peaks: &[(f64, f64, f64)]) -> Value {
+    let step = duration / 100.0;
+    (0..100)
+        .map(|index| {
+            let start = index as f64 * step;
+            let mut value = if start < duration * 0.05 { 0.9 } else { 0.1 + (index % 7) as f64 * 0.01 };
+            for (from, to, peak) in peaks {
+                if start >= *from && start < *to {
+                    value = *peak;
+                }
+            }
+            json!({"start": start, "end": start + step, "value": value})
+        })
+        .collect()
+}
+
+/// The stored video details of a YouTube piece (Y1 keys), for the source card and the label.
+pub fn youtube_metadata(duration: f64, peaks: &[(f64, f64, f64)]) -> Value {
+    json!({
+        "author": "Trạm Cà Phê <Lab> & Bạn", "duration": duration, "upload_date": "2026-12-03",
+        "author_chapters": false, "chapters": [], "description": "", "heatmap": youtube_heatmap(duration, peaks),
+    })
+}
+
+/// `youtube-fixtures/`: the coffee pieces as YouTube pieces with stored video details (Y4, Y4b):
+/// the Vietnamese page and decks in every look and rotation, the phone copy and the editor, and
+/// an English timeline page and deck. The curve peaks over the airflow passage (210-235 s) and
+/// the channelling passage (390-415 s).
+fn write_youtube(spec: &Value, out: &Path) -> Result<usize, String> {
+    let output = folder(out, "youtube-fixtures")?;
+    let variants = part(spec, "variants")?;
+    let figures = part(spec, "figures")?;
+    let metadata = youtube_metadata(480.0, &[(210.0, 235.0, 1.0), (390.0, 412.0, 0.8)]);
+    let mut source = part(variants, "source")?.clone();
+    source["origin"] = json!("generated_captions");
+    source["metadata"] = metadata.clone();
+    let knowledge = part(variants, "knowledge")?;
+    let mut written = 0;
+    let mut page_source = part(figures, "source")?.clone();
+    page_source["origin"] = json!("generated_captions");
+    page_source["metadata"] = metadata;
+    crate::renderer::render_page(&page_source, part(figures, "knowledge")?, part(figures, "presentation")?,
+        &output.join("page-vi.html"), None)?;
+    written += 1;
+    let themes = part(variants, "themes")?.as_array().ok_or("themes is not a list")?;
+    let decks = part(variants, "decks")?.as_array().ok_or("decks is not a list")?;
+    for deck in decks {
+        let first = part(deck, "first")?;
+        for theme in themes.iter().filter_map(Value::as_str) {
+            crate::renderer::render_lecture(&source, knowledge, part(deck, "lecture")?,
+                &output.join(format!("deck-{first}-{theme}.html")), None, theme)?;
+            written += 1;
+        }
+    }
+    let lecture = part(&decks[0], "lecture")?;
+    for (name, phone, editable) in [("phone", true, false), ("editor", false, true)] {
+        let html = crate::renderer::lecture_page(&source, knowledge, lecture, None, "forest", phone, editable)?;
+        crate::renderer::write_page(&output.join(format!("{name}.html")), &html)?;
+        written += 1;
+    }
+    let mut english = knowledge.clone();
+    english["language"] = json!("en");
+    crate::renderer::render_lecture(&source, &english, lecture, &output.join("deck-en.html"), None, "forest")?;
+    let timeline = part(spec, "grammars")?.as_array().ok_or("grammars is not a list")?.iter()
+        .find(|page| page["name"] == "timeline").ok_or("no timeline grammar")?;
+    let mut timeline_source = part(timeline, "source")?.clone();
+    timeline_source["origin"] = json!("generated_captions");
+    timeline_source["metadata"] = youtube_metadata(240.0, &[(62.0, 86.0, 1.0)]);
+    crate::renderer::render_page(&timeline_source, part(timeline, "knowledge")?, part(timeline, "presentation")?,
+        &output.join("page-en.html"), None)?;
+    Ok(written + 2)
 }
 
 /// The three charts of the fifth live run (2026-12-09) in a Vietnamese piece,
@@ -446,6 +522,25 @@ mod tests {
             let page = out.read(&format!("grammar-fixtures/{grammar}.html"));
             // The reader script draws the view from the embedded data, so the page names the grammar there.
             assert!(page.contains(&format!("\"id\": \"test-view\", \"type\": \"{grammar}\"")), "{grammar}");
+        }
+    }
+
+    /// Y4: the YouTube spec pages carry the source card on the page and on the first slide.
+    #[test]
+    fn writes_the_youtube_pages_with_their_card() {
+        let out = Output::new();
+        write_from_file(Path::new(FIXTURE), &out.0).unwrap();
+        for page in ["page-vi", "page-en"] {
+            assert!(out.read(&format!("youtube-fixtures/{page}.html")).contains(r#"<dl class="source-card""#), "{page}");
+        }
+        for look in LOOKS {
+            for first in 0..4 {
+                let deck = out.read(&format!("youtube-fixtures/deck-{first}-{look}.html"));
+                assert_eq!(deck.matches(r#"class="meta source-card""#).count(), 1, "deck-{first}-{look}");
+            }
+        }
+        for deck in ["phone", "editor", "deck-en"] {
+            assert!(out.read(&format!("youtube-fixtures/{deck}.html")).contains(r#"class="meta source-card""#), "{deck}");
         }
     }
 

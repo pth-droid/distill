@@ -1,0 +1,5 @@
+/* Distill's YouTube additions to the deck (Y4): the cover's details list carries the source card.
+   The renderer adds this file only to a deck that shows them, so other decks keep their bytes.
+   The link takes the entry's own colour: some title compositions fill the slide with the accent. */
+.source-card dd{overflow-wrap:anywhere}
+.source-card a{color:inherit;text-decoration-thickness:1px;text-underline-offset:3px}

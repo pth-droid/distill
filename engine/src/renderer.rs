@@ -29,6 +29,8 @@ const CHARTS_CSS: &str = include_str!("../assets/reader/charts.css");
 const CHARTS_JS: &str = include_str!("../assets/reader/charts.js");
 const LECTURE_EDIT_CSS: &str = include_str!("../assets/reader/lecture-edit.css");
 const LECTURE_EDIT_JS: &str = include_str!("../assets/reader/lecture-edit.js");
+const SOURCE_CARD_CSS: &str = include_str!("../assets/reader/source-card.css");
+const LECTURE_SOURCE_CSS: &str = include_str!("../assets/reader/lecture-source.css");
 const LOOK_DETAILS: &str = include_str!("look_details.json");
 const BRICOLAGE: &[u8] = include_bytes!("../../ui/fonts/bricolage-grotesque.woff2");
 
@@ -142,6 +144,13 @@ pub fn render_page(
     if has_chart(figures) {
         append_chart_assets(&mut css, &mut scripts);
     }
+    // A YouTube piece with stored video details shows its source card; other pages keep their bytes.
+    let card = crate::source_card::of(source, vi);
+    if card.is_some() {
+        css.push('\n');
+        css.push_str(SOURCE_CARD_CSS);
+    }
+    let card = card.map(|card| card.page_html(vi)).unwrap_or_default();
     let page = format!(
         r##"<!doctype html>
 <html lang="{language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -154,7 +163,7 @@ pub fn render_page(
 <button id="print-button" type="button">{print}</button></header>
 <main id="reader"><section id="overview" class="orientation"><p class="eyebrow">{big_picture}</p>
 <h1>{title}</h1><p class="main-question">{main_question}</p><p class="conclusion">{main_conclusion}</p>
-<div id="source-meta" class="source-meta"></div><div id="global-limitations"></div></section>
+<div id="source-meta" class="source-meta"></div>{card}<div id="global-limitations"></div></section>
 <nav id="view-nav" class="view-nav" aria-label="{learning_views}"></nav>
 <div class="learning-layout"><div id="visuals">{figure_sections}</div>
 <aside id="detail-panel" class="detail-panel" aria-label="{idea_detail}"><div id="detail-content"></div></aside></div>
@@ -170,6 +179,7 @@ pub fn render_page(
         title = escape(text(source, "title")),
         css = css,
         figure_sections = figure_sections,
+        card = card,
         skip = if vi { "Đến nội dung" } else { "Skip to content" },
         offline = if vi {
             "Trang đã lưu · đọc ngoại tuyến"
@@ -242,7 +252,7 @@ const DATA_LAYOUTS: [&str; 9] = [
 const STILL: [&str; 6] = ["title", "objectives", "question", "agenda", "divider", "limits"];
 
 /// Python `time.strftime`-free clock: hours only when present.
-fn clock(seconds: f64) -> String {
+pub(crate) fn clock(seconds: f64) -> String {
     let total = seconds as i64;
     let hours = total / 3600;
     let minutes = total % 3600 / 60;
@@ -957,17 +967,48 @@ pub fn lecture_page(
         if vi { "Số phần" } else { "Parts" }.to_string(),
         parts.len().to_string(),
     ));
-    let cover = format!(
-        r#"<p class="lead" data-part="1">{}</p><dl class="meta" data-part="2">{}</dl>"#,
-        escape(excerpt(source_title, 120)),
-        meta.iter()
-            .map(|(name, value)| format!(
-                "<div><dt>{}</dt><dd>{}</dd></div>",
-                escape(name),
-                escape(value)
-            ))
-            .collect::<String>()
-    );
+    let card = crate::source_card::of(source, vi);
+    let cover = match &card {
+        None => format!(
+            r#"<p class="lead" data-part="1">{}</p><dl class="meta" data-part="2">{}</dl>"#,
+            escape(excerpt(source_title, 120)),
+            meta.iter()
+                .map(|(name, value)| format!(
+                    "<div><dt>{}</dt><dd>{}</dd></div>",
+                    escape(name),
+                    escape(value)
+                ))
+                .collect::<String>()
+        ),
+        // The source card joins the cover's details: channel and date first, the video's exact
+        // length in place of the transcript's rounded one, the link last. It is not editable.
+        Some(card) => {
+            let length = crate::source_card::length_label(vi);
+            let rows = card.rows(vi);
+            let (video, details) = rows.split_last().expect("a card always has its link");
+            let exact = details.iter().find(|(label, _)| *label == length);
+            let mut items: Vec<(String, String)> = details
+                .iter()
+                .filter(|(label, _)| *label != length)
+                .chain(exact)
+                .map(|(label, value)| (label.to_string(), value.clone()))
+                .collect();
+            for (name, value) in &meta {
+                if !(exact.is_some() && name == length) {
+                    items.push((escape(name), escape(value)));
+                }
+            }
+            items.push((video.0.to_string(), video.1.clone()));
+            format!(
+                r#"<p class="lead" data-part="1">{}</p><dl class="meta source-card" data-part="2">{}</dl>"#,
+                escape(excerpt(source_title, 120)),
+                items
+                    .iter()
+                    .map(|(name, value)| format!("<div><dt>{name}</dt><dd>{value}</dd></div>"))
+                    .collect::<String>()
+            )
+        }
+    };
     let mut title_variants = vec![1, 2, 3, 4];
     if lecture_title.chars().count() as f64 > 48.0 * deck::ROOM {
         title_variants = vec![1, 2, 4];
@@ -1626,6 +1667,10 @@ pub fn lecture_page(
         SLIDE_LOOKS_CSS,
         lecture_css(&layouts, has_figures)
     );
+    if card.is_some() {
+        css.push('\n');
+        css.push_str(LECTURE_SOURCE_CSS);
+    }
     let mut scripts = format!("<script>{LECTURE_JS}</script>");
     if has_figures {
         scripts.push_str(&format!("<script>{FIGURES_JS}</script>"));
@@ -1828,6 +1873,117 @@ mod tests {
         let page = lecture_page(&source, &vietnamese, &lecture, None, "forest", false, false).unwrap();
         assert!(frame(&page, "0.0").contains("Người trình bày bổ sung"));
         assert!(page.contains("không đối chiếu với nguồn"));
+    }
+
+    /// The authored coffee piece of the browser specs, made a YouTube piece with stored video details.
+    pub(crate) fn youtube_bundle(metadata: Value) -> (Value, Value, Value, Value) {
+        let spec: Value =
+            serde_json::from_str(include_str!("../../tests_app/fixtures/spec-pages.json")).unwrap();
+        let figures = &spec["figures"];
+        let mut source = figures["source"].clone();
+        source["origin"] = json!("generated_captions");
+        source["metadata"] = metadata;
+        (source, figures["knowledge"].clone(), figures["presentation"].clone(), figures["lecture"].clone())
+    }
+
+    fn video_details() -> Value {
+        json!({
+            "author": "Lex <Fridman> & \"Co\"", "duration": 5350, "upload_date": "2020-02-20",
+            "description": "Watch at https://evil.example/watch?v=L_Guz73e6fw", "heatmap": [],
+            "chapters": [], "author_chapters": false,
+        })
+    }
+
+    fn page_of(source: &Value, knowledge: &Value, presentation: &Value) -> String {
+        let folder = std::env::temp_dir().join(format!("distill-card-{}", crate::random_hex(8)));
+        let target = render_page(source, knowledge, presentation, &folder.join("page.html"), None).unwrap();
+        let page = std::fs::read_to_string(&target).unwrap();
+        let _ = std::fs::remove_dir_all(&folder);
+        page
+    }
+
+    fn card_of(page: &str) -> &str {
+        let start = page.find(r#"<dl class="source-card""#).expect("the page shows the card");
+        &page[start..start + page[start..].find("</dl>").unwrap()]
+    }
+
+    /// AC-M5 (Y4): a YouTube piece shows channel, date, length and the video link on the page and
+    /// on the first slide, escaped; the link is built from the stored video id, never from the
+    /// description or the stored URL.
+    #[test]
+    fn a_youtube_source_shows_its_card_on_the_page_and_the_first_slide() {
+        let (mut source, mut knowledge, presentation, lecture) = youtube_bundle(video_details());
+        source["url"] = json!("https://evil.example/elsewhere");
+        let page = page_of(&source, &knowledge, &presentation);
+        let card = card_of(&page);
+        for expected in [
+            "<dt>Kênh</dt><dd>Lex &lt;Fridman&gt; &amp; &quot;Co&quot;</dd>",
+            "<dt>Ngày đăng</dt><dd>20 tháng 2, 2020</dd>",
+            "<dt>Thời lượng</dt><dd>1:29:10</dd>",
+            r#"<a href="https://www.youtube.com/watch?v=L_Guz73e6fw" target="_blank" rel="noopener noreferrer">youtube.com/watch?v=L_Guz73e6fw</a>"#,
+        ] {
+            assert!(card.contains(expected), "{expected} in {card}");
+        }
+        assert!(!card.contains("evil.example"), "{card}");
+        assert!(!page.contains("Lex <Fridman>"), "the channel is escaped everywhere");
+
+        let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        let first = &deck[deck.find(r#"id="slide-1""#).unwrap()..deck.find(r#"id="slide-2""#).unwrap()];
+        for expected in [
+            "<dt>Kênh</dt><dd>Lex &lt;Fridman&gt; &amp; &quot;Co&quot;</dd>",
+            "<dt>Ngày đăng</dt><dd>20 tháng 2, 2020</dd>",
+            "<dt>Thời lượng</dt><dd>1:29:10</dd>",
+            r#"href="https://www.youtube.com/watch?v=L_Guz73e6fw""#,
+        ] {
+            assert!(first.contains(expected), "{expected} in {first}");
+        }
+        assert!(first.contains(r#"class="meta source-card""#), "{first}");
+        assert!(!first.contains("<dd>8 phút</dd>"), "the exact length replaces the rounded one: {first}");
+        assert_eq!(deck.matches(r#"class="meta source-card""#).count(), 1);
+        assert!(!deck.contains("evil.example"));
+
+        // The card is written by the app: the slide editor does not offer it for editing.
+        let editor = lecture_page(&source, &knowledge, &lecture, None, "forest", false, true).unwrap();
+        let start = editor.find(r#"class="meta source-card""#).unwrap();
+        let card = &editor[start..start + editor[start..].find("</dl>").unwrap()];
+        assert!(!card.contains("data-field"), "{card}");
+
+        knowledge["language"] = json!("en");
+        let page = page_of(&source, &knowledge, &presentation);
+        let card = card_of(&page);
+        for expected in ["<dt>Channel</dt>", "<dt>Published</dt><dd>February 20, 2020</dd>", "<dt>Length</dt><dd>1:29:10</dd>", "<dt>Video</dt>"] {
+            assert!(card.contains(expected), "{expected} in {card}");
+        }
+    }
+
+    /// AC-M5, AC-M6 (Y4): a piece without video details (old pieces, imported files, a stored id
+    /// that is not a YouTube id) renders byte for byte as before, with no card.
+    #[test]
+    fn a_piece_without_video_details_renders_as_before() {
+        let old = json!({"author": "Channel", "thumbnail_url": "https://i.ytimg.com/vi/x/hq720.jpg", "original_language": "en"});
+        let empty = json!({"duration": null, "upload_date": "", "author": "Channel", "heatmap": []});
+        let cases: Vec<(&str, Value, Box<dyn Fn(&mut Value)>)> = vec![
+            ("old piece", old, Box::new(|_| {})),
+            ("no length and no date", empty, Box::new(|_| {})),
+            ("imported file", video_details(), Box::new(|source| source["origin"] = json!("import"))),
+            ("no video id", video_details(), Box::new(|source| source["video_id"] = Value::Null)),
+            ("not a YouTube id", video_details(), Box::new(|source| source["video_id"] = json!("x\" onclick=\"y"))),
+        ];
+        for (name, metadata, change) in cases {
+            let (mut source, knowledge, presentation, lecture) = youtube_bundle(metadata);
+            change(&mut source);
+            let mut bare = source.clone();
+            bare["metadata"] = json!({});
+            let page = page_of(&source, &knowledge, &presentation);
+            assert_eq!(page, page_of(&bare, &knowledge, &presentation), "{name}: page");
+            assert!(!page.contains("source-card"), "{name}");
+            for (phone, editable) in [(false, false), (true, false), (false, true)] {
+                let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
+                let before = lecture_page(&bare, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
+                assert!(deck == before, "{name}: deck phone={phone} editable={editable}");
+                assert!(!deck.contains("source-card"), "{name}");
+            }
+        }
     }
 
     #[test]

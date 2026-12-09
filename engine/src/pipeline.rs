@@ -3873,7 +3873,8 @@ mod tests {
     }
 
     /// Y1 (AC-M6): an old source.json loads and validates unchanged, re-renders from its saved
-    /// records to the same bytes, and the new video metadata alone changes nothing the reader sees.
+    /// records to the same bytes, and the new video metadata alone changes nothing the reader sees
+    /// except, since Y4, the source card that the length and the date bring (AC-M5).
     #[tokio::test(flavor = "multi_thread")]
     async fn an_old_source_json_without_video_metadata_renders_as_before() {
         let old = old_youtube_source();
@@ -3900,6 +3901,12 @@ mod tests {
             };
             assert_eq!(rendered, saved, "{output_format}: re-render");
             let (_, fresh) = run_fixture(&with_metadata, output_format).await;
+            assert!(String::from_utf8(fresh).unwrap().contains("source-card"), "{output_format}: the card");
+            let mut no_card = with_metadata.clone();
+            for key in ["duration", "upload_date"] {
+                no_card["metadata"].as_object_mut().unwrap().shift_remove(key);
+            }
+            let (_, fresh) = run_fixture(&no_card, output_format).await;
             assert_eq!(fresh, saved, "{output_format}: video metadata without author chapters");
         }
     }

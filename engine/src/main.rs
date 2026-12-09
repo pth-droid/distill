@@ -39,6 +39,7 @@ mod schemas;
 mod share;
 mod skills;
 mod slide_export;
+mod source_card;
 mod spelling_hints;
 #[cfg(feature = "test-fixtures")]
 mod test_hooks;
