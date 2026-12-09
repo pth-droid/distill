@@ -227,6 +227,12 @@ Fifth run (same owner approval), provider `claude_code`, engine built from `a82a
 - Seen in the pictures: axis ticks use "4.5" while labels use "4,5" (Vietnamese piece); the single category of before_and_after is cut to "Thời gian ch…".
 - D11 (proof by source snippets) was not exercised: the model cited extraction ideas this time.
 
+C5f (lead's default under D9 after the owner's "work autonomously", 2026-12-09; can be changed), commits `c12dc79` and `f1bbadb` (Claude Opus agent), reviewed by the lead:
+- Value text: one helper `chart_value_text_matches` reads a text that is exactly one number with the C5c reading. The shape check accepts either style (it has no language); `check_chart` checks again with the piece language and drops with reason `value_text`. In a `vi` piece "41.200 lượt khách" = 41200 passes; "41.200" for 41.2 and "41,200" for 41200 fail. "4,2 tỷ" with unit "tỷ đồng" still fails (not changed).
+- Display: in a `vi` piece axis ticks and values without text use the Vietnamese number form ("4,5", "41.200"); other languages unchanged. The category name of `before_and_after` gets the width it needs and wraps before it is cut.
+- Evidence: lead's run on `f1bbadb` `test result: ok. 185 passed; 0 failed; 10 ignored` (with fixtures); builder plain `159 passed; 0 failed; 8 ignored`, browser `63 passed (1.3m)`; RED shown for each behaviour; two mutation checks. The lead read the helper and its table test and looked at `C5f\screenshots\live-vi-ranked_bar-slide.png` (41.200 / 33.500 / 18.900 lượt khách, bar lengths right) and `live-vi-before_and_after-slide.png` (full name, ticks 3,5 to 6,5).
+- Limits: stricter for an old stored chart whose text is valid only in the other language's reading (thought unlikely; real libraries not searched); a long name is still cut when a before_and_after chart has 6 to 10 rows; chart pages get a changed `charts.js`. Not verified: a real model run on this candidate, PDF/PNG export of the Vietnamese charts, real phones, Safari.
+
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
 - Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).
