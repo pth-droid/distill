@@ -75,3 +75,12 @@ Text on a slide never lies on top of other text. When the content of a slide is 
 - AC-S5 is NOT fully met: the text of a cut slide is in the stacked reading and in the DOM, but not in the notes panel. Task S4b adds it to the notes of a cut slide.
 - Known and accepted: a deck saved before this change shows one recap until its next re-render; meanwhile "Edit" on the last slide (limits) opens the editor one slide early. No data risk (saves go by field name).
 - Not verified: Firefox, Safari; real PDF/PNG export through Edge; the editor in the browser on a split deck (Rust tests only); the budget for English text (calibrated on Vietnamese); a cut on accent layouts.
+
+## S4b and S6 result (2026-12-09, Claude Opus builder; reviewed by the lead)
+- Commits `a86922b` (S4b) and `6afc281` (merge of `origin/master` `4728a4e`, no conflicts, no follow-up fix).
+- S4b closes AC-S5: when the fit step cuts a slide, its notes begin with a block "Toàn văn của slide" / "Full text of this slide" that holds a copy of the slide's content (no pictures, controls or attributes). The "…" mark is now a button named "Slide bị cắt bớt: toàn văn ở phần ghi chú"; click or Enter opens the notes. The block and the mark go away when the slide fits again. On the phone copy, which has no notes, the mark only names the cut.
+- S6: chart slides on master carry no layout class and their one centring rule is in a row that grows with its content, so the S2 defect does not apply; no CSS change. Chart decks before and after this branch's reader code: `slides: 231 pictures: 231 byte-identical, 0 different`.
+- Evidence on the merged tree: lead's run `test result: ok. 228 passed; 0 failed; 11 ignored` (with fixtures); builder plain `200 passed; 0 failed; 9 ignored`; full browser suite `160 passed (6.6m)`, `18 failed` (the old loopback set: start 8, provider-hub 6, lecture 2, looks 1, workspace 1); `slide-overflow.spec.js` `30 passed`. Existing decks with notes closed: `1177 pictures: 1175 byte-identical, 2 different` (the two animated figure slides). The lead read the `cut` / `uncut` code and looked at `S4b\screenshots\cut-slide-notes-open.png`.
+- Limits: in edit mode the copy in the notes follows a text edit only at the next fit; the phone copy has no full text of a cut slide.
+- Not verified: Firefox, Safari; real PDF/PNG export of a cut slide; the English strings on screen; the budget for English text.
+- Status: all criteria verified by test; waiting for the owner check.
