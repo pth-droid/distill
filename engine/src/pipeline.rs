@@ -181,6 +181,32 @@ struct ExtractionTask {
     depth: usize,
 }
 
+/// Y3r (M4): the hint check of the stages after extraction (grounding corrections, synthesis).
+/// They never receive the hints, but may move a hinted spelling to a passage without a close
+/// word. Such an answer goes back through the stage's own retry path, at most
+/// `LATER_REJECTIONS` times in a run, so a hint never fails a piece and adds at most that many
+/// calls; any use left after that is listed as unmatched in the audit and shown to the reader.
+struct LaterGate {
+    hints: Vec<String>,
+    texts: HashMap<String, String>,
+    transcript: crate::spelling_hints::Exempt,
+    rejections_left: AtomicUsize,
+}
+
+const LATER_REJECTIONS: usize = 2;
+
+impl LaterGate {
+    fn check(&self, answer: &Value) -> Result<(), String> {
+        if self.rejections_left.load(Ordering::SeqCst) == 0 {
+            return Ok(());
+        }
+        crate::spelling_hints::check_later(answer, &self.hints, &self.texts, &self.transcript).map_err(|message| {
+            let _ = self.rejections_left.try_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1));
+            message
+        })
+    }
+}
+
 pub struct Pipeline {
     pub provider: Provider,
     pub profile: ModelProfile,
@@ -197,6 +223,9 @@ pub struct Pipeline {
     hints_dropped: Mutex<Vec<String>>,
     /// Windows of a run with hints whose stored extraction was made without them.
     hints_unsent: Mutex<Vec<String>>,
+    /// Limitation lines of those windows, which the audit leaves out.
+    unhinted_lines: Mutex<HashSet<String>>,
+    later_gate: Mutex<Option<Arc<LaterGate>>>,
     load_checkpoint: Option<Arc<dyn Fn(&str) -> Option<Value> + Send + Sync>>,
     save_checkpoint: Option<Arc<dyn Fn(&str, &Value) + Send + Sync>>,
     work_dir: PathBuf,
@@ -226,6 +255,8 @@ impl Pipeline {
             fingerprint: Mutex::new(String::new()),
             hints_dropped: Mutex::new(Vec::new()),
             hints_unsent: Mutex::new(Vec::new()),
+            unhinted_lines: Mutex::new(HashSet::new()),
+            later_gate: Mutex::new(None),
             load_checkpoint,
             save_checkpoint,
             work_dir: work_dir.to_path_buf(),
@@ -308,6 +339,10 @@ impl Pipeline {
             }
         }
         None
+    }
+
+    fn later_gate(&self) -> Option<Arc<LaterGate>> {
+        self.later_gate.lock().ok().and_then(|gate| gate.clone())
     }
 
     /// A saved window of a run with hints that was asked without them: counts its fallback again
@@ -605,6 +640,7 @@ impl Pipeline {
         work_dir: &Path,
         allowed: Option<&HashSet<String>>,
         repair: bool,
+        later: Option<Arc<LaterGate>>,
     ) -> Result<Vec<String>, PipelineFailure> {
         self.check_cancelled()?;
         let mut items: Vec<(bool, Value)> = Vec::new();
@@ -769,6 +805,7 @@ impl Pipeline {
                     })
                     .collect();
                 let allowed_for_validator = allowed.cloned();
+                let later_for_validator = later.clone();
                 let validator = move |value: &mut Value| -> Result<(), String> {
                     let corrected_ids: HashSet<String> = array(value, "units")
                         .iter()
@@ -816,7 +853,12 @@ impl Pipeline {
                         source,
                         &array(value, "units"),
                         &array(value, "relationships"),
-                    )
+                    )?;
+                    // Y3r (M4): corrected ideas keep hinted spellings only near a close word.
+                    match &later_for_validator {
+                        Some(gate) => gate.check(value),
+                        None => Ok(()),
+                    }
                 };
                 let correction = self
                     .request(
@@ -867,6 +909,7 @@ impl Pipeline {
                         work_dir,
                         allowed,
                         false,
+                        None,
                     ))
                     .await?;
                     let mut unit_index = 0;
@@ -1658,6 +1701,28 @@ impl Pipeline {
         write_json(&source_path, &source)?;
         // Y3 (M2): names and terms from a YouTube description, as spelling hints for extraction.
         let hints = crate::spelling_hints::hints_for(&source, preferences);
+        let snippet_texts: HashMap<String, String> = array(&source, "snippets")
+            .iter()
+            .filter_map(|snippet| Some((snippet.get("id")?.as_str()?.to_string(), snippet.get("text")?.as_str()?.to_string())))
+            .collect();
+        let transcript_words = || {
+            crate::spelling_hints::Exempt::new(
+                array(&source, "snippets")
+                    .iter()
+                    .flat_map(|snippet| crate::spelling_hints::plain_tokens(snippet.get("text").and_then(Value::as_str).unwrap_or_default()))
+                    .collect(),
+            )
+        };
+        if let Ok(mut gate) = self.later_gate.lock() {
+            *gate = (!hints.is_empty()).then(|| {
+                Arc::new(LaterGate {
+                    hints: hints.clone(),
+                    texts: snippet_texts.clone(),
+                    transcript: transcript_words(),
+                    rejections_left: AtomicUsize::new(LATER_REJECTIONS),
+                })
+            });
+        }
         let hint_characters = if hints.is_empty() {
             0
         } else {
@@ -1802,6 +1867,7 @@ impl Pipeline {
                         let inputs_for_validator = inputs.clone();
                         let source_for_validator = source.clone();
                         let prefix_for_validator = prefix.clone();
+                        let later_for_validator = self.later_gate();
                         let validator = move |value: &mut Value| -> Result<(), String> {
                             let units = array(value, "units");
                             if units.len() > max_nodes {
@@ -1885,7 +1951,13 @@ impl Pipeline {
                                 &source_for_validator,
                                 &[json!({"id": "main_conclusion", "evidence": evidence})],
                                 &[],
-                            )
+                            )?;
+                            // Y3r (M4): hinted spellings only near a close word in the
+                            // cited passages, through this stage's own retry path.
+                            match &later_for_validator {
+                                Some(gate) => gate.check(value),
+                                None => Ok(()),
+                            }
                         };
                         let instruction = format!(
                             "{scope}{}",
@@ -1909,7 +1981,7 @@ impl Pipeline {
                         let mut units = array(&synthesis, "units");
                         let mut relationships = array(&synthesis, "relationships");
                         let mut warnings = self
-                            .review(&source, &mut units, &mut relationships, work_dir, None, true)
+                            .review(&source, &mut units, &mut relationships, work_dir, None, true, self.later_gate())
                             .await?;
                         let mut current_limitations = array(&synthesis, "limitations");
                         if let Some(map) = synthesis.as_object_mut() {
@@ -2033,23 +2105,6 @@ impl Pipeline {
             limitations.push("Some source passages have no verified timestamp.".into());
         }
         limitations.push("Source grounding was checked against the supplied transcript; speaker claims were not externally fact-checked.".into());
-        // Y3: each spelling a description hint changed is recorded, and the reader sees the count.
-        let spelling_record = (!hints.is_empty()).then(|| {
-            let texts: HashMap<String, String> = array(&source, "snippets")
-                .iter()
-                .filter_map(|snippet| {
-                    Some((snippet.get("id")?.as_str()?.to_string(), snippet.get("text")?.as_str()?.to_string()))
-                })
-                .collect();
-            let corrections = crate::spelling_hints::corrections(&all_units, &all_relationships, &sections, &hints, &texts);
-            limitations.extend(crate::spelling_hints::reader_line(&corrections));
-            json!({
-                "terms": hints.len(),
-                "corrections": corrections,
-                "windows_without_hints": self.hints_unsent.lock().map(|unsent| unsent.clone()).unwrap_or_default(),
-                "hint_fallbacks": self.hints_dropped.lock().map(|dropped| dropped.len()).unwrap_or_default(),
-            })
-        });
         let mut chapters = Vec::new();
         for (index, group) in chapter_sections.iter().enumerate() {
             let (depth, share) = chapter_profile(group);
@@ -2086,6 +2141,46 @@ impl Pipeline {
                 "detail": detail_level(&depth, share, &leaves, normalized_preferences["knowledge_level"].as_str().unwrap_or("balanced")),
             }));
         }
+        // Y3/Y3r (M4): every hint use in the stored texts, matched or unmatched, is recorded; the
+        // reader sees each change and each use without a close word.
+        let spelling_record = (!hints.is_empty()).then(|| {
+            let model_titles: Vec<Value> = chapters
+                .iter()
+                .enumerate()
+                .map(|(index, chapter)| {
+                    let title = if author_titles[index].as_deref().is_some_and(|title| !title.is_empty()) {
+                        String::new()
+                    } else {
+                        chapter_titles[index].clone()
+                    };
+                    json!({"title": title, "section_ids": chapter["section_ids"].clone()})
+                })
+                .collect();
+            let stored = json!({
+                "units": all_units,
+                "relationships": all_relationships,
+                "sections": sections,
+                "main_question": final_synthesis.get("main_question").cloned().unwrap_or(Value::Null),
+                "main_conclusion": final_synthesis.get("main_conclusion").cloned().unwrap_or(Value::Null),
+                "main_conclusion_caveats": headline_caveats,
+                "main_conclusion_evidence": final_synthesis.get("main_conclusion_evidence").cloned().unwrap_or(json!([])),
+                "chapters": model_titles,
+                "limitations": limitations,
+            });
+            let skip_windows = self.hints_unsent.lock().map(|unsent| unsent.clone()).unwrap_or_default();
+            let skip_lines = self.unhinted_lines.lock().map(|lines| lines.clone()).unwrap_or_default();
+            let uses = crate::spelling_hints::audit(&stored, &hints, &snippet_texts, &transcript_words(), &skip_windows, &skip_lines);
+            let corrections = crate::spelling_hints::corrections_of(&uses);
+            limitations.extend(crate::spelling_hints::reader_line(&corrections));
+            limitations.extend(crate::spelling_hints::unmatched_line(&uses));
+            json!({
+                "terms": hints.len(),
+                "corrections": corrections,
+                "uses": uses,
+                "windows_without_hints": skip_windows,
+                "hint_fallbacks": self.hints_dropped.lock().map(|dropped| dropped.len()).unwrap_or_default(),
+            })
+        });
         let sections_for_knowledge: Vec<Value> = sections
             .iter()
             .map(|section| {
@@ -2682,6 +2777,8 @@ impl Pipeline {
                     work_dir,
                     Some(&expected),
                     true,
+                    // Corrections of a window answered with hints keep the gate (Y3r, M4).
+                    if self.hints_unsent.lock().is_ok_and(|unsent| unsent.contains(&task.name)) { None } else { self.later_gate() },
                 )
                 .await?;
             let mut current_limitations = array(&extraction, "limitations");
@@ -2692,6 +2789,11 @@ impl Pipeline {
                 map.insert("limitations".into(), Value::Array(current_limitations));
             }
             self.save_stage(&task.name, extraction.clone())?;
+        }
+        if self.hints_unsent.lock().is_ok_and(|unsent| unsent.contains(&task.name)) {
+            if let Ok(mut lines) = self.unhinted_lines.lock() {
+                lines.extend(array(&extraction, "limitations").iter().filter_map(|value| value.as_str().map(str::to_string)));
+            }
         }
         all_units.extend(array(&extraction, "units"));
         all_relationships.extend(array(&extraction, "relationships"));
@@ -4424,6 +4526,45 @@ mod tests {
             assert_eq!(record["author_spelling_hints"]["windows_without_hints"], json!(["extraction_0000"]), "{name}");
             assert_eq!(record["author_spelling_hints"]["hint_fallbacks"], 1, "{name}");
             assert!(output.read("knowledge.json").to_string().contains("open CV"), "{name}: the captions' wording stays");
+        }
+    }
+
+    /// A synthesis answer that names "Pieter Abbeel" in a parent idea citing only s3, where no
+    /// word is close to it.
+    fn later_misuse(prompt: &str, schema: &Value) -> Value {
+        if schema["title"] == "Synthesis" {
+            let mut value = fixture_response(prompt, schema);
+            value["units"][0]["summary"] = json!("Pieter Abbeel reads the camera frames.");
+            value["units"][0]["evidence"] = json!([{"snippet_ids": ["s3"], "quote": "Later the team used open CV to read the camera frames."}]);
+            return value;
+        }
+        speller_response(prompt, schema)
+    }
+
+    /// M4: a later stage that uses a hint where its cited passages have no close word is sent
+    /// back through its own retry path (two rejections per run at most, so a hint never fails
+    /// the piece), with a message that names no author text; what remains is stored as
+    /// "unmatched" in the audit and shown to the reader.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_later_stage_hint_use_is_rejected_then_listed_as_unmatched() {
+        for output_format in ["page", "lecture"] {
+            let output = FixtureOutput::new();
+            let (result, prompts) = run_with(&spelling_source(SPELLING_DESCRIPTION),
+                json!({"language": "en", "output_format": output_format, "author_spelling_hints": true}), |_| {}, later_misuse, &output).await;
+            result.unwrap();
+            let repairs: Vec<&String> = prompts.iter().filter(|prompt| prompt.contains("Validation details: Spelling hint gate")).collect();
+            assert_eq!(repairs.len(), 2, "{output_format}: two rejections in the run, then the answer is kept");
+            for repair in &repairs {
+                let details = repair.split("Validation details:").nth(1).unwrap();
+                assert!(!details.contains("Pieter") && !details.contains("Abbeel"), "{output_format}: {details}");
+            }
+            let record = output.read("generation.json");
+            let uses = array(&record["author_spelling_hints"], "uses");
+            assert!(uses.contains(&json!({"transcript": "Peter Abil", "corrected": "Pieter Abbeel", "status": "matched", "source": "video description"})), "{uses:?}");
+            assert!(uses.contains(&json!({"transcript": null, "corrected": "Pieter Abbeel", "status": "unmatched", "source": "video description"})), "{uses:?}");
+            let knowledge = output.read("knowledge.json");
+            let line = "Spelled as in the video description, but with no close word in the cited part of the transcript: “Pieter Abbeel”.";
+            assert!(array(&knowledge, "limitations").contains(&json!(line)), "{:?}", knowledge["limitations"]);
         }
     }
 

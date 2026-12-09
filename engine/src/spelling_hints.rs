@@ -987,9 +987,8 @@ fn hint_uses(text: &str, label: bool, hints: &[String], passages: &str, exempt: 
             };
             let said = exempt.is_some_and(|exempt| exempt.says(&plain));
             let wording = if said { None } else { close(hint) };
-            if said || wording.is_some() {
-                covered[start..=end].iter_mut().for_each(|mark| *mark = true);
-            }
+            // The words of a whole-term use are not looked at again one by one.
+            covered[start..=end].iter_mut().for_each(|mark| *mark = true);
             if !said {
                 uses.push(HintUse { hint: index, wording, term: hint.clone() });
             }
@@ -1165,37 +1164,168 @@ pub fn reader_line(corrections: &[Value]) -> Option<String> {
     ))
 }
 
-/// Layer 5: each spelling a hint changed, once: the transcript's wording in the cited passage,
-/// the corrected wording, and where it came from.
-pub fn corrections(
-    units: &[Value],
-    relationships: &[Value],
-    sections: &[Value],
+/// The fields of the parts of a synthesis answer that have no record of their own: the main
+/// question and conclusion with the conclusion's evidence, and the group title with the
+/// evidence of all the answer's ideas.
+fn summary_records(answer: &Value, texts: &HashMap<String, String>) -> Vec<(String, Vec<(String, bool)>, String)> {
+    let mut out = Vec::new();
+    let mut main = strings_of(answer, &["main_question", "main_conclusion", "main_conclusion_caveats"]);
+    main.iter_mut().for_each(|(_, label)| *label = false);
+    if !main.is_empty() {
+        let evidence = json!({"evidence": answer.get("main_conclusion_evidence").cloned().unwrap_or(json!([]))});
+        out.push(("main_conclusion".to_string(), main, passages_of(cited(&evidence), texts)));
+    }
+    if let Some(title) = answer.get("group_title").and_then(Value::as_str) {
+        let units = answer.get("units").and_then(Value::as_array).cloned().unwrap_or_default();
+        let passages = passages_of(units.iter().flat_map(|unit| cited(unit).collect::<Vec<_>>()), texts);
+        out.push(("group_title".to_string(), vec![(title.to_string(), true)], passages));
+    }
+    out
+}
+
+/// The records whose hint uses have no close word in their cited passages, by location.
+fn unmatched_locations(
+    records: Vec<(String, Vec<(String, bool)>, String)>,
+    hints: &[String],
+    exempt: &Exempt,
+    name: impl Fn(usize, &str) -> String,
+) -> Vec<String> {
+    let mut problems: Vec<String> = Vec::new();
+    for (location, fields, passages) in records {
+        for (field, label) in fields {
+            for found in hint_uses(&field, label, hints, &passages, Some(exempt)) {
+                let problem = name(found.hint, &location);
+                if found.wording.is_none() && !problems.contains(&problem) {
+                    problems.push(problem);
+                }
+            }
+        }
+    }
+    problems.truncate(6);
+    problems
+}
+
+/// Y3r (M4): a later stage's answer (grounding corrections, synthesis) gets the same check as
+/// an extraction answer, with the whole transcript as exemption. Those stages never receive
+/// the hints, so the message names neither hints nor their text: only where the record is.
+pub fn check_later(answer: &Value, hints: &[String], texts: &HashMap<String, String>, transcript: &Exempt) -> Result<(), String> {
+    if hints.is_empty() {
+        return Ok(());
+    }
+    let mut all = records(answer, texts, true);
+    all.extend(summary_records(answer, texts));
+    let problems = unmatched_locations(all, hints, transcript, |_, location| location.to_string());
+    if problems.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "{GATE_RULE}: {} spells a name or term in a way that no word in the record's cited passages is close to. Keep the transcript's wording there, or cite the passage that says it.",
+        problems.join("; ")
+    ))
+}
+
+/// Y3r (M4): every hint use in the stored texts of a piece, once, as matched (with the
+/// transcript's wording in the cited passages) or unmatched (no close word there). `stored`
+/// holds `units`, `relationships`, `sections`, `main_question`, `main_conclusion`,
+/// `main_conclusion_caveats`, `main_conclusion_evidence`, `chapters` (model titles with their
+/// `section_ids`) and `limitations`. Records of the windows in `skip_windows` and the
+/// limitation lines in `skip_lines` came from requests without hints and are left out. A use
+/// that the whole transcript says word for word is no hint use.
+pub fn audit(
+    stored: &Value,
     hints: &[String],
     texts: &HashMap<String, String>,
+    transcript: &Exempt,
+    skip_windows: &[String],
+    skip_lines: &HashSet<String>,
 ) -> Vec<Value> {
     if hints.is_empty() {
         return Vec::new();
     }
-    let answer = json!({"units": units, "relationships": relationships, "sections": sections});
-    let mut seen: HashSet<(String, String)> = HashSet::new();
+    let unhinted = |record: &Value| {
+        let id = record.get("id").and_then(Value::as_str).unwrap_or_default();
+        skip_windows.iter().any(|window| id.starts_with(&format!("{window}_")))
+    };
+    let mut kept = stored.clone();
+    for key in ["units", "relationships", "sections"] {
+        if let Some(items) = kept.get_mut(key).and_then(Value::as_array_mut) {
+            items.retain(|record| !unhinted(record));
+        }
+    }
+    if let Some(items) = kept.get_mut("limitations").and_then(Value::as_array_mut) {
+        items.retain(|line| !line.as_str().is_some_and(|line| skip_lines.contains(line)));
+    }
+    let mut all = records(&kept, texts, true);
+    all.extend(summary_records(&kept, texts));
+    let sections: HashMap<String, Value> = stored
+        .get("sections")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|section| Some((section.get("id")?.as_str()?.to_string(), section.clone())))
+        .collect();
+    for (index, chapter) in stored.get("chapters").and_then(Value::as_array).into_iter().flatten().enumerate() {
+        let title = chapter.get("title").and_then(Value::as_str).unwrap_or_default();
+        let ids = chapter
+            .get("section_ids")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| sections.get(id.as_str()?))
+            .flat_map(|section| section.get("snippet_ids").and_then(Value::as_array).cloned().unwrap_or_default())
+            .filter_map(|id| id.as_str().map(str::to_string));
+        out_push_chapter(&mut all, index, title, passages_of(ids, texts));
+    }
+    let mut seen: HashSet<(Option<String>, String)> = HashSet::new();
     let mut out = Vec::new();
-    for (_, fields, passages) in records(&answer, texts, false) {
+    for (_, fields, passages) in all {
         for (field, label) in fields {
-            for found in hint_uses(&field, label, hints, &passages, None) {
-                let Some(wording) = found.wording else {
-                    continue;
-                };
-                if plain_join(&wording) == plain_join(&found.term) {
-                    continue;
-                }
-                if seen.insert((plain_join(&wording), found.term.clone())) {
-                    out.push(json!({"transcript": wording, "corrected": found.term, "source": "video description"}));
+            for found in hint_uses(&field, label, hints, &passages, Some(transcript)) {
+                if seen.insert((found.wording.clone(), found.term.clone())) {
+                    let status = if found.wording.is_some() { "matched" } else { "unmatched" };
+                    out.push(json!({"transcript": found.wording, "corrected": found.term, "status": status, "source": "video description"}));
                 }
             }
         }
     }
     out
+}
+
+fn out_push_chapter(all: &mut Vec<(String, Vec<(String, bool)>, String)>, index: usize, title: &str, passages: String) {
+    if !title.is_empty() {
+        all.push((format!("chapters[{index}]"), vec![(title.to_string(), true)], passages));
+    }
+}
+
+/// The matched uses whose wording a hint changed: transcript wording, corrected wording.
+pub fn corrections_of(uses: &[Value]) -> Vec<Value> {
+    uses.iter()
+        .filter(|entry| entry["status"] == "matched")
+        .filter_map(|entry| {
+            let wording = entry["transcript"].as_str()?;
+            let term = entry["corrected"].as_str()?;
+            (plain_join(wording) != plain_join(term))
+                .then(|| json!({"transcript": wording, "corrected": term, "source": "video description"}))
+        })
+        .collect()
+}
+
+/// The reader's line for the uses with no close word (Y3r, M4), capped like `reader_line`.
+pub fn unmatched_line(uses: &[Value]) -> Option<String> {
+    let terms: Vec<String> = uses
+        .iter()
+        .filter(|entry| entry["status"] == "unmatched")
+        .filter_map(|entry| entry["corrected"].as_str().map(|term| format!("“{}”", reader_wording(term))))
+        .collect();
+    if terms.is_empty() {
+        return None;
+    }
+    let more = terms.len().saturating_sub(READER_LIST_CAP);
+    let tail = if more > 0 { format!("; and {more} more") } else { String::new() };
+    Some(format!(
+        "Spelled as in the video description, but with no close word in the cited part of the transcript: {}{tail}.",
+        terms.into_iter().take(READER_LIST_CAP).collect::<Vec<_>>().join("; ")
+    ))
 }
 
 #[cfg(test)]
@@ -1742,17 +1872,96 @@ pub(crate) mod tests {
         window(source)
     }
 
+    fn used(transcript: Option<&str>, corrected: &str, status: &str) -> Value {
+        json!({"transcript": transcript, "corrected": corrected, "status": status, "source": "video description"})
+    }
+
+    /// Y3r (M4): the audit reads every stored text (ideas, relationships, sections, the main
+    /// conclusion and question, chapter titles, limitations) and lists each hint use once as
+    /// matched or unmatched. It skips the records of windows asked without hints and never
+    /// drops a use that has no close word.
     #[test]
-    fn corrections_list_each_changed_spelling_once() {
-        let source = texts(&[("s1", "Peter Abil showed the robot."), ("s2", "OpenCV reads frames.")]);
+    fn the_audit_lists_every_use_as_matched_or_unmatched() {
+        let source = texts(&[("s1", "Peter Abil showed the robot."), ("s2", "Then it learns to grasp."), ("s3", "OpenCV reads frames.")]);
         let hints = vec!["Pieter Abbeel".to_string(), "OpenCV".to_string()];
-        let units = vec![
-            answer("Pieter Abbeel showed the robot.", "s1")["units"][0].clone(),
-            json!({"id": "u2", "title": "Pieter Abbeel", "summary": "OpenCV reads frames.", "evidence": [{"snippet_ids": ["s1", "s2"], "quote": "x"}]}),
-        ];
-        let found = corrections(&units, &[], &[], &hints, &source);
-        assert_eq!(found, vec![json!({"transcript": "Peter Abil", "corrected": "Pieter Abbeel", "source": "video description"})]);
-        assert!(corrections(&units, &[], &[], &[], &source).is_empty());
+        let transcript = Exempt::new(["s1", "s2", "s3"].iter().flat_map(|id| plain_tokens(&source[*id])).collect());
+        let unit = |id: &str, summary: &str, cited: &str| json!({"id": id, "title": "Idea", "summary": summary, "evidence": [{"snippet_ids": [cited], "quote": "x"}]});
+        let stored = json!({
+            "units": [
+                unit("extraction_0000_u1", "Pieter Abbeel showed the robot.", "s1"),
+                unit("extraction_0001_u1", "Pieter Abbeel teaches.", "s2"),
+                unit("extraction_0001a_u1", "OpenCV reads frames.", "s3"),
+            ],
+            "relationships": [],
+            "sections": [{"id": "extraction_0000_sec", "title": "Robot", "snippet_ids": ["s1"]}],
+            "main_question": "",
+            "main_conclusion": "",
+            "main_conclusion_caveats": [],
+            "main_conclusion_evidence": [{"snippet_ids": ["s1"], "quote": "x"}],
+            "chapters": [{"title": "", "section_ids": ["extraction_0000_sec"]}],
+            "limitations": ["A line about Pieter Abbeel from a window without hints."],
+        });
+        let skip_windows = vec!["extraction_0001".to_string()];
+        let skip_lines: HashSet<String> = ["A line about Pieter Abbeel from a window without hints.".to_string()].into();
+        // Only the first idea uses a hint, matched; the others come from a window without hints.
+        assert_eq!(audit(&stored, &hints, &source, &transcript, &skip_windows, &skip_lines), [used(Some("Peter Abil"), "Pieter Abbeel", "matched")]);
+        // A use with no close word in its cited passages is listed as unmatched, wherever it is.
+        for (field, value) in [
+            ("/units/0/summary", json!("Pieter Abbeel teaches grasping.")),
+            ("/main_conclusion", json!("Pieter Abbeel teaches grasping.")),
+            ("/chapters/0/title", json!("Pieter Abbeel")),
+            ("/sections/0/title", json!("Pieter Abbeel")),
+            ("/limitations/0", json!("The talk names Pieter Abbeel.")),
+        ] {
+            let mut changed = stored.clone();
+            if field.starts_with("/units") {
+                changed["units"][0]["evidence"] = json!([{"snippet_ids": ["s2"], "quote": "x"}]);
+            }
+            if field.starts_with("/main_conclusion") {
+                changed["main_conclusion_evidence"] = json!([{"snippet_ids": ["s2"], "quote": "x"}]);
+            }
+            if field.starts_with("/chapters") || field.starts_with("/sections") {
+                changed["sections"][0]["snippet_ids"] = json!(["s2"]);
+            }
+            *changed.pointer_mut(field).unwrap() = value;
+            let uses = audit(&changed, &hints, &source, &transcript, &skip_windows, &HashSet::new());
+            assert!(uses.contains(&used(None, "Pieter Abbeel", "unmatched")), "{field}: {uses:?}");
+        }
+        // Nothing to list without hints.
+        assert!(audit(&stored, &[], &source, &transcript, &[], &HashSet::new()).is_empty());
+    }
+
+    /// Y3r (M4): the reader sees the unmatched uses in their own line.
+    #[test]
+    fn the_reader_sees_unmatched_uses() {
+        let uses = vec![used(Some("Peter Abil"), "Pieter Abbeel", "matched"), used(None, "OpenCV", "unmatched")];
+        assert_eq!(
+            unmatched_line(&uses).unwrap(),
+            "Spelled as in the video description, but with no close word in the cited part of the transcript: “OpenCV”."
+        );
+        assert_eq!(unmatched_line(&uses[..1]), None);
+        assert_eq!(corrections_of(&uses), [json!({"transcript": "Peter Abil", "corrected": "Pieter Abbeel", "source": "video description"})]);
+    }
+
+    /// Y3r (M4): a later stage (corrections, synthesis) is checked like an extraction answer,
+    /// with the whole transcript as exemption, and its message names no author text.
+    #[test]
+    fn a_later_stage_answer_is_checked_with_its_cited_passages() {
+        let source = texts(&[("s1", "Peter Abil showed the robot."), ("s3", "OpenCV reads frames.")]);
+        let hints = vec!["Pieter Abbeel".to_string()];
+        let transcript = Exempt::new(plain_tokens("Peter Abil showed the robot. OpenCV reads frames."));
+        let good = json!({"units": [{"id": "p", "title": "Robot", "summary": "Pieter Abbeel showed it.", "evidence": [{"snippet_ids": ["s1"], "quote": "x"}]}],
+                          "main_conclusion": "Pieter Abbeel showed it.", "main_conclusion_evidence": [{"snippet_ids": ["s1"], "quote": "x"}]});
+        assert_eq!(check_later(&good, &hints, &source, &transcript), Ok(()));
+        let mut bad = good.clone();
+        bad["main_conclusion_evidence"] = json!([{"snippet_ids": ["s3"], "quote": "x"}]);
+        let error = check_later(&bad, &hints, &source, &transcript).unwrap_err();
+        assert!(error.starts_with(GATE_RULE) && error.contains("main_conclusion") && !error.contains("Pieter"), "{error}");
+        let mut titled = good.clone();
+        titled["group_title"] = json!("Pieter Abbeel");
+        titled["units"][0]["evidence"] = json!([{"snippet_ids": ["s3"], "quote": "x"}]);
+        let error = check_later(&titled, &hints, &source, &transcript).unwrap_err();
+        assert!(error.contains("group_title") && error.contains("units[0]"), "{error}");
     }
 
     #[test]
