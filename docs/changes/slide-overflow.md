@@ -84,3 +84,6 @@ Text on a slide never lies on top of other text. When the content of a slide is 
 - Limits: in edit mode the copy in the notes follows a text edit only at the next fit; the phone copy has no full text of a cut slide.
 - Not verified: Firefox, Safari; real PDF/PNG export of a cut slide; the English strings on screen; the budget for English text.
 - Status: all criteria verified by test; waiting for the owner check.
+
+## Owner check (2026-12-09)
+- The owner saw the four pictures (recap A, recap B, the cut slide, the notes of the cut slide) and answered "Đồng ý, mở PR" to the question whether to open the PR and merge. Status: READY_FOR_PR at code candidate `6afc281`.
