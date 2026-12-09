@@ -1,0 +1,1087 @@
+{
+ "0jspaMLxBig": {
+  "id": "0jspaMLxBig",
+  "title": "Andrew Ng: Deep Learning, Education, and Real-World AI | Lex Fridman Podcast #73",
+  "language": "en",
+  "duration": 5350,
+  "upload_date": "20200220",
+  "channel": "Lex Fridman",
+  "uploader": "Lex Fridman",
+  "description": "0:00 - Introduction\n2:23 - First few steps in AI\n5:05 - Early days of online education\n16:07 - Teaching on a whiteboard\n17:46 - Pieter Abbeel and early research at Stanford\n23:17 - Early days of deep learning\n32:55 - Quick preview: deeplearning.ai, landing.ai, and AI fund\n33:23 - deeplearning.ai: how to get started in deep learning\n45:55 - Unsupervised learning\n49:40 - deeplearning.ai (continued)\n56:12 - Career in deep learning\n58:56 - Should you get a PhD?\n1:03:28 - AI fund - building startups\n1:11:14 - Landing.ai - growing AI efforts in established companies\n1:20:44 - Artificial general intelligence",
+  "chapters": [
+   {
+    "start_time": 0,
+    "title": "Introduction",
+    "end_time": 143
+   },
+   {
+    "start_time": 143,
+    "title": "First few steps in AI",
+    "end_time": 305
+   },
+   {
+    "start_time": 305,
+    "title": "Early days of online education",
+    "end_time": 967
+   },
+   {
+    "start_time": 967,
+    "title": "Teaching on a whiteboard",
+    "end_time": 1066
+   },
+   {
+    "start_time": 1066,
+    "title": "Pieter Abbeel and early research at Stanford",
+    "end_time": 1397
+   },
+   {
+    "start_time": 1397,
+    "title": "Early days of deep learning",
+    "end_time": 1975
+   },
+   {
+    "start_time": 1975,
+    "title": "Quick preview: deeplearning.ai, landing.ai, and AI fund",
+    "end_time": 2003
+   },
+   {
+    "start_time": 2003,
+    "title": "deeplearning.ai: how to get started in deep learning",
+    "end_time": 2755
+   },
+   {
+    "start_time": 2755,
+    "title": "Unsupervised learning",
+    "end_time": 2980
+   },
+   {
+    "start_time": 2980,
+    "title": "deeplearning.ai (continued)",
+    "end_time": 3372
+   },
+   {
+    "start_time": 3372,
+    "title": "Career in deep learning",
+    "end_time": 3536
+   },
+   {
+    "start_time": 3536,
+    "title": "Should you get a PhD?",
+    "end_time": 3808
+   },
+   {
+    "start_time": 3808,
+    "title": "AI fund - building startups",
+    "end_time": 4274
+   },
+   {
+    "start_time": 4274,
+    "title": "Landing.ai - growing AI efforts in established companies",
+    "end_time": 4844
+   },
+   {
+    "start_time": 4844,
+    "title": "Artificial general intelligence",
+    "end_time": 5350
+   }
+  ],
+  "heatmap": [
+   {
+    "start_time": 0,
+    "end_time": 53.5,
+    "value": 0.067461743900725
+   },
+   {
+    "start_time": 53.5,
+    "end_time": 107,
+    "value": 0.001035976087576448
+   },
+   {
+    "start_time": 107,
+    "end_time": 160.5,
+    "value": 0.09290228898586707
+   },
+   {
+    "start_time": 160.5,
+    "end_time": 214,
+    "value": 0.05269025154369667
+   },
+   {
+    "start_time": 214,
+    "end_time": 267.5,
+    "value": 0.07709871445785658
+   },
+   {
+    "start_time": 267.5,
+    "end_time": 321,
+    "value": 0.02796743299628015
+   },
+   {
+    "start_time": 321,
+    "end_time": 374.5,
+    "value": 0.00924711855398402
+   },
+   {
+    "start_time": 374.5,
+    "end_time": 428,
+    "value": 0.0034204699728002112
+   },
+   {
+    "start_time": 428,
+    "end_time": 481.5,
+    "value": 0.002680418876378987
+   },
+   {
+    "start_time": 481.5,
+    "end_time": 535,
+    "value": 0.005544155912944129
+   },
+   {
+    "start_time": 535,
+    "end_time": 588.5,
+    "value": 0.015263331610584952
+   },
+   {
+    "start_time": 588.5,
+    "end_time": 642,
+    "value": 0.0047488445652453
+   },
+   {
+    "start_time": 642,
+    "end_time": 695.5,
+    "value": 0.004234334439369652
+   },
+   {
+    "start_time": 695.5,
+    "end_time": 749,
+    "value": 0.005162577426725195
+   },
+   {
+    "start_time": 749,
+    "end_time": 802.5,
+    "value": 0.0010372430886374958
+   },
+   {
+    "start_time": 802.5,
+    "end_time": 856,
+    "value": 0.00029139968569884777
+   },
+   {
+    "start_time": 856,
+    "end_time": 909.5,
+    "value": 0.005466674574724178
+   },
+   {
+    "start_time": 909.5,
+    "end_time": 963,
+    "value": 0.011084052590654703
+   },
+   {
+    "start_time": 963,
+    "end_time": 1016.5,
+    "value": 0.02505653606855437
+   },
+   {
+    "start_time": 1016.5,
+    "end_time": 1070,
+    "value": 0.020077956759251423
+   },
+   {
+    "start_time": 1070,
+    "end_time": 1123.5,
+    "value": 0.023835865012972097
+   },
+   {
+    "start_time": 1123.5,
+    "end_time": 1177,
+    "value": 0.1752871831589594
+   },
+   {
+    "start_time": 1177,
+    "end_time": 1230.5,
+    "value": 0.0016135195162392296
+   },
+   {
+    "start_time": 1230.5,
+    "end_time": 1284,
+    "value": 0.0024757031799401683
+   },
+   {
+    "start_time": 1284,
+    "end_time": 1337.5,
+    "value": 0.011745042820866535
+   },
+   {
+    "start_time": 1337.5,
+    "end_time": 1391,
+    "value": 0.010773193880326593
+   },
+   {
+    "start_time": 1391,
+    "end_time": 1444.5,
+    "value": 0.10189948313388565
+   },
+   {
+    "start_time": 1444.5,
+    "end_time": 1498,
+    "value": 0.03964613352992178
+   },
+   {
+    "start_time": 1498,
+    "end_time": 1551.5,
+    "value": 0.026638788110275372
+   },
+   {
+    "start_time": 1551.5,
+    "end_time": 1605,
+    "value": 0.015479477768262858
+   },
+   {
+    "start_time": 1605,
+    "end_time": 1658.5,
+    "value": 0.007143715189159045
+   },
+   {
+    "start_time": 1658.5,
+    "end_time": 1712,
+    "value": 0.012110627530358175
+   },
+   {
+    "start_time": 1712,
+    "end_time": 1765.5,
+    "value": 0.009862304584170537
+   },
+   {
+    "start_time": 1765.5,
+    "end_time": 1819,
+    "value": 0.6817545383392019
+   },
+   {
+    "start_time": 1819,
+    "end_time": 1872.5,
+    "value": 0.004238923094879081
+   },
+   {
+    "start_time": 1872.5,
+    "end_time": 1926,
+    "value": 0.0007798560464224797
+   },
+   {
+    "start_time": 1926,
+    "end_time": 1979.5,
+    "value": 0.37761002139388306
+   },
+   {
+    "start_time": 1979.5,
+    "end_time": 2033,
+    "value": 0.026643074797198584
+   },
+   {
+    "start_time": 2033,
+    "end_time": 2086.5,
+    "value": 0.01660565588471218
+   },
+   {
+    "start_time": 2086.5,
+    "end_time": 2140,
+    "value": 0.025446088214784165
+   },
+   {
+    "start_time": 2140,
+    "end_time": 2193.5,
+    "value": 0.02768090492966103
+   },
+   {
+    "start_time": 2193.5,
+    "end_time": 2247,
+    "value": 0.031148471443568828
+   },
+   {
+    "start_time": 2247,
+    "end_time": 2300.5,
+    "value": 0.01645052427479747
+   },
+   {
+    "start_time": 2300.5,
+    "end_time": 2354,
+    "value": 0.019537069782953196
+   },
+   {
+    "start_time": 2354,
+    "end_time": 2407.5,
+    "value": 0.009561989434338782
+   },
+   {
+    "start_time": 2407.5,
+    "end_time": 2461,
+    "value": 0.007902528459625954
+   },
+   {
+    "start_time": 2461,
+    "end_time": 2514.5,
+    "value": 0.03893785459677477
+   },
+   {
+    "start_time": 2514.5,
+    "end_time": 2568,
+    "value": 0.005070781088183838
+   },
+   {
+    "start_time": 2568,
+    "end_time": 2621.5,
+    "value": 0.0069566044724634875
+   },
+   {
+    "start_time": 2621.5,
+    "end_time": 2675,
+    "value": 0
+   },
+   {
+    "start_time": 2675,
+    "end_time": 2728.5,
+    "value": 0.006441650896216474
+   },
+   {
+    "start_time": 2728.5,
+    "end_time": 2782,
+    "value": 0.6375746505674952
+   },
+   {
+    "start_time": 2782,
+    "end_time": 2835.5,
+    "value": 0.029137373329378064
+   },
+   {
+    "start_time": 2835.5,
+    "end_time": 2889,
+    "value": 0.021963659778430275
+   },
+   {
+    "start_time": 2889,
+    "end_time": 2942.5,
+    "value": 0.14978300928053148
+   },
+   {
+    "start_time": 2942.5,
+    "end_time": 2996,
+    "value": 0.01734430905662938
+   },
+   {
+    "start_time": 2996,
+    "end_time": 3049.5,
+    "value": 0.015138840309663252
+   },
+   {
+    "start_time": 3049.5,
+    "end_time": 3103,
+    "value": 0.3733700276831074
+   },
+   {
+    "start_time": 3103,
+    "end_time": 3156.5,
+    "value": 0.023142186155385224
+   },
+   {
+    "start_time": 3156.5,
+    "end_time": 3210,
+    "value": 0.014485587232597552
+   },
+   {
+    "start_time": 3210,
+    "end_time": 3263.5,
+    "value": 0.012197421326376827
+   },
+   {
+    "start_time": 3263.5,
+    "end_time": 3317,
+    "value": 0.008739076468525023
+   },
+   {
+    "start_time": 3317,
+    "end_time": 3370.5,
+    "value": 0.019417650709612558
+   },
+   {
+    "start_time": 3370.5,
+    "end_time": 3424,
+    "value": 0.025473054220700134
+   },
+   {
+    "start_time": 3424,
+    "end_time": 3477.5,
+    "value": 0.01918529960836385
+   },
+   {
+    "start_time": 3477.5,
+    "end_time": 3531,
+    "value": 0.008834211354862242
+   },
+   {
+    "start_time": 3531,
+    "end_time": 3584.5,
+    "value": 0.6927564998194429
+   },
+   {
+    "start_time": 3584.5,
+    "end_time": 3638,
+    "value": 0.013318210464979824
+   },
+   {
+    "start_time": 3638,
+    "end_time": 3691.5,
+    "value": 0.008468331011789692
+   },
+   {
+    "start_time": 3691.5,
+    "end_time": 3745,
+    "value": 0.005410466184319222
+   },
+   {
+    "start_time": 3745,
+    "end_time": 3798.5,
+    "value": 0.007929940027581727
+   },
+   {
+    "start_time": 3798.5,
+    "end_time": 3852,
+    "value": 0.027285486568518584
+   },
+   {
+    "start_time": 3852,
+    "end_time": 3905.5,
+    "value": 0.009576956940206627
+   },
+   {
+    "start_time": 3905.5,
+    "end_time": 3959,
+    "value": 0.008843213397400988
+   },
+   {
+    "start_time": 3959,
+    "end_time": 4012.5,
+    "value": 0.00009265367592599982
+   },
+   {
+    "start_time": 4012.5,
+    "end_time": 4066,
+    "value": 0.007764488694024783
+   },
+   {
+    "start_time": 4066,
+    "end_time": 4119.5,
+    "value": 0.007267887628147048
+   },
+   {
+    "start_time": 4119.5,
+    "end_time": 4173,
+    "value": 0.002298405386462427
+   },
+   {
+    "start_time": 4173,
+    "end_time": 4226.5,
+    "value": 0.003762097803895869
+   },
+   {
+    "start_time": 4226.5,
+    "end_time": 4280,
+    "value": 1
+   },
+   {
+    "start_time": 4280,
+    "end_time": 4333.5,
+    "value": 0.022889436337053645
+   },
+   {
+    "start_time": 4333.5,
+    "end_time": 4387,
+    "value": 0.01276031188776859
+   },
+   {
+    "start_time": 4387,
+    "end_time": 4440.5,
+    "value": 0.0034727422132421787
+   },
+   {
+    "start_time": 4440.5,
+    "end_time": 4494,
+    "value": 0.00646004775162289
+   },
+   {
+    "start_time": 4494,
+    "end_time": 4547.5,
+    "value": 0.004262257031086713
+   },
+   {
+    "start_time": 4547.5,
+    "end_time": 4601,
+    "value": 0.002094726519225232
+   },
+   {
+    "start_time": 4601,
+    "end_time": 4654.5,
+    "value": 0.004548840001085144
+   },
+   {
+    "start_time": 4654.5,
+    "end_time": 4708,
+    "value": 0.0043258773776988
+   },
+   {
+    "start_time": 4708,
+    "end_time": 4761.5,
+    "value": 0.004741548750802098
+   },
+   {
+    "start_time": 4761.5,
+    "end_time": 4815,
+    "value": 0.2667224263979181
+   },
+   {
+    "start_time": 4815,
+    "end_time": 4868.5,
+    "value": 0.019252454887936258
+   },
+   {
+    "start_time": 4868.5,
+    "end_time": 4922,
+    "value": 0.012393738917449333
+   },
+   {
+    "start_time": 4922,
+    "end_time": 4975.5,
+    "value": 0.010775233752034881
+   },
+   {
+    "start_time": 4975.5,
+    "end_time": 5029,
+    "value": 0.00610224876365139
+   },
+   {
+    "start_time": 5029,
+    "end_time": 5082.5,
+    "value": 0.0022902522346345835
+   },
+   {
+    "start_time": 5082.5,
+    "end_time": 5136,
+    "value": 0.0015531891490489975
+   },
+   {
+    "start_time": 5136,
+    "end_time": 5189.5,
+    "value": 0.006223175568254674
+   },
+   {
+    "start_time": 5189.5,
+    "end_time": 5243,
+    "value": 0.0286108710384596
+   },
+   {
+    "start_time": 5243,
+    "end_time": 5296.5,
+    "value": 0.030148824499749496
+   },
+   {
+    "start_time": 5296.5,
+    "end_time": 5350,
+    "value": 0.04516125400188356
+   }
+  ]
+ },
+ "9vM4p9NN0Ts": {
+  "id": "9vM4p9NN0Ts",
+  "title": "Stanford CS229 I Machine Learning I Building Large Language Models (LLMs)",
+  "language": "en-US",
+  "duration": 6271,
+  "upload_date": "20240827",
+  "channel": "Stanford Online",
+  "uploader": "Stanford Online",
+  "description": "00:00 - Introduction  \n00:10 - Recap on LLMs  \n00:16 - Definition of LLMs  \n00:19 - Examples of LLMs  \n01:16 - Importance of Data  \n01:20 - Evaluation Metrics  \n01:33 - Systems Component  \n01:41 - Importance of Systems  \n01:47 - LLMs Based on Transformers  \n01:57 - Focus on Key Topics  \n02:00 - Transition to Pretraining  \n03:02 - Overview of Language Modeling  \n04:17 - Generative Models Explained  \n05:15 - Autoregressive Models Definition  \n06:36 - Autoregressive Task Explanation  \n07:49 - Training Overview  \n08:48 - Tokenization Importance  \n10:50 - Tokenization Process  \n13:30 - Example of Tokenization  \n16:00 - Evaluation with Perplexity  \n20:50 - Current Evaluation Methods  \n24:30 - Academic Benchmark: MMLU",
+  "chapters": [
+   {
+    "start_time": 0,
+    "title": "Introduction",
+    "end_time": 10
+   },
+   {
+    "start_time": 10,
+    "title": "Recap on LLMs",
+    "end_time": 16
+   },
+   {
+    "start_time": 16,
+    "title": "Definition of LLMs",
+    "end_time": 19
+   },
+   {
+    "start_time": 19,
+    "title": "Examples of LLMs",
+    "end_time": 76
+   },
+   {
+    "start_time": 76,
+    "title": "Importance of Data",
+    "end_time": 80
+   },
+   {
+    "start_time": 80,
+    "title": "Evaluation Metrics",
+    "end_time": 93
+   },
+   {
+    "start_time": 93,
+    "title": "Systems Component",
+    "end_time": 101
+   },
+   {
+    "start_time": 101,
+    "title": "Importance of Systems",
+    "end_time": 107
+   },
+   {
+    "start_time": 107,
+    "title": "LLMs Based on Transformers",
+    "end_time": 117
+   },
+   {
+    "start_time": 117,
+    "title": "Focus on Key Topics",
+    "end_time": 120
+   },
+   {
+    "start_time": 120,
+    "title": "Transition to Pretraining",
+    "end_time": 182
+   },
+   {
+    "start_time": 182,
+    "title": "Overview of Language Modeling",
+    "end_time": 257
+   },
+   {
+    "start_time": 257,
+    "title": "Generative Models Explained",
+    "end_time": 315
+   },
+   {
+    "start_time": 315,
+    "title": "Autoregressive Models Definition",
+    "end_time": 396
+   },
+   {
+    "start_time": 396,
+    "title": "Autoregressive Task Explanation",
+    "end_time": 469
+   },
+   {
+    "start_time": 469,
+    "title": "Training Overview",
+    "end_time": 528
+   },
+   {
+    "start_time": 528,
+    "title": "Tokenization Importance",
+    "end_time": 650
+   },
+   {
+    "start_time": 650,
+    "title": "Tokenization Process",
+    "end_time": 810
+   },
+   {
+    "start_time": 810,
+    "title": "Example of Tokenization",
+    "end_time": 960
+   },
+   {
+    "start_time": 960,
+    "title": "Evaluation with Perplexity",
+    "end_time": 1250
+   },
+   {
+    "start_time": 1250,
+    "title": "Current Evaluation Methods",
+    "end_time": 1470
+   },
+   {
+    "start_time": 1470,
+    "title": "Academic Benchmark: MMLU",
+    "end_time": 6271
+   }
+  ]
+ },
+ "e0XVytX86Po": {
+  "id": "e0XVytX86Po",
+  "title": "[Full 8 giờ] Khóa học Excel cơ bản cấp tốc cho người mới bắt đầu - Tin học Đông Phương",
+  "language": null,
+  "duration": 28221,
+  "upload_date": "20210409",
+  "channel": "Tin Học Đông Phương",
+  "uploader": "Tin Học Đông Phương",
+  "description": "0:00 Tìm hiểu giao diện Excel, Thanh công cụ, Lưu file Excel\n4:46 10 thao tác cơ bản trên Excel phải biết\n15:38 Các kiểu dữ liệu thông dụng trong Excel\n29:36 Hàm Sum và cách tính toán cơ bản\n41:34 Nối chuỗi trong Excel\n44:56 Cố định ô, ô tương đối, ô tuyệt đối\n52:02 Tìm hiểu Copy - Paste trong Excel\n01:01:15 6 bước cơ bản trước khi tạo 1 bảng biểu\n01:05:22 Thực hành tạo bảng biểu (Bài 1)\n01:23:03 Thực hành tạo bảng biểu (Bài 2)\n01:37:07 Thực hành tạo bảng biểu (Bài 2)\n01:54:25 Wrap Text và Shrink to fit trong Excel\n01:58:44 Freeze Pane\n02:02:35 Sort - Sắp xếp dữ liệu\n02:13:13 Filter - Lọc dữ liệu\n02:27:57 Advance Filter - Rút trích dữ liệu\n02:42:48 Flash Fill - Tách họ tên siêu tốc\n02:44:20 Hàm Average, Max, Min\n02:50:29 Hàm xếp hạng Rank\n02:57:17 Hàm làm tròn số ROUND\n03:03:53 Hàm điều kiện IF\n03:09:15 Hàm IF lồng\n03:16:13 Hàm IF, AND, OR kết hợp\n03:32:46 Hàm cắt chuỗi LEFT, RIGHT, MID\n03:42:46 Hàm VLOOKUP dò tìm theo cột\n04:07:51 Hàm Hlookup dò tìm theo dòng\n04:17:30 Hàm Vlookup kết hợp hàm IF\n04:29:03 Hàm INT MOD\n04:42:29 Hàm COUNTIF, SUMIF\n04:56:58 Bài tập tổng hợp (Bài 1)\n05:08:42 Bài tập tổng hợp (Bài 2)\n05:24:27 Bài tập tổng hợp (Bài 3)\n05:40:49 Thực hành viết ứng dụng tính tiền Cafe trên Excel\n06:22:15 Tìm hiểu Macro cơ bản tự động hóa thao tác\n06:31:29 Vẽ biểu đồ\n06:37:40 Hiệu chỉnh biểu đồ\n06:42:41 Biểu đồ hình tròn\n06:45:26 Biểu đồ 2 trục tung\n06:49:27 Các phím tắt thông dụng trong Excel \n07:17:31 Định dạng trang in\n07:34:06 In lặp lại tiêu đề\n07:37:40 Đặt vùng in\n07:40:24 Tạo Header, Footer, Đánh số trang\n07:45:27 Bảo mật bảng tính",
+  "chapters": [
+   {
+    "start_time": 0,
+    "title": "Tìm hiểu giao diện Excel, Thanh công cụ, Lưu file Excel",
+    "end_time": 286
+   },
+   {
+    "start_time": 286,
+    "title": "10 thao tác cơ bản trên Excel phải biết",
+    "end_time": 938
+   },
+   {
+    "start_time": 938,
+    "title": "Các kiểu dữ liệu thông dụng trong Excel",
+    "end_time": 1776
+   },
+   {
+    "start_time": 1776,
+    "title": "Hàm Sum và cách tính toán cơ bản",
+    "end_time": 2494
+   },
+   {
+    "start_time": 2494,
+    "title": "Nối chuỗi trong Excel",
+    "end_time": 2696
+   },
+   {
+    "start_time": 2696,
+    "title": "Cố định ô, ô tương đối, ô tuyệt đối",
+    "end_time": 3122
+   },
+   {
+    "start_time": 3122,
+    "title": "Tìm hiểu Copy - Paste trong Excel",
+    "end_time": 3675
+   },
+   {
+    "start_time": 3675,
+    "title": "6 bước cơ bản trước khi tạo 1 bảng biểu",
+    "end_time": 3922
+   },
+   {
+    "start_time": 3922,
+    "title": "Thực hành tạo bảng biểu (Bài 1)",
+    "end_time": 4983
+   },
+   {
+    "start_time": 4983,
+    "title": "Thực hành tạo bảng biểu (Bài 2)",
+    "end_time": 5827
+   },
+   {
+    "start_time": 5827,
+    "title": "Thực hành tạo bảng biểu (Bài 2)",
+    "end_time": 6865
+   },
+   {
+    "start_time": 6865,
+    "title": "Wrap Text và Shrink to fit trong Excel",
+    "end_time": 7124
+   },
+   {
+    "start_time": 7124,
+    "title": "Freeze Pane",
+    "end_time": 7355
+   },
+   {
+    "start_time": 7355,
+    "title": "Sort - Sắp xếp dữ liệu",
+    "end_time": 7993
+   },
+   {
+    "start_time": 7993,
+    "title": "Filter - Lọc dữ liệu",
+    "end_time": 8877
+   },
+   {
+    "start_time": 8877,
+    "title": "Advance Filter - Rút trích dữ liệu",
+    "end_time": 9768
+   },
+   {
+    "start_time": 9768,
+    "title": "Flash Fill - Tách họ tên siêu tốc",
+    "end_time": 9860
+   },
+   {
+    "start_time": 9860,
+    "title": "Hàm Average, Max, Min",
+    "end_time": 10229
+   },
+   {
+    "start_time": 10229,
+    "title": "Hàm xếp hạng Rank",
+    "end_time": 10637
+   },
+   {
+    "start_time": 10637,
+    "title": "Hàm làm tròn số ROUND",
+    "end_time": 11033
+   },
+   {
+    "start_time": 11033,
+    "title": "Hàm điều kiện IF",
+    "end_time": 11355
+   },
+   {
+    "start_time": 11355,
+    "title": "Hàm IF lồng",
+    "end_time": 11773
+   },
+   {
+    "start_time": 11773,
+    "title": "Hàm IF, AND, OR kết hợp",
+    "end_time": 12766
+   },
+   {
+    "start_time": 12766,
+    "title": "Hàm cắt chuỗi LEFT, RIGHT, MID",
+    "end_time": 13366
+   },
+   {
+    "start_time": 13366,
+    "title": "Hàm VLOOKUP dò tìm theo cột",
+    "end_time": 14871
+   },
+   {
+    "start_time": 14871,
+    "title": "Hàm Hlookup dò tìm theo dòng",
+    "end_time": 15450
+   },
+   {
+    "start_time": 15450,
+    "title": "Hàm Vlookup kết hợp hàm IF",
+    "end_time": 16143
+   },
+   {
+    "start_time": 16143,
+    "title": "Hàm INT MOD",
+    "end_time": 16949
+   },
+   {
+    "start_time": 16949,
+    "title": "Hàm COUNTIF, SUMIF",
+    "end_time": 17818
+   },
+   {
+    "start_time": 17818,
+    "title": "Bài tập tổng hợp (Bài 1)",
+    "end_time": 18522
+   },
+   {
+    "start_time": 18522,
+    "title": "Bài tập tổng hợp (Bài 2)",
+    "end_time": 19467
+   },
+   {
+    "start_time": 19467,
+    "title": "Bài tập tổng hợp (Bài 3)",
+    "end_time": 20449
+   },
+   {
+    "start_time": 20449,
+    "title": "Thực hành viết ứng dụng tính tiền Cafe trên Excel",
+    "end_time": 22935
+   },
+   {
+    "start_time": 22935,
+    "title": "Tìm hiểu Macro cơ bản tự động hóa thao tác",
+    "end_time": 23489
+   },
+   {
+    "start_time": 23489,
+    "title": "Vẽ biểu đồ",
+    "end_time": 23860
+   },
+   {
+    "start_time": 23860,
+    "title": "Hiệu chỉnh biểu đồ",
+    "end_time": 24161
+   },
+   {
+    "start_time": 24161,
+    "title": "Biểu đồ hình tròn",
+    "end_time": 24326
+   },
+   {
+    "start_time": 24326,
+    "title": "Biểu đồ 2 trục tung",
+    "end_time": 24567
+   },
+   {
+    "start_time": 24567,
+    "title": "Các phím tắt thông dụng trong Excel",
+    "end_time": 26251
+   },
+   {
+    "start_time": 26251,
+    "title": "Định dạng trang in",
+    "end_time": 27246
+   },
+   {
+    "start_time": 27246,
+    "title": "In lặp lại tiêu đề",
+    "end_time": 27460
+   },
+   {
+    "start_time": 27460,
+    "title": "Đặt vùng in",
+    "end_time": 27624
+   },
+   {
+    "start_time": 27624,
+    "title": "Tạo Header, Footer, Đánh số trang",
+    "end_time": 27927
+   },
+   {
+    "start_time": 27927,
+    "title": "Bảo mật bảng tính",
+    "end_time": 28221
+   }
+  ]
+ },
+ "TjPFZaMe2yw": {
+  "id": "TjPFZaMe2yw",
+  "title": "3 tips on how to study effectively",
+  "language": "en",
+  "duration": 308,
+  "upload_date": "20231012",
+  "channel": "TED-Ed",
+  "uploader": "TED-Ed",
+  "description": "Explore how the brain learns and stores information, and find out how to apply this for more effective study techniques.",
+  "chapters": [
+   {
+    "start_time": 0,
+    "title": "The study on learning",
+    "end_time": 55
+   },
+   {
+    "start_time": 55,
+    "title": "How the brain learns",
+    "end_time": 137
+   },
+   {
+    "start_time": 137,
+    "title": "Active retrieval techniques",
+    "end_time": 190
+   },
+   {
+    "start_time": 190,
+    "title": "Interleaving subject matter",
+    "end_time": 226
+   },
+   {
+    "start_time": 226,
+    "title": "Spaced repetition benefits",
+    "end_time": 273
+   },
+   {
+    "start_time": 273,
+    "title": "Conclusion",
+    "end_time": 308
+   }
+  ]
+ },
+ "kKvK2foOTJM": {
+  "id": "kKvK2foOTJM",
+  "title": "Brain Hack: 6 secrets to learning faster, backed by neuroscience | Lila Landowski | TEDxHobart",
+  "language": "en",
+  "duration": 1098,
+  "upload_date": "20230516",
+  "channel": "TEDx Talks",
+  "uploader": "TEDx Talks",
+  "description": "Sharing the secrets to productive learning, backed by neuroscience. Dr Lila Landowski explains the methods which can be used to allow us to learn faster.  Dr Li",
+  "chapters": [
+   {
+    "start_time": 0,
+    "title": "The science of learning",
+    "end_time": 81
+   },
+   {
+    "start_time": 81,
+    "title": "How neuroplasticity works",
+    "end_time": 242
+   },
+   {
+    "start_time": 242,
+    "title": "Attention and focus",
+    "end_time": 410
+   },
+   {
+    "start_time": 410,
+    "title": "Alertness and stress",
+    "end_time": 580
+   },
+   {
+    "start_time": 580,
+    "title": "The role of sleep",
+    "end_time": 685
+   },
+   {
+    "start_time": 685,
+    "title": "Repetition and spacing",
+    "end_time": 833
+   },
+   {
+    "start_time": 833,
+    "title": "Breaks and stabilization",
+    "end_time": 919
+   },
+   {
+    "start_time": 919,
+    "title": "Embracing mistakes",
+    "end_time": 1037
+   },
+   {
+    "start_time": 1037,
+    "title": "Summary of learning keys",
+    "end_time": 1098
+   }
+  ]
+ },
+ "A_bM9IkzSGY": {
+  "id": "A_bM9IkzSGY",
+  "title": "Creating a Screen Recorder using Python || OpenCV || pyautogui",
+  "language": "en",
+  "duration": 821,
+  "upload_date": "20220717",
+  "channel": "Fun With Code",
+  "uploader": "Fun With Code",
+  "description": "About this video:",
+  "chapters": [
+   {
+    "start_time": 0,
+    "title": "Project setup and imports",
+    "end_time": 126
+   },
+   {
+    "start_time": 126,
+    "title": "User input and configuration",
+    "end_time": 323
+   },
+   {
+    "start_time": 323,
+    "title": "Video writer initialization",
+    "end_time": 482
+   },
+   {
+    "start_time": 482,
+    "title": "Recording loop and finalization",
+    "end_time": 821
+   }
+  ]
+ },
+ "jYdJDICpQ_0": {
+  "id": "jYdJDICpQ_0",
+  "title": "TA Lecture 1 - Linear Algebra | Stanford CS229: Machine Learning (Autumn 2018)",
+  "language": "en",
+  "duration": 5059,
+  "upload_date": "20230518",
+  "channel": "Vũ Nhật Minh",
+  "uploader": "Vũ Nhật Minh",
+  "description": "",
+  "chapters": []
+ }
+}

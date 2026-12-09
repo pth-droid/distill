@@ -1,0 +1,5 @@
+/* Y4b: the "often replayed" mark beside a timeline section's time. The renderer adds this file only
+   to a page that marks a section, so other pages keep their bytes. */
+.timeline .replayed{display:inline-block;margin-left:10px;padding:1px 8px;border:1px solid currentColor;border-radius:99px;
+  color:var(--accent);font-size:.7rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase;vertical-align:1px;white-space:nowrap}
+@media print{.timeline .replayed{color:black}}
