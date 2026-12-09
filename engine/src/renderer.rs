@@ -30,6 +30,7 @@ const CHARTS_JS: &str = include_str!("../assets/reader/charts.js");
 const LECTURE_EDIT_CSS: &str = include_str!("../assets/reader/lecture-edit.css");
 const LECTURE_EDIT_JS: &str = include_str!("../assets/reader/lecture-edit.js");
 const SOURCE_CARD_CSS: &str = include_str!("../assets/reader/source-card.css");
+const SOURCE_CARD_JS: &str = include_str!("../assets/reader/source-card.js");
 const LECTURE_SOURCE_CSS: &str = include_str!("../assets/reader/lecture-source.css");
 const REPLAYED_CSS: &str = include_str!("../assets/reader/replayed.css");
 const REPLAYED_JS: &str = include_str!("../assets/reader/replayed.js");
@@ -166,6 +167,10 @@ pub fn render_page(
     if card.is_some() {
         css.push('\n');
         css.push_str(SOURCE_CARD_CSS);
+    }
+    // Y3r (F1): a card that shows the length replaces the page's own "Source span" item.
+    if card.as_ref().is_some_and(|card| !card.length.is_empty()) {
+        scripts.push_str(&format!("<script>{SOURCE_CARD_JS}</script>"));
     }
     let card = card.map(|card| card.page_html(vi)).unwrap_or_default();
     if !replayed_sections.is_empty() {
@@ -1991,6 +1996,25 @@ mod tests {
             "description": "Watch at https://evil.example/watch?v=L_Guz73e6fw", "heatmap": [],
             "chapters": [], "author_chapters": false,
         })
+    }
+
+    /// Y3r (F1): a reading page whose card shows a length shows no second length: the card's
+    /// script takes out the "Source span" item. A card without a length leaves the item, and
+    /// a page without a card gets no script (its bytes stay as they were).
+    #[test]
+    fn a_page_with_the_card_shows_one_length() {
+        let (source, knowledge, presentation, _) = youtube_bundle(video_details());
+        let page = page_of(&source, &knowledge, &presentation);
+        assert!(page.contains(SOURCE_CARD_JS), "the card's page carries the script");
+        assert!(SOURCE_CARD_JS.contains("Source span: ") && SOURCE_CARD_JS.contains("Thời lượng nguồn: "));
+        let mut dated = source.clone();
+        dated["metadata"]["duration"] = Value::Null;
+        let page = page_of(&dated, &knowledge, &presentation);
+        assert!(page.contains(r#"<dl class="source-card""#) && !page.contains(SOURCE_CARD_JS), "a card without a length");
+        let mut plain = source.clone();
+        plain["metadata"] = json!({});
+        let page = page_of(&plain, &knowledge, &presentation);
+        assert!(!page.contains("source-card") && !page.contains(SOURCE_CARD_JS), "a page without a card");
     }
 
     fn page_of(source: &Value, knowledge: &Value, presentation: &Value) -> String {

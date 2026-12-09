@@ -95,6 +95,19 @@ test.describe('Y4 source card', () => {
     await picture(page.locator('#overview'), 'card-page-print');
   });
 
+  // Y3r (F1): the page with the card shows one length, the card's; a page without a card keeps its own.
+  test('the page with the card shows one length only', async ({page}) => {
+    for (const [name, length] of [['page-vi', 'Thời lượng'], ['page-en', 'Length']]) {
+      await open(page, name, 'light', {width: 1280, height: 900});
+      await expect(page.locator('#source-meta > span').first()).toBeVisible();
+      await expect(page.locator('#source-meta')).not.toContainText(/Source span|Thời lượng nguồn/);
+      await expect(page.locator('#overview').getByText(length, {exact: true})).toHaveCount(1);
+    }
+    await page.goto(url('../grammar-fixtures/timeline'));
+    await expect(page.locator('.source-card')).toHaveCount(0);
+    await expect(page.locator('#source-meta')).toContainText(/Source span: |Thời lượng nguồn: /);
+  });
+
   for (const look of LOOKS) {
     for (const theme of THEMES) {
       test(`the first slide shows the card in ${look}, ${theme}, in each title composition`, async ({page}) => {
