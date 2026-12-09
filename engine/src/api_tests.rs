@@ -171,6 +171,197 @@ fn the_schema_the_ai_is_sent_does_not_mention_hiding() {
     }
 }
 
+/// AC-S1: removing a title is the presenter's choice in edit mode, so the slide contract sent to the
+/// AI has no `title_hidden` field, while a saved plan keeps it.
+#[test]
+fn the_schema_the_ai_is_sent_does_not_mention_removed_titles() {
+    for schema in [schemas::lecture_parts(), schemas::lecture_frame()] {
+        assert!(!schema.to_string().contains("title_hidden"));
+    }
+}
+
+const BROWSER_LIBRARY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests_app/fixtures/browser-library.json");
+
+/// A saved lecture deck in the library: the browser fixture's source and ideas, a plan with a points
+/// slide and a table, and the generation row. `look` is the deck's look in its metadata, if any.
+async fn deck(library: &Library, look: Option<&str>, format: &str) -> String {
+    let pool = library.state.pool().unwrap();
+    let fixture: Value = serde_json::from_str(&std::fs::read_to_string(BROWSER_LIBRARY).unwrap()).unwrap();
+    let (source, knowledge) = (&fixture["pages"][0]["source"], &fixture["pages"][0]["knowledge"]);
+    let slide = |layout: &str, title: &str, points: Value, columns: Value| {
+        json!({"layout": layout, "title": title, "points": points, "columns": columns, "entries": [],
+               "unit_ids": ["u1"], "notes": "", "hidden": false})
+    };
+    let lecture = json!({"title": "Rang cà phê", "objectives": ["Hiểu nhiệt", "Đọc bằng chứng"], "takeaways": ["Nhiệt", "Thời gian"],
+        "parts": [{"chapter_id": "overview", "slides": [
+            slide("points", "Nhiệt đi trước", json!(["Một", "Hai", "Ba"]), json!([])),
+            slide("table", "Bảng", json!([]), json!([{"heading": "A", "points": ["a0", "a1"]}, {"heading": "B", "points": ["b0", "b1"]}])),
+        ]}]});
+    let job = create_job_row(&pool, &json!({"kind": "import", "preferences": Value::Object(default_settings())}), "complete").await.unwrap();
+    let folder = library.root.join("jobs").join(&job);
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, value) in [("source.json", source), ("knowledge.json", knowledge), ("lecture.json", &lecture)] {
+        pipeline::write_json(&folder.join(name), value).unwrap();
+    }
+    let page = renderer::lecture_page(source, knowledge, &lecture, None, look.unwrap_or("forest"), false, false).unwrap();
+    renderer::write_page(&folder.join("page.html"), &page).unwrap();
+    let mut metadata = json!({"output_format": format, "title": "Rang cà phê"});
+    if let Some(look) = look {
+        metadata["slide_theme"] = json!(look);
+    }
+    let id = random_hex(16);
+    sqlx::query("INSERT INTO generations VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+        .bind(&id).bind(&job).bind("fixture").bind("Rang cà phê").bind("Tóm tắt").bind("vi").bind("codex").bind("")
+        .bind(format!("jobs/{job}/page.html")).bind(metadata.to_string()).bind(utcnow())
+        .execute(&pool).await.unwrap();
+    id
+}
+
+fn deck_folder(library: &Library, id: &str) -> PathBuf {
+    let pool = library.state.pool().unwrap();
+    let path: String = tokio::task::block_in_place(|| {
+        tokio::runtime::Handle::current().block_on(
+            sqlx::query("SELECT page_path FROM generations WHERE id=?").bind(id).fetch_one(&pool),
+        )
+    })
+    .unwrap()
+    .get(0);
+    library.root.join(path).parent().unwrap().to_path_buf()
+}
+
+fn saved_plan(folder: &Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(folder.join("lecture.json")).unwrap()).unwrap()
+}
+
+/// AC-S1, AC-S2: one save carries text changes, a removed title and removed blocks; the deck is
+/// drawn again without them, the title still names its slide, and Undo puts everything back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_removes_a_title_and_blocks_and_undo_puts_them_back() {
+    let library = library().await;
+    let id = deck(&library, Some("forest"), "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let version = deck_edits::records_version(&folder).unwrap();
+    let body = json!({"version": version, "changes": [{"field": "parts.0.slides.0.points.2", "span": "", "text": "Ba đã sửa"}],
+                      "removals": ["parts.0.slides.0.points.0", "parts.0.slides.1.rows.1"], "titles": {"parts.0.slides.0": true}});
+    let (status, value) = body_of(save_slides(State(library.state.clone()), RoutePath(id.clone()), Json(body)).await).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let plan = saved_plan(&folder);
+    let first = &plan["parts"][0]["slides"][0];
+    // The text change named its place as the page showed it, before the removal moved it up.
+    assert_eq!(first["points"], json!(["Hai", "Ba đã sửa"]));
+    assert_eq!((first["title"].as_str(), first["title_hidden"].as_bool()), (Some("Nhiệt đi trước"), Some(true)));
+    assert_eq!(plan["parts"][0]["slides"][1]["columns"], json!([{"heading": "A", "points": ["a0"]}, {"heading": "B", "points": ["b0"]}]));
+    let page = std::fs::read_to_string(folder.join("page.html")).unwrap();
+    let start = page.find("data-slide=\"0.0\"").unwrap();
+    let frame = &page[start..start + page[start..].find("</article>").unwrap()];
+    assert!(frame.contains(": Nhiệt đi trước\"") && frame.contains(" untitled\"") && !frame.contains("<h2"), "{frame}");
+
+    let version = deck_edits::records_version(&folder).unwrap();
+    let body = json!({"version": version, "changes": [], "op": {"type": "undo"}});
+    let (status, value) = body_of(edit_structure(State(library.state.clone()), RoutePath(id.clone()), Json(body)).await).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let plan = saved_plan(&folder);
+    assert_eq!(plan["parts"][0]["slides"][0]["points"], json!(["Một", "Hai", "Ba"]));
+    assert_eq!(plan["parts"][0]["slides"][0]["title_hidden"], false);
+    assert_eq!(plan["parts"][0]["slides"][1]["columns"][0]["points"], json!(["a0", "a1"]));
+}
+
+/// AC-S2: a removal that would break a slide is refused with its message and changes nothing; a
+/// save with an old version changes nothing either (version-guarded).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_save_that_breaks_a_slide_or_comes_late_changes_nothing() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let before = std::fs::read_to_string(folder.join("lecture.json")).unwrap();
+    let version = deck_edits::records_version(&folder).unwrap();
+    let body = json!({"version": version, "changes": [], "removals": ["parts.0.slides.1.rows.0", "parts.0.slides.1.rows.1"]});
+    let (status, value) = body_of(save_slides(State(library.state.clone()), RoutePath(id.clone()), Json(body)).await).await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("A table needs at least one row. Delete the whole slide instead.")));
+    let body = json!({"version": "0000000000000000", "changes": [], "titles": {"parts.0.slides.0": true}});
+    let (status, _) = body_of(save_slides(State(library.state.clone()), RoutePath(id.clone()), Json(body)).await).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let body = json!({"version": version, "changes": [], "removals": ["parts.0.slides.0.notes"]});
+    let (status, value) = body_of(save_slides(State(library.state.clone()), RoutePath(id.clone()), Json(body)).await).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{value}");
+    let body = json!({"version": version, "changes": []});
+    let (status, _) = body_of(save_slides(State(library.state.clone()), RoutePath(id.clone()), Json(body)).await).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(std::fs::read_to_string(folder.join("lecture.json")).unwrap(), before);
+}
+
+/// AC-S1, AC-S2: a structure edit carries the removals and title changes not saved yet, as it
+/// carries text changes; the edit page carries the removal rules as data.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_structure_edit_carries_unsaved_removals_and_the_page_carries_the_rules() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let response = slides_edit(State(library.state.clone()), RoutePath(id.clone())).await;
+    let (status, page) = body_of(response).await;
+    assert_eq!(status, StatusCode::OK);
+    let page = page.as_str().unwrap().to_string();
+    let start = page.find(r#"<script type="application/json" id="distill-removable">"#).expect("the rules are on the page");
+    let end = start + page[start..].find("</script>").unwrap();
+    let rules: Value = serde_json::from_str(&page[start..end].split_once('>').unwrap().1).unwrap();
+    assert_eq!(rules["parts.0.slides.0.points"]["count"], 3);
+    assert_eq!(rules["parts.0.slides.1.rows"]["keep"], 1);
+
+    let version = deck_edits::records_version(&folder).unwrap();
+    let body = json!({"version": version, "changes": [], "removals": ["parts.0.slides.0.points.1"], "titles": {"parts.0.slides.1": true},
+                      "op": {"type": "duplicate", "slide": [0, 1]}});
+    let (status, value) = body_of(edit_structure(State(library.state.clone()), RoutePath(id.clone()), Json(body)).await).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let plan = saved_plan(&folder);
+    assert_eq!(plan["parts"][0]["slides"][0]["points"], json!(["Một", "Ba"]));
+    assert_eq!(plan["parts"][0]["slides"][2]["title_hidden"], true);
+}
+
+/// AC-S3: a deck takes another look: its metadata names it, the deck and its phone copy are drawn
+/// in it, and a deck whose metadata names no look reads as the look the engine already falls back to.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deck_takes_another_look_with_its_phone_copy() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let (status, value) = body_of(deck_look_get(State(library.state.clone()), RoutePath(id.clone())).await).await;
+    assert_eq!((status, value), (StatusCode::OK, json!({"look": "forest"})));
+    let pool = library.state.pool().unwrap();
+    let generation = generation_record(&pool, &id).await.unwrap();
+    share::render_phone(Some(&pool), &library.root, &generation).await.unwrap();
+
+    let (status, value) = body_of(deck_look_put(State(library.state.clone()), RoutePath(id.clone()), Json(json!({"look": "navy"}))).await).await;
+    assert_eq!((status, value), (StatusCode::OK, json!({"look": "navy"})));
+    let generation = generation_record(&pool, &id).await.unwrap();
+    assert_eq!(generation["metadata"]["slide_theme"], "navy");
+    assert_eq!(generation["metadata"]["title"], "Rang cà phê", "other metadata stays");
+    for name in ["page.html", share::PHONE_PAGE] {
+        assert!(std::fs::read_to_string(folder.join(name)).unwrap().contains(r#"data-look="navy""#), "{name}");
+    }
+    let (_, value) = body_of(deck_look_get(State(library.state.clone()), RoutePath(id.clone())).await).await;
+    assert_eq!(value, json!({"look": "navy"}));
+}
+
+/// AC-S3: an unknown look, a page that is not a deck and records that cannot be read give plain errors.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_look_change_that_cannot_happen_says_why() {
+    let library = library().await;
+    let id = deck(&library, Some("forest"), "lecture").await;
+    let put = |id: String, body: Value| deck_look_put(State(library.state.clone()), RoutePath(id), Json(body));
+    let (status, value) = body_of(put(id.clone(), json!({"look": "rainbow"})).await).await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("This slide look is not known.")));
+    let (status, _) = body_of(put(id.clone(), json!({"look": "navy", "extra": 1})).await).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let page = deck(&library, None, "page").await;
+    let (status, value) = body_of(put(page, json!({"look": "navy"})).await).await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::CONFLICT, Some("Only lecture slides have a look.")));
+    std::fs::remove_file(deck_folder(&library, &id).join("lecture.json")).unwrap();
+    let (status, value) = body_of(put(id.clone(), json!({"look": "navy"})).await).await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::GONE, Some("The saved slides cannot be read again, so their look cannot change.")));
+    let pool = library.state.pool().unwrap();
+    assert_eq!(generation_record(&pool, &id).await.unwrap()["metadata"]["slide_theme"], "forest", "nothing was saved");
+}
+
 /// Tests that change process-wide environment variables hold this lock, so no other such test runs meanwhile.
 pub(crate) static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
@@ -236,4 +427,180 @@ fn connections_accept_the_gemini_format() {
                        "model": "gemini-2.5-flash", "protocol": "gemini"});
     assert_eq!(api_connection_value(&saved, "body.api_connections.api_gemini").unwrap()["protocol"], "gemini");
     assert!(api_connection_value(&json!({"protocol": "bogus"}), "body.api_connections.api_x").is_err());
+}
+
+/// A JSON block the edit page carries, by its id.
+fn page_json(page: &str, id: &str) -> Value {
+    let marker = format!(r#"<script type="application/json" id="{id}">"#);
+    let start = page.find(&marker).unwrap_or_else(|| panic!("{id} is on the page")) + marker.len();
+    let end = start + page[start..].find("</script>").unwrap();
+    serde_json::from_str(&page[start..end]).unwrap()
+}
+
+async fn edit_page_of(library: &Library, id: &str) -> String {
+    let (status, page) = body_of(slides_edit(State(library.state.clone()), RoutePath(id.to_string())).await).await;
+    assert_eq!(status, StatusCode::OK);
+    page.as_str().unwrap().to_string()
+}
+
+async fn structure_op(library: &Library, id: &str, body: Value) -> (StatusCode, Value) {
+    body_of(edit_structure(State(library.state.clone()), RoutePath(id.to_string()), Json(body)).await).await
+}
+
+/// AC-S4, AC-S5: the edit page says where each slide's bars put a slide; a template goes in there at
+/// once with the pending work, as an edit step, its texts listed as placeholders until typed over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_blank_slide_goes_in_at_a_bar_and_its_placeholders_go_as_they_are_typed_over() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let page = edit_page_of(&library, &id).await;
+    let points = page_json(&page, "distill-insert");
+    let offered: Vec<&Value> = points.as_object().unwrap().values().collect();
+    assert!(offered.contains(&&json!({"before": [0, 0], "after": [0, 1]})), "{points}");
+    assert!(offered.contains(&&json!({"before": [0, 1], "after": [0, 2]})), "{points}");
+    assert_eq!(page_json(&page, "distill-placeholders"), json!([]));
+
+    let version = deck_edits::records_version(&folder).unwrap();
+    let refused = json!({"version": version, "op": {"type": "add", "layout": "points", "part": 0, "index": 3}});
+    let (status, value) = structure_op(&library, &id, refused).await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::CONFLICT, Some("A slide cannot go there. Cancel, then edit again.")));
+    // Text changes, then removals, then the new slide: the places the page showed stay true.
+    let body = json!({"version": version, "changes": [{"field": "parts.0.slides.1.title", "span": "", "text": "Bảng mới"}],
+                      "removals": ["parts.0.slides.0.points.0"], "op": {"type": "add", "layout": "compare", "part": 0, "index": 1}});
+    let (status, value) = structure_op(&library, &id, body).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["at"], "0.1");
+    let plan = saved_plan(&folder);
+    let slides = plan["parts"][0]["slides"].as_array().unwrap();
+    assert_eq!(slides.len(), 3);
+    assert_eq!(slides[0]["points"], json!(["Hai", "Ba"]));
+    assert_eq!((slides[1]["layout"].as_str(), slides[1]["title"].as_str()), (Some("compare"), Some("Tiêu đề slide")));
+    assert_eq!(slides[2]["title"], "Bảng mới");
+    let page = edit_page_of(&library, &id).await;
+    let placeholders = page_json(&page, "distill-placeholders");
+    assert!(placeholders.as_array().unwrap().contains(&json!("parts.0.slides.1.columns.1.points.2")), "{placeholders}");
+
+    let version = deck_edits::records_version(&folder).unwrap();
+    let body = json!({"version": version, "changes": [{"field": "parts.0.slides.1.title", "span": "", "text": "Hai cách rang"}],
+                      "removals": ["parts.0.slides.1.columns.0.points.0"]});
+    let (status, value) = body_of(save_slides(State(library.state.clone()), RoutePath(id.clone()), Json(body)).await).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let added = &saved_plan(&folder)["parts"][0]["slides"][1];
+    let left = added["placeholders"].as_array().unwrap();
+    assert!(!left.contains(&json!("title")) && left.contains(&json!("columns.0.points.1")) && !left.contains(&json!("columns.0.points.2")), "{left:?}");
+
+    for _ in 0..2 {
+        let version = deck_edits::records_version(&folder).unwrap();
+        let (status, value) = structure_op(&library, &id, json!({"version": version, "op": {"type": "undo"}})).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+    }
+    assert_eq!(saved_plan(&folder)["parts"][0]["slides"].as_array().unwrap().len(), 2);
+}
+
+async fn ask_for_slides(library: &Library, id: &str, body: Value) -> (StatusCode, Value) {
+    body_of(add_slides(State(library.state.clone()), RoutePath(id.to_string()), Json(body)).await).await
+}
+
+/// AC-S6: asking for slides queues a slide_add job; the worker writes them with the fixture provider
+/// and puts them in as one edit step, without a new library page, and Undo takes them out.
+#[tokio::test(flavor = "multi_thread")]
+async fn ai_slides_are_queued_written_and_put_in_as_one_undoable_step() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let pool = library.state.pool().unwrap();
+    let version = deck_edits::records_version(&folder).unwrap();
+    let content = "Rang nhẹ\nGiữ hương gốc\nVị chua sáng\n\nRang đậm\nVị đắng rõ";
+    for (body, field) in [
+        (json!({"version": version, "part": 0, "at": 1, "content": "  "}), "body.content"),
+        (json!({"version": version, "part": 0, "at": 1, "content": "x".repeat(4001)}), "body.content"),
+        (json!({"version": version, "part": -1, "at": 1, "content": "x"}), "body.part"),
+        (json!({"version": version, "part": 0, "at": 1, "content": "x", "extra": 1}), "body.extra"),
+    ] {
+        let (status, value) = ask_for_slides(&library, &id, body).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{value}");
+        assert!(value["fields"].as_array().unwrap().contains(&json!(field)), "{value}");
+    }
+    let (status, value) = ask_for_slides(&library, &id, json!({"version": version, "part": 0, "at": 5, "content": content})).await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::CONFLICT, Some("A slide cannot go there. Cancel, then edit again.")));
+
+    // Work not saved yet is saved with the request, so the job starts from the deck as the page showed it.
+    let unsaved = json!([{"field": "parts.0.slides.0.title", "span": "", "text": "Nhiệt trước"}]);
+    let (status, value) = ask_for_slides(&library, &id, json!({"version": version, "part": 0, "at": 1, "content": content, "changes": unsaved})).await;
+    assert_eq!(status, StatusCode::CREATED, "{value}");
+    assert_eq!(saved_plan(&folder)["parts"][0]["slides"][0]["title"], "Nhiệt trước");
+    assert_eq!(value["job"]["input"]["version"].as_str(), deck_edits::records_version(&folder).ok().as_deref());
+    let version = deck_edits::records_version(&folder).unwrap();
+    let job = &value["job"];
+    assert_eq!((job["state"].as_str(), job["input"]["kind"].as_str()), (Some("queued"), Some("slide_add")));
+    assert_eq!(job["input"]["title"], "Adding slides to Rang cà phê");
+    let (status, _) = ask_for_slides(&library, &id, json!({"version": version, "part": 0, "at": 1, "content": content})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "one request at a time per deck");
+
+    assert!(worker::run_next_job(library.state.clone()).await);
+    let job = job_row(&pool, job["id"].as_str().unwrap()).await.unwrap().unwrap();
+    assert_eq!(job["state"], "complete", "{job}");
+    assert_eq!((job["generation_id"].as_str(), job["progress"]["at"].as_str(), job["progress"]["count"].as_u64()), (Some(id.as_str()), Some("0.1"), Some(2)));
+    let generations: i64 = sqlx::query("SELECT count(*) FROM generations").fetch_one(&pool).await.unwrap().get(0);
+    assert_eq!(generations, 1, "adding slides publishes no library page");
+    let plan = saved_plan(&folder);
+    let slides = plan["parts"][0]["slides"].as_array().unwrap();
+    assert_eq!(slides.len(), 4);
+    assert_eq!((slides[1]["title"].as_str(), slides[1]["added"].as_bool(), slides[1]["unit_ids"].clone()), (Some("Rang nhẹ"), Some(true), json!([])));
+    assert_eq!(slides[2]["points"], json!(["Vị đắng rõ"]));
+    let page = std::fs::read_to_string(folder.join("page.html")).unwrap();
+    assert!(page.contains(r#"<span class="added-mark">Người trình bày bổ sung</span>"#));
+
+    let version = deck_edits::records_version(&folder).unwrap();
+    let (status, value) = structure_op(&library, &id, json!({"version": version, "op": {"type": "undo"}})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let plan = saved_plan(&folder);
+    assert_eq!((plan["parts"][0]["slides"].as_array().unwrap().len(), plan["parts"][0]["slides"][0]["title"].as_str()), (2, Some("Nhiệt trước")));
+}
+
+/// AC-S6: the job runs later, so a deck that changed meanwhile gets nothing and a plain message; a
+/// deck deleted meanwhile takes its waiting job with it; a provider that may charge needs approval.
+#[tokio::test(flavor = "multi_thread")]
+async fn ai_slides_add_nothing_to_a_changed_deck_and_go_with_a_deleted_one() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let pool = library.state.pool().unwrap();
+    let version = deck_edits::records_version(&folder).unwrap();
+    let body = json!({"version": version, "part": 0, "at": 0, "content": "Một ý mới"});
+    let (status, value) = ask_for_slides(&library, &id, body.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{value}");
+    let job_id = value["job"]["id"].as_str().unwrap().to_string();
+    let edit = json!({"version": version, "changes": [{"field": "parts.0.slides.0.title", "span": "", "text": "Đổi tên"}]});
+    let (status, _) = body_of(save_slides(State(library.state.clone()), RoutePath(id.clone()), Json(edit)).await).await;
+    assert_eq!(status, StatusCode::OK);
+    let before = std::fs::read_to_string(folder.join("lecture.json")).unwrap();
+    assert!(worker::run_next_job(library.state.clone()).await);
+    let job = job_row(&pool, &job_id).await.unwrap().unwrap();
+    assert_eq!(job["state"], "failed");
+    assert_eq!(job["error"]["message"], deck_edits::CHANGED);
+    assert_eq!(std::fs::read_to_string(folder.join("lecture.json")).unwrap(), before);
+
+    // The deck was made with a provider that may charge: asking again needs the same approval.
+    let original: String = sqlx::query("SELECT job_id FROM generations WHERE id=?").bind(&id).fetch_one(&pool).await.unwrap().get(0);
+    let mut preferences = Value::Object(default_settings());
+    preferences["provider"] = json!("deepseek");
+    sqlx::query("UPDATE jobs SET input=? WHERE id=?")
+        .bind(json!({"kind": "import", "preferences": preferences}).to_string()).bind(&original).execute(&pool).await.unwrap();
+    let version = deck_edits::records_version(&folder).unwrap();
+    let body = json!({"version": version, "part": 0, "at": 0, "content": "Một ý mới"});
+    let (status, value) = ask_for_slides(&library, &id, body.clone()).await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::CONFLICT, Some("Approve API use for this page before continuing. Hosted providers may charge.")));
+    let mut approved = body.clone();
+    approved["paid_usage_approved"] = json!(true);
+    let (status, value) = ask_for_slides(&library, &id, approved).await;
+    assert_eq!(status, StatusCode::CREATED, "{value}");
+    assert_eq!(value["job"]["input"]["preferences"]["provider"], "deepseek");
+    let waiting = value["job"]["id"].as_str().unwrap().to_string();
+
+    let response = delete_generation(State(library.state.clone()), RoutePath(id.clone())).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(job_row(&pool, &waiting).await.unwrap().is_none(), "the waiting job went with its deck");
+    assert!(!worker::run_next_job(library.state.clone()).await, "nothing is left in the queue");
 }
