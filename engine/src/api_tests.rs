@@ -82,66 +82,6 @@ async fn settings_are_validated_like_the_python_preferences_model() {
     assert_eq!(value["preferences"]["transcription_providers"], json!({"meeting": "local"}));
 }
 
-/// Y3r (default): spelling hints from a video description are off by default, a setting turns
-/// them on and off, and the choice reaches a new job's preferences, which the pipeline reads.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_spelling_hint_setting_is_off_by_default_and_can_be_turned_on() {
-    let library = library().await;
-    assert_eq!(saved_settings(&library).await["author_spelling_hints"], false);
-    assert_eq!(default_settings()["author_spelling_hints"], false);
-    let resolved = resolve_preferences(&library.state, Map::new(), false).await.ok().unwrap();
-    assert_eq!(resolved["author_spelling_hints"], false, "a new job without a choice");
-    let (status, value) = put_settings(&library, json!({"author_spelling_hints": "maybe"})).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
-    assert!(value["fields"].as_array().unwrap().iter().any(|item| item == "body.author_spelling_hints"), "{value}");
-    for setting in [true, false] {
-        let (status, value) = put_settings(&library, json!({"author_spelling_hints": setting})).await;
-        assert_eq!(status, StatusCode::OK, "{value}");
-        assert_eq!(value["preferences"]["author_spelling_hints"], setting);
-        assert_eq!(saved_settings(&library).await["author_spelling_hints"], setting);
-        let resolved = resolve_preferences(&library.state, Map::new(), false).await.ok().unwrap();
-        assert_eq!(resolved["author_spelling_hints"], setting);
-    }
-}
-
-/// Y3r (L1, L2): a retry reads the current spelling hint setting into the job, also when the
-/// stored preferences lack the key, and keeps the downloader's mark with the saved source.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_retry_reads_the_current_spelling_hint_setting_and_keeps_the_download_mark() {
-    let library = library().await;
-    let pool = library.state.pool().unwrap();
-    let stored = |pool: SqlitePool, id: String| async move {
-        let raw: String = sqlx::query("SELECT input FROM jobs WHERE id=?").bind(id).fetch_one(&pool).await.unwrap().get(0);
-        serde_json::from_str::<Value>(&raw).unwrap()["preferences"]["author_spelling_hints"].clone()
-    };
-    let mut with_key = default_settings();
-    with_key.insert("author_spelling_hints".into(), json!(true));
-    let mut without_key = default_settings();
-    without_key.remove("author_spelling_hints");
-    for preferences in [with_key, without_key] {
-        let id = create_job_row(&pool, &json!({"kind": "youtube", "video_id": "L_Guz73e6fw", "preferences": preferences}), "failed").await.unwrap();
-        for (setting, expected) in [(false, false), (true, true), (false, false)] {
-            let (status, _) = put_settings(&library, json!({"author_spelling_hints": setting})).await;
-            assert_eq!(status, StatusCode::OK);
-            sqlx::query("UPDATE jobs SET state='failed' WHERE id=?").bind(&id).execute(&pool).await.unwrap();
-            let response = retry_job(State(library.state.clone()), RoutePath(id.clone()), Json(json!({}))).await;
-            assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(stored(pool.clone(), id.clone()).await, json!(expected), "setting {setting}");
-        }
-    }
-    // A retry with another provider keeps the saved source and the downloader's mark with it.
-    let id = create_job_row(&pool, &json!({"kind": "youtube", "video_id": "L_Guz73e6fw", "preferences": default_settings()}), "failed").await.unwrap();
-    for name in ["source", crate::spelling_hints::DOWNLOAD_MARK, "extraction_0000"] {
-        sqlx::query("INSERT INTO checkpoints(job_id,name,value,updated_at) VALUES(?,?,?,?)")
-            .bind(&id).bind(name).bind("{}").bind(utcnow()).execute(&pool).await.unwrap();
-    }
-    let response = retry_job(State(library.state.clone()), RoutePath(id.clone()), Json(json!({"provider": "claude_code"}))).await;
-    assert_eq!(response.status(), StatusCode::OK);
-    let names: Vec<String> = sqlx::query("SELECT name FROM checkpoints WHERE job_id=? ORDER BY name").bind(&id)
-        .fetch_all(&pool).await.unwrap().iter().map(|row| row.get::<String, _>(0)).collect();
-    assert_eq!(names, ["source", crate::spelling_hints::DOWNLOAD_MARK]);
-}
-
 fn python_stamp(value: &str) -> bool {
     // datetime.now(timezone.utc).isoformat(): microseconds and the +00:00 offset.
     let bytes = value.as_bytes();

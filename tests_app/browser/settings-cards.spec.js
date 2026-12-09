@@ -2,11 +2,6 @@ const {test, expect} = require('@playwright/test');
 
 const cards = page => page.locator('.settings-section:visible');
 const tab = (page, section) => page.locator(`.settings-nav a[data-section="${section}"]`);
-const savedHints = page => page.evaluate(async () => {
-  const token = document.querySelector('meta[name="distill-token"]').content;
-  const settings = await (await fetch('/api/settings', {headers: {'x-distill': token}})).json();
-  return settings.preferences.author_spelling_hints;
-});
 
 test('settings show one section card at a time, routed through the address', async ({page}) => {
   await page.goto('/#settings');
@@ -55,31 +50,6 @@ test('an unsaved change keeps its save bar while another card is open', async ({
   await page.getByRole('button', {name: 'Discard', exact: true}).click();
   await expect(page.locator('#settings-form')).toBeHidden();
   await expect(page.locator('#settings-level')).toHaveValue(level);
-});
-
-test('spelling hints from a video description are off by default and can be turned on', async ({page}) => {
-  await page.goto('/#settings/defaults');
-  await expect(page.locator('#storage-details')).not.toBeEmpty();
-  const hints = page.getByLabel('Use names and terms from a YouTube video description to correct caption spelling', {exact: false});
-  // Y3r: the label says each change is listed on the page and promises nothing about facts.
-  const label = page.locator('label.check', {has: page.locator('#spelling-hints')});
-  await expect(label).toContainText('Each change is listed on the page.');
-  await expect(label).not.toContainText('never add facts');
-  expect(await savedHints(page)).toBe(false);
-  await expect(hints).not.toBeChecked();
-  await hints.check();
-  await expect(page.locator('#settings-form')).toBeVisible();
-  await page.getByRole('button', {name: 'Save preferences'}).click();
-  await expect(page.locator('#settings-form')).toBeHidden();
-  expect(await savedHints(page)).toBe(true);
-  await page.reload();
-  await expect(page.locator('#storage-details')).not.toBeEmpty();
-  await expect(hints).toBeChecked();
-  // Put the default back for the other tests.
-  await hints.uncheck();
-  await page.getByRole('button', {name: 'Save preferences'}).click();
-  await expect(page.locator('#settings-form')).toBeHidden();
-  expect(await savedHints(page)).toBe(false);
 });
 
 test('the look editor still opens from its address and returns to the looks card', async ({page}) => {

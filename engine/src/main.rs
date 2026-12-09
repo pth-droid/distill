@@ -41,7 +41,6 @@ mod share;
 mod skills;
 mod slide_export;
 mod source_card;
-mod spelling_hints;
 #[cfg(feature = "test-fixtures")]
 mod test_hooks;
 #[cfg(feature = "test-fixtures")]
@@ -98,8 +97,7 @@ fn default_settings() -> Map<String, Value> {
         "groq_free_only": true,
         "local_whisper_model": "large-v3-turbo",
         "allow_paid_llm": false,
-        "retain_audio": false,
-        "author_spelling_hints": false
+        "retain_audio": false
     });
     value.as_object().cloned().unwrap_or_default()
 }
@@ -875,10 +873,8 @@ async fn retry_job(
     if language_changed {
         clear_checkpoints(pool, &id, &[]).await;
     } else if changed {
-        clear_checkpoints(pool, &id, &["source", crate::spelling_hints::DOWNLOAD_MARK]).await;
+        clear_checkpoints(pool, &id, &["source"]).await;
     }
-    // Y3r (L1): a retry reads the current spelling hint setting; a missing setting is off.
-    selected.insert("author_spelling_hints".into(), json!(settings.get("author_spelling_hints").and_then(Value::as_bool) == Some(true)));
     input.insert("preferences".into(), Value::Object(selected));
     let progress = json!({"stage": "queued", "message": "Queued. Completed work will be reused where compatible."});
     let result = sqlx::query(
@@ -1435,12 +1431,11 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
     let mut fields: Vec<String> = Vec::new();
     let mut preferences = Map::new();
     let mut reserved = false;
-    const PREF_KEYS: [&str; 20] = [
+    const PREF_KEYS: [&str; 19] = [
         "provider", "language", "output_language", "source_language", "knowledge_level",
         "learning_goal", "codex_model", "claude_code_model", "deepseek_model", "api_connections",
         "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
         "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
-        "author_spelling_hints",
     ];
     for (key, item) in object {
         // Pydantic accepts null for every optional field; exclude_none then drops it.
@@ -1575,7 +1570,7 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
                 }
                 _ => fields.push(field),
             },
-            "groq_free_only" | "allow_paid_llm" | "retain_audio" | "author_spelling_hints" => match as_bool(item) {
+            "groq_free_only" | "allow_paid_llm" | "retain_audio" => match as_bool(item) {
                 Some(value) => {
                     preferences.insert(key.clone(), Value::Bool(value));
                 }
@@ -1948,8 +1943,6 @@ async fn new_job(State(state): State<AppState>, Json(body): Json<Value>) -> Resp
             if source_language.is_empty() || language.to_lowercase() == source_language.to_lowercase()
             {
                 copy_named_checkpoint(pool, &donor_job, &job_id, "source").await;
-                // Y3r (L2): the downloader's mark goes with the source only if the donor has one.
-                copy_named_checkpoint(pool, &donor_job, &job_id, crate::spelling_hints::DOWNLOAD_MARK).await;
                 write_job_json(&state.storage(), &job_id, "source.json", &source);
                 let wanted = made_as(&Value::Object(selected.clone()));
                 let present = existing.iter().any(|generation| {
