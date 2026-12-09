@@ -46,6 +46,30 @@
     const scale = Math.min((deck.clientWidth - margin) / 1280, (deck.clientHeight - margin - notes) / 720);
     deck.style.setProperty('--scale', Math.max(.1, scale).toFixed(4));
   }
+  // Content higher than its area: the slide scrolls, or a box of text or a picture reaches past the foot of its area,
+  // over the foot line (layouts start such content at the top of its area, so it never runs out above). The area is
+  // the content box, or the slide down to its foot line where a layout places the content's parts in the slide's own
+  // grid. Boxes, not glyphs: a large numeral may rise past its line by design. The boxes that hold text or a picture,
+  // not the lists and grids around them, which may be as tall as the area by design. Panels placed on their own are
+  // not in the flow, so they are left out.
+  const visible = node => node.matches('img, svg, canvas, video, iframe') || [...node.childNodes].some(child => child.nodeType === 3 && child.data.trim());
+  function overflows(slide) {
+    if (slide.scrollHeight > slide.clientHeight + 1) return true;
+    const content = slide.querySelector('.slide-content');
+    if (!content) return false;
+    const scale = slide.getBoundingClientRect().width / slide.offsetWidth || 1;
+    const foot = slide.querySelector('.slide-foot');
+    const bottom = getComputedStyle(content).display !== 'contents' ? content.getBoundingClientRect().bottom
+      : foot ? foot.getBoundingClientRect().top : slide.getBoundingClientRect().bottom;
+    const placed = node => /absolute|fixed/.test(getComputedStyle(node).position) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+    const walker = document.createTreeWalker(content, NodeFilter.SHOW_ELEMENT, {acceptNode: placed});
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!visible(node)) continue;
+      const box = node.getBoundingClientRect();
+      if (box.height && (box.bottom - bottom) / scale > 1) return true;
+    }
+    return false;
+  }
   // Shrink text that would overflow the fixed canvas instead of cutting it off. Measured with motion off:
   // a part still rising into place is translated down and would count as overflow.
   function tighten() {
@@ -54,7 +78,7 @@
     for (const slide of document.querySelectorAll('.slide')) {
       slide.classList.remove('dense', 'denser');
       for (const level of ['dense', 'denser']) {
-        if (slide.scrollHeight <= slide.clientHeight + 1) break;
+        if (!overflows(slide)) break;
         slide.classList.remove('dense');
         slide.classList.add(level);
       }
