@@ -1240,21 +1240,88 @@ fn normalize_lecture_entry(value: &mut Value) -> Result<(), String> {
     Ok(())
 }
 
-fn normalize_lecture_slide(value: &mut Value) -> Result<(), String> {
+/// How many columns a compare, columns or table slide holds. Edit mode's removals keep to the same
+/// numbers (deck_edits::keeps).
+pub fn column_range(layout: &str) -> Option<(usize, usize)> {
+    match layout {
+        "compare" => Some((2, 2)),
+        "columns" | "table" => Some((2, 4)),
+        _ => None,
+    }
+}
+
+/// How many entries a timeline, pyramid, funnel or stats slide holds.
+pub fn entry_range(layout: &str) -> Option<(usize, usize)> {
+    match layout {
+        "timeline" => Some((2, 6)),
+        "pyramid" | "funnel" => Some((3, 5)),
+        "stats" => Some((2, 4)),
+        _ => None,
+    }
+}
+
+/// The slides a part may hold in a saved deck, after a presenter added some (SE-D5). The AI's
+/// first draft of a part keeps `DRAFT_PART_SLIDES`.
+pub const PART_CAP: usize = 12;
+pub const DRAFT_PART_SLIDES: usize = 6;
+
+/// Who wrote a slide record, which decides the fields it may carry.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SlideFrom {
+    /// The AI's first draft of a deck: it cites at least one idea and cannot claim to be added.
+    Draft,
+    /// A saved deck, with the presenter's edit-only marks.
+    Saved,
+    /// Slides the AI writes from a presenter's content in edit mode: always marked added.
+    Added,
+}
+
+/// Slides the AI wrote from a presenter's content (AC-S6): the same slide contract, except that a
+/// slide may cite no idea, and every slide is marked added.
+pub fn normalize_added_slides(value: &mut Value) -> Result<(), String> {
+    strip(value);
     let map = object_mut(value)?;
-    check_keys(
-        map,
-        &[
-            "layout",
-            "title",
-            "points",
-            "columns",
-            "entries",
-            "unit_ids",
-            "notes",
-            "hidden",
-        ],
-    )?;
+    check_keys(map, &["slides"])?;
+    let slides = map
+        .get_mut("slides")
+        .and_then(Value::as_array_mut)
+        .ok_or_else(|| "slides must be a list".to_string())?;
+    if slides.is_empty() || slides.len() > DRAFT_PART_SLIDES {
+        return Err(format!("slides must contain between 1 and {DRAFT_PART_SLIDES} items"));
+    }
+    for slide in slides.iter_mut() {
+        normalize_lecture_slide(slide, SlideFrom::Added)?;
+    }
+    Ok(())
+}
+
+/// Every figure on an added stats slide must be a number the presenter's content or its cited
+/// ideas state. The deck does not keep the content, so this runs when the slides go in.
+pub fn check_added_stats(
+    slide: &Value,
+    units: &std::collections::HashMap<String, Value>,
+    content: &str,
+) -> Result<(), String> {
+    stats_against(slide, units, stated_numbers(content))
+}
+
+fn normalize_lecture_slide(value: &mut Value, from: SlideFrom) -> Result<(), String> {
+    let map = object_mut(value)?;
+    let mut keys = vec![
+        "layout",
+        "title",
+        "points",
+        "columns",
+        "entries",
+        "unit_ids",
+        "notes",
+        "hidden",
+        "title_hidden",
+    ];
+    if from != SlideFrom::Draft {
+        keys.extend(["added", "placeholders"]);
+    }
+    check_keys(map, &keys)?;
     let layout = enum_field(map, "layout", &LECTURE_LAYOUTS, "points")?;
     let _ = text(map, "title", 1, 140)?;
     default_array(map, "points");
@@ -1262,6 +1329,24 @@ fn normalize_lecture_slide(value: &mut Value) -> Result<(), String> {
     default_array(map, "entries");
     default_text(map, "notes", "");
     default_bool(map, "hidden", false);
+    // Like `hidden`, set in edit mode only and left out of the schema the AI writes to: the slide
+    // shows without its heading, and the title still names it in the outline and to screen readers.
+    default_bool(map, "title_hidden", false);
+    // Edit-only too: a slide the presenter added (from a blank template or their own content), and
+    // the texts of a blank slide still holding their template placeholder (title, points.0, ...).
+    if from == SlideFrom::Added {
+        map.insert("added".into(), json!(true));
+        map.insert("placeholders".into(), json!([]));
+    }
+    default_bool(map, "added", false);
+    default_array(map, "placeholders");
+    let added = boolean(map, "added")?;
+    for place in array(map, "placeholders")? {
+        match place.as_str() {
+            Some(text) if !text.is_empty() && text.len() <= 80 => {}
+            _ => return Err("placeholders must contain slide places".into()),
+        }
+    }
     let points = array(map, "points")?;
     slide_texts(points, "points", Some(6))?;
     let columns = map
@@ -1288,7 +1373,9 @@ fn normalize_lecture_slide(value: &mut Value) -> Result<(), String> {
         .get("unit_ids")
         .and_then(Value::as_array)
         .ok_or_else(|| "unit_ids must be a list".to_string())?;
-    if unit_ids.is_empty() || unit_ids.len() > 6 {
+    // An added slide may teach only the presenter's content, so it may cite no idea; the schema the
+    // AI's first draft is held to keeps its minimum of one.
+    if (unit_ids.is_empty() && !added) || unit_ids.len() > 6 {
         return Err("unit_ids must contain between 1 and 6 items".into());
     }
     for id in unit_ids {
@@ -1298,13 +1385,14 @@ fn normalize_lecture_slide(value: &mut Value) -> Result<(), String> {
     }
     let _ = text(map, "notes", 0, 1600)?;
     let _ = boolean(map, "hidden")?;
+    let _ = boolean(map, "title_hidden")?;
 
     let columns_len = array(map, "columns")?.len();
     let entries_len = array(map, "entries")?.len();
     let points_len = array(map, "points")?.len();
     match layout.as_str() {
         "compare" | "columns" | "table" => {
-            let (low, high) = if layout == "compare" { (2, 2) } else { (2, 4) };
+            let (low, high) = column_range(&layout).unwrap_or((2, 4));
             if columns_len < low
                 || columns_len > high
                 || points_len > 0
@@ -1350,11 +1438,7 @@ fn normalize_lecture_slide(value: &mut Value) -> Result<(), String> {
             }
         }
         "timeline" | "pyramid" | "funnel" | "stats" => {
-            let (low, high) = match layout.as_str() {
-                "timeline" => (2, 6),
-                "pyramid" | "funnel" => (3, 5),
-                _ => (2, 4),
-            };
+            let (low, high) = entry_range(&layout).unwrap_or((2, 4));
             if entries_len < low || entries_len > high || points_len > 0 || columns_len > 0 {
                 return Err(format!(
                     "A {layout} slide needs {low} to {high} entries and no points or columns"
@@ -1369,7 +1453,8 @@ fn normalize_lecture_slide(value: &mut Value) -> Result<(), String> {
             }
         }
     }
-    let rebuilt = canonical(
+    let placeholders = !array(map, "placeholders")?.is_empty();
+    let mut rebuilt = canonical(
         map,
         &[
             "layout",
@@ -1380,13 +1465,21 @@ fn normalize_lecture_slide(value: &mut Value) -> Result<(), String> {
             "unit_ids",
             "notes",
             "hidden",
+            "title_hidden",
         ],
     );
+    // Written only on slides that carry them, so a deck nobody added to saves byte for byte as before.
+    if added {
+        rebuilt.insert("added".into(), json!(true));
+    }
+    if placeholders {
+        rebuilt.insert("placeholders".into(), map["placeholders"].clone());
+    }
     *object_mut(value)? = rebuilt;
     Ok(())
 }
 
-fn normalize_lecture_part(value: &mut Value) -> Result<(), String> {
+fn normalize_lecture_part(value: &mut Value, from: SlideFrom, cap: usize) -> Result<(), String> {
     let map = object_mut(value)?;
     check_keys(map, &["chapter_id", "slides"])?;
     let _ = text(map, "chapter_id", 1, 100)?;
@@ -1394,11 +1487,11 @@ fn normalize_lecture_part(value: &mut Value) -> Result<(), String> {
         .get_mut("slides")
         .and_then(Value::as_array_mut)
         .ok_or_else(|| "slides must be a list".to_string())?;
-    if slides.is_empty() || slides.len() > 6 {
-        return Err("slides must contain between 1 and 6 items".into());
+    if slides.is_empty() || slides.len() > cap {
+        return Err(format!("slides must contain between 1 and {cap} items"));
     }
     for slide in slides.iter_mut() {
-        normalize_lecture_slide(slide)?;
+        normalize_lecture_slide(slide, from)?;
     }
     let rebuilt = canonical(map, &["chapter_id", "slides"]);
     *object_mut(value)? = rebuilt;
@@ -1417,7 +1510,7 @@ pub fn normalize_lecture_parts(value: &mut Value) -> Result<(), String> {
         return Err("parts must contain between 1 and 12 items".into());
     }
     for part in parts.iter_mut() {
-        normalize_lecture_part(part)?;
+        normalize_lecture_part(part, SlideFrom::Draft, DRAFT_PART_SLIDES)?;
     }
     let rebuilt = canonical(map, &["parts"]);
     *object_mut(value)? = rebuilt;
@@ -1481,7 +1574,7 @@ pub fn normalize_lecture_plan(value: &mut Value) -> Result<(), String> {
         return Err("parts must contain between 1 and 12 items".into());
     }
     for part in parts.iter_mut() {
-        normalize_lecture_part(part)?;
+        normalize_lecture_part(part, SlideFrom::Saved, PART_CAP)?;
     }
     default_text(map, "layout_seed", "");
     let _ = text(map, "layout_seed", 0, 160)?;
@@ -1542,7 +1635,7 @@ fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
         .unwrap_or(&[])
 }
 
-fn units_by_id(knowledge: &Value) -> std::collections::HashMap<String, Value> {
+pub fn units_by_id(knowledge: &Value) -> std::collections::HashMap<String, Value> {
     list(knowledge, "units")
         .iter()
         .filter_map(|unit| {
@@ -1553,7 +1646,7 @@ fn units_by_id(knowledge: &Value) -> std::collections::HashMap<String, Value> {
         .collect()
 }
 
-fn strings(value: &Value, key: &str) -> Vec<String> {
+pub(crate) fn strings(value: &Value, key: &str) -> Vec<String> {
     value
         .get(key)
         .and_then(Value::as_array)
@@ -1632,15 +1725,26 @@ pub fn idea_states_number(unit: &Value) -> bool {
 }
 
 fn check_stats(slide: &Value, units: &std::collections::HashMap<String, Value>) -> Result<(), String> {
+    stats_against(slide, units, std::collections::HashSet::new())
+}
+
+/// A stats figure must be a number stated by the slide's cited ideas or by `stated`, the numbers
+/// of text the presenter supplied.
+fn stats_against(
+    slide: &Value,
+    units: &std::collections::HashMap<String, Value>,
+    mut stated: std::collections::HashSet<String>,
+) -> Result<(), String> {
     if slide.get("layout").and_then(Value::as_str) != Some("stats") {
         return Ok(());
     }
-    let stated: std::collections::HashSet<String> = strings(slide, "unit_ids")
-        .iter()
-        .filter_map(|id| units.get(id))
-        .flat_map(idea_number_texts)
-        .flat_map(stated_numbers)
-        .collect();
+    stated.extend(
+        strings(slide, "unit_ids")
+            .iter()
+            .filter_map(|id| units.get(id))
+            .flat_map(idea_number_texts)
+            .flat_map(stated_numbers),
+    );
     for entry in list(slide, "entries") {
         let label = entry.get("label").and_then(Value::as_str).unwrap_or_default();
         let found = stated_numbers(label);
@@ -1744,10 +1848,26 @@ pub fn validate_lecture(knowledge: &Value, lecture: &Value) -> Result<(), String
             ));
         }
         for slide in list(part, "slides") {
-            check_lecture_slide(slide, None, &units)?;
+            // An added slide's figures come from the presenter's content, which the deck does not
+            // keep: they were checked when the slides went in (check_added_stats), and a presenter
+            // may type figures on an added stats slide later (AC-S5).
+            if slide.get("added").and_then(Value::as_bool) == Some(true) {
+                check_lecture_slide(&without_stats(slide), None, &units)?;
+            } else {
+                check_lecture_slide(slide, None, &units)?;
+            }
         }
     }
     Ok(())
+}
+
+/// The slide as check_lecture_slide sees it when its figures need no check.
+pub fn without_stats(slide: &Value) -> Value {
+    let mut copy = slide.clone();
+    if copy.get("layout").and_then(Value::as_str) == Some("stats") {
+        copy["layout"] = json!("points");
+    }
+    copy
 }
 
 const FIGURE_TYPES: [&str; 6] = ["process", "apparatus", "region_map", "what_if", "scale_ladder", "chart"];
@@ -4532,5 +4652,55 @@ mod tests {
         let section = extraction["sections"][0].as_object().unwrap();
         assert_eq!(section["range_end"], "s000002");
         assert_eq!(section.keys().last().unwrap(), "range_end");
+    }
+
+    fn points_slide(title: &str, unit_ids: Value) -> Value {
+        json!({"layout": "points", "title": title, "points": ["A"], "unit_ids": unit_ids})
+    }
+
+    fn saved_plan(slides: Vec<Value>) -> Value {
+        json!({"title": "T", "objectives": ["a", "b"], "takeaways": ["c", "d"],
+               "parts": [{"chapter_id": "overview", "slides": slides}]})
+    }
+
+    /// AC-S6, SE-D5: a saved part holds up to twelve slides after editing; the AI's first draft
+    /// still holds six.
+    #[test]
+    fn a_saved_part_holds_twelve_slides_and_a_draft_part_six() {
+        let slides = |count: usize| (0..count).map(|n| points_slide(&format!("S{n}"), json!(["u"]))).collect::<Vec<_>>();
+        normalize_lecture_plan(&mut saved_plan(slides(12))).unwrap();
+        assert!(normalize_lecture_plan(&mut saved_plan(slides(13))).is_err());
+        let mut draft = json!({"parts": [{"chapter_id": "c", "slides": slides(7)}]});
+        assert!(normalize_lecture_parts(&mut draft).is_err());
+        let mut draft = json!({"parts": [{"chapter_id": "c", "slides": slides(6)}]});
+        normalize_lecture_parts(&mut draft).unwrap();
+    }
+
+    /// AC-S5, AC-S6: a slide the presenter added may cite no idea and keeps its edit-only marks;
+    /// any other slide still cites one, and the AI's first draft cannot claim to be added.
+    #[test]
+    fn only_an_added_slide_may_cite_no_idea() {
+        let mut added = points_slide("Mine", json!([]));
+        added["added"] = json!(true);
+        added["placeholders"] = json!(["title"]);
+        let mut plan = saved_plan(vec![added.clone()]);
+        normalize_lecture_plan(&mut plan).unwrap();
+        let slide = &plan["parts"][0]["slides"][0];
+        assert_eq!((slide["added"].as_bool(), slide["placeholders"].clone()), (Some(true), json!(["title"])));
+        assert!(normalize_lecture_plan(&mut saved_plan(vec![points_slide("Plain", json!([]))])).is_err());
+        let mut draft = json!({"parts": [{"chapter_id": "c", "slides": [added]}]});
+        assert!(normalize_lecture_parts(&mut draft).is_err(), "the first draft cannot mark a slide added");
+        let mut slides = json!({"slides": [points_slide("From content", json!([]))]});
+        normalize_added_slides(&mut slides).unwrap();
+        assert_eq!(slides["slides"][0]["added"], true);
+    }
+
+    /// AC-S6: figures on an added stats slide come from the presenter's content or its cited ideas.
+    #[test]
+    fn an_added_stats_figure_comes_from_the_content_or_the_cited_ideas() {
+        let units = std::collections::HashMap::from([("u".to_string(), json!({"id": "u", "title": "Yield", "summary": "18% loss", "explanation": "", "evidence": []}))]);
+        let slide = json!({"layout": "stats", "unit_ids": ["u"], "entries": [{"label": "18%", "text": "loss"}, {"label": "9 bar", "text": "pressure"}]});
+        assert!(check_added_stats(&slide, &units, "Brew at 9 bar.").is_ok());
+        assert!(check_added_stats(&slide, &units, "No figures here.").is_err());
     }
 }

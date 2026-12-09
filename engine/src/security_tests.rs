@@ -240,6 +240,13 @@ async fn a_change_needs_the_page_token() {
     }
     // Reads need no token, as in Python.
     assert_eq!(app.get("/api/library", "127.0.0.1:50000").await.status, 200);
+    // AC-S3: changing a deck's look is a change like any other; reading it is not.
+    let look = "/api/generations/00000000000000000000000000000000/look";
+    let body = r#"{"look":"navy"}"#;
+    let json_type = ("Content-Type", "application/json");
+    assert_eq!(app.raw("PUT", look, &[host, json_type], body).await.status, 403);
+    assert_eq!(app.raw("PUT", look, &[host, json_type, ("x-distill", &app.state.token)], body).await.status, 404);
+    assert_eq!(app.get(look, "127.0.0.1:50000").await.status, 404);
 }
 
 #[tokio::test(flavor = "multi_thread")]

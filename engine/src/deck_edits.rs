@@ -154,8 +154,14 @@ pub async fn edit_page(
         .and_then(Value::as_array)
         .map(Vec::len)
         .unwrap_or(0);
+    // The removal rules go with the page, so it says at once when a removal would break a slide.
+    let rules = Value::Object(keeps(&lecture)).to_string().replace('<', "\\u003c");
+    // Where each slide's insert bars put a new slide, and the texts still holding a blank slide's
+    // placeholder: the server decides both, and checks them again when a slide is added or saved.
+    let points = Value::Object(insert_points(&page, &lecture)).to_string();
+    let placeholders = json!(placeholder_fields(&lecture)).to_string().replace('<', "\\u003c");
     let marks = format!(
-        "<meta name=\"distill-version\" content=\"{}\"><meta name=\"distill-history\" content=\"{undo},{redo}\">",
+        "<meta name=\"distill-version\" content=\"{}\"><meta name=\"distill-history\" content=\"{undo},{redo}\"><script type=\"application/json\" id=\"distill-removable\">{rules}</script><script type=\"application/json\" id=\"distill-insert\">{points}</script><script type=\"application/json\" id=\"distill-placeholders\">{placeholders}</script>",
         records_version(folder).map_err(DeckFailure::Read)?
     );
     let page = page.replacen("</head>", &format!("{marks}</head>"), 1);
@@ -386,6 +392,248 @@ pub fn apply(records: &mut Value, changes: &[Value]) -> Result<(), EditError> {
     Ok(())
 }
 
+/// `parts.P.slides.S`, the place of a content slide.
+fn slide_place(place: &str) -> Option<(usize, usize)> {
+    let rest = place.strip_prefix("parts.")?;
+    let (part, rest) = rest.split_once('.')?;
+    let slide = rest.strip_prefix("slides.")?;
+    if !digits(part) || !digits(slide) {
+        return None;
+    }
+    Some((part.parse().ok()?, slide.parse().ok()?))
+}
+
+/// Hide or bring back slide titles, by each slide's place as the page showed it. The title text
+/// stays in the records, where it still names the slide in the outline and to screen readers.
+pub fn show_titles(records: &mut Value, titles: &Map<String, Value>) -> Result<(), EditError> {
+    for (place, hidden) in titles {
+        let (Some((part, slide)), Some(hidden)) = (slide_place(place), hidden.as_bool()) else {
+            return Err(EditError::new("This title cannot be removed.", 422));
+        };
+        let found = records
+            .get_mut("lecture")
+            .and_then(|lecture| lecture.get_mut("parts"))
+            .and_then(|parts| parts.get_mut(part))
+            .and_then(|part| part.get_mut("slides"))
+            .and_then(|slides| slides.get_mut(slide))
+            .and_then(Value::as_object_mut)
+            .ok_or_else(|| {
+                EditError::new("This slide is no longer in the deck. Cancel, then edit again.", 409)
+            })?;
+        found.insert("title_hidden".into(), json!(hidden));
+    }
+    Ok(())
+}
+
+fn rule(count: usize, keep: usize, message: impl Into<String>) -> Value {
+    json!({"count": count, "keep": keep, "message": message.into()})
+}
+
+fn length(value: &Value, key: &str) -> usize {
+    value.get(key).and_then(Value::as_array).map(Vec::len).unwrap_or(0)
+}
+
+/// Each list a block can be removed from, by its place: how many it holds, how few the slide
+/// contracts allow (models::normalize_lecture_plan), and what to say when a removal goes below
+/// that. A removal never changes a slide's kind (SE-D9): a compare slide with one column compares
+/// nothing, so the person deletes the whole slide instead. The edit page gets these rules as data
+/// and checks them while a person works; `remove` checks them again.
+pub fn keeps(lecture: &Value) -> Map<String, Value> {
+    let instead = " Delete the whole slide instead.";
+    let mut rules = Map::new();
+    rules.insert(
+        "objectives".into(),
+        rule(length(lecture, "objectives"), 2, "The deck needs at least two objectives."),
+    );
+    rules.insert(
+        "takeaways".into(),
+        rule(length(lecture, "takeaways"), 2, "The summary needs at least two takeaways."),
+    );
+    let parts = lecture.get("parts").and_then(Value::as_array).cloned().unwrap_or_default();
+    for (p, part) in parts.iter().enumerate() {
+        let slides = part.get("slides").and_then(Value::as_array).cloned().unwrap_or_default();
+        for (s, slide) in slides.iter().enumerate() {
+            let at = format!("parts.{p}.slides.{s}");
+            let layout = slide.get("layout").and_then(Value::as_str).unwrap_or("points");
+            let columns = slide.get("columns").and_then(Value::as_array).cloned().unwrap_or_default();
+            if let Some((low, _)) = models::column_range(layout) {
+                let least = match layout {
+                    "compare" => "A compare slide needs both of its columns.".to_string(),
+                    "table" => format!("A table needs at least {} columns.", number(low)),
+                    _ => format!("A columns slide needs at least {} columns.", number(low)),
+                };
+                rules.insert(format!("{at}.columns"), rule(columns.len(), low, least + instead));
+                if layout == "table" {
+                    // Every column holds one cell of each row, so a table loses whole rows.
+                    let rows = columns.first().map(|column| length(column, "points")).unwrap_or(0);
+                    rules.insert(
+                        format!("{at}.rows"),
+                        rule(rows, 1, format!("A table needs at least one row.{instead}")),
+                    );
+                } else {
+                    let then = if layout == "compare" {
+                        instead
+                    } else {
+                        " Remove the column instead."
+                    };
+                    for (k, column) in columns.iter().enumerate() {
+                        rules.insert(
+                            format!("{at}.columns.{k}.points"),
+                            rule(
+                                length(column, "points"),
+                                1,
+                                format!("A column needs at least one point.{then}"),
+                            ),
+                        );
+                    }
+                }
+            } else if let Some((low, _)) = models::entry_range(layout) {
+                let word = match layout {
+                    "timeline" => "moments",
+                    "pyramid" => "levels",
+                    "funnel" => "stages",
+                    _ => "figures",
+                };
+                rules.insert(
+                    format!("{at}.entries"),
+                    rule(
+                        length(slide, "entries"),
+                        low,
+                        format!("A {layout} slide needs at least {} {word}.{instead}", number(low)),
+                    ),
+                );
+            } else {
+                rules.insert(
+                    format!("{at}.points"),
+                    rule(length(slide, "points"), 1, format!("A slide needs at least one point.{instead}")),
+                );
+            }
+        }
+    }
+    rules
+}
+
+fn number(value: usize) -> String {
+    match value {
+        1 => "one".into(),
+        2 => "two".into(),
+        3 => "three".into(),
+        other => other.to_string(),
+    }
+}
+
+/// A removable block's place: an objective or takeaway, or a point, column, entry or table row of a
+/// slide, or a point inside a column. Returns the list it leaves and its index there.
+fn block(place: &str) -> Option<(String, usize)> {
+    let (list, index) = place.rsplit_once('.')?;
+    if !digits(index) {
+        return None;
+    }
+    let index = index.parse().ok()?;
+    if list == "objectives" || list == "takeaways" {
+        return Some((list.to_string(), index));
+    }
+    let (slide, kind) = list.rsplit_once('.')?;
+    let fits = match kind {
+        "points" | "columns" | "entries" | "rows" => slide_place(slide).is_some(),
+        _ => false,
+    };
+    let in_column = kind == "points"
+        && slide
+            .rsplit_once('.')
+            .and_then(|(rest, column)| {
+                let at = rest.strip_suffix(".columns")?;
+                (digits(column) && slide_place(at).is_some()).then_some(())
+            })
+            .is_some();
+    (fits || in_column).then(|| (list.to_string(), index))
+}
+
+/// Sorts places as their numbers say, so `points.10` comes after `points.9`.
+fn order(place: &str) -> Vec<(u8, usize, String)> {
+    place
+        .split('.')
+        .map(|key| match key.parse::<usize>() {
+            Ok(number) => (1, number, String::new()),
+            Err(_) => (0, 0, key.to_string()),
+        })
+        .collect()
+}
+
+/// Take the removed blocks out of the plan. It runs after the text changes and titles, which name
+/// places as the page showed them, and goes from the last place to the first, so a removal never
+/// moves a block still to be removed. Nothing changes unless every removal keeps its slide whole.
+pub fn remove(records: &mut Value, removals: &[String]) -> Result<(), EditError> {
+    let refused = || EditError::new("This cannot be removed.", 422);
+    let mut places: Vec<(String, String, usize)> = Vec::new();
+    for place in removals {
+        let (list, index) = block(place).ok_or_else(refused)?;
+        if !places.iter().any(|(other, _, _)| other == place) {
+            places.push((place.clone(), list, index));
+        }
+    }
+    // A point inside a removed column goes with its column.
+    let all: Vec<String> = places.iter().map(|(place, _, _)| place.clone()).collect();
+    places.retain(|(place, _, _)| !all.iter().any(|other| place.starts_with(&format!("{other}."))));
+    let lecture = records.get_mut("lecture").ok_or_else(refused)?;
+    let rules = keeps(lecture);
+    let mut taken: Vec<(String, usize)> = Vec::new();
+    for (_, list, _) in &places {
+        match taken.iter_mut().find(|(name, _)| name == list) {
+            Some((_, count)) => *count += 1,
+            None => taken.push((list.clone(), 1)),
+        }
+    }
+    for (list, count) in &taken {
+        // Such as one cell of a table, or a list the slide's layout does not have.
+        let rule = rules.get(list).ok_or_else(refused)?;
+        let held = rule["count"].as_u64().unwrap_or(0) as usize;
+        let keep = rule["keep"].as_u64().unwrap_or(0) as usize;
+        if held < keep + count {
+            return Err(EditError::new(rule["message"].as_str().unwrap_or_default(), 422));
+        }
+    }
+    for (_, list, index) in &places {
+        if *index >= rules[list]["count"].as_u64().unwrap_or(0) as usize {
+            return Err(EditError::new(
+                "This block is no longer in the slides. Cancel, then edit again.",
+                409,
+            ));
+        }
+    }
+    places.sort_by(|left, right| order(&right.0).cmp(&order(&left.0)));
+    for (_, list, index) in places {
+        let (container, kind) = list.rsplit_once('.').unwrap_or(("", list.as_str()));
+        let keys: Vec<String> = container
+            .split('.')
+            .filter(|key| !key.is_empty())
+            .map(str::to_string)
+            .collect();
+        shift_placeholders(lecture, &list, index);
+        let target = value_at(lecture, &keys)?;
+        if kind == "rows" {
+            for column in target
+                .get_mut("columns")
+                .and_then(Value::as_array_mut)
+                .ok_or_else(refused)?
+            {
+                if let Some(points) = column.get_mut("points").and_then(Value::as_array_mut) {
+                    if index < points.len() {
+                        points.remove(index);
+                    }
+                }
+            }
+        } else {
+            target
+                .get_mut(kind)
+                .and_then(Value::as_array_mut)
+                .ok_or_else(refused)?
+                .remove(index);
+        }
+    }
+    Ok(())
+}
+
 fn too_long(text: &str, limit: usize) -> bool {
     text.chars().count() > limit
 }
@@ -596,12 +844,399 @@ pub async fn write_deck(
     Ok(())
 }
 
+/// Show one deck, and its phone copy if it was shared, in another look. The look is saved in the
+/// generation's metadata, so the edit page and later drawings keep it; other decks keep theirs.
+/// The page is drawn before anything is saved, so records that cannot be read change nothing.
+pub async fn change_look(
+    pool: &SqlitePool,
+    root: &Path,
+    generation: &Value,
+    look: &str,
+) -> Result<(), DeckFailure> {
+    let deck = share::deck_path(root, generation).map_err(DeckFailure::Read)?;
+    let folder = deck
+        .parent()
+        .ok_or_else(|| DeckFailure::Read("The saved page folder is missing.".into()))?;
+    let (source, knowledge, lecture, figures) =
+        share::deck_records(folder).map_err(DeckFailure::Read)?;
+    let page = renderer::lecture_page(&source, &knowledge, &lecture, figures.as_ref(), look, false, false)
+        .map_err(DeckFailure::Read)?;
+    let mut changed = generation.clone();
+    let mut metadata = generation
+        .get("metadata")
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_default();
+    metadata.insert("slide_theme".into(), json!(look));
+    changed["metadata"] = Value::Object(metadata);
+    sqlx::query("UPDATE generations SET metadata=? WHERE id=?")
+        .bind(crate::pyjson::dumps_compact(&changed["metadata"]))
+        .bind(generation.get("id").and_then(Value::as_str).unwrap_or_default())
+        .execute(pool)
+        .await
+        .map_err(|error| DeckFailure::Read(error.to_string()))?;
+    renderer::write_page(&deck, &page).map_err(DeckFailure::Read)?;
+    if share::phone_page(root, &changed).map_err(DeckFailure::Read)?.is_file() {
+        share::render_phone(Some(pool), root, &changed)
+            .await
+            .map_err(DeckFailure::Read)?;
+    }
+    Ok(())
+}
+
+/// Removals and title changes not saved yet. They name places as the page showed them, and travel
+/// with a save or a structure edit as text changes do.
+#[derive(Debug, Default, Clone)]
+pub struct Pending {
+    pub removals: Vec<String>,
+    pub titles: Map<String, Value>,
+}
+
+impl Pending {
+    pub fn is_empty(&self) -> bool {
+        self.removals.is_empty() && self.titles.is_empty()
+    }
+}
+
+/// Put the unsaved work into the records in the one order that keeps every place true: text
+/// changes and titles name places as the page showed them, so they go in before any removal.
+pub fn apply_all(records: &mut Value, changes: &[Value], pending: &Pending) -> Result<(), EditError> {
+    if !changes.is_empty() {
+        apply(records, changes)?;
+        typed_over(records, changes);
+    }
+    show_titles(records, &pending.titles)?;
+    remove(records, &pending.removals)
+}
+
+/// A text the person changed no longer holds its blank slide's placeholder. Places are as the page
+/// showed them, so this runs before any removal.
+pub fn typed_over(records: &mut Value, changes: &[Value]) {
+    for change in changes {
+        let field = change.get("field").and_then(Value::as_str).unwrap_or_default();
+        let Some((slide, rest)) = split_slide(field) else { continue };
+        let Some(placeholders) = records
+            .get_mut("lecture")
+            .and_then(|lecture| slide_mut(lecture, slide))
+            .and_then(|slide| slide.get_mut("placeholders"))
+            .and_then(Value::as_array_mut)
+        else {
+            continue;
+        };
+        placeholders.retain(|place| place.as_str() != Some(rest));
+    }
+}
+
+/// `parts.P.slides.S.rest` as ((P, S), rest).
+fn split_slide(field: &str) -> Option<((usize, usize), &str)> {
+    let rest = field.strip_prefix("parts.")?;
+    let (part, rest) = rest.split_once('.')?;
+    let rest = rest.strip_prefix("slides.")?;
+    let (slide, rest) = rest.split_once('.')?;
+    if !digits(part) || !digits(slide) {
+        return None;
+    }
+    Some(((part.parse().ok()?, slide.parse().ok()?), rest))
+}
+
+fn slide_mut(lecture: &mut Value, (part, slide): (usize, usize)) -> Option<&mut Value> {
+    lecture.get_mut("parts")?.get_mut(part)?.get_mut("slides")?.get_mut(slide)
+}
+
+/// Keep a slide's placeholder places true as a block leaves one of its lists: the block's own go
+/// with it, and the ones after it move up one. A table row leaves every column.
+fn shift_placeholders(lecture: &mut Value, within: &str, index: usize) {
+    let Some((at, list)) = split_slide(within) else { return };
+    let Some(slide) = slide_mut(lecture, at) else { return };
+    let lists: Vec<String> = if list == "rows" {
+        (0..length(slide, "columns")).map(|k| format!("columns.{k}.points")).collect()
+    } else {
+        vec![list.to_string()]
+    };
+    let Some(placeholders) = slide.get_mut("placeholders").and_then(Value::as_array_mut) else {
+        return;
+    };
+    let mut kept = Vec::new();
+    for place in placeholders.iter() {
+        let Some(mut field) = place.as_str().map(str::to_string) else { continue };
+        let mut gone = false;
+        for key in &lists {
+            let Some(tail) = field.strip_prefix(&format!("{key}.")) else { continue };
+            let (number, after) = tail.split_once('.').map_or((tail, ""), |(n, a)| (n, a));
+            let Ok(number) = number.parse::<usize>() else { break };
+            if number == index {
+                gone = true;
+            } else if number > index {
+                field = format!("{key}.{}{}", number - 1, if after.is_empty() { String::new() } else { format!(".{after}") });
+            }
+            break;
+        }
+        if !gone {
+            kept.push(json!(field));
+        }
+    }
+    *placeholders = kept;
+}
+
+// Adding slides (AC-S4..S6). Edit mode puts an insert bar on the top and bottom edge of each slide
+// where a slide can go; a bar adds a blank slide from a template at once, or asks the AI for slides,
+// which a worker job writes and puts in. Both are edit steps, so Undo takes them out again.
+
+pub const CHANGED: &str = "The slides changed after you asked for new ones, so nothing was added. Ask again on the slides as they are now.";
+
+fn full() -> EditError {
+    EditError::new(
+        format!("This part already holds {} slides. Remove a slide from it, or add slides to another part.", models::PART_CAP),
+        409,
+    )
+}
+
+/// Where each slide's insert bars put a new slide, by slide number: "before" for the bar on its top
+/// edge and "after" for the bar on its bottom edge, each as [part, index in the part's slides].
+///
+/// A content slide has both. A part's opening slide has only the bottom bar, which starts its part
+/// (index 0). The title, objectives, question, agenda, figure, summary and limits slides belong to
+/// no part, so they have none: the slides beside them already offer the same places. A part that
+/// holds PART_CAP slides offers none. Read from the edit page as drawn, so the bars sit on the
+/// frames the person sees.
+pub fn insert_points(page: &str, lecture: &Value) -> Map<String, Value> {
+    let room = |part: usize| {
+        lecture
+            .get("parts")
+            .and_then(|parts| parts.get(part))
+            .map(|part| length(part, "slides") < models::PART_CAP)
+            .unwrap_or(false)
+    };
+    let mut points = Map::new();
+    let marker = r#"<article class="slide-frame" id="slide-"#;
+    for (start, _) in page.match_indices(marker) {
+        let rest = &page[start + marker.len()..];
+        let Some((number, rest)) = rest.split_once('"') else { continue };
+        if !digits(number) {
+            continue;
+        }
+        let attribute = |name: &str| {
+            rest.strip_prefix(&format!(r#" data-{name}=""#))
+                .and_then(|value| value.split_once('"'))
+                .map(|(value, _)| value.to_string())
+        };
+        if let Some(place) = attribute("slide") {
+            let Some((part, slide)) = place
+                .split_once('.')
+                .and_then(|(p, s)| Some((p.parse::<usize>().ok()?, s.parse::<usize>().ok()?)))
+            else {
+                continue;
+            };
+            if room(part) {
+                points.insert(number.into(), json!({"before": [part, slide], "after": [part, slide + 1]}));
+            }
+        } else if let Some(part) = attribute("divider").and_then(|part| part.parse::<usize>().ok()) {
+            if room(part) {
+                points.insert(number.into(), json!({"after": [part, 0]}));
+            }
+        }
+    }
+    points
+}
+
+/// Check a place a person asked to add slides at against the plan as it is. Every part keeps at
+/// least one content slide, and each content slide offers the places before and after it, so the
+/// bars offer exactly the places 0..=len of a part with room; this is the same set insert_points
+/// draws, without drawing the page.
+pub fn check_point(lecture: &Value, part: usize, at: usize) -> Result<(), EditError> {
+    let count = lecture
+        .get("parts")
+        .and_then(|parts| parts.get(part))
+        .map(|part| length(part, "slides"));
+    match count {
+        Some(count) if count >= models::PART_CAP => Err(full()),
+        Some(count) if at <= count => Ok(()),
+        _ => Err(EditError::new("A slide cannot go there. Cancel, then edit again.", 409)),
+    }
+}
+
+/// The layouts a person can fill by hand. A quote needs an original passage from a cited idea, so
+/// it is written by the AI or not at all.
+pub const TEMPLATES: [&str; 9] = [
+    "points", "steps", "compare", "columns", "table", "timeline", "pyramid", "funnel", "stats",
+];
+
+fn template_word(key: &str, vi: bool) -> &'static str {
+    let words: [(&str, &str, &str); 14] = [
+        ("title", "Slide title", "Tiêu đề slide"),
+        ("point", "Point {n}", "Ý {n}"),
+        ("step", "Step {n}", "Bước {n}"),
+        ("option", "Option {n}", "Lựa chọn {n}"),
+        ("group", "Group {n}", "Nhóm {n}"),
+        ("heading", "Column {n}", "Cột {n}"),
+        ("cell", "Row {n}", "Hàng {n}"),
+        ("moment", "Moment {n}", "Mốc {n}"),
+        ("when", "When {n}", "Lúc {n}"),
+        ("level", "Level {n}", "Tầng {n}"),
+        ("stage", "Stage {n}", "Giai đoạn {n}"),
+        ("figure", "0%", "0%"),
+        ("means", "What this figure measures", "Con số này đo gì"),
+        ("text", "What happens here", "Điều xảy ra ở đây"),
+    ];
+    words
+        .iter()
+        .find(|(name, _, _)| *name == key)
+        .map(|(_, en, vi_word)| if vi { *vi_word } else { *en })
+        .unwrap_or("")
+}
+
+/// A slide in a template's layout, every text a placeholder in the deck's language that still meets
+/// the slide contracts. It is marked added and cites no idea (SE-D13): its texts are the person's to
+/// write, so it shows no source times, and its placeholder figures are not the source's.
+pub fn blank_slide(layout: &str, language: &str) -> Result<Value, EditError> {
+    if !TEMPLATES.contains(&layout) {
+        return Err(EditError::new("There is no blank slide in this layout.", 422));
+    }
+    let vi = language == "vi";
+    let word = |key: &str, n: usize| template_word(key, vi).replace("{n}", &n.to_string());
+    let mut places = vec!["title".to_string()];
+    let (mut points, mut columns, mut entries) = (Vec::new(), Vec::new(), Vec::new());
+    match layout {
+        "points" | "steps" => {
+            let key = if layout == "points" { "point" } else { "step" };
+            for k in 0..3 {
+                points.push(json!(word(key, k + 1)));
+                places.push(format!("points.{k}"));
+            }
+        }
+        "compare" | "columns" | "table" => {
+            let (count, rows, heading) = match layout {
+                "compare" => (2, 3, "option"),
+                "columns" => (3, 2, "group"),
+                _ => (3, 2, "heading"),
+            };
+            for k in 0..count {
+                let cell = if layout == "table" { "cell" } else { "point" };
+                let cells: Vec<Value> = (0..rows).map(|r| json!(word(cell, r + 1))).collect();
+                columns.push(json!({"heading": word(heading, k + 1), "points": cells}));
+                places.push(format!("columns.{k}.heading"));
+                places.extend((0..rows).map(|r| format!("columns.{k}.points.{r}")));
+            }
+        }
+        _ => {
+            let (label, text) = match layout {
+                "timeline" => ("when", "text"),
+                "pyramid" => ("level", "text"),
+                "funnel" => ("stage", "text"),
+                _ => ("figure", "means"),
+            };
+            for k in 0..3 {
+                entries.push(json!({"label": word(label, k + 1), "text": word(text, k + 1)}));
+                places.push(format!("entries.{k}.label"));
+                places.push(format!("entries.{k}.text"));
+            }
+        }
+    }
+    Ok(json!({
+        "layout": layout, "title": word("title", 1), "points": points, "columns": columns, "entries": entries,
+        "unit_ids": [], "notes": "", "hidden": false, "title_hidden": false, "added": true, "placeholders": places,
+    }))
+}
+
+/// Every text still holding its blank slide's placeholder, by its full place, for the edit page.
+pub fn placeholder_fields(lecture: &Value) -> Vec<String> {
+    let mut fields = Vec::new();
+    for (p, part) in lecture.get("parts").and_then(Value::as_array).into_iter().flatten().enumerate() {
+        for (s, slide) in part.get("slides").and_then(Value::as_array).into_iter().flatten().enumerate() {
+            for place in slide.get("placeholders").and_then(Value::as_array).into_iter().flatten() {
+                if let Some(place) = place.as_str() {
+                    fields.push(format!("parts.{p}.slides.{s}.{place}"));
+                }
+            }
+        }
+    }
+    fields
+}
+
+/// Put slides the AI wrote from a person's content into the deck, marked added, and draw it again,
+/// as one edit step. Nothing goes in if the deck changed since the request (the job runs later), or
+/// if the part would hold more than PART_CAP slides. Figures are checked against the person's
+/// content now, since the deck does not keep it. Returns the first new slide's place ("P.S").
+pub async fn insert_slides(
+    pool: Option<&SqlitePool>,
+    root: &Path,
+    generation: &Value,
+    version: &str,
+    part: usize,
+    at: usize,
+    slides: &[Value],
+    content: &str,
+) -> Result<String, DeckFailure> {
+    let deck = share::deck_path(root, generation).map_err(DeckFailure::Read)?;
+    let folder = deck
+        .parent()
+        .ok_or_else(|| DeckFailure::Read("The saved page folder is missing.".into()))?;
+    if version != records_version(folder).map_err(DeckFailure::Read)? {
+        return Err(EditError::new(CHANGED, 409).into());
+    }
+    let (_, knowledge, lecture, _) = share::deck_records(folder).map_err(DeckFailure::Read)?;
+    let held = lecture
+        .get("parts")
+        .and_then(|parts| parts.get(part))
+        .map(|part| length(part, "slides"))
+        .filter(|held| at <= *held)
+        .ok_or_else(|| EditError::new(CHANGED, 409))?;
+    if held + slides.len() > models::PART_CAP {
+        return Err(EditError::new(
+            format!(
+                "A part holds at most {} slides, so these {} slides do not fit. Remove a slide from it first.",
+                models::PART_CAP,
+                slides.len()
+            ),
+            422,
+        )
+        .into());
+    }
+    let units = models::units_by_id(&knowledge);
+    let mut added = Vec::new();
+    for slide in slides {
+        let mut slide = slide.clone();
+        slide["added"] = json!(true);
+        slide["title_hidden"] = json!(false);
+        let cites_known = models::strings(&slide, "unit_ids").iter().all(|id| units.contains_key(id));
+        if !cites_known {
+            return Err(EditError::new(
+                "A new slide cites ideas that are not in this deck, so nothing was added.",
+                422,
+            )
+            .into());
+        }
+        models::check_added_stats(&slide, &units, content).map_err(|error| EditError::new(error, 422))?;
+        added.push(slide);
+    }
+    let mut edited = lecture.clone();
+    if let Some(list) = edited["parts"][part]["slides"].as_array_mut() {
+        for (offset, slide) in added.into_iter().enumerate() {
+            list.insert(at + offset, slide);
+        }
+    }
+    let refused = || {
+        EditError::new(
+            "The new slides do not fit this deck, so nothing was added. Try again with different content.",
+            422,
+        )
+    };
+    models::normalize_lecture_plan(&mut edited).map_err(|_| refused())?;
+    models::validate_lecture(&knowledge, &edited).map_err(|_| refused())?;
+    let history = load_history(folder);
+    let mut undo = history.get("undo").and_then(Value::as_array).cloned().unwrap_or_default();
+    undo.push(snapshot(&lecture, &knowledge, "Add slides"));
+    write_deck(pool, root, generation, folder, &knowledge, &edited, undo, Vec::new(), false).await?;
+    Ok(format!("{part}.{at}"))
+}
+
 pub async fn save_edits(
     pool: Option<&SqlitePool>,
     root: &Path,
     generation: &Value,
     version: &str,
     changes: &[Value],
+    pending: &Pending,
 ) -> Result<(), DeckFailure> {
     let deck = share::deck_path(root, generation).map_err(DeckFailure::Read)?;
     let folder = deck
@@ -615,7 +1250,7 @@ pub async fn save_edits(
     }
     let (_, knowledge, lecture, _) = share::deck_records(folder).map_err(DeckFailure::Read)?;
     let mut records = json!({"lecture": lecture.clone(), "knowledge": knowledge.clone()});
-    apply(&mut records, changes)?;
+    apply_all(&mut records, changes, pending)?;
     let mut edited = records["lecture"].clone();
     let mut model = records["knowledge"].clone();
     normalize_lecture(&mut edited)?;
@@ -631,7 +1266,11 @@ pub async fn save_edits(
         .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default();
-    undo.push(snapshot(&lecture, &knowledge, "Edit text"));
+    undo.push(snapshot(
+        &lecture,
+        &knowledge,
+        if pending.is_empty() { "Edit text" } else { "Edit slides" },
+    ));
     let titles = changes.iter().any(|change| {
         change
             .get("field")
@@ -726,6 +1365,181 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(error.message, "This text cannot be edited.");
+    }
+
+    fn plan() -> Value {
+        let slide = |layout: &str, title: &str, points: Value, columns: Value, entries: Value| {
+            json!({"layout": layout, "title": title, "points": points, "columns": columns, "entries": entries,
+                   "unit_ids": ["u"], "notes": "", "hidden": false})
+        };
+        let column = |heading: &str, points: Value| json!({"heading": heading, "points": points});
+        let entry = |label: &str| json!({"label": label, "text": "t"});
+        json!({
+            "title": "Rang", "objectives": ["a", "b", "c"], "takeaways": ["d", "e"],
+            "parts": [{"chapter_id": "chapter_01", "slides": [
+                slide("points", "Points", json!(["p0", "p1", "p2"]), json!([]), json!([])),
+                slide("compare", "Compare", json!([]), json!([column("A", json!(["a0", "a1"])), column("B", json!(["b0"]))]), json!([])),
+                slide("table", "Table", json!([]), json!([column("H0", json!(["r0", "r1"])), column("H1", json!(["s0", "s1"])), column("H2", json!(["t0", "t1"]))]), json!([])),
+                slide("timeline", "Timeline", json!([]), json!([]), json!([entry("1"), entry("2"), entry("3")])),
+                slide("pyramid", "Pyramid", json!([]), json!([]), json!([entry("1"), entry("2"), entry("3")])),
+            ]}],
+        })
+    }
+
+    /// AC-S1: a title is hidden or shown by its slide's place; the title text stays, and the saved
+    /// plan keeps the flag through the contract check.
+    #[test]
+    fn a_title_is_hidden_by_its_slide_place_and_the_contract_keeps_it() {
+        let mut records = json!({"lecture": plan(), "knowledge": {}});
+        let titles = json!({"parts.0.slides.1": true});
+        show_titles(&mut records, titles.as_object().unwrap()).unwrap();
+        let mut lecture = records["lecture"].clone();
+        normalize_lecture(&mut lecture).unwrap();
+        assert_eq!(lecture["parts"][0]["slides"][1]["title_hidden"], true);
+        assert_eq!(lecture["parts"][0]["slides"][1]["title"], "Compare");
+        assert_eq!(lecture["parts"][0]["slides"][0]["title_hidden"], false);
+
+        let error = show_titles(&mut records, json!({"parts.0.slides.9": true}).as_object().unwrap()).unwrap_err();
+        assert_eq!(error.status, 409);
+        let error = show_titles(&mut records, json!({"parts.0.slides.0.points.0": true}).as_object().unwrap()).unwrap_err();
+        assert_eq!((error.status, error.message.as_str()), (422, "This title cannot be removed."));
+    }
+
+    fn removed(removals: &[&str]) -> Result<Value, EditError> {
+        let mut records = json!({"lecture": plan(), "knowledge": {}});
+        let removals: Vec<String> = removals.iter().map(|place| place.to_string()).collect();
+        remove(&mut records, &removals)?;
+        let mut lecture = records["lecture"].clone();
+        normalize_lecture(&mut lecture).expect("what is left meets the contracts");
+        Ok(lecture)
+    }
+
+    /// AC-S2: blocks leave from the last place to the first, so one removal never moves another;
+    /// a table loses whole rows, and what is left still meets the slide contracts.
+    #[test]
+    fn blocks_leave_from_the_last_place_and_the_rest_keeps_its_order() {
+        let lecture = removed(&["parts.0.slides.0.points.0", "parts.0.slides.0.points.2", "objectives.0"]).unwrap();
+        assert_eq!(lecture["parts"][0]["slides"][0]["points"], json!(["p1"]));
+        assert_eq!(lecture["objectives"], json!(["b", "c"]));
+        let lecture = removed(&["parts.0.slides.2.rows.0", "parts.0.slides.2.columns.1"]).unwrap();
+        let table = &lecture["parts"][0]["slides"][2]["columns"];
+        assert_eq!(table, &json!([{"heading": "H0", "points": ["r1"]}, {"heading": "H2", "points": ["t1"]}]));
+        let lecture = removed(&["parts.0.slides.3.entries.1", "parts.0.slides.1.columns.0.points.1"]).unwrap();
+        assert_eq!(lecture["parts"][0]["slides"][3]["entries"].as_array().unwrap().len(), 2);
+        assert_eq!(lecture["parts"][0]["slides"][1]["columns"][0]["points"], json!(["a0"]));
+    }
+
+    /// AC-S2, SE-D9: a removal that would break a slide's contract is refused with a short message,
+    /// and never changes the slide's kind.
+    #[test]
+    fn a_removal_that_breaks_a_contract_is_refused() {
+        let refused = |removals: &[&str]| removed(removals).unwrap_err();
+        let instead = " Delete the whole slide instead.";
+        for (removals, message) in [
+            (vec!["parts.0.slides.1.columns.0"], format!("A compare slide needs both of its columns.{instead}")),
+            (vec!["parts.0.slides.1.columns.1.points.0"], format!("A column needs at least one point.{instead}")),
+            (vec!["parts.0.slides.4.entries.0"], format!("A pyramid slide needs at least three levels.{instead}")),
+            (vec!["parts.0.slides.3.entries.0", "parts.0.slides.3.entries.1"], format!("A timeline slide needs at least two moments.{instead}")),
+            (vec!["parts.0.slides.0.points.0", "parts.0.slides.0.points.1", "parts.0.slides.0.points.2"], format!("A slide needs at least one point.{instead}")),
+            (vec!["parts.0.slides.2.rows.0", "parts.0.slides.2.rows.1"], format!("A table needs at least one row.{instead}")),
+            (vec!["takeaways.1"], "The summary needs at least two takeaways.".to_string()),
+        ] {
+            let error = refused(&removals);
+            assert_eq!((error.status, error.message.as_str()), (422, message.as_str()), "{removals:?}");
+        }
+        // One cell of a table, a title or a text inside an entry is not a block.
+        for place in ["parts.0.slides.2.columns.0.points.0", "parts.0.slides.0.title", "parts.0.slides.3.entries.0.label"] {
+            assert_eq!(refused(&[place]).message, "This cannot be removed.", "{place}");
+        }
+        let error = refused(&["parts.0.slides.0.points.7"]);
+        assert_eq!(error.status, 409);
+    }
+
+    /// AC-S2: the edit page gets the same rules, so it can say at once when a removal would break a slide.
+    #[test]
+    fn the_rules_name_each_list_with_its_count_and_minimum() {
+        let rules = keeps(&plan());
+        assert_eq!(rules["parts.0.slides.1.columns"], json!({"count": 2, "keep": 2, "message": "A compare slide needs both of its columns. Delete the whole slide instead."}));
+        assert_eq!(rules["parts.0.slides.2.rows"]["count"], 2);
+        assert_eq!(rules["parts.0.slides.4.entries"]["keep"], 3);
+        assert_eq!(rules["objectives"]["count"], 3);
+        assert!(rules.get("parts.0.slides.2.columns.0.points").is_none());
+    }
+
+    /// AC-S5: every template gives a slide in the deck's language that meets the slide contracts,
+    /// marked added, citing no idea, with every text listed as a placeholder.
+    #[test]
+    fn every_blank_slide_meets_the_contracts_with_its_texts_as_placeholders() {
+        let knowledge = json!({"units": [], "chapters": [{"id": "chapter_01"}]});
+        for language in ["en", "vi"] {
+            for layout in TEMPLATES {
+                let slide = blank_slide(layout, language).unwrap();
+                let mut lecture = plan();
+                lecture["parts"][0]["slides"] = json!([slide]);
+                normalize_lecture(&mut lecture).unwrap_or_else(|error| panic!("{layout}: {}", error.message));
+                models::validate_lecture(&knowledge, &lecture).unwrap();
+                let saved = &lecture["parts"][0]["slides"][0];
+                assert_eq!((saved["added"].clone(), saved["unit_ids"].clone()), (json!(true), json!([])));
+                let fields = placeholder_fields(&lecture);
+                assert!(fields.contains(&"parts.0.slides.0.title".to_string()), "{layout}");
+                for field in &fields {
+                    assert!(valid_field(field), "{field}");
+                }
+            }
+        }
+        assert_eq!(blank_slide("points", "vi").unwrap()["points"][1], "Ý 2");
+        assert_eq!(blank_slide("table", "en").unwrap()["columns"][2]["points"][1], "Row 2");
+        assert_eq!(blank_slide("quote", "en").unwrap_err().status, 422);
+    }
+
+    /// AC-S5: a typed-over text leaves the placeholder list, and a removed block takes its own
+    /// placeholders and moves the later ones up.
+    #[test]
+    fn placeholders_follow_typing_and_removals() {
+        let mut lecture = plan();
+        lecture["parts"][0]["slides"][0] = blank_slide("points", "en").unwrap();
+        lecture["parts"][0]["slides"][2] = blank_slide("table", "en").unwrap();
+        let mut records = json!({"lecture": lecture, "knowledge": {}});
+        let changes = [json!({"field": "parts.0.slides.0.points.0", "span": "", "text": "Mine"})];
+        let pending = Pending {
+            removals: vec!["parts.0.slides.0.points.1".into(), "parts.0.slides.2.rows.0".into()],
+            titles: Map::new(),
+        };
+        apply_all(&mut records, &changes, &pending).unwrap();
+        let slides = &records["lecture"]["parts"][0]["slides"];
+        assert_eq!(slides[0]["points"], json!(["Mine", "Point 3"]));
+        assert_eq!(slides[0]["placeholders"], json!(["title", "points.1"]));
+        assert_eq!(
+            slides[2]["placeholders"],
+            json!(["title", "columns.0.heading", "columns.0.points.0", "columns.1.heading", "columns.1.points.0", "columns.2.heading", "columns.2.points.0"])
+        );
+    }
+
+    /// AC-S4: content slides offer the places before and after them, a part's opening slide only the
+    /// start of its part, other slides none, and a full part none.
+    #[test]
+    fn insert_bars_offer_the_places_a_slide_can_go() {
+        let page = [
+            r#"<article class="slide-frame" id="slide-1" role="group">"#,
+            r#"<article class="slide-frame" id="slide-2" data-divider="0" role="group">"#,
+            r#"<article class="slide-frame" id="slide-3" data-slide="0.0" role="group">"#,
+            r#"<article class="slide-frame" id="slide-4" data-slide="0.1" data-hidden="true" role="group">"#,
+            r#"<article class="slide-frame" id="slide-5" data-divider="1" role="group">"#,
+            r#"<article class="slide-frame" id="slide-6" data-slide="1.0" role="group">"#,
+        ]
+        .concat();
+        let mut lecture = json!({"parts": [{"slides": [{}, {}]}, {"slides": [{}]}]});
+        let points = insert_points(&page, &lecture);
+        assert_eq!(points.get("1"), None);
+        assert_eq!(points["2"], json!({"after": [0, 0]}));
+        assert_eq!(points["4"], json!({"before": [0, 1], "after": [0, 2]}));
+        assert_eq!(points["6"], json!({"before": [1, 0], "after": [1, 1]}));
+        check_point(&lecture, 0, 2).unwrap();
+        assert_eq!(check_point(&lecture, 0, 3).unwrap_err().message, "A slide cannot go there. Cancel, then edit again.");
+        assert_eq!(check_point(&lecture, 2, 0).unwrap_err().status, 409);
+        lecture["parts"][1]["slides"] = json!(vec![json!({}); 12]);
+        assert!(!insert_points(&page, &lecture).contains_key("6"));
+        assert!(check_point(&lecture, 1, 0).unwrap_err().message.starts_with("This part already holds 12 slides."));
     }
 
     #[test]
