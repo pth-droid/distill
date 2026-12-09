@@ -341,15 +341,11 @@
                 element('span', 'rail-title', frame.querySelector('h1, h2')?.textContent || ''));
     if (frame.dataset.hidden) open.append(element('span', 'rail-tag', 'Hidden'));
     item.append(open);
-    // Only the grip drags, so pressing the thumbnail always opens its slide. Touch has no drag here: on a touch screen
-    // Move up and Move down move a slide.
+    // A content slide drags by its thumbnail; a click still opens it. Touch has no drag here: on a touch screen Move up
+    // and Move down move a slide.
     if (kind(frame) === 'slide') {
-      const grip = element('button', 'rail-grip');
-      grip.type = 'button';
-      grip.draggable = true;
-      grip.setAttribute('aria-label', `Drag to move slide ${index + 1}`);
-      grip.title = 'Drag to move this slide. Alt+Up and Alt+Down move it one place.';
-      item.append(grip);
+      item.draggable = true;
+      open.title = 'Drag to move this slide. Alt+Up and Alt+Down move it one place.';
     }
     list.append(item);
     return item;
@@ -428,58 +424,96 @@
   // The deck was moved beside the rail, so it fits itself to the room it has now.
   dispatchEvent(new Event('resize'));
 
-  // Drag a content slide in the rail by its grip: onto the upper or lower half of another slide, or onto a part's divider
-  // to make it that part's first slide. Parts keep one to twelve slides; the server refuses a move that would break that.
-  let dragging = null;
-  const clearMarks = () => rail.querySelectorAll('.drop-before, .drop-after, .dragging').forEach(node => node.classList.remove('drop-before', 'drop-after', 'dragging'));
-  function target(event) {
-    const item = event.target.closest?.('.rail-item');
-    if (!dragging || !item) return null;
-    const [from, start] = dragging;
-    if (item.classList.contains('rail-slide')) {
-      const [part, index] = spot(item.dataset.at), box = item.getBoundingClientRect(), after = event.clientY > box.top + box.height / 2;
-      let to = index + (after ? 1 : 0);
-      if (part === from && start < to) to -= 1;
-      return {to: [part, to], item, side: after ? 'drop-after' : 'drop-before', same: part === from && to === start};
-    }
-    if (item.classList.contains('rail-divider')) return {to: [Number(item.dataset.at), 0], item, side: 'drop-after', same: false};
-    return null;
+  // Drag a content slide in the rail by its thumbnail. The pointer names a gap in the deck as it is now: the upper half
+  // of a slide is the gap before it, the lower half the gap after it, and a part's divider the gap at the part's start.
+  // One drop line marks where the slide will land; it shows nothing for a drop that changes nothing or that the 1 to 12
+  // slides per part rule refuses (the server checks that rule again).
+  const PART_CAP = 12;
+  const line = element('div', 'rail-drop-line');
+  line.setAttribute('aria-hidden', 'true');
+  line.hidden = true;
+  rail.append(line);
+  let dragging = null, gap = null;
+  const order = (a, b) => a[0] - b[0] || a[1] - b[1];
+  // Where the moving slides land when they go in at the gap: the place of the first one after the move, or null.
+  function landing(moving, [part, at]) {
+    if (!(part in sizes) || at > sizes[part]) return null;
+    const keys = new Set(moving.map(slide => slide.join('.')));
+    const now = Array.from({length: parts}, (_, p) =>Array.from({length: sizes[p]}, (_, i) => `${p}.${i}`));
+    const after = now.map(slides => slides.filter(key => !keys.has(key)));
+    const first = now[part].slice(0, at).filter(key => !keys.has(key)).length;
+    after[part].splice(first, 0, ...[...moving].sort(order).map(slide => slide.join('.')));
+    if (after.some(slides => slides.length < 1 || slides.length > PART_CAP)) return null;
+    if (after.every((slides, p) => slides.join() === now[p].join())) return null;
+    return [part, first];
   }
+  function gapAt(event) {
+    const item = event.target.closest?.('.rail-item');
+    if (!item) return event.target.closest?.('.rail-list') ? gap : null;  // between two items: keep the last gap
+    if (item.classList.contains('rail-slide')) {
+      const [part, index] = spot(item.dataset.at), box = item.getBoundingClientRect();
+      return [part, index + (event.clientY > box.top + box.height / 2 ? 1 : 0)];
+    }
+    return item.classList.contains('rail-divider') ? [Number(item.dataset.at), 0] : null;
+  }
+  // The line sits in the middle of the space between two thumbnails, as wide as a thumbnail, laid over the rail.
+  function showLine([part, at]) {
+    const before = items.find(item => item.dataset.at === `${part}.${at}`);
+    const after = before ? null : items.find(item => item.dataset.at === `${part}.${at - 1}`);
+    const edge = before || after;
+    if (!edge) { line.hidden = true; return; }
+    const box = edge.getBoundingClientRect(), frame = rail.getBoundingClientRect();
+    const near = before ? before.previousElementSibling?.getBoundingClientRect() : after.nextElementSibling?.getBoundingClientRect();
+    const y = before ? (near ? (near.bottom + box.top) / 2 : box.top) : (near ? (box.bottom + near.top) / 2 : box.bottom);
+    const shot = edge.querySelector('.rail-shot').getBoundingClientRect();
+    line.style.setProperty('--drop-x', `${shot.left - frame.left + rail.scrollLeft}px`);
+    line.style.setProperty('--drop-y', `${y - frame.top + rail.scrollTop}px`);
+    line.style.setProperty('--drop-width', `${shot.width}px`);
+    line.hidden = false;
+  }
+  const stopDrag = () => {
+    line.hidden = true;
+    dragging = null;
+    gap = null;
+    rail.querySelectorAll('.dragging').forEach(node => node.classList.remove('dragging'));
+  };
   list.addEventListener('dragstart', event => {
-    const item = event.target.closest?.('.rail-grip')?.closest('.rail-slide');
+    const item = event.target.closest?.('.rail-slide');
     if (!item) { event.preventDefault(); return; }
-    dragging = spot(item.dataset.at);
+    dragging = [spot(item.dataset.at)];
     event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData('text/plain', item.dataset.at);
-    // The whole thumbnail travels under the pointer, not the small grip.
-    const box = item.getBoundingClientRect();
-    event.dataTransfer.setDragImage(item, event.clientX - box.left, event.clientY - box.top);
+    // Not text/plain: a slide dropped on a text of the deck must not type its address there.
+    event.dataTransfer.setData('application/x-distill-slide', item.dataset.at);
     item.classList.add('dragging');
   });
-  list.addEventListener('dragover', event => {
-    const found = target(event);
-    clearMarks();
-    if (!found || found.same) return;
+  // Entering a thumbnail moves the line as well as moving over it: a browser may send dragover only now and then.
+  const follow = event => {
+    if (!dragging) return;
+    gap = gapAt(event);
+    const lands = gap && landing(dragging, gap);
+    if (!lands) { line.hidden = true; return; }
     event.preventDefault();
     event.dataTransfer.dropEffect = 'move';
-    found.item.classList.add(found.side);
-    items.find(item => item.dataset.at === dragging.join('.'))?.classList.add('dragging');
-  });
-  list.addEventListener('drop', event => {
-    const found = target(event), from = dragging;
-    clearMarks();
-    dragging = null;
-    if (!found || found.same || !from) return;
+    showLine(gap);
+  };
+  rail.addEventListener('dragenter', follow);
+  rail.addEventListener('dragover', follow);
+  rail.addEventListener('dragleave', event => { if (dragging && !rail.contains(event.relatedTarget)) line.hidden = true; });
+  rail.addEventListener('drop', event => {
+    const moving = dragging, at = moving && gapAt(event), lands = at && landing(moving, at);
+    stopDrag();
+    if (!lands) return;
     event.preventDefault();
-    tell({type: 'move', slide: from, to: found.to});
+    tell({type: 'move', slide: moving[0], to: lands});
   });
-  list.addEventListener('dragend', () => { clearMarks(); dragging = null; });
-  // The keyboard way to drag: Alt+Up and Alt+Down on a grip, the same move as the buttons. The deck leaves Alt keys alone.
+  list.addEventListener('dragend', stopDrag);
+  // The keyboard way to drag: Alt+Up and Alt+Down on a content slide's thumbnail, the same move as the buttons. The deck
+  // leaves Alt keys alone.
   list.addEventListener('keydown', event => {
-    const grip = event.target.closest?.('.rail-grip');
-    if (!grip || !event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    const item = event.target.closest?.('.rail-slide');
+    if (!item || !event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
     event.preventDefault();
-    if (!adding) moveOne(spot(grip.closest('.rail-item').dataset.at), event.key === 'ArrowUp' ? -1 : 1);
+    if (!adding) moveOne(spot(item.dataset.at), event.key === 'ArrowUp' ? -1 : 1);
   });
   paint();
   report();

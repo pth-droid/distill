@@ -157,95 +157,183 @@ test('the old page cannot change the edit state while the new page loads, and th
   await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
 });
 
-test('each content slide in the rail has a grip; dragging the grip moves the slide, the thumbnail never drags', async ({page}) => {
+// A third content slide, added through the app's own path (Add slide, then the Points template), so the rail has a
+// slide between two others.
+async function addPointsSlide(page, deck) {
+  await deck.locator('.rail-slide').last().locator('.rail-open').click();
+  await deck.locator('[data-tool="add"]').click();
+  await page.locator('#insert-dialog [data-template="points"]').click();
+  await expect(page.locator('#notice')).toContainText('Blank slide added');
+  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+  await expect(deck.locator('.rail-slide')).toHaveCount(3);
+}
+
+// Where the drop line is: the index of the rail item it sits just before (the list's length when it sits after the last
+// item), how far it is from that boundary, its width against a thumbnail's, and the rail items' places.
+function readLine(rail) {
+  const items = [...rail.querySelectorAll('.rail-item')].map(item => item.getBoundingClientRect());
+  const tops = items.map(box => Math.round(box.top * 10) / 10);
+  const line = rail.querySelector('.rail-drop-line');
+  if (!line || line.hidden || !line.getClientRects().length || getComputedStyle(line).display === 'none') return {shown: false, tops};
+  const box = line.getBoundingClientRect(), y = box.top + box.height / 2;
+  let gap = -1, distance = Infinity;
+  for (let k = 0; k <= items.length; k++) {
+    const edge = k === 0 ? items[0].top : k === items.length ? items[k - 1].bottom : (items[k - 1].bottom + items[k].top) / 2;
+    if (Math.abs(edge - y) < distance) { distance = Math.abs(edge - y); gap = k; }
+  }
+  const shot = rail.querySelector('.rail-slide .rail-shot').getBoundingClientRect();
+  return {shown: true, gap, distance, height: box.height, width: box.width, shotWidth: shot.width, left: box.left - shot.left, tops};
+}
+
+// Press on a thumbnail, then move over each stop ({item, at: fraction of its height}) and read the line there.
+async function dragAndRead(page, deck, from, stops) {
+  const rail = deck.locator('.edit-rail');
+  const start = await from.boundingBox();
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(start.x + start.width / 2, start.y + start.height / 2 + 6, {steps: 2});
+  const seen = [];
+  for (const stop of stops) {
+    const box = await stop.item.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height * stop.at, {steps: 4});
+    seen.push(await rail.evaluate(readLine));
+  }
+  return seen;
+}
+
+test('a content slide drags by its thumbnail; the title and other frames do not drag; no grip', async ({page}) => {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  const deck = await openEditor(page, 'Grip deck');
+  const deck = await openEditor(page, 'Direct drag deck');
   const slides = deck.locator('.rail-slide');
-  // A new page may still be replacing the first one in the new frame; poll again then.
   const titles = () => slides.locator('.rail-title').allTextContents().catch(() => null);
   const before = await titles();
-  const count = before.length;
-  expect(count).toBeGreaterThanOrEqual(2);
-  // Pressing or dragging the thumbnail itself opens the slide and moves nothing.
   let posts = 0;
   page.on('request', request => { if (request.url().endsWith('/slides/structure')) posts += 1; });
-  await slides.nth(1).locator('.rail-open').dragTo(slides.nth(0).locator('.rail-open'), {targetPosition: {x: 40, y: 4}});
-  await page.waitForTimeout(400);
-  expect(posts).toBe(0);
-  expect(await titles()).toEqual(before);
+  await expect(deck.locator('.rail-grip')).toHaveCount(0);
+  await expect(deck.locator('.rail-slide[draggable="true"]')).toHaveCount(before.length);
+  await expect(deck.locator('.rail-item[draggable="true"]')).toHaveCount(before.length);
+  // A plain click opens the slide.
   await slides.nth(1).locator('.rail-open').click();
   await expect(deck.locator('.rail-slide.is-current .rail-title')).toHaveText(before[1]);
-
-  // A grip on every content slide, none on the title, part dividers or the frames made from the deck.
-  await expect(deck.locator('.rail-slide .rail-grip')).toHaveCount(count);
-  await expect(deck.locator('.rail-item:not(.rail-slide) .rail-grip')).toHaveCount(0);
-  await expect(deck.locator('.rail-item[draggable="true"]')).toHaveCount(0);
-  await expect(deck.locator('.rail-grip[draggable="true"]')).toHaveCount(count);
-  const grip = slides.nth(1).locator('.rail-grip');
-  const number = Number(await slides.nth(1).locator('.rail-number').textContent());
-  await expect(grip).toHaveAccessibleName(`Drag to move slide ${number}`);
-  expect(await grip.evaluate(node => node.tagName)).toBe('BUTTON');
-
-  // The grip shows when its slide is pointed at.
-  await slides.nth(1).hover();
-  await expect(grip).toHaveCSS('opacity', '1');
-
-  // A structure edit swaps in a new page with a new rail; its grips must drag too.
-  await deck.locator('[data-tool="up"]').click();
+  expect(posts).toBe(0);
+  // Drag the second slide's thumbnail onto the upper half of the first: it becomes the first slide and stays current.
+  await slides.nth(1).dragTo(slides.nth(0), {targetPosition: {x: 60, y: 6}});
   await expect(page.locator('#notice')).toContainText('Slide moved');
   await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
-  const swapped = [before[1], before[0], ...before.slice(2)];
-  await expect.poll(titles).toEqual(swapped);
+  await expect.poll(titles).toEqual([before[1], before[0]]);
+  await expect(deck.locator('.rail-slide.is-current .rail-title')).toHaveText(before[1]);
   expect(posts).toBe(1);
-
-  // Drag the last slide by its grip onto the upper half of the first: it becomes the first slide and stays current.
-  await slides.nth(count - 1).locator('.rail-grip').dragTo(slides.nth(0), {targetPosition: {x: 60, y: 6}});
-  await expect(page.locator('#notice')).toContainText('Slide moved');
+  // After the page swap the new rail drags too.
+  await slides.nth(1).dragTo(slides.nth(0), {targetPosition: {x: 60, y: 6}});
+  await expect.poll(titles).toEqual(before);
   await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
-  await expect.poll(titles).toEqual([swapped[count - 1], ...swapped.slice(0, count - 1)]);
-  await expect(deck.locator('.rail-slide.is-current .rail-title')).toHaveText(swapped[count - 1]);
   expect(posts).toBe(2);
+  // The title frame and the frames made from the deck do not drag (this one-part deck has no divider).
+  await deck.locator('.rail-item:not(.rail-slide)').last().dragTo(slides.nth(1), {targetPosition: {x: 60, y: 6}});
+  await deck.locator('.rail-item').first().dragTo(slides.nth(1), {targetPosition: {x: 60, y: 6}});
+  await page.waitForTimeout(400);
+  expect(posts).toBe(2);
+  expect(await titles()).toEqual(before);
   expect(errors).toEqual([]);
 });
 
-test('Alt+Up and Alt+Down on a grip move its slide; at the ends nothing happens', async ({page}) => {
-  const deck = await openEditor(page, 'Grip keys deck');
+test('Alt+Up and Alt+Down on a focused content thumbnail move its slide; at the ends nothing happens', async ({page}) => {
+  const deck = await openEditor(page, 'Thumbnail keys deck');
   const slides = deck.locator('.rail-slide');
-  // A new page may still be replacing the first one in the new frame; poll again then.
   const titles = () => slides.locator('.rail-title').allTextContents().catch(() => null);
   const before = await titles();
   let posts = 0;
   page.on('request', request => { if (request.url().endsWith('/slides/structure')) posts += 1; });
 
-  await slides.nth(1).locator('.rail-grip').focus();
-  await expect(slides.nth(1).locator('.rail-grip')).toHaveCSS('opacity', '1');
+  await slides.nth(1).locator('.rail-open').focus();
   await page.keyboard.press('Alt+ArrowUp');
   await expect(page.locator('#notice')).toContainText('Slide moved');
+  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
   await expect.poll(titles).toEqual([before[1], before[0], ...before.slice(2)]);
   await expect(deck.locator('.rail-slide.is-current .rail-title')).toHaveText(before[1]);
-  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
   expect(posts).toBe(1);
 
   // At the first place Alt+Up does nothing and shows no error.
   await page.locator('#notice').evaluate(node => { node.hidden = true; });
-  await slides.nth(0).locator('.rail-grip').focus();
+  await slides.nth(0).locator('.rail-open').focus();
   await page.keyboard.press('Alt+ArrowUp');
   await page.waitForTimeout(400);
   expect(posts).toBe(1);
   await expect(page.locator('#notice')).toBeHidden();
   await page.keyboard.press('Alt+ArrowDown');
   await expect(page.locator('#notice')).toContainText('Slide moved');
+  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
   await expect.poll(titles).toEqual(before);
   expect(posts).toBe(2);
 
   // At the last place Alt+Down does nothing.
   const last = (await slides.count()) - 1;
   await page.locator('#notice').evaluate(node => { node.hidden = true; });
-  await slides.nth(last).locator('.rail-grip').focus();
+  await slides.nth(last).locator('.rail-open').focus();
   await page.keyboard.press('Alt+ArrowDown');
   await page.waitForTimeout(400);
   expect(posts).toBe(2);
   await expect(page.locator('#notice')).toBeHidden();
+  // The title frame's thumbnail has no keyboard move.
+  await deck.locator('.rail-item').first().locator('.rail-open').focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.waitForTimeout(400);
+  expect(posts).toBe(2);
   expect(await titles()).toEqual(before);
+});
+
+test('a drop line shows where the dragged slide will land, without moving the rail, and goes after the drop', async ({page}) => {
+  const deck = await openEditor(page, 'Drop line deck');
+  await addPointsSlide(page, deck);
+  const slides = deck.locator('.rail-slide'), items = deck.locator('.rail-item');
+  const titles = () => slides.locator('.rail-title').allTextContents().catch(() => null);
+  const before = await titles();
+  // Rail items: the deck's opening frames, then the three content slides A, B, C, then the closing frames. The fixture deck
+  // has one part, so it has no part divider (the renderer draws dividers only for two parts or more).
+  const index = async locator => locator.evaluate(node => [...node.parentElement.children].indexOf(node));
+  const [a, b, c] = [await index(slides.nth(0)), await index(slides.nth(1)), await index(slides.nth(2))];
+  await expect(deck.locator('.rail-divider')).toHaveCount(0);
+  expect([b, c]).toEqual([a + 1, a + 2]);
+  const still = await deck.locator('.edit-rail').evaluate(readLine);
+  expect(still.shown).toBe(false);
+
+  const seen = await dragAndRead(page, deck, slides.nth(0), [
+    {item: slides.nth(0), at: 0.5},     // over itself: nothing changes
+    {item: slides.nth(1), at: 0.25},    // upper half of B: A stays where it is
+    {item: slides.nth(1), at: 0.75},    // lower half of B: between B and C
+    {item: slides.nth(2), at: 0.25},    // upper half of C: the same gap
+    {item: slides.nth(2), at: 0.75},    // lower half of C: the end of the part
+    {item: items.first(), at: 0.5},     // the title frame: no drop
+  ]);
+  const shown = seen.map(sample => sample.shown ? sample.gap : null);
+  expect(shown).toEqual([null, null, c, c, c + 1, null]);
+  for (const sample of seen) {
+    expect(sample.tops, 'the rail does not move while the line moves').toEqual(still.tops);
+    if (!sample.shown) continue;
+    expect(sample.distance).toBeLessThan(3);
+    expect(Math.abs(sample.width - sample.shotWidth)).toBeLessThan(2);
+    expect(Math.abs(sample.left)).toBeLessThan(2);
+    expect(sample.height).toBeGreaterThanOrEqual(3);
+  }
+  // Drop at the end of the part: A goes last, the line goes.
+  const end = await slides.nth(2).boundingBox();
+  await page.mouse.move(end.x + end.width / 2, end.y + end.height * 0.75, {steps: 3});
+  await page.mouse.up();
+  await expect(page.locator('#notice')).toContainText('Slide moved');
+  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+  await expect.poll(titles).toEqual([before[1], before[2], before[0]]);
+  expect((await deck.locator('.edit-rail').evaluate(readLine)).shown).toBe(false);
+
+  // Drag the last slide over the upper half of the first: the line marks the top of the list. Let go outside the rail:
+  // nothing moves and the line goes.
+  const [line] = await dragAndRead(page, deck, slides.nth(2), [{item: slides.nth(0), at: 0.25}]);
+  expect(line.shown).toBe(true);
+  expect(line.gap).toBe(a);
+  const away = await deck.locator('.edit-tools').boundingBox();
+  await page.mouse.move(away.x + away.width / 2, away.y + away.height / 2, {steps: 4});
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  expect((await deck.locator('.edit-rail').evaluate(readLine)).shown).toBe(false);
+  expect(await titles()).toEqual([before[1], before[2], before[0]]);
 });

@@ -84,9 +84,9 @@ test('slide editor: rail, hide, undo, duplicate, add, drag to reorder, change la
   await expect(deck.locator('.slide-frame.is-current [data-field$=".points.0"]')).toHaveText(/Point 1|Ý 1/);
   await expect(deck.locator('.slide-frame.is-current [data-field$=".points.0"]')).toHaveClass(/placeholder-text/);
 
-  // Drag the last slide above the first in the rail, by its grip (only the grip drags).
+  // Drag the last slide above the first in the rail.
   const order = await titles();
-  await slides.nth(order.length - 1).locator('.rail-grip').dragTo(slides.nth(0), {targetPosition: {x: 40, y: 4}});
+  await slides.nth(order.length - 1).dragTo(slides.nth(0), {targetPosition: {x: 40, y: 4}});
   await expect(page.locator('#notice')).toContainText('Slide moved');
   await expect.poll(titles).toEqual([order[order.length - 1], ...order.slice(0, -1)]);
 
