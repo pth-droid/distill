@@ -119,3 +119,15 @@ All decisions M1 to M6 are approved by the owner; the numbers set from Y0 are th
 - Cost effect to show the owner: a window whose answers fail the gate costs up to 3 extra extraction calls before the fallback.
 - Residual risks: a wrong spelling close to a spoken word passes (shown in the audit list); Vietnamese tone marks are folded in the comparison; hint fragments still reach the model and can influence what it leaves out; an accepted spelling can be reused by later stages.
 - Not verified: a real model run; a live yt-dlp run.
+
+## Y4 and Y4b result (2026-12-09, Claude Opus builder; reviewed by the lead)
+- Commits `a52aebd` (Y4) and `6920f8d` (Y4b).
+- Y4: a text-only source card (channel, upload date, length, link built from the stored video id) on the page after the source line, and inside the details list of the first slide, where the exact length replaces the rounded minutes. Shown only for a non-imported source with a valid video id and a stored length or date.
+- Y4b: `engine/src/most_replayed.rs` holds the M4 rule as named constants. Counts equal Y0: `0jspaMLxBig` 4, `TG9OI67kqRE` 3, `XG1W44qfbYY` 2, `Q7SDQtcqGiA` 2, `TjPFZaMe2yw` 0. A slide's range runs from the first start to the last end of the passages its ideas cite; the label "Được xem lại nhiều" / "Often replayed" stands before the times in the footer, with a tooltip that says it shows viewer behaviour, not importance. App-written slides never show it. The page's timeline view marks the matching sections. Nothing is written to `lecture.json`.
+- Evidence: lead's run `test result: ok. 263 passed; 0 failed; 12 ignored` (with fixtures); builder plain `236 passed; 0 failed; 9 ignored`; `youtube-metadata.spec.js` `56 passed (53.1s)`; full browser suite `187 passed`, `18 failed` (the old loopback set). The 86 existing test pages are byte-identical before and after. The lead looked at `label-forest-dark.png` and `card-page-1280-dark.png`.
+- Lead's finding F1: the page shows two lengths (the old line "Thời lượng nguồn" from the captions and the card's "Thời lượng" from YouTube) that can differ by seconds. To repair: one length on the page when the card shows.
+- Limits: a slide that cites two far-apart passages has one wide range and can catch a peak between them (default kept, can be changed); the builder's test total is 205 against an expected 204, one test not explained.
+- Not verified: a live yt-dlp run; a real model run; export through the app's dialog; real screen readers.
+
+## Y3 independent review (2026-12-09): NEEDS_WORK
+- A read-only reviewer found H1 (the gate accepts another real name or a reversed meaning), M1 (claims pass the term filter), M2 (the gate sees a hint in one written form only), M3 (cost up to about 4 times per window, no cap; a hint can still fail a piece), M4 (later edits not checked again; audit incomplete), L1 to L3. Full text: evidence folder `Y3\independent-review.md`. Repair task Y3r follows; until a second independent review passes, the setting's default is off (lead's temporary default; the owner approved "on" in M2 and decides again after the repair).
