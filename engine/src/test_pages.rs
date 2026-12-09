@@ -293,6 +293,27 @@ mod tests {
         }
     }
 
+    /// AC-S2: the summaries of the real runs are over the size budget and become two slides; the short summaries
+    /// of every deck that was there before stay one slide.
+    #[test]
+    fn real_summaries_split_and_the_short_ones_of_the_other_decks_do_not() {
+        let out = Output::new();
+        write_pages(&description(), &out.0).unwrap();
+        let recaps = |file: &str| out.read(file).matches("kind-recap").count();
+        for run in ["run3", "run5", "run6"] {
+            assert_eq!(recaps(&format!("overflow-fixtures/recap-{run}.html")), 2, "{run}");
+            assert_eq!(recaps(&format!("overflow-fixtures/recap-{run}-phone.html")), 2, "{run} phone");
+        }
+        for look in LOOKS {
+            for first in 0..4 {
+                assert_eq!(recaps(&format!("variant-fixtures/gallery-{first}-{look}.html")), 1, "gallery-{first}-{look}");
+            }
+        }
+        for name in ["roast", "extraction"] {
+            assert_eq!(recaps(&format!("figure-fixtures/{name}-deck.html")), 1, "{name}");
+        }
+    }
+
     #[test]
     fn names_the_part_that_cannot_be_rendered() {
         let out = Output::new();

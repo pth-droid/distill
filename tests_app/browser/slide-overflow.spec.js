@@ -26,10 +26,8 @@ const CANVAS = ['deck 1280x720', 'phone copy 375', 'phone copy 320'];
 // title, but they run down over the foot line until a later task of the change makes them fit. Only the kinds of
 // problem named here are accepted on them; any other problem fails, and a known case that has no problem fails too,
 // so the list stays true.
-const KNOWN = [
-  {deck: /^recap-run[356](-r\d+)?$/, kind: 'recap', views: CANVAS, accept: ['overlaps footer', 'cut at the slide edge'],
-    reason: 'S3: a recap over the size budget becomes two slides (spec point 3); S4 then marks a cut as a last resort'},
-];
+// The recap slides left the list with S3: a recap over the size budget is now two slides that fit.
+const KNOWN = [];
 
 // Measures every text line of each slide as the line box it is set in (not the glyph box, which tall display faces
 // make overlap by design), clipped by every box that hides its overflow.
@@ -132,5 +130,62 @@ for (const {view, deck} of RUNS) {
       .map(slide => `#${slide.slide} ${slide.slideKind}: ${known(slide).reason}`);
     expect(stale).toEqual([]);
     expect(errors).toEqual([]);
+  });
+}
+
+// AC-S2 (spec point 3): the real recaps are over the size budget, so each is two slides of kind recap. Slide A holds
+// the conclusion and its caveats under the usual title, slide B the takeaways under a title that says it goes on.
+// The counter, the slide heads, the outline list and the address agree with the frames, in the deck and in the phone
+// copy; going to slide B from the outline tells the workspace its number.
+for (const deck of DECKS) for (const suffix of ['', '-phone']) {
+  test(`slide overflow: ${deck}${suffix}: the long recap is two slides and every count agrees`, async ({page}) => {
+    await page.setViewportSize({width: 1280, height: 720});
+    await page.addInitScript(() => {
+      window.__sent = [];
+      // The deck tells its parent frame the slide it shows; here the page stands in for the workspace.
+      Object.defineProperty(window, 'parent', {value: {postMessage: data => window.__sent.push(data)}});
+    });
+    await page.goto(page_(deck + suffix));
+    const facts = await page.evaluate(() => {
+      const frames = [...document.querySelectorAll('.slide-frame')];
+      const recaps = frames.filter(frame => frame.querySelector('.kind-recap'));
+      const text = (frame, selector) => frame.querySelector(selector)?.textContent.trim() || '';
+      return {
+        total: frames.length,
+        counter: document.getElementById('counter').textContent,
+        heads: frames.map((frame, index) => text(frame, '.slide-head .count') === `${String(index + 1).padStart(2, '0')} / ${String(frames.length).padStart(2, '0')}`),
+        outline: [...document.querySelectorAll('#outline [data-go]')].map(button => button.textContent),
+        notes: frames.filter(frame => frame.querySelector('.notes')).length,
+        recaps: recaps.map(frame => ({
+          number: frames.indexOf(frame) + 1,
+          title: text(frame, 'h2'),
+          conclusion: Boolean(frame.querySelector('.conclusion')),
+          caveats: Boolean(frame.querySelector('.caveats')),
+          takeaways: frame.querySelectorAll('.bullets>li, .big-list>li').length,
+          notes: text(frame, '.notes'),
+        })),
+        next: frames[frames.length - 1].querySelector('.kind-limits') !== null,
+      };
+    });
+    expect(facts.counter).toBe(`1 / ${facts.total}`);
+    expect(facts.heads.every(Boolean)).toBe(true);
+    expect(facts.outline.length).toBe(facts.total);
+    expect(facts.notes).toBe(facts.total);
+    expect(facts.recaps.length).toBe(2);
+    const [a, b] = facts.recaps;
+    expect(a).toMatchObject({title: 'Điều cần nhớ', conclusion: true, caveats: true, takeaways: 0, number: facts.total - 2});
+    expect(b).toMatchObject({title: 'Điều cần nhớ (tiếp)', conclusion: false, caveats: false, number: facts.total - 1,
+      notes: 'Slide này không có ghi chú.'});
+    expect(b.takeaways).toBeGreaterThanOrEqual(5);
+    expect(facts.outline.slice(-3)).toEqual(['Điều cần nhớ', 'Điều cần nhớ (tiếp)', 'Giới hạn và nguồn']);
+    expect(facts.next).toBe(true);
+    // The outline takes the presenter to slide B; the address and the workspace get its number.
+    if (suffix) await page.locator('#controls-toggle').click();
+    await page.locator('#outline-button').click();
+    await page.locator('#outline [data-go]').nth(b.number - 1).click();
+    await expect(page.locator('#counter')).toHaveText(`${b.number} / ${facts.total}`);
+    expect(new URL(page.url()).hash).toBe(`#slide-${b.number}`);
+    const sent = await page.evaluate(() => window.__sent.filter(item => item.type === 'distill-slide').pop());
+    expect(sent).toEqual({type: 'distill-slide', slide: b.number});
   });
 }
