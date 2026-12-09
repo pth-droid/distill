@@ -238,6 +238,12 @@ Sixth run (owner approval "Cho chạy"), provider `claude_code`, engine built fr
 - New defect seen in `that-3.png`: the bold label of the highlighted longest bar ("41.200 lượt khách") is cut at the right edge of the slide. Task C5g.
 - D11 was again not exercised by a real model (all values cite extraction ideas).
 
+C5g, commit `e30650b` (Claude Opus agent), reviewed by the lead:
+- Cause: `rankedBars` measured the room for value labels with the normal weight; the highlighted bar's label is bold (C5b). Fix: each label is measured with the weight it is drawn with. A chart without highlight gets the same room as before.
+- Accepted exception (lead): on a slide too narrow for one line (seen at a 320 px viewport, where labels were already cut before C5g, with or without highlight) the value label breaks after the number when the row has room for two lines.
+- Evidence: lead's run `test result: ok. 185 passed; 0 failed; 10 ignored` (with fixtures); builder browser `64 passed (1.4m)`, RED line `past the chart right edge: 1293.49755859375 > 1288.1103057861328`. The lead read the diff and looked at `C5g\screenshots\live-vi-ranked_bar-highlight-slide.png` (bold label complete) and `-deck-320.png` (two-line labels, nothing cut). The builder's first engine run failed once on the known unstable test `security_tests::a_change_during_a_library_move_is_kept` ("Access is denied. (os error 5)").
+- Limits: a value text without a space cannot break; the same measuring weakness in column, waterfall and share_bar can only cause overlap, not a cut, and was not changed; a highlighted before_and_after or line chart at narrow widths has no fixture.
+
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
 - Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).
