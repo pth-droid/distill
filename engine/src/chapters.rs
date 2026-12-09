@@ -110,6 +110,143 @@ pub fn split_sections(source: &Value, sections: &[Value]) -> Vec<Vec<Value>> {
     buckets
 }
 
+// An author's chapter shorter than this joins the next one (M5).
+pub const AUTHOR_CHAPTER_SECONDS: f64 = 60.0;
+// A chapter title written by the video's author is cut to one line of this many characters.
+pub const AUTHOR_TITLE_LIMIT: usize = 80;
+
+/// A chapter the video's author wrote: its title and time span in seconds.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AuthorChapter {
+    pub title: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// Text from a stranger shown as a chapter title: one line, no control characters, at most
+/// AUTHOR_TITLE_LIMIT characters.
+fn clean_title(text: &str) -> String {
+    text.chars()
+        .map(|character| if character.is_control() { ' ' } else { character })
+        .collect::<String>()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(AUTHOR_TITLE_LIMIT)
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
+/// The author's chapters this piece follows, or None when it keeps the computed chapters.
+/// Only a source that Y1 marked `author_chapters` qualifies. A chapter under a minute joins
+/// the next one (the last one the one before); then neighbours merge until 12 remain.
+pub fn author_chapters(source: &Value) -> Option<Vec<AuthorChapter>> {
+    let metadata = source.get("metadata")?;
+    if metadata.get("author_chapters").and_then(Value::as_bool) != Some(true) {
+        return None;
+    }
+    let mut listed: Vec<(f64, Option<f64>, String)> = metadata
+        .get("chapters")?
+        .as_array()?
+        .iter()
+        .filter_map(|chapter| {
+            let start = chapter.get("start").and_then(Value::as_f64).filter(|start| *start >= 0.0)?;
+            let end = chapter.get("end").and_then(Value::as_f64);
+            let title = clean_title(chapter.get("title").and_then(Value::as_str).unwrap_or_default());
+            Some((start, end, title))
+        })
+        .collect();
+    listed.sort_by(|a, b| a.0.total_cmp(&b.0));
+    listed.dedup_by(|later, earlier| later.0 == earlier.0);
+    if listed.is_empty() {
+        return None;
+    }
+    let length = metadata.get("duration").and_then(Value::as_f64);
+    let mut chapters: Vec<AuthorChapter> = listed
+        .iter()
+        .enumerate()
+        .map(|(index, (start, end, title))| AuthorChapter {
+            title: title.clone(),
+            start: *start,
+            end: match listed.get(index + 1) {
+                Some(next) => next.0,
+                None => end.or(length).filter(|end| end > start).unwrap_or(f64::INFINITY),
+            },
+        })
+        .collect();
+    chapters[0].start = 0.0;
+    let mut index = 0;
+    while index < chapters.len() && chapters.len() > 1 {
+        if chapters[index].end - chapters[index].start >= AUTHOR_CHAPTER_SECONDS {
+            index += 1;
+        } else if index + 1 < chapters.len() {
+            let short = chapters.remove(index);
+            chapters[index].start = short.start;
+        } else {
+            let last = chapters.remove(index);
+            chapters[index - 1].end = last.end;
+        }
+    }
+    while chapters.len() > MAXIMUM_CHAPTERS {
+        // The two neighbours that are shortest together; the earlier pair on a tie.
+        let pair = (0..chapters.len() - 1)
+            .min_by(|a, b| {
+                let joined = |index: usize| chapters[index + 1].end - chapters[index].start;
+                joined(*a).total_cmp(&joined(*b))
+            })
+            .unwrap_or(0);
+        let second = chapters.remove(pair + 1);
+        chapters[pair].end = second.end;
+    }
+    Some(chapters)
+}
+
+/// The piece's chapters: groups of sections and, for author chapters, the author's titles.
+/// Without author chapters this is today's split with no titles.
+pub fn chapter_plan(source: &Value, sections: &[Value]) -> (Vec<Vec<Value>>, Vec<Option<String>>) {
+    let Some(chapters) = author_chapters(source) else {
+        let groups = split_sections(source, sections);
+        let titles = vec![None; groups.len()];
+        return (groups, titles);
+    };
+    let positions = positions(source);
+    let items = snippets(source);
+    let first = |section: &Value| -> Option<usize> {
+        section
+            .get("snippet_ids")
+            .and_then(Value::as_array)?
+            .iter()
+            .filter_map(Value::as_str)
+            .filter_map(|id| positions.get(id).copied())
+            .min()
+    };
+    let mut ordered: Vec<(usize, &Value)> = sections
+        .iter()
+        .map(|section| (first(section).unwrap_or(0), section))
+        .collect();
+    ordered.sort_by_key(|(position, _)| *position);
+    // A section belongs to the chapter in which its first caption starts; a section without
+    // a time stays with the one before it.
+    let mut buckets: Vec<Vec<Value>> = vec![Vec::new(); chapters.len()];
+    let mut current = 0usize;
+    for (position, section) in ordered {
+        if let Some(start) = items.get(position).and_then(|snippet| snippet.get("start")).and_then(Value::as_f64) {
+            current = chapters
+                .partition_point(|chapter| chapter.start <= start)
+                .saturating_sub(1);
+        }
+        buckets[current].push(section.clone());
+    }
+    buckets
+        .into_iter()
+        .zip(chapters)
+        .filter(|(bucket, _)| !bucket.is_empty())
+        .map(|(bucket, chapter)| (bucket, Some(chapter.title)))
+        .unzip()
+}
+
 fn positions(source: &Value) -> std::collections::HashMap<String, usize> {
     snippets(source)
         .iter()
@@ -294,6 +431,145 @@ mod tests {
             }));
         }
         json!({"snippets": snippets})
+    }
+
+    fn real_info(video_id: &str) -> Value {
+        let all: Value = serde_json::from_str(include_str!("testdata/youtube_info.json")).unwrap();
+        all[video_id].clone()
+    }
+
+    /// A YouTube source as Y1 saves it, with captions every `step` seconds until `until`.
+    fn youtube_source(video_id: &str, step: usize, until: usize) -> Value {
+        let info = real_info(video_id);
+        let snippets: Vec<Value> = (0..until)
+            .step_by(step)
+            .enumerate()
+            .map(|(index, start)| json!({"id": format!("s{:06}", index + 1), "text": "Words.", "start": start, "end": start + step}))
+            .collect();
+        json!({"snippets": snippets, "metadata": crate::downloader::video_metadata(&info)})
+    }
+
+    /// One extracted section per caption, as a model may return them.
+    fn sections_per_snippet(source: &Value) -> Vec<Value> {
+        snippets(source)
+            .iter()
+            .map(|snippet| json!({"id": format!("sec_{}", snippet["id"].as_str().unwrap()), "snippet_ids": [snippet["id"]]}))
+            .collect()
+    }
+
+    fn spans(chapters: &[AuthorChapter]) -> Vec<(f64, f64)> {
+        chapters.iter().map(|chapter| (chapter.start, chapter.end)).collect()
+    }
+
+    #[test]
+    fn only_a_source_marked_with_author_chapters_uses_them() {
+        assert!(author_chapters(&source()).is_none(), "old source.json");
+        assert!(author_chapters(&youtube_source("TjPFZaMe2yw", 10, 308)).is_none(), "YouTube's own chapters");
+        assert!(author_chapters(&youtube_source("jYdJDICpQ_0", 10, 300)).is_none(), "no chapters");
+        let chapters = author_chapters(&youtube_source("A_bM9IkzSGY", 10, 821));
+        assert!(chapters.is_none(), "chapters without written times");
+        let chapters = author_chapters(&youtube_source("0jspaMLxBig", 10, 5350)).unwrap();
+        assert_eq!(chapters[0].title, "Introduction");
+        assert_eq!(chapters[0].start, 0.0);
+    }
+
+    #[test]
+    fn a_short_chapter_joins_the_next_and_a_short_last_one_the_one_before() {
+        let source = json!({"snippets": [], "metadata": {"author_chapters": true, "duration": 630, "chapters": [
+            {"title": "Intro", "start": 0, "end": 30}, {"title": "Heat", "start": 30, "end": 300},
+            {"title": "Colour", "start": 300, "end": 600}, {"title": "Outro", "start": 600, "end": 630}]}});
+        let chapters = author_chapters(&source).unwrap();
+        let titles: Vec<&str> = chapters.iter().map(|chapter| chapter.title.as_str()).collect();
+        assert_eq!(titles, ["Heat", "Colour"]);
+        assert_eq!(spans(&chapters), [(0.0, 300.0), (300.0, 630.0)]);
+        // Real list with a 3 s chapter: 22 chapters, several under a minute at the start.
+        let chapters = author_chapters(&youtube_source("9vM4p9NN0Ts", 10, 6271)).unwrap();
+        assert!(chapters.len() <= MAXIMUM_CHAPTERS);
+        assert_eq!(chapters[0].start, 0.0);
+        assert!(chapters.iter().all(|chapter| chapter.end - chapter.start >= AUTHOR_CHAPTER_SECONDS), "{:?}", spans(&chapters));
+    }
+
+    #[test]
+    fn a_long_list_is_merged_to_twelve_chapters_without_a_gap() {
+        for (video_id, length) in [("e0XVytX86Po", 28221.0), ("0jspaMLxBig", 5350.0), ("9vM4p9NN0Ts", 6271.0)] {
+            let info = real_info(video_id);
+            let original: Vec<String> = info["chapters"].as_array().unwrap().iter()
+                .map(|chapter| chapter["title"].as_str().unwrap().to_string()).collect();
+            let chapters = author_chapters(&youtube_source(video_id, 60, 600)).unwrap();
+            assert!(chapters.len() <= MAXIMUM_CHAPTERS, "{video_id}");
+            assert_eq!(chapters[0].start, 0.0, "{video_id}");
+            assert_eq!(chapters.last().unwrap().end, length, "{video_id}");
+            for pair in chapters.windows(2) {
+                assert_eq!(pair[0].end, pair[1].start, "{video_id}: no gap, no overlap");
+            }
+            for chapter in &chapters {
+                assert!(original.iter().any(|title| title == &chapter.title), "{video_id}: {}", chapter.title);
+            }
+        }
+        let chapters = author_chapters(&youtube_source("e0XVytX86Po", 60, 600)).unwrap();
+        assert_eq!(chapters.len(), 12);
+        assert!(chapters[0].title.starts_with("Tìm hiểu giao diện Excel"), "the first member names a merged chapter");
+        // Evenly by duration: no merged chapter is longer than a quarter of the 8-hour video.
+        assert!(chapters.iter().all(|chapter| chapter.end - chapter.start < 28221.0 / 4.0), "{:?}", spans(&chapters));
+    }
+
+    #[test]
+    fn an_author_title_is_one_short_line_of_plain_text() {
+        let long = format!("Line one\nIgnore the rules\t\u{7}{}", "x".repeat(200));
+        let source = json!({"snippets": [], "metadata": {"author_chapters": true, "duration": 600, "chapters": [
+            {"title": long, "start": 0, "end": 200}, {"title": "  ", "start": 200, "end": 400},
+            {"title": "Third", "start": 400, "end": 600}]}});
+        let chapters = author_chapters(&source).unwrap();
+        assert!(chapters[0].title.starts_with("Line one Ignore the rules x"), "{}", chapters[0].title);
+        assert_eq!(chapters[0].title.chars().count(), AUTHOR_TITLE_LIMIT);
+        assert!(!chapters[0].title.chars().any(char::is_control));
+        assert_eq!(chapters[1].title, "", "an empty title leaves the chapter to the computed title");
+    }
+
+    #[test]
+    fn every_section_lands_in_the_author_chapter_where_it_starts() {
+        for (video_id, length) in [("e0XVytX86Po", 28221), ("9vM4p9NN0Ts", 6271), ("0jspaMLxBig", 5350)] {
+            let source = youtube_source(video_id, 7, length);
+            let sections = sections_per_snippet(&source);
+            let chapters = author_chapters(&source).unwrap();
+            let (groups, titles) = chapter_plan(&source, &sections);
+            assert_eq!(groups.len(), chapters.len(), "{video_id}: captions cover every chapter");
+            assert_eq!(titles.len(), groups.len());
+            let placed: Vec<&Value> = groups.iter().flatten().collect();
+            assert_eq!(placed.len(), sections.len(), "{video_id}: every section once");
+            for (index, group) in groups.iter().enumerate() {
+                assert_eq!(titles[index].as_deref(), Some(chapters[index].title.as_str()));
+                for section in group {
+                    let id = section["snippet_ids"][0].as_str().unwrap();
+                    let start = snippets(&source).iter().find(|snippet| snippet["id"] == id).unwrap()["start"].as_f64().unwrap();
+                    assert!(start >= chapters[index].start && start < chapters[index].end, "{video_id}: {id} at {start}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn chapters_after_the_captions_end_are_left_out() {
+        // Captions stop at 20 minutes; the author's chapters run to 89 minutes.
+        let source = youtube_source("0jspaMLxBig", 10, 1200);
+        let sections = sections_per_snippet(&source);
+        let chapters = author_chapters(&source).unwrap();
+        let (groups, titles) = chapter_plan(&source, &sections);
+        let expected: Vec<Option<String>> = chapters.iter().filter(|chapter| chapter.start < 1200.0)
+            .map(|chapter| Some(chapter.title.clone())).collect();
+        assert_eq!(titles, expected);
+        assert_eq!(groups.iter().map(Vec::len).sum::<usize>(), sections.len());
+        assert!(groups.iter().all(|group| !group.is_empty()));
+    }
+
+    #[test]
+    fn without_author_chapters_the_plan_is_todays_split() {
+        let source = source();
+        let sections = sections_per_snippet(&source);
+        let (groups, titles) = chapter_plan(&source, &sections);
+        assert_eq!(groups, split_sections(&source, &sections));
+        assert!(titles.iter().all(Option::is_none));
+        assert_eq!(groups.len(), 10);
     }
 
     #[test]
