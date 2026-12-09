@@ -233,6 +233,11 @@ C5f (lead's default under D9 after the owner's "work autonomously", 2026-12-09; 
 - Evidence: lead's run on `f1bbadb` `test result: ok. 185 passed; 0 failed; 10 ignored` (with fixtures); builder plain `159 passed; 0 failed; 8 ignored`, browser `63 passed (1.3m)`; RED shown for each behaviour; two mutation checks. The lead read the helper and its table test and looked at `C5f\screenshots\live-vi-ranked_bar-slide.png` (41.200 / 33.500 / 18.900 lượt khách, bar lengths right) and `live-vi-before_and_after-slide.png` (full name, ticks 3,5 to 6,5).
 - Limits: stricter for an old stored chart whose text is valid only in the other language's reading (thought unlikely; real libraries not searched); a long name is still cut when a before_and_after chart has 6 to 10 rows; chart pages get a changed `charts.js`. Not verified: a real model run on this candidate, PDF/PNG export of the Vietnamese charts, real phones, Safari.
 
+Sixth run (owner approval "Cho chạy"), provider `claude_code`, engine built from `f1bbadb`: COMPLETE in 158.263 s. Result line: `figures 3 dropped []`; no chart limitation line.
+- Kept: `doanh_thu_quy` (line, ticks "4,5" in Vietnamese form), `co_cau_doanh_thu` (donut, 46 / 27 / 18 / 9 %), `luot_khach_chi_nhanh` (ranked_bar, texts "41.200", "33.500", "18.900", shown with the unit; this chart was dropped in the fifth run). The model made no wait-time chart this time (its choice; nothing was dropped). Pictures: evidence folder `live6\that-1.png` to `that-3.png`; no page error.
+- New defect seen in `that-3.png`: the bold label of the highlighted longest bar ("41.200 lượt khách") is cut at the right edge of the slide. Task C5g.
+- D11 was again not exercised by a real model (all values cite extraction ideas).
+
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
 - Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).
