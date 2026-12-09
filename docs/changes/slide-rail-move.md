@@ -41,8 +41,26 @@ Authority: the owner asked for both items in chat on 2026-12-09. After trying th
 ## Tasks
 | Task | Outcome | ACs | Owner | Status |
 | --- | --- | --- | --- | --- |
-| T1 | Swap without a flash (RM-D1) | AC-R1, AC-R2 | builder | open |
-| T2 | Rail grip, drag and keyboard move (RM-D2 to RM-D4); superseded by T3 and T4 | AC-R3, AC-R4 | same builder | superseded |
-| T3 | Direct drag and drop line, UI only (RM-D7, RM-D8) | AC-R6, AC-R7, AC-R4 | same builder | open |
-| T4 | Multi-select and the multi-slide move op (RM-D9, RM-D10) | AC-R8, AC-R9 | same builder | open |
-| T5 | Lead review, owner check, release | AC-R5 | lead | open |
+| T1 | Swap without a flash (RM-D1) | AC-R1, AC-R2 | builder | done (accepted by the lead at 5cdccfc) |
+| T2 | Rail grip, drag and keyboard move (RM-D2 to RM-D4); superseded by T3 and T4 | AC-R3, AC-R4 | same builder | superseded (b0cf732) |
+| T3 | Direct drag and drop line, UI only (RM-D7, RM-D8) | AC-R6, AC-R7, AC-R4 | same builder | done (accepted by the lead at 05b9ac1) |
+| T4 | Multi-select and the multi-slide move op (RM-D9, RM-D10) | AC-R8, AC-R9 | same builder | done (accepted by the lead at 3069aa6) |
+| T5 | Lead review, owner check, release | AC-R5 | lead | done; owner OK recorded 2026-12-09 |
+
+## Verification summary
+Reviewed candidate 3069aa621dc51b635fef99d08f988c6d53fb7d14 on base 91a916e. While the owner checked it, master moved to 9a4fd65 (PRs 16 to 20 from other changes). The lead merged origin/master into the branch (41b1389, a merge commit, no reviewed commit rewritten; the merge was clean and its tree matched `git merge-tree`) and ran every check again on the merged tree. The release commit that adds this section changes documentation only.
+
+| Check | On the reviewed candidate (base 91a916e) | On the merged tree 41b1389 |
+| --- | --- | --- |
+| `cargo test` in `engine/` | 129 passed | 238 passed, 0 failed, 9 ignored |
+| `cargo test --features test-fixtures` | 151 passed | 267 passed, 0 failed, 12 ignored |
+| Playwright full suite | 79 passed, 18 failed | 227 passed, 18 failed |
+| Failure list | the 18 known E-01 loopback failures | the same 18 names (lecture 2, looks 1, provider-hub 6, start 8, workspace 1); none new |
+
+Other evidence: the lead's mutation check on the 12-slide part limit in the block move (a loosened limit made `a_block_move_that_breaks_a_rule_is_refused_whole` fail; reverted); a lead walk of grip drag, thumbnail drag, and Undo in a temporary library; screenshots of the drop line and the selected state, light and dark. The owner tried the portable build (`dist\Distill-slide-rail-v2`, built from 3069aa6) and replied "OK, release".
+
+Not verified: a drop over a part divider, between parts, or a move that overfills a part, in the browser (the fixture deck has one part; the Rust tests cover the rules); a headed browser, touch (no touch drag; Move up and Move down are the touch way), a screen reader; Esc to cancel a drag; how the browser draws the "N slides" drag image; the merged tree was not tried by a person (only the tests ran on it).
+
+Owner notes: the toolbar buttons (Move up, Hide, Delete, ...) act on the current slide only, not on the selection; after a keyboard move, focus goes to the reader frame, not the thumbnail.
+
+Deployment: none (desktop app; the portable build and installer are made locally and not published). Migration: none; the `move` structure op gains an optional `slides` list and keeps its single `slide` shape.
