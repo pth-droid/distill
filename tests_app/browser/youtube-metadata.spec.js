@@ -15,7 +15,11 @@ const pictures = process.env.DISTILL_YOUTUBE_PICTURES;
 async function picture(locator, name) {
   if (!pictures) return;
   await fs.mkdir(pictures, {recursive: true});
-  await locator.screenshot({path: path.join(pictures, name + '.png'), animations: 'disabled'});
+  // A scaled slide in the phone copy comes out black as an element picture; a clip of the page does not.
+  const page = locator.page(), box = await locator.boundingBox(), view = page.viewportSize();
+  const file = path.join(pictures, name + '.png');
+  if (box && box.y >= 0 && box.y + box.height <= view.height) await page.screenshot({path: file, clip: box, animations: 'disabled'});
+  else await locator.screenshot({path: file, animations: 'disabled'});
 }
 
 async function open(page, name, theme, size) {
@@ -42,11 +46,20 @@ async function overflow(container, parts) {
 // WCAG contrast of an element's text against the first opaque background behind it.
 async function contrast(locator) {
   return locator.evaluate(node => {
-    const rgb = value => (value.match(/[\d.]+/g) || []).map(Number);
+    // Computed colours can be color(srgb ...) or oklab(...); a canvas turns any of them into sRGB bytes.
+    const paint = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+    const rgb = value => {
+      paint.clearRect(0, 0, 1, 1); paint.fillStyle = '#000'; paint.fillStyle = value; paint.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = paint.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
+    };
     const lum = ([r, g, b]) => [r, g, b].map(v => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; })
       .reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+    // Translucent backgrounds (a tint) are laid over the first opaque one behind them.
     let back = node, fill = [255, 255, 255];
-    while (back) { const c = rgb(getComputedStyle(back).backgroundColor); if (c.length === 3 || c[3] > 0.9) { fill = c.slice(0, 3); break; } back = back.parentElement; }
+    const layers = [];
+    while (back) { const c = rgb(getComputedStyle(back).backgroundColor); if (c[3] > 0.9) { fill = c.slice(0, 3); break; } if (c[3] > 0) layers.push(c); back = back.parentElement; }
+    for (const [r, g, b, a] of layers.reverse()) fill = [r, g, b].map((v, i) => v * a + fill[i] * (1 - a));
     const [a, b] = [lum(rgb(getComputedStyle(node).color)), lum(fill)];
     return (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
   });
@@ -147,5 +160,125 @@ test.describe('Y4 source card', () => {
     await expect(page.locator('.rail-shot .source-card').first()).toBeAttached();
     expect(await contrast(card.locator('a'))).toBeGreaterThanOrEqual(4.5);
     await picture(page.locator('body'), 'card-editor');
+  });
+});
+
+// The foot line of a slide with the label: one line, the label whole and clear of the running title.
+async function footIssues(frame) {
+  return frame.evaluate(article => {
+    const foot = article.querySelector('.slide-foot'), label = foot.querySelector('.replayed');
+    const sources = foot.querySelector('.sources'), name = foot.querySelector('.deck-name');
+    const box = node => node.getBoundingClientRect(), problems = [];
+    const [l, s, n] = [label, sources, name].map(box);
+    const scale = l.height / label.offsetHeight || 1, line = parseFloat(getComputedStyle(foot).lineHeight) * scale;
+    if (l.height > line * 1.6) problems.push(`label is ${l.height}px tall for a ${line}px line`);
+    if ([...foot.children].some(child => box(child).top > l.bottom - 1)) problems.push('the foot line wraps');
+    if (l.left < s.left - 1 || l.right > s.right + 1) problems.push(`label ${l.left}-${l.right} cut by its sources ${s.left}-${s.right}`);
+    if (n.width > 0 && l.right > n.left - 1) problems.push(`label ends ${l.right}, title starts ${n.left}`);
+    if (label.scrollWidth > label.clientWidth + 1) problems.push('label text cut');
+    return problems;
+  });
+}
+
+// A stress case: the slide also shows two more source times, as a slide citing three ideas does.
+async function addTimes(frame) {
+  await frame.evaluate(article => {
+    const sources = article.querySelector('.sources'), time = sources.querySelector('.time');
+    for (const text of ['▶ 1:02:03', '▶ 1:15:59']) { const copy = time.cloneNode(); copy.textContent = text; sources.append(copy); }
+  });
+}
+
+test.describe('Y4b most replayed label', () => {
+  for (const look of LOOKS) {
+    for (const theme of THEMES) {
+      test(`the label sits beside the time in ${look}, ${theme}`, async ({page}) => {
+        await open(page, `deck-0-${look}`, theme, {width: 1280, height: 800});
+        const labelled = page.locator('.slide-frame').filter({has: page.locator('.slide-foot .replayed')});
+        const count = await labelled.count();
+        expect(count).toBeGreaterThan(0);
+        // App-written slides never carry it.
+        await expect(page.locator(':is(.kind-title,.kind-objectives,.kind-question,.kind-agenda,.kind-divider,.kind-recap,.kind-limits) .replayed')).toHaveCount(0);
+        for (let index = 0; index < count; index++) {
+          const frame = labelled.nth(index);
+          await page.goto(url(`deck-0-${look}`) + '#' + await frame.getAttribute('id'));
+          await expect(frame).toHaveClass(/is-current/);
+          const label = frame.locator('.replayed');
+          await expect(label).toBeVisible();
+          await expect(label).toHaveText(/Được xem lại nhiều/);
+          await expect(label).toHaveAttribute('title', /không phải mức độ quan trọng/);
+          await expect(label.locator('+ .time')).toHaveCount(1);
+          expect(await footIssues(frame)).toEqual([]);
+          // The foot line is as tall as on a slide without the label.
+          const plain = page.locator('.slide-frame').filter({has: page.locator('.sources .time')}).filter({hasNot: page.locator('.replayed')}).first();
+          const height = async article => article.locator('.slide-foot').evaluate(node => node.offsetHeight);
+          expect(Math.abs(await height(frame) - await height(plain))).toBeLessThanOrEqual(1);
+          expect(await contrast(label)).toBeGreaterThanOrEqual(4.5);
+          if (index === 0) await picture(frame.locator('.slide-box'), `label-${look}-${theme}`);
+          await addTimes(frame);
+          expect(await footIssues(frame), 'with three times').toEqual([]);
+        }
+      });
+    }
+  }
+
+  for (const size of [{width: 375, height: 812}, {width: 320, height: 568}, {width: 812, height: 375}]) {
+    for (const theme of THEMES) {
+      test(`the phone copy keeps the label on one line at ${size.width}x${size.height}, ${theme}`, async ({page}) => {
+        await open(page, 'phone', theme, size);
+        const frame = page.locator('.slide-frame').filter({has: page.locator('.slide-foot .replayed')}).first();
+        await page.goto(url('phone') + '#' + await frame.getAttribute('id'));
+        await expect(frame).toHaveClass(/is-current/);
+        await expect(frame.locator('.replayed')).toBeVisible();
+        expect(await footIssues(frame)).toEqual([]);
+        await picture(frame.locator('.slide-box'), `label-phone-${size.width}x${size.height}-${theme}`);
+        await addTimes(frame);
+        expect(await footIssues(frame), 'with three times').toEqual([]);
+      });
+    }
+  }
+
+  test('the English deck says "Often replayed" and the outline shows no times', async ({page}) => {
+    await open(page, 'deck-en', 'light', {width: 1280, height: 800});
+    const label = page.locator('.slide-foot .replayed').first();
+    await expect(label).toHaveText(/^Often replayed/);
+    await expect(label).toHaveAttribute('title', 'Viewers replayed this part of the video more than the rest. This shows viewer behaviour, not importance.');
+    await expect(page.locator('.outline .time, .outline .replayed')).toHaveCount(0);
+  });
+
+  test('the printed deck keeps the label', async ({page}) => {
+    await open(page, 'deck-0-forest', 'light', {width: 1280, height: 800});
+    await page.emulateMedia({media: 'print'});
+    const frame = page.locator('.slide-frame').filter({has: page.locator('.slide-foot .replayed')}).first();
+    await expect(frame.locator('.replayed')).toBeVisible();
+    expect(await footIssues(frame)).toEqual([]);
+  });
+
+  test('the slide editor shows the label on the slide and its thumbnail', async ({page}) => {
+    await open(page, 'editor', 'light', {width: 1366, height: 900});
+    const shown = await page.locator('.slide-frame .slide-foot .replayed').count();
+    expect(shown).toBeGreaterThan(0);
+    await expect(page.locator('.rail-shot .replayed')).toHaveCount(shown);
+    const item = page.locator('.rail-slide').filter({has: page.locator('.rail-shot .replayed')}).first();
+    await item.scrollIntoViewIfNeeded();
+    await picture(item, 'label-editor-thumbnail');
+  });
+
+  test('the reading page marks the timeline section that viewers replayed', async ({page}) => {
+    await open(page, 'page-en', 'dark', {width: 1280, height: 900});
+    const items = page.locator('.timeline > li');
+    await expect(items).toHaveCount(4);
+    await expect(items.nth(1).locator('.replayed')).toHaveText(/^Often replayed/);
+    await expect(page.locator('.timeline .replayed')).toHaveCount(1);
+    expect(await contrast(items.nth(1).locator('.replayed'))).toBeGreaterThanOrEqual(4.5);
+    await picture(page.locator('.timeline'), 'label-page-timeline');
+    await page.setViewportSize({width: 320, height: 900});
+    expect(await overflow(items.nth(1), '.replayed, time')).toEqual([]);
+  });
+
+  test('pages without a curve show no label and no card', async ({page}) => {
+    for (const name of ['../variant-fixtures/gallery-0-forest', '../figure-fixtures/roast-deck', '../grammar-fixtures/timeline']) {
+      await page.goto(url(name));
+      await expect(page.locator('.replayed, .source-card')).toHaveCount(0);
+    }
   });
 });

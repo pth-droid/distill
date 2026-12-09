@@ -537,6 +537,7 @@ mod tests {
             for first in 0..4 {
                 let deck = out.read(&format!("youtube-fixtures/deck-{first}-{look}.html"));
                 assert_eq!(deck.matches(r#"class="meta source-card""#).count(), 1, "deck-{first}-{look}");
+                assert!(deck.contains(r#"<span class="replayed""#), "Y4b: deck-{first}-{look} has the label");
             }
         }
         for deck in ["phone", "editor", "deck-en"] {

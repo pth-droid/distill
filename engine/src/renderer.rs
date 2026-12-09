@@ -31,6 +31,8 @@ const LECTURE_EDIT_CSS: &str = include_str!("../assets/reader/lecture-edit.css")
 const LECTURE_EDIT_JS: &str = include_str!("../assets/reader/lecture-edit.js");
 const SOURCE_CARD_CSS: &str = include_str!("../assets/reader/source-card.css");
 const LECTURE_SOURCE_CSS: &str = include_str!("../assets/reader/lecture-source.css");
+const REPLAYED_CSS: &str = include_str!("../assets/reader/replayed.css");
+const REPLAYED_JS: &str = include_str!("../assets/reader/replayed.js");
 const LOOK_DETAILS: &str = include_str!("look_details.json");
 const BRICOLAGE: &[u8] = include_bytes!("../../ui/fonts/bricolage-grotesque.woff2");
 
@@ -56,6 +58,7 @@ fn learning_data_json(
     source: &Value,
     knowledge: &Value,
     presentation: &Value,
+    replayed_sections: &[String],
 ) -> String {
     let mut source = source.clone();
     if let Some(map) = source.as_object_mut() {
@@ -65,10 +68,12 @@ fn learning_data_json(
     data.insert("source".into(), source);
     data.insert("knowledge".into(), knowledge.clone());
     data.insert("presentation".into(), presentation.clone());
-    data.insert(
-        "reader".into(),
-        json!({"note_leaf_limits": crate::chapters::note_leaf_limits_value()}),
-    );
+    let mut reader = json!({"note_leaf_limits": crate::chapters::note_leaf_limits_value()});
+    // Only a page that marks a section carries the list, so other pages keep their bytes.
+    if !replayed_sections.is_empty() {
+        reader["replayed_sections"] = json!(replayed_sections);
+    }
+    data.insert("reader".into(), reader);
     pyjson::dumps(&Value::Object(data))
         .replace('<', "\\u003c")
         .replace('\u{2028}', "\\u2028")
@@ -102,7 +107,19 @@ pub fn render_page(
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
-    let encoded = learning_data_json(source, knowledge, presentation);
+    // The page shows section times in its timeline view: a section whose passages meet a part that
+    // viewers replayed most is marked there (Y4b), by a script added only to such a page.
+    let replayed = crate::most_replayed::counted_parts(source);
+    let page_snippets = map_by_id(source, "snippets");
+    let replayed_sections: Vec<String> = array(knowledge, "sections")
+        .iter()
+        .filter(|section| {
+            passage_span(&strings(section, "snippet_ids"), &page_snippets)
+                .is_some_and(|(start, end)| crate::most_replayed::overlaps(&replayed, start, end))
+        })
+        .filter_map(|section| section.get("id").and_then(Value::as_str).map(str::to_string))
+        .collect();
+    let encoded = learning_data_json(source, knowledge, presentation, &replayed_sections);
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
 
     let mut fallback = String::new();
@@ -151,6 +168,11 @@ pub fn render_page(
         css.push_str(SOURCE_CARD_CSS);
     }
     let card = card.map(|card| card.page_html(vi)).unwrap_or_default();
+    if !replayed_sections.is_empty() {
+        css.push('\n');
+        css.push_str(REPLAYED_CSS);
+        scripts.push_str(&format!("<script>{REPLAYED_JS}</script>"));
+    }
     let page = format!(
         r##"<!doctype html>
 <html lang="{language}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -384,6 +406,72 @@ fn source_times(
         .map(|start| time_link(video_id, *start))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// First start to last end of the given snippets, in seconds; a missing or zero end counts as the
+/// start. `None` when no snippet has a time.
+fn passage_span(snippet_ids: &[String], snippets: &HashMap<String, Value>) -> Option<(f64, f64)> {
+    let mut span: Option<(f64, f64)> = None;
+    for snippet in snippet_ids.iter().filter_map(|id| snippets.get(id)) {
+        let Some(start) = snippet.get("start").and_then(Value::as_f64) else {
+            continue;
+        };
+        let end = snippet
+            .get("end")
+            .and_then(Value::as_f64)
+            .filter(|end| *end != 0.0)
+            .unwrap_or(start)
+            .max(start);
+        span = Some(match span {
+            None => (start, end),
+            Some((first, last)) => (first.min(start), last.max(end)),
+        });
+    }
+    span
+}
+
+/// The "often replayed" label of a slide's foot line (Y4b, AC-M7), or nothing.
+///
+/// The slide's range comes from the passages its ideas cite: the first evidence of each idea (the
+/// passages whose times the foot line shows), from the first start to the last end. The slide shows
+/// the label when that range overlaps a counted part. A slide with no timed passage (an added
+/// slide, an untimed source) has no range and no label; app-written slides (title, objectives,
+/// question, agenda, dividers, recap, limits) cite no ideas here and never show it.
+fn replayed_label(
+    ids: &[String],
+    units: &HashMap<String, Value>,
+    snippets: &HashMap<String, Value>,
+    parts: &[crate::most_replayed::Part],
+    vi: bool,
+) -> String {
+    if parts.is_empty() {
+        return String::new();
+    }
+    let cited_ids: Vec<String> = cited(ids, units)
+        .iter()
+        .flat_map(|evidence| strings(evidence, "snippet_ids"))
+        .collect();
+    let Some((start, end)) = passage_span(&cited_ids, snippets) else {
+        return String::new();
+    };
+    if !crate::most_replayed::overlaps(parts, start, end) {
+        return String::new();
+    }
+    let (label, meaning) = if vi {
+        (
+            "Được xem lại nhiều",
+            "Người xem đã xem lại đoạn này của video nhiều hơn các đoạn khác. Đây là hành vi của người xem, không phải mức độ quan trọng.",
+        )
+    } else {
+        (
+            "Often replayed",
+            "Viewers replayed this part of the video more than the rest. This shows viewer behaviour, not importance.",
+        )
+    };
+    format!(
+        r#"<span class="replayed" title="{meaning}">{label}<span class="sr-only"> ({meaning})</span></span>"#,
+        meaning = escape(meaning),
+    )
 }
 
 fn badges(statuses: &HashSet<String>, vi: bool) -> String {
@@ -878,6 +966,8 @@ pub fn lecture_page(
     let sections = map_by_id(knowledge, "sections");
     let chapters = map_by_id(knowledge, "chapters");
     let source_title = source.get("title").and_then(Value::as_str).unwrap_or_default();
+    // Decided at render time from the stored curve, so the label follows edits and re-renders.
+    let replayed = crate::most_replayed::counted_parts(source);
 
     let mut slides: Vec<deck::Slide> = Vec::new();
     let mut added_any = false;
@@ -1201,7 +1291,11 @@ pub fn lecture_page(
                         .to_string(),
                     heading: deck::Slide::heading(&title),
                     notes,
-                    footer: source_times(&ids, &units, &snippets, video_id),
+                    footer: format!(
+                        "{}{}",
+                        replayed_label(&ids, &units, &snippets, &replayed, vi),
+                        source_times(&ids, &units, &snippets, video_id)
+                    ),
                     choices: None,
                     at: String::new(),
                     hidden: false,
@@ -1385,7 +1479,12 @@ pub fn lecture_page(
                 String::new()
             };
             // A slide the presenter added teaches their content, not the source: its foot line says so.
-            let mut footer = source_times(&unit_ids, &units, &snippets, video_id);
+            // The label leads the times, so a narrow foot line shortens the times, not the label.
+            let mut footer = format!(
+                "{}{}",
+                replayed_label(&unit_ids, &units, &snippets, &replayed, vi),
+                source_times(&unit_ids, &units, &snippets, video_id)
+            );
             if part_slide.get("added").and_then(Value::as_bool) == Some(true) {
                 added_any = true;
                 footer.push_str(&format!(
@@ -1667,7 +1766,7 @@ pub fn lecture_page(
         SLIDE_LOOKS_CSS,
         lecture_css(&layouts, has_figures)
     );
-    if card.is_some() {
+    if card.is_some() || slides.iter().any(|slide| slide.footer.contains(r#"<span class="replayed""#)) {
         css.push('\n');
         css.push_str(LECTURE_SOURCE_CSS);
     }
@@ -1799,7 +1898,7 @@ mod tests {
     #[test]
     fn escapes_script_breakouts_in_page_data() {
         let source = json!({"title": "</script><x>", "snippets": []});
-        let data = learning_data_json(&source, &json!({}), &json!({}));
+        let data = learning_data_json(&source, &json!({}), &json!({}), &[]);
         assert!(data.contains("\\u003c/script>"));
         assert!(!data.contains("</script>"));
     }
@@ -1968,6 +2067,8 @@ mod tests {
             ("imported file", video_details(), Box::new(|source| source["origin"] = json!("import"))),
             ("no video id", video_details(), Box::new(|source| source["video_id"] = Value::Null)),
             ("not a YouTube id", video_details(), Box::new(|source| source["video_id"] = json!("x\" onclick=\"y"))),
+            ("imported file with a curve", replayed_details(480.0, 31.0, 50.0), Box::new(|source| source["origin"] = json!("import"))),
+            ("no video id with a curve", replayed_details(480.0, 31.0, 50.0), Box::new(|source| source["video_id"] = Value::Null)),
         ];
         for (name, metadata, change) in cases {
             let (mut source, knowledge, presentation, lecture) = youtube_bundle(metadata);
@@ -1977,13 +2078,87 @@ mod tests {
             let page = page_of(&source, &knowledge, &presentation);
             assert_eq!(page, page_of(&bare, &knowledge, &presentation), "{name}: page");
             assert!(!page.contains("source-card"), "{name}");
+            assert!(!page.contains("replayed"), "{name}");
             for (phone, editable) in [(false, false), (true, false), (false, true)] {
                 let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
                 let before = lecture_page(&bare, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
                 assert!(deck == before, "{name}: deck phone={phone} editable={editable}");
                 assert!(!deck.contains("source-card"), "{name}");
+                assert!(!deck.contains("replayed"), "{name}");
             }
         }
+    }
+
+    /// Video details with a replay curve of 100 points over `duration` seconds: a quiet baseline and
+    /// one clear peak from `from` to `to` (seconds).
+    fn replayed_details(duration: f64, from: f64, to: f64) -> Value {
+        let step = duration / 100.0;
+        let heatmap: Vec<Value> = (0..100)
+            .map(|index| {
+                let start = index as f64 * step;
+                let value = if start >= from && start < to { 1.0 } else { 0.1 };
+                json!({"start": start, "end": start + step, "value": value})
+            })
+            .collect();
+        let mut details = video_details();
+        details["duration"] = json!(duration);
+        details["heatmap"] = Value::Array(heatmap);
+        details
+    }
+
+    const REPLAYED_VI: &str = r#"<span class="replayed" title="Người xem đã xem lại đoạn này của video nhiều hơn các đoạn khác. Đây là hành vi của người xem, không phải mức độ quan trọng.">Được xem lại nhiều<span class="sr-only"> (Người xem đã xem lại đoạn này của video nhiều hơn các đoạn khác. Đây là hành vi của người xem, không phải mức độ quan trọng.)</span></span>"#;
+
+    fn footers(deck: &str) -> Vec<(String, String)> {
+        deck.split(r#"<article class="slide-frame""#)
+            .skip(1)
+            .map(|frame| {
+                let kind = frame[frame.find("class=\"slide kind-").unwrap() + 18..].split([' ', '"']).next().unwrap().to_string();
+                let start = frame.find(r#"<span class="sources">"#).unwrap() + 22;
+                let end = start + frame[start..].find(r#"<span class="deck-name">"#).unwrap();
+                (kind, frame[start..end].to_string())
+            })
+            .collect()
+    }
+
+    /// AC-M7 (Y4b): the slide whose cited passages meet a counted part shows the label beside its
+    /// time, in the deck, the phone copy and the editor; no other slide does, and app-written slides
+    /// never do. The first slide cites 0:30-0:55; the second cites 5:00-5:25 and 6:00-6:25.
+    #[test]
+    fn the_footer_says_often_replayed_where_a_slide_meets_a_counted_part() {
+        for (from, to, labelled) in [(31.0, 50.0, "0.0"), (360.0, 380.0, "1.0"), (335.0, 352.0, "1.0"), (130.0, 160.0, "")] {
+            let (source, knowledge, _, lecture) = youtube_bundle(replayed_details(480.0, from, to));
+            for (phone, editable) in [(false, false), (true, false), (false, true)] {
+                let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
+                for at in ["0.0", "1.0"] {
+                    let foot = frame(&deck, at);
+                    let foot = &foot[foot.find(r#"<span class="sources">"#).unwrap()..];
+                    assert_eq!(foot.contains(REPLAYED_VI), at == labelled, "peak {from}-{to}, slide {at}, phone={phone} editable={editable}: {foot}");
+                }
+                for (kind, foot) in footers(&deck) {
+                    if ["title", "objectives", "question", "agenda", "divider", "recap", "limits"].contains(&kind.as_str()) {
+                        assert!(!foot.contains("replayed"), "{kind}: {foot}");
+                    }
+                }
+                assert_eq!(deck.matches(r#"<span class="replayed""#).count(), usize::from(!labelled.is_empty()), "peak {from}-{to}");
+            }
+        }
+        let (source, mut knowledge, _, lecture) = youtube_bundle(replayed_details(480.0, 31.0, 50.0));
+        knowledge["language"] = json!("en");
+        let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        assert!(frame(&deck, "0.0").contains(r#"<span class="replayed" title="Viewers replayed this part of the video more than the rest. This shows viewer behaviour, not importance.">Often replayed<span class="sr-only">"#));
+    }
+
+    /// AC-M7 (Y4b): the reading page shows section times in its timeline view, so it marks the
+    /// sections that meet a counted part, through its page data; a page without one is unchanged.
+    #[test]
+    fn the_page_names_the_sections_that_meet_a_counted_part() {
+        let (source, knowledge, presentation, _) = youtube_bundle(replayed_details(480.0, 360.0, 380.0));
+        let page = page_of(&source, &knowledge, &presentation);
+        assert!(page.contains(r#""replayed_sections": ["extraction"]"#), "the section 5:00-7:55");
+        assert!(page.contains("Được xem lại nhiều") && page.contains("data.reader.replayed_sections"));
+        let (source, knowledge, presentation, _) = youtube_bundle(replayed_details(600.0, 540.0, 580.0));
+        let page = page_of(&source, &knowledge, &presentation);
+        assert!(!page.contains("replayed"), "a peak after the last passage marks nothing");
     }
 
     #[test]
