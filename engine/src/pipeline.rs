@@ -1989,11 +1989,7 @@ impl Pipeline {
                 })
                 .collect();
             let corrections = crate::spelling_hints::corrections(&all_units, &all_relationships, &sections, &hints, &texts);
-            match corrections.len() {
-                0 => {}
-                1 => limitations.push("1 name or term is spelled as in the video description, where the captions had a close but different spelling.".into()),
-                count => limitations.push(format!("{count} names or terms are spelled as in the video description, where the captions had a close but different spelling.")),
-            }
+            limitations.extend(crate::spelling_hints::reader_line(&corrections));
             json!({
                 "terms": hints.len(),
                 "corrections": corrections,
@@ -4138,10 +4134,12 @@ mod tests {
                 {"transcript": "open CV", "corrected": "OpenCV", "source": "video description"},
             ]));
             assert_eq!(record["author_spelling_hints"]["terms"], 2);
-            let line = "2 names or terms are spelled as in the video description, where the captions had a close but different spelling.";
+            let line = "Spelled as in the video description, where the captions had a close but different spelling (transcript wording → corrected wording): “Peter Abil” → “Pieter Abbeel”; “open CV” → “OpenCV”.";
             assert!(array(&knowledge, "limitations").contains(&json!(line)), "{:?}", knowledge["limitations"]);
             let page = read_text(&output, if output_format == "page" { "page.html" } else { "lecture.html" });
-            assert!(page.contains(line), "{output_format}: the reader sees the count");
+            let escaped = pyjson::dumps_ascii(&json!(line));
+            assert!(page.contains(line) || page.contains(&escaped[1..escaped.len() - 1]) || page.contains(&crate::renderer::escape(line)),
+                "{output_format}: the reader sees each change");
         }
     }
 
