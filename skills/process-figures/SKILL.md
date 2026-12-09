@@ -19,6 +19,14 @@ The supplied knowledge records are the only content. Do not add facts, numbers, 
 
 Use at most four figures, with no two showing the same thing. Prefer one rich `process` figure over several thin ones. A `process` figure needs more than phases: quantity series, subject states or compound lanes. A plain list of steps or phases is already clear as text, so return no figure for it.
 
+## Data charts
+
+Use `chart` when three or more stated numbers compare the same quantity in one unit. A single number, numbers of different kinds, or numbers the ideas do not state do not make a chart. Choose the form from the supplied `chart_forms` map by the reader's question. Write the `finding` as one sentence with the main number.
+
+Each value cites the idea that states it. Write `unit` exactly as the ideas write it next to the numbers, and use `text` to repeat the source spelling. Use `origin: source` for stated values and `illustrative` only when the shape alone carries the meaning. The app hides illustrative values. Never use `background` or supply library options.
+
+Use `axis: time` for dated or ordered moments, `steps` for a waterfall, and `names` otherwise. Scatter uses x, y, and optional size series, each with its own unit. Before and after uses two series, one for each moment. Charts count toward the four-figure limit.
+
 ## Numbers and honesty
 
 Every number has an origin, and the figure states it:

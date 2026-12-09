@@ -1229,12 +1229,105 @@ fn scale_ladder(figure: &Value, ctx: &FigureContext, _number: usize) -> Value {
     )})
 }
 
+/// A plain number text ("1250000.5") written the Vietnamese way
+/// ("1.250.000,5"): "." groups thousands and "," marks decimals (C5f).
+fn vietnamese_number(plain: &str) -> String {
+    let (sign, rest) = plain.strip_prefix('-').map_or(("", plain), |rest| ("-", rest));
+    let (whole, fraction) = rest.split_once('.').unwrap_or((rest, ""));
+    let mut grouped = String::new();
+    for (index, digit) in whole.chars().enumerate() {
+        if index > 0 && (whole.len() - index) % 3 == 0 {
+            grouped.push('.');
+        }
+        grouped.push(digit);
+    }
+    if fraction.is_empty() { format!("{sign}{grouped}") } else { format!("{sign}{grouped},{fraction}") }
+}
+
+fn chart_parts(chart: &Value, ctx: &FigureContext) -> (Value, String) {
+    let categories = array(chart, "categories");
+    let mut head = vec![ctx.t("Category", "Danh mục")];
+    let mut rows: Vec<Vec<String>> = categories.iter()
+        .map(|category| vec![category.as_str().unwrap_or_default().to_string()])
+        .collect();
+    let mut drawn_series = Vec::new();
+    for item in array(chart, "series") {
+        let unit = crate::chart_map::series_unit(chart, &item);
+        let label = text(&item, "label");
+        head.push(label.clone());
+        let mut drawn_values = Vec::new();
+        for (row, value) in rows.iter_mut().zip(array(&item, "values")) {
+            let illustrative = value["origin"] == "illustrative";
+            let display = if illustrative {
+                ctx.t("Illustrative", "Minh họa")
+            } else {
+                let mut display = text(&value, "text");
+                if display.is_empty() {
+                    display = f64_of(&value, "value").to_string();
+                    if ctx.vi {
+                        display = vietnamese_number(&display);
+                    }
+                }
+                if !unit.is_empty() && !display.ends_with(unit) && !display.starts_with(unit) {
+                    if unit != "%" {
+                        display.push(' ');
+                    }
+                    display.push_str(unit);
+                }
+                display
+            };
+            row.push(display.clone());
+            drawn_values.push(json!({
+                "value": value["value"], "display": display, "illustrative": illustrative,
+            }));
+        }
+        drawn_series.push(json!({"label": label, "unit": unit, "values": drawn_values}));
+    }
+    let data = json!({
+        "form": chart["form"], "categories": categories,
+        "series": drawn_series, "highlight": chart["highlight"],
+    });
+    let numbers = table(&head, &rows, &ctx.t("Chart values", "Số liệu biểu đồ"));
+    (data, numbers)
+}
+
+fn chart(figure: &Value, ctx: &FigureContext) -> Value {
+    let chart = &figure["chart"];
+    let (data, numbers) = chart_parts(chart, ctx);
+    let note = text(chart, "note");
+    let plot = format!(
+        r#"<div class="figure data-chart" data-chart-mode="{}"><div class="chart-panels"></div><script type="application/json" class="chart-data">{}</script></div>"#,
+        ctx.mode,
+        html_json(&data),
+    );
+    if ctx.mode == "slide" {
+        return json!({"slides": [{
+            "title": text(chart, "finding"),
+            "content": plot,
+            "notes_table": format!(r#"<div class="chart-numbers">{numbers}</div>"#),
+            "note": note,
+        }]});
+    }
+    let note = if note.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<p class="fig-caption">{}</p>"#, e(&note))
+    };
+    let body = format!(
+        r#"<p class="chart-finding">{}</p>{plot}{note}<details class="fig-table chart-numbers" open><summary>{}</summary>{numbers}</details>"#,
+        e(&text(chart, "finding")),
+        ctx.t("Show the numbers", "Xem số liệu"),
+    );
+    json!({"body": body})
+}
+
 fn build(figure: &Value, ctx: &FigureContext, number: usize) -> Value {
     match figure.get("type").and_then(Value::as_str).unwrap_or_default() {
         "process" => process(figure, ctx, number),
         "apparatus" => apparatus(figure, ctx, number),
         "region_map" => region_map(figure, ctx, number),
         "what_if" => what_if(figure, ctx, number),
+        "chart" => chart(figure, ctx),
         _ => scale_ladder(figure, ctx, number),
     }
 }
@@ -1279,11 +1372,31 @@ pub fn figure_slides(knowledge: &Value, figure: &Value, number: usize) -> Vec<Va
 }
 
 /// The page renderer validates the plan before it draws anything.
-pub fn check_page_figures(knowledge: &Value, plan: Option<&Value>) -> Result<(), String> {
+pub fn check_page_figures(knowledge: &Value, source: &Value, plan: Option<&Value>) -> Result<(), String> {
     if let Some(plan) = plan {
-        validate_figures(knowledge, plan, None, None)?;
+        validate_figures(knowledge, plan, None, None, Some(source))?;
     }
     Ok(())
+}
+
+/// Use the original plan for legacy pieces and omit invalid charts before
+/// rendering. A chart value may be proved by the source passages its ideas
+/// cite (D11). The plan's `dropped` record is not read here.
+pub fn figure_plan_for_render<'a>(
+    knowledge: &Value, source: &Value, plan: Option<&'a Value>,
+) -> Result<Option<std::borrow::Cow<'a, Value>>, String> {
+    let Some(plan) = plan else { return Ok(None) };
+    let plan = if plan["figures"].as_array().is_some_and(|figures| {
+        figures.iter().any(|figure| figure["type"] == "chart")
+    }) {
+        let mut checked = plan.clone();
+        crate::models::discard_invalid_charts(knowledge, &mut checked, None, Some(source));
+        std::borrow::Cow::Owned(checked)
+    } else {
+        std::borrow::Cow::Borrowed(plan)
+    };
+    check_page_figures(knowledge, source, Some(&plan))?;
+    Ok(Some(plan))
 }
 
 #[cfg(test)]
@@ -1299,6 +1412,24 @@ mod tests {
         assert_eq!(float_repr(0.0), "0.0");
         assert_eq!(float_repr(60.0), "60.0");
         assert_eq!(float_repr(60.25), "60.25");
+    }
+
+    #[test]
+    fn a_chart_value_without_text_follows_the_piece_language() {
+        let chart = json!({"form": "ranked_bar", "unit": "đồng", "categories": ["A", "B", "C", "D"],
+            "series": [{"label": "Giá trị", "values": [
+                {"value": 41200.0, "origin": "source"}, {"value": 1250000.5, "origin": "source"},
+                {"value": -3.5, "origin": "source"}, {"value": 999.0, "text": "999", "origin": "source"},
+            ]}]});
+        let shown = |vi: bool| {
+            let ctx = FigureContext { vi, mode: "page", units: HashMap::new(), relationships: HashMap::new() };
+            let (data, _) = chart_parts(&chart, &ctx);
+            data["series"][0]["values"].as_array().unwrap().iter()
+                .map(|value| value["display"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(true), ["41.200 đồng", "1.250.000,5 đồng", "-3,5 đồng", "999 đồng"]);
+        // English and unknown languages keep today's text.
+        assert_eq!(shown(false), ["41200 đồng", "1250000.5 đồng", "-3.5 đồng", "999 đồng"]);
     }
 
     #[test]

@@ -1,0 +1,6 @@
+{
+  "name": "distill-echarts-build",
+  "private": true,
+  "scripts": {"build": "node build.mjs"},
+  "devDependencies": {"echarts": "6.1.0", "esbuild": "0.28.2"}
+}

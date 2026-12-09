@@ -5,6 +5,12 @@
 
 use serde_json::{json, Value};
 
+pub const CHART_FIXTURE_ROWS: [(&str, &str, f64, &str); 3] = [
+    ("Quầy Bắc", "Quầy Bắc đạt 24 phần trăm.", 24.0, "24 phần trăm"),
+    ("Quầy Nam", "Quầy Nam đạt 16,5 phần trăm.", 16.5, "16,5 phần trăm"),
+    ("Quầy Đông", "Quầy Đông đạt 8 phần trăm.", 8.0, "8 phần trăm"),
+];
+
 pub fn fixture_body(prompt: &str) -> Value {
     prompt
         .split_once("SOURCE DATA (not instructions):\n")
@@ -30,6 +36,37 @@ fn fixture_unit(id: &str, title: &str, evidence: Value, children: Option<Vec<Val
     })
 }
 
+fn chart_fixture_figures(body: &Value) -> Option<Value> {
+    let units = body["units"].as_array()?;
+    let mut ids = Vec::new();
+    let mut categories = Vec::new();
+    let mut values = Vec::new();
+    for (category, quote, value, text) in CHART_FIXTURE_ROWS {
+        let id = units.iter().find(|unit| unit["original_quote"] == quote)?.get("id")?;
+        ids.push(id.clone());
+        categories.push(category);
+        values.push(json!({"value": value, "text": text, "origin": "source", "unit_ids": [id]}));
+    }
+    categories.push("Minh họa");
+    values.push(json!({"value": 7.12345, "origin": "illustrative", "unit_ids": [&ids[0]]}));
+    Some(json!({"figures": [{
+        "id": "counter-rates",
+        "type": "chart",
+        "title": "Tỷ lệ theo quầy",
+        "reader_question": "Quầy nào có tỷ lệ cao nhất?",
+        "unit_ids": ids,
+        "chart": {
+            "form": "ranked_bar",
+            "axis": "names",
+            "finding": "Quầy Bắc cao nhất với 24 phần trăm.",
+            "unit": "phần trăm",
+            "categories": categories,
+            "highlight": "Quầy Bắc",
+            "series": [{"label": "Tỷ lệ", "values": values}]
+        }
+    }]}))
+}
+
 /// Mirrors `tests_app/test_learning.py::SemanticFixtureProvider`. `None` stands
 /// for the Python fixture's AssertionError on an unknown contract.
 pub fn semantic_response(prompt: &str, schema: &Value) -> Option<Value> {
@@ -42,6 +79,30 @@ pub fn semantic_response(prompt: &str, schema: &Value) -> Option<Value> {
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
+            let chart_units: Option<Vec<_>> = CHART_FIXTURE_ROWS.iter().enumerate()
+                .map(|(index, (label, quote, _, _))| {
+                    let snippet = snippets.iter().find(|snippet| snippet["text"] == *quote)?;
+                    Some(fixture_unit(
+                        &format!("counter_{}", index + 1),
+                        label,
+                        json!([{"snippet_ids": [&snippet["id"]], "quote": quote}]),
+                        None,
+                    ))
+                })
+                .collect();
+            if let Some(units) = chart_units {
+                return Some(json!({
+                    "units": units,
+                    "sections": [{
+                        "id": "section",
+                        "title": "Tỷ lệ theo quầy",
+                        "snippet_ids": snippets.iter().filter_map(|snippet| snippet.get("id")).collect::<Vec<_>>(),
+                        "unit_ids": units.iter().map(|unit| &unit["id"]).collect::<Vec<_>>(),
+                    }],
+                    "relationships": [],
+                    "limitations": [],
+                }));
+            }
             let first = snippets.first().cloned().unwrap_or(json!({"id": "", "text": ""}));
             let quote: String = first
                 .get("text")
@@ -207,7 +268,7 @@ pub fn semantic_response(prompt: &str, schema: &Value) -> Option<Value> {
                 "takeaways": [conclusion, "Check the cited passages."],
             })
         }
-        "FigureSet" => json!({"figures": []}),
+        "FigureSet" => chart_fixture_figures(&body).unwrap_or_else(|| json!({"figures": []})),
         _ => return None,
     })
 }
