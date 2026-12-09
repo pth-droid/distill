@@ -742,7 +742,7 @@ pub fn corrections(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn assert_term_shape(terms: &[String]) {
@@ -825,7 +825,7 @@ mod tests {
     }
 
     /// `count` lines of one name each ("Banders Smith"), all different.
-    pub(super) fn name_list(count: usize) -> String {
+    pub(crate) fn name_list(count: usize) -> String {
         (0..count)
             .map(|index| {
                 let first = (b'A' + (index % 26) as u8) as char;
