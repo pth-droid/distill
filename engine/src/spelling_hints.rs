@@ -21,6 +21,9 @@ pub const INSTRUCTION: &str = " author_spelling_hints lists names and terms from
 /// The JSON list of terms in the request stays within this many characters, so that the
 /// instruction, the field name and the list add at most 2,000 characters to the request.
 pub const HINTS_JSON_LIMIT: usize = 2000 - INSTRUCTION.len() - FIELD.len() - 6;
+/// After this many windows of one run fell back to a request without hints, no later window
+/// of the run gets hints (Y3r, M3).
+pub const MAX_FALLBACK_WINDOWS: usize = 2;
 /// The reader's list shows at most this many changes, then "and N more".
 pub const READER_LIST_CAP: usize = 8;
 /// One wording in the reader's list is cut to this many characters.
@@ -881,13 +884,23 @@ fn readable(text: &str) -> String {
 /// A word of model text, for finding hint uses.
 struct Written {
     folded: String,
+    /// Its first letter is a capital.
+    capital: bool,
+    /// It opens the text, a line or a sentence.
+    opens: bool,
 }
 
 fn written_words(text: &str) -> Vec<Written> {
     let text = readable(text);
     let mut out = Vec::new();
     for token in word_tokens(&text) {
-        out.push(Written { folded: folded_compact(&token.plain) });
+        let before = text[..token.start].trim_end_matches(|character: char| {
+            (character.is_whitespace() && character != '\n')
+                || matches!(character, '"' | '“' | '‘' | '\'' | '(' | '[' | '*' | '•')
+        });
+        let opens = before.is_empty() || before.ends_with(['.', '!', '?', ':', ';', '\n']);
+        let capital = text[token.start..token.end].chars().next().is_some_and(char::is_uppercase);
+        out.push(Written { folded: folded_compact(&token.plain), capital, opens });
     }
     out
 }
@@ -936,7 +949,7 @@ impl Exempt {
 /// more neighbouring words that together spell the term with at most a short ending, then any
 /// word of a multi-word term (three letters or more) outside a whole-term use. The text is read
 /// with `readable`, and compared without case, diacritics, spaces and punctuation.
-fn hint_uses(text: &str, hints: &[String], passages: &str, exempt: Option<&Exempt>) -> Vec<HintUse> {
+fn hint_uses(text: &str, label: bool, hints: &[String], passages: &str, exempt: Option<&Exempt>) -> Vec<HintUse> {
     let words = written_words(text);
     let mut covered = vec![false; words.len()];
     let mut uses = Vec::new();
@@ -990,7 +1003,11 @@ fn hint_uses(text: &str, hints: &[String], passages: &str, exempt: Option<&Exemp
         for part in parts.iter().filter(|part| folded_compact(&part.plain).chars().count() >= 3) {
             let folded = folded_compact(&part.plain);
             for position in 0..words.len() {
-                if covered[position] || !starts_as(&words[position].folded, &folded) {
+                // One word of a longer hint is a hint use only where the model wrote it with a
+                // capital letter inside a sentence: "Data science grows" is not "Computer
+                // Science" (Y3r, M3).
+                let word = &words[position];
+                if covered[position] || !word.capital || (word.opens && !label) || !starts_as(&word.folded, &folded) {
                     continue;
                 }
                 covered[position] = true;
@@ -1004,12 +1021,17 @@ fn hint_uses(text: &str, hints: &[String], passages: &str, exempt: Option<&Exemp
     uses
 }
 
-fn strings_of(record: &Value, keys: &[&str]) -> Vec<String> {
+/// Fields that are labels (titles, terms, relationship labels): there every capitalised word of
+/// a hint counts as a use, even the first word, since a label has no sentence to open.
+const LABELS: [&str; 3] = ["title", "technical_terms", "label"];
+
+/// The text fields of a record, each with whether it is a label.
+fn strings_of(record: &Value, keys: &[&str]) -> Vec<(String, bool)> {
     let mut out = Vec::new();
     for key in keys {
         match record.get(*key) {
-            Some(Value::String(text)) => out.push(text.clone()),
-            Some(Value::Array(items)) => out.extend(items.iter().filter_map(Value::as_str).map(str::to_string)),
+            Some(Value::String(text)) => out.push((text.clone(), LABELS.contains(key))),
+            Some(Value::Array(items)) => out.extend(items.iter().filter_map(Value::as_str).map(|text| (text.to_string(), LABELS.contains(key)))),
             _ => {}
         }
     }
@@ -1031,7 +1053,7 @@ fn cited(record: &Value) -> impl Iterator<Item = String> + '_ {
 }
 
 /// (where, its text fields, its cited passages) for every record of an extraction answer.
-fn records(answer: &Value, texts: &HashMap<String, String>, limitations: bool) -> Vec<(String, Vec<String>, String)> {
+fn records(answer: &Value, texts: &HashMap<String, String>, limitations: bool) -> Vec<(String, Vec<(String, bool)>, String)> {
     let list = |key: &str| answer.get(key).and_then(Value::as_array).cloned().unwrap_or_default();
     let mut out = Vec::new();
     for (index, unit) in list("units").iter().enumerate() {
@@ -1060,7 +1082,7 @@ fn records(answer: &Value, texts: &HashMap<String, String>, limitations: bool) -
     if limitations {
         for (index, limitation) in list("limitations").iter().enumerate() {
             if let Some(text) = limitation.as_str() {
-                out.push((format!("limitations[{index}]"), vec![text.to_string()], String::new()));
+                out.push((format!("limitations[{index}]"), vec![(text.to_string(), false)], String::new()));
             }
         }
     }
@@ -1082,8 +1104,8 @@ pub fn check(
     }
     let mut problems: Vec<String> = Vec::new();
     for (location, fields, passages) in records(answer, texts, true) {
-        for field in fields {
-            for found in hint_uses(&field, hints, &passages, Some(exempt)) {
+        for (field, label) in fields {
+            for found in hint_uses(&field, label, hints, &passages, Some(exempt)) {
                 let problem = format!("{FIELD}[{}] in {location}", found.hint);
                 if found.wording.is_none() && !problems.contains(&problem) {
                     problems.push(problem);
@@ -1159,8 +1181,8 @@ pub fn corrections(
     let mut seen: HashSet<(String, String)> = HashSet::new();
     let mut out = Vec::new();
     for (_, fields, passages) in records(&answer, texts, false) {
-        for field in fields {
-            for found in hint_uses(&field, hints, &passages, None) {
+        for (field, label) in fields {
+            for found in hint_uses(&field, label, hints, &passages, None) {
                 let Some(wording) = found.wording else {
                     continue;
                 };
@@ -1645,7 +1667,7 @@ pub(crate) mod tests {
         section["sections"][0]["title"] = json!("Bitcoin");
         assert!(check(&section, &hints, &source, &window).unwrap_err().contains("sections[0]"));
         let mut limitation = answer("They talked.", "s2");
-        limitation["limitations"] = json!(["Bitcoin is not discussed."]);
+        limitation["limitations"] = json!(["The talk does not discuss Bitcoin."]);
         assert!(check(&limitation, &hints, &source, &window).unwrap_err().contains("limitations"));
         let mut term = answer("They talked.", "s2");
         term["units"][0]["technical_terms"] = json!(["Bitcoin"]);
@@ -1675,6 +1697,34 @@ pub(crate) mod tests {
         }
         // A longer word that only starts like a hint is another word.
         assert_eq!(check(&answer("Bitcoinization is a word.", "s2"), &hints, &source, &window), Ok(()));
+    }
+
+    /// Y3r (M3): one word of a multi-word hint is gated only where the model wrote it with a
+    /// capital letter and not at the start of a sentence. The review's benign cases pass.
+    #[test]
+    fn one_word_of_a_term_is_gated_only_when_capitalised_inside_a_sentence() {
+        for (text, hints, passage) in [
+            ("Data science grows fast.", vec!["Computer Science"], "data analysis grows fast"),
+            ("The model learns from data.", vec!["Machine Learning", "Decision Tree"], "the model is trained on data"),
+            ("A tree splits the data.", vec!["Decision Tree"], "a branch splits the data"),
+            ("Google search is used.", vec!["Google Brain"], "they used a search engine"),
+            ("They said: Google search is used.", vec!["Google Brain"], "they used a search engine"),
+        ] {
+            let source = texts(&[("s1", passage), ("s2", "in the field")]);
+            let hints: Vec<String> = hints.iter().map(|hint| hint.to_string()).collect();
+            assert_eq!(check(&answer(text, "s1"), &hints, &source, &window(&source)), Ok(()), "{text}");
+        }
+        let source = texts(&[("s1", "they used a search engine"), ("s2", "in the field")]);
+        let hints = vec!["Google Brain".to_string()];
+        let error = check(&answer("They used Google for the search.", "s1"), &hints, &source, &window(&source)).unwrap_err();
+        assert!(error.contains("author_spelling_hints[0]"), "{error}");
+        // In a label (a title, a term), a capitalised word of a hint counts even as the first word.
+        let mut titled = answer("They used a search engine.", "s1");
+        titled["units"][0]["title"] = json!("Google Search");
+        assert!(check(&titled, &hints, &source, &window(&source)).unwrap_err().contains("units[0]"));
+        // A whole one-word hint is gated in any case and at any place.
+        let hints = vec!["Bitcoin".to_string()];
+        assert!(check(&answer("bitcoin search is used.", "s1"), &hints, &source, &window(&source)).is_err());
     }
 
     #[test]

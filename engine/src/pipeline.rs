@@ -192,8 +192,11 @@ pub struct Pipeline {
     adaptive_events: Mutex<Vec<Value>>,
     completed_windows: AtomicUsize,
     fingerprint: Mutex<String>,
-    /// Windows asked again without spelling hints after the hint gate failed three answers.
+    /// Windows asked again without spelling hints after an answer failed the hint gate (Y3r,
+    /// M3). Read before each window: after `MAX_FALLBACK_WINDOWS` no window gets hints.
     hints_dropped: Mutex<Vec<String>>,
+    /// Windows of a run with hints whose stored extraction was made without them.
+    hints_unsent: Mutex<Vec<String>>,
     load_checkpoint: Option<Arc<dyn Fn(&str) -> Option<Value> + Send + Sync>>,
     save_checkpoint: Option<Arc<dyn Fn(&str, &Value) + Send + Sync>>,
     work_dir: PathBuf,
@@ -222,6 +225,7 @@ impl Pipeline {
             completed_windows: AtomicUsize::new(0),
             fingerprint: Mutex::new(String::new()),
             hints_dropped: Mutex::new(Vec::new()),
+            hints_unsent: Mutex::new(Vec::new()),
             load_checkpoint,
             save_checkpoint,
             work_dir: work_dir.to_path_buf(),
@@ -304,6 +308,28 @@ impl Pipeline {
             }
         }
         None
+    }
+
+    /// A saved window of a run with hints that was asked without them: counts its fallback again
+    /// when the run resumes, and lists it when its extraction is reused (`completed`).
+    fn note_without_hints(&self, window: &str, completed: bool) {
+        let Some(mark) = self.load_stage(&format!("{window}_without_hints")) else {
+            return;
+        };
+        if mark.get("fallback").and_then(Value::as_bool) == Some(true) {
+            if let Ok(mut dropped) = self.hints_dropped.lock() {
+                if !dropped.iter().any(|name| name == window) {
+                    dropped.push(window.to_string());
+                }
+            }
+        }
+        if completed {
+            if let Ok(mut unsent) = self.hints_unsent.lock() {
+                if !unsent.iter().any(|name| name == window) {
+                    unsent.push(window.to_string());
+                }
+            }
+        }
     }
 
     fn save_stage(&self, name: &str, data: Value) -> Result<(), PipelineFailure> {
@@ -406,6 +432,22 @@ impl Pipeline {
         work_dir: &Path,
         validator: Option<&(dyn Fn(&mut Value) -> Result<(), String> + Send + Sync)>,
     ) -> Result<Value, PipelineFailure> {
+        self.request_until(stage, contract, body, instruction, work_dir, validator, None).await
+    }
+
+    /// `request`, except that an answer failing validation by `stop_rule` (a safe reason) ends
+    /// the tries at once, with that rule as the error's validation rule.
+    #[allow(clippy::too_many_arguments)]
+    async fn request_until(
+        &self,
+        stage: &str,
+        contract: Contract,
+        body: Value,
+        instruction: &str,
+        work_dir: &Path,
+        validator: Option<&(dyn Fn(&mut Value) -> Result<(), String> + Send + Sync)>,
+        stop_rule: Option<&str>,
+    ) -> Result<Value, PipelineFailure> {
         let mut schema = contract.schema();
         let known_source_ids = models::constrain_source_ids(&mut schema, &body);
         let schema_text_for_budget = pyjson::dumps_ascii(&schema);
@@ -467,6 +509,17 @@ impl Pipeline {
                         Err(message) => {
                             last_error = message.clone();
                             last_safe_reason = safe_reason(&message);
+                            if stop_rule == Some(last_safe_reason.as_str()) {
+                                return Err(PipelineError::with_diagnostics(
+                                    format!("The model returned invalid {stage} data. Saved progress can be retried."),
+                                    json!({
+                                        "stage": stage,
+                                        "stage_attempts": attempt + 1,
+                                        "validation": {"type": "ValueError", "rule": last_safe_reason},
+                                    }),
+                                )
+                                .into());
+                            }
                             let short: String = message.chars().take(1600).collect();
                             repair = format!(
                                 "\n\nThe previous output did not validate. Return a complete corrected artifact. Validation details: {short}"
@@ -1993,7 +2046,8 @@ impl Pipeline {
             json!({
                 "terms": hints.len(),
                 "corrections": corrections,
-                "windows_without_hints": self.hints_dropped.lock().map(|dropped| dropped.clone()).unwrap_or_default(),
+                "windows_without_hints": self.hints_unsent.lock().map(|unsent| unsent.clone()).unwrap_or_default(),
+                "hint_fallbacks": self.hints_dropped.lock().map(|dropped| dropped.len()).unwrap_or_default(),
             })
         });
         let mut chapters = Vec::new();
@@ -2331,10 +2385,17 @@ impl Pipeline {
                 index: task.index,
                 depth: task.depth + 1,
             });
+            self.note_without_hints(&task.name, false);
             return Ok(());
         }
+        // Y3r (M3): after two windows of this run fell back, no window gets hints any more,
+        // including the halves of a later split.
+        let all_hints = hints;
+        let capped = self.hints_dropped.lock().map_or(true, |dropped| dropped.len() >= crate::spelling_hints::MAX_FALLBACK_WINDOWS);
+        let hints: &[String] = if capped { &[] } else { all_hints };
         let (extraction, from_cache) = match self.load_stage(&task.name) {
             Some(cached) => {
+                self.note_without_hints(&task.name, true);
                 let mut value = cached;
                 models::normalize_extraction(&mut value).map_err(PipelineError::new)?;
                 let covered: HashSet<String> = array(&value, "sections")
@@ -2390,6 +2451,9 @@ impl Pipeline {
                 let source_for_validator = source.clone();
                 let name_for_validator = task.name.clone();
                 let gate_on_for_validator = gate_on.clone();
+                // Set when any try of this window failed by the gate (Y3r, M3).
+                let gate_hit = Arc::new(AtomicBool::new(false));
+                let gate_hit_for_validator = gate_hit.clone();
                 let maximum_units = self.profile.maximum_units;
                 let validator = move |value: &mut Value| -> Result<(), String> {
                     if array(value, "units").len() > maximum_units {
@@ -2461,7 +2525,10 @@ impl Pipeline {
                         &array(value, "relationships"),
                     )?;
                     if gate_on_for_validator.load(Ordering::SeqCst) {
-                        crate::spelling_hints::check(value, &gate_hints, &window_texts, &window_words)?;
+                        if let Err(message) = crate::spelling_hints::check(value, &gate_hints, &window_texts, &window_words) {
+                            gate_hit_for_validator.store(true, Ordering::SeqCst);
+                            return Err(message);
+                        }
                     }
                     namespace_extraction(value, &name_for_validator)
                 };
@@ -2486,31 +2553,40 @@ impl Pipeline {
                     }
                     hinted_instruction.push_str(crate::spelling_hints::INSTRUCTION);
                 }
+                // Y3r (M3): with hints, the first answer that fails the gate ends the hinted tries.
+                let stop_rule = (!hints.is_empty()).then_some(crate::spelling_hints::GATE_RULE);
                 let mut outcome = self
-                    .request(
+                    .request_until(
                         "extraction",
                         Contract::Extraction,
                         hinted_body,
                         &hinted_instruction,
                         work_dir,
                         Some(&validator),
+                        stop_rule,
                     )
                     .await;
-                let gate_failed = matches!(
-                    &outcome,
-                    Err(PipelineFailure::Pipeline(error))
-                        if error.diagnostics["validation"]["rule"] == crate::spelling_hints::GATE_RULE
-                );
-                if !hints.is_empty() && gate_failed {
-                    // Three answers used a hint away from any close spoken word: this window is
-                    // asked once more exactly as without hints, so a hint never costs a piece.
+                if !hints.is_empty() && outcome.is_err() && gate_hit.load(Ordering::SeqCst) {
+                    // An answer used a hint away from any close spoken word: whatever rule the
+                    // last try failed by, the window is asked once more exactly as without
+                    // hints, so a hint is never the reason a piece fails.
                     if let Ok(mut dropped) = self.hints_dropped.lock() {
-                        dropped.push(task.name.clone());
+                        if !dropped.contains(&task.name) {
+                            dropped.push(task.name.clone());
+                        }
                     }
+                    self.save_stage(&format!("{}_without_hints", task.name), json!({"fallback": true}))?;
                     gate_on.store(false, Ordering::SeqCst);
                     outcome = self
                         .request("extraction", Contract::Extraction, body, &instruction, work_dir, Some(&validator))
                         .await;
+                } else if hints.is_empty() && !all_hints.is_empty() && outcome.is_ok() {
+                    self.save_stage(&format!("{}_without_hints", task.name), json!({"fallback": false}))?;
+                }
+                if outcome.is_ok() && !all_hints.is_empty() && (hints.is_empty() || !gate_on.load(Ordering::SeqCst)) {
+                    if let Ok(mut unsent) = self.hints_unsent.lock() {
+                        unsent.push(task.name.clone());
+                    }
                 }
                 match outcome {
                     Ok(value) => (value, false),
@@ -4269,6 +4345,154 @@ mod tests {
         assert_eq!(error.diagnostics["validation"]["rule"], "quote is not present in its original source span");
         assert_eq!(prompts.len(), 3, "three tries, all with hints, no fallback for this rule");
         assert!(!output.0.join("knowledge.json").exists());
+    }
+
+    // ---- Y3r (M3): cost and failure bounds of the hints ----------------------------------
+
+    /// Runs a fixture pipeline with any responder and an adjusted model profile.
+    async fn run_with(
+        source: &Value,
+        preferences: Value,
+        adjust: fn(&mut crate::model_profiles::ModelProfile),
+        respond: impl Fn(&str, &Value) -> Value + Send + Sync + 'static,
+        output: &FixtureOutput,
+    ) -> (Result<RunResult, PipelineFailure>, Vec<String>) {
+        let prompts = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = prompts.clone();
+        let provider = Provider::fixture(move |prompt: &str, schema: &Value| {
+            seen.lock().unwrap().push(prompt.to_string());
+            respond(prompt, schema)
+        });
+        let mut profile = provider.profile(None).unwrap();
+        adjust(&mut profile);
+        let pipeline = Pipeline::new(provider.clone(), profile, None, None, None, None, &output.0);
+        let result = pipeline.run(source, &preferences).await;
+        let prompts = prompts.lock().unwrap().clone();
+        (result, prompts)
+    }
+
+    fn is_extraction(prompt: &str) -> bool {
+        prompt.contains(EXTRACTION_INSTRUCTION.split('{').next().unwrap())
+    }
+
+    /// An extraction answer that writes the "OpenCV" hint into an idea whose cited passage (s1)
+    /// has no close word: the gate rejects it.
+    fn misused(prompt: &str, schema: &Value) -> Value {
+        let mut value = speller_response(prompt, schema);
+        value["units"][0]["summary"] = json!("OpenCV showed how a robot learns to grasp.");
+        value
+    }
+
+    /// An extraction answer whose quote is not in the cited passage.
+    fn misquoted(prompt: &str, schema: &Value) -> Value {
+        let mut value = speller_response(prompt, schema);
+        value["units"][0]["evidence"] = json!([{"snippet_ids": ["s1"], "quote": "Words nobody said."}]);
+        value
+    }
+
+    /// Answers hinted extraction requests in the given order (then like the last), and
+    /// requests without hints like the captions.
+    fn hinted_in_order(order: Vec<fn(&str, &Value) -> Value>) -> impl Fn(&str, &Value) -> Value + Send + Sync + 'static {
+        let calls = Arc::new(AtomicUsize::new(0));
+        move |prompt: &str, schema: &Value| {
+            if schema["title"] == "Extraction" && hints_in(prompt).is_some() {
+                let call = calls.fetch_add(1, Ordering::SeqCst).min(order.len() - 1);
+                return order[call](prompt, schema);
+            }
+            speller_response(prompt, schema)
+        }
+    }
+
+    /// M3: the first gate failure of a window asks it once more without hints, not after three
+    /// tries; and a window falls back whenever any try failed by the gate, whatever rule the
+    /// last try failed by, so a hint is never the reason a piece fails.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_first_gate_failure_asks_once_more_without_hints() {
+        let preferences = json!({"language": "en", "author_spelling_hints": true});
+        for (name, order, hinted_tries) in [
+            ("gate", vec![misused as fn(&str, &Value) -> Value], 1),
+            ("gate, gate, quote (the review's sequence)", vec![misused, misused, misquoted], 1),
+            ("quote, gate", vec![misquoted, misused], 2),
+        ] {
+            let output = FixtureOutput::new();
+            let (result, prompts) = run_with(&spelling_source(SPELLING_DESCRIPTION), preferences.clone(), |_| {}, hinted_in_order(order), &output).await;
+            result.unwrap_or_else(|error| panic!("{name}: the piece failed: {error:?}"));
+            let extraction: Vec<&String> = prompts.iter().filter(|prompt| is_extraction(prompt)).collect();
+            assert_eq!(extraction.iter().filter(|prompt| hints_in(prompt).is_some()).count(), hinted_tries, "{name}");
+            assert_eq!(extraction.len(), hinted_tries + 1, "{name}: one answer without hints");
+            let record = output.read("generation.json");
+            assert_eq!(record["author_spelling_hints"]["windows_without_hints"], json!(["extraction_0000"]), "{name}");
+            assert_eq!(record["author_spelling_hints"]["hint_fallbacks"], 1, "{name}");
+            assert!(output.read("knowledge.json").to_string().contains("open CV"), "{name}: the captions' wording stays");
+        }
+    }
+
+    /// A long source in windows of about five passages; the last passage says "Peter Abil".
+    fn windowed_source() -> Value {
+        let mut source = spelling_source("Thanks to Pieter Abbeel for the demo.");
+        let snippets: Vec<Value> = (1..=20)
+            .map(|index| {
+                let text = if index == 20 {
+                    "Peter Abil showed how a robot learns to grasp.".to_string()
+                } else {
+                    format!("Part {index} explains one step of the method in plain words. ").repeat(6)
+                };
+                json!({"id": format!("s{index:02}"), "text": text.trim(), "start": index * 60, "end": index * 60 + 50, "timing_basis": "speech"})
+            })
+            .collect();
+        source["snippets"] = json!(snippets);
+        source["content_hash"] = json!("");
+        source
+    }
+
+    /// Extraction answers for any window: one idea quoting the window's first passage. With
+    /// hints the idea also names "Pieter Abbeel", which its passage does not say (the gate
+    /// rejects it). The third window fails three times while it has four passages or more, so
+    /// it is split.
+    fn windowed_response(prompt: &str, schema: &Value) -> Value {
+        if schema["title"] != "Extraction" {
+            return fixture_response(prompt, schema);
+        }
+        let body = fixture_body(prompt);
+        let snippets = array(&body, "snippets");
+        let first = snippets[0].clone();
+        let mut summary = first["text"].as_str().unwrap().to_string();
+        if hints_in(prompt).is_some() {
+            summary.push_str(" Pieter Abbeel showed it.");
+        }
+        let quote = if body["window_index"] == 2 && snippets.len() >= 4 { json!("Words nobody said.") } else { first["text"].clone() };
+        json!({
+            "units": [{"id": "u1", "title": "One step", "summary": summary, "explanation": "", "kind": "concept",
+                       "status": "source", "child_ids": [], "evidence": [{"snippet_ids": [first["id"].clone()], "quote": quote}]}],
+            "sections": [{"id": "section", "title": "Steps", "snippet_ids": snippets.iter().map(|snippet| snippet["id"].clone()).collect::<Vec<_>>(), "unit_ids": ["u1"]}],
+            "relationships": [],
+            "limitations": [],
+        })
+    }
+
+    /// M3: after two windows of a run fell back, no window gets hints any more, including the
+    /// windows a later split makes.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn after_two_fallback_windows_no_hints_are_sent() {
+        let output = FixtureOutput::new();
+        let small = |profile: &mut crate::model_profiles::ModelProfile| {
+            profile.extraction_characters = 2500;
+            profile.minimum_split_characters = 100;
+            profile.adaptive = true;
+        };
+        let (result, prompts) = run_with(&windowed_source(), json!({"language": "en", "author_spelling_hints": true}), small, windowed_response, &output).await;
+        result.unwrap();
+        let record = output.read("generation.json");
+        let windows: Vec<String> = array(&record["author_spelling_hints"], "windows_without_hints").iter().map(|name| name.as_str().unwrap().to_string()).collect();
+        println!("windows without hints: {windows:?}; initial windows {}", record["initial_analysis_windows"]);
+        assert!(record["initial_analysis_windows"].as_u64().unwrap() >= 4);
+        let hinted = prompts.iter().filter(|prompt| is_extraction(prompt) && hints_in(prompt).is_some()).count();
+        assert_eq!(hinted, 2, "one try in each of the first two windows, then none");
+        assert_eq!(record["author_spelling_hints"]["hint_fallbacks"], 2);
+        for name in ["extraction_0000", "extraction_0001", "extraction_0002a", "extraction_0003"] {
+            assert!(windows.contains(&name.to_string()), "{name} in {windows:?}");
+        }
+        assert!(windows.iter().any(|name| name.starts_with("extraction_0002b")), "a half of the split window: {windows:?}");
     }
 
     /// A hint changes the extraction request, so it is part of the analysis fingerprint: a
