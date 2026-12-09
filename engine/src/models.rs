@@ -2443,6 +2443,21 @@ fn chart_value_text(text: &str) -> Option<f64> {
     text.replace(',', ".").replace('−', "-").parse().ok()
 }
 
+/// A chart value's display text, without its unit, means the value (C5f).
+/// A text that is one number (with an optional sign) is read like the ideas'
+/// numbers, by the piece's style (D9); any other text keeps the plain
+/// reading used before, so a text accepted before stays accepted under
+/// `NumberStyle::Either`.
+fn chart_value_text_matches(display: &str, unit: &str, value: f64, style: NumberStyle) -> bool {
+    let text = text_without_unit(display, unit);
+    let digits = text.strip_prefix(['-', '−', '+']).unwrap_or(text);
+    let mut spans = chart_number_spans(digits);
+    match (spans.next(), spans.next()) {
+        (Some((0, end)), None) if end == digits.len() => chart_number_values(text, style).contains(&value),
+        _ => chart_value_text(text) == Some(value),
+    }
+}
+
 fn text_without_unit<'a>(text: &'a str, unit: &str) -> &'a str {
     text.strip_suffix(unit).or_else(|| text.strip_prefix(unit)).unwrap_or(text).trim()
 }
@@ -2537,10 +2552,12 @@ fn normalize_chart_spec(value: &mut Value) -> Result<(), ShapeError> {
             }
             unit_refs(mark, "unit_ids", 1, 6).map_err(rule("value_unit_ids"))?;
             if let Some(display) = optional_text(mark, "text").map_err(rule("value_text"))?.filter(|display| !display.is_empty()) {
+                // The language is not known here: either reading of "41.200"
+                // passes, and `check_chart` reads it by the piece's language.
                 if display.chars().count() > 40
-                    || chart_value_text(text_without_unit(&display, &series_unit)) != Some(value)
+                    || !chart_value_text_matches(&display, &series_unit, value, NumberStyle::Either)
                 {
-                    return Err(shape("value_text", "Chart value text must match the number and chart unit"));
+                    return Err(shape("value_text", CHART_VALUE_TEXT_RULE));
                 }
             }
         }
@@ -2794,6 +2811,7 @@ impl<'a> ChartProof<'a> {
 }
 
 const CHART_VALUE_RULE: &str = "A chart value must be a number its cited ideas state in its unit: ";
+const CHART_VALUE_TEXT_RULE: &str = "Chart value text must match the number and chart unit";
 const CHART_SUPPLIED_REASON: &str = "A chart must not supply first_form or form_reason";
 const FIGURE_IDS_UNIQUE: &str = "Figure IDs must be unique";
 const FIGURE_UNKNOWN_IDEAS: &str = "cites ideas that were not supplied";
@@ -2806,6 +2824,13 @@ fn check_chart(figure: &Value, chart: &Value, proof: &ChartProof) -> Result<(), 
             let cited = strings(mark, "unit_ids");
             if !cited.iter().all(|id| ids.contains(id)) {
                 return Err("Each chart value must cite an idea from its figure".into());
+            }
+            // The shape check accepted either reading of the text; here the
+            // piece's language decides (C5f).
+            if let (Some(display), Some(value)) = (mark["text"].as_str().filter(|text| !text.is_empty()), mark["value"].as_f64()) {
+                if !chart_value_text_matches(display, declared, value, proof.style) {
+                    return Err(CHART_VALUE_TEXT_RULE.into());
+                }
             }
             if mark["origin"] == "illustrative" {
                 continue;
@@ -2857,7 +2882,7 @@ fn checked_chart_rule(message: &str) -> &'static str {
 fn chart_drop_reason(message: &str, normalising: bool) -> &'static str {
     if message.starts_with(CHART_VALUE_RULE) {
         "value_not_in_source"
-    } else if message == "Chart value text must match the number and chart unit" {
+    } else if message == CHART_VALUE_TEXT_RULE {
         "value_text"
     } else if message == FIGURE_IDS_UNIQUE {
         "duplicate_id"
@@ -3847,6 +3872,77 @@ mod tests {
         ] {
             assert_eq!(idea_states_chart_value(written, value, unit, style), accepted, "{written} / {value} {unit} / {style:?}");
         }
+    }
+
+    #[test]
+    fn a_value_text_is_read_by_the_piece_language() {
+        use NumberStyle::{English, Either, Vietnamese};
+        for (display, unit, value, style, accepted) in [
+            ("41.200 lượt khách", "lượt khách", 41200.0, Vietnamese, true),
+            ("41.200", "lượt khách", 41200.0, Vietnamese, true),
+            ("1.250.000 đồng", "đồng", 1250000.0, Vietnamese, true),
+            ("4,2 tỷ đồng", "tỷ đồng", 4.2, Vietnamese, true),
+            ("6,5", "phút", 6.5, Vietnamese, true),
+            ("−3,5", "", -3.5, Vietnamese, true),
+            ("16,50 kg", "kg", 16.5, Vietnamese, true),
+            ("41.200", "lượt khách", 41.2, Vietnamese, false),
+            ("41,200", "lượt khách", 41200.0, Vietnamese, false),
+            ("41.200 lượt khách", "lượt khách", 33500.0, Vietnamese, false),
+            ("41.200 và 33.500", "lượt khách", 41200.0, Vietnamese, false),
+            ("4,2 tỷ", "tỷ đồng", 4200000000.0, Vietnamese, false),
+            ("4,2 tỷ", "tỷ đồng", 4.2, Vietnamese, false),
+            ("41,200 visitors", "visitors", 41200.0, English, true),
+            ("41.200 visitors", "visitors", 41.2, English, true),
+            ("41.200 visitors", "visitors", 41200.0, English, false),
+            ("41,200", "", 41.2, English, false),
+            ("41.200", "", 41200.0, Either, true),
+            ("41.200", "", 41.2, Either, true),
+            ("41,200", "", 41200.0, Either, true),
+            ("41,200", "", 41.2, Either, true),
+            // Texts that were accepted before C5f stay accepted.
+            ("4.2", "", 4.2, Vietnamese, true),
+            ("+3", "", 3.0, Vietnamese, true),
+            ("1e3", "", 1000.0, Either, true),
+        ] {
+            assert_eq!(chart_value_text_matches(display, unit, value, style), accepted,
+                "{display} / {value} {unit} / {style:?}");
+        }
+    }
+
+    #[test]
+    fn a_grouped_value_text_is_kept_in_a_vietnamese_piece_and_dropped_in_the_wrong_style() {
+        let (source, knowledge) = live_run_fixture();
+        let texts = ["41.200 lượt khách", "33.500 lượt khách", "18.900 lượt khách"];
+        let with_texts = |texts: [&str; 3]| {
+            let mut figure = live_chart("branch-visits", "ranked_bar", "names", "lượt khách", &BRANCHES, "s00g0000_p4");
+            for (index, text) in texts.iter().enumerate() {
+                figure["chart"]["series"][0]["values"][index]["text"] = json!(text);
+            }
+            figure
+        };
+        // The shape check does not know the language, so it keeps the text.
+        let mut answer = json!({"figures": [with_texts(texts)]});
+        normalize_figure_set(&mut answer).unwrap();
+        assert!(answer.get("dropped").is_none(), "{answer}");
+        let mut plan = answer.clone();
+        assert_eq!(discard_invalid_charts(&knowledge, &mut plan, None, Some(&source)), Vec::<Value>::new());
+        assert_eq!(kept_ids(&plan), ["branch-visits"]);
+        assert_eq!(plan["figures"][0]["chart"]["series"][0]["values"][0]["text"], "41.200 lượt khách");
+        validate_figures(&knowledge, &plan, None, None, Some(&source)).unwrap();
+
+        // In an English piece "41.200" is 41.2, so the text does not match 41200.
+        let mut english = knowledge.clone();
+        english["language"] = json!("en");
+        let mut plan = answer.clone();
+        let dropped = discard_invalid_charts(&english, &mut plan, None, Some(&source));
+        assert_eq!(dropped, [json!({"figure_id": "branch-visits", "form": "ranked_bar", "reason": "value_text"})]);
+        assert!(validate_figures(&english, &answer, None, None, Some(&source)).is_err());
+
+        // "41,200" is 41.2 in a Vietnamese piece.
+        let mut plan = json!({"figures": [with_texts(["41,200 lượt khách", texts[1], texts[2]])]});
+        normalize_figure_set(&mut plan).unwrap();
+        let dropped = discard_invalid_charts(&knowledge, &mut plan, None, Some(&source));
+        assert_eq!(reasons(&dropped), ["value_text"]);
     }
 
     fn vietnamese_chart(language: &str, unit: &str, ideas: &[&str], values: &[f64]) -> (Value, Value) {

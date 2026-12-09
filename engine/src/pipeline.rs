@@ -3241,6 +3241,51 @@ mod tests {
         }
     }
 
+    /// The fifth live run (2026-12-09): the model wrote the branch counts as
+    /// the Vietnamese source does, "41.200 lượt khách", and the chart was
+    /// dropped with `value_text`. Now the piece's language reads the text.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_vietnamese_grouped_value_text_keeps_its_chart() {
+        for output_format in ["page", "lecture"] {
+            let output = FixtureOutput::new();
+            let provider = Provider::fixture(|prompt: &str, schema: &Value| {
+                let mut response = live_list_response(prompt, schema);
+                if schema["title"] == "FigureSet" {
+                    let mut branches = response["figures"][1].clone();
+                    assert_eq!(branches["id"], "branch-visits");
+                    branches["id"] = json!("luot_khach_chi_nhanh");
+                    for (mark, text) in branches["chart"]["series"][0]["values"].as_array_mut().unwrap().iter_mut()
+                        .zip(["41.200 lượt khách", "33.500 lượt khách", "18.900 lượt khách"])
+                    {
+                        mark["text"] = json!(text);
+                    }
+                    response["figures"] = json!([branches]);
+                }
+                response
+            });
+            let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+            let generated = pipeline.run(&live_list_source(), &json!({"language": "vi", "output_format": output_format}))
+                .await.unwrap();
+            let plan = output.read("figures.json");
+            assert_eq!(array(&plan, "figures").len(), 1, "{output_format}: {plan}");
+            assert!(plan.get("dropped").is_none(), "{output_format}: {plan}");
+            let manifest = output.read("generation.json");
+            assert!(manifest.get("dropped_charts").is_none_or(|record| record == &json!([])), "{manifest}");
+            assert!(!array(&output.read("knowledge.json"), "limitations").iter()
+                .any(|line| line.as_str().is_some_and(|line| line.contains("left out"))));
+            assert!(!generated.warnings.iter().any(|line| line.contains("left out")));
+            let html = std::fs::read_to_string(&generated.page_path).unwrap();
+            assert!(html.contains("<td>41.200 lượt khách</td>"), "{output_format}");
+            // The drawing gets the number 41200 and the text as written.
+            let start = html.find(r#"<script type="application/json" class="chart-data">"#).unwrap();
+            let data = &html[start..];
+            let data = &data[data.find('>').unwrap() + 1..data.find("</script>").unwrap()];
+            let data: Value = serde_json::from_str(data).unwrap();
+            assert_eq!(data["series"][0]["values"][0]["value"].as_f64(), Some(41200.0), "{output_format}");
+            assert_eq!(data["series"][0]["values"][0]["display"], "41.200 lượt khách", "{output_format}");
+        }
+    }
+
     #[tokio::test(flavor = "multi_thread")]
     async fn only_the_accepted_figure_answer_records_its_dropped_charts() {
         let output = FixtureOutput::new();
