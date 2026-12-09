@@ -34,10 +34,83 @@
   :is(.layout-accent-left-fit,.layout-accent-right-fit).untitled .body{grid-row:2/4}
   .untitled.layout-accent-top .slide-content{margin-top:calc(var(--band) - 56px)}
   .untitled.layout-accent-top.variant-2 .slide-content{margin-top:calc(var(--band) - 76px)}
+
+  /* Never upward (change slide-overflow). The library centres or bottom-aligns content in a box of fixed height; content
+     higher than its box then runs out at the top too, over the title. With "safe" it starts at the top of the box and
+     runs only downward; content that fits keeps the same place. These rules repeat the library's selectors, so each
+     keeps its own weight, for every layout and variant a lecture deck can draw. A browser without "safe" ignores them
+     and keeps the library's rule. */
+  :is(:is(.layout-two-col,.layout-three-col,.layout-four-col):is(.variant-1,.variant-3),:is(.layout-two-col-head,.layout-three-col-head):is(.variant-1,.variant-4),.layout-three-col.variant-4) .slide-content,
+  .layout-four-col.variant-4 .slide-content,
+  .layout-bullets.variant-1 .slide-content,
+  .layout-bullets.variant-2 .slide-content,
+  .layout-big-bullets.variant-1 .slide-content,
+  .layout-big-bullets.variant-3 .slide-content,
+  /* The library's ".slide .body"; accent-top sets its body to the start with a rule of the same weight. */
+  :is(.layout-accent-left,.layout-accent-right,.layout-accent-left-fit,.layout-accent-right-fit) .body,
+  .layout-timeline .slide-content,
+  .layout-timeline-v .slide-content,
+  .layout-arrows .slide-content,
+  .layout-icons .slide-content,
+  .layout-small-icons .slide-content,
+  .layout-quote.variant-1 .slide-content,
+  .layout-quote.variant-2 .slide-content,
+  .layout-quote.variant-3 .slide-content,
+  .layout-quote.variant-4 .slide-content,
+  :is(.layout-table,.layout-table-3row) .slide-content,
+  .layout-two-col.variant-2 .col,
+  :is(.layout-accent-left,.layout-accent-right).variant-3 .accent,
+  :is(.layout-accent-left,.layout-accent-right).variant-4 .accent,
+  :is(.layout-accent-left-fit,.layout-accent-right-fit).variant-3 .accent,
+  .layout-arrows.variant-1 .arrows h3,
+  .layout-arrows.variant-3 .arrows>li{justify-content:safe center}
+  .layout-accent-top .accent,
+  :is(.layout-accent-left-fit,.layout-accent-right-fit).variant-4 .accent,
+  .layout-text-boxes.variant-2 .boxes>li:first-child,
+  .layout-text-boxes.variant-3 .boxes>li{justify-content:safe flex-end}
+  .layout-bullets.variant-2 h2,
+  .layout-section.variant-4 .parts{align-self:safe center}
+  .layout-bullets.variant-3 .slide-content{align-items:safe center}
+  .layout-accent-top.variant-2 h2,
+  .layout-section.variant-3 h2{align-items:safe flex-end}
+  .layout-bullets.variant-4 .bullets,
+  .layout-big-bullets.variant-2 .big-list,
+  .layout-big-bullets.variant-4 .big-list{align-content:safe center}
+  /* The data layouts (slide-data.css): levels, numbers, rings and bars in rows of fixed height. */
+  :is(.layout-funnel,.layout-pyramid,.layout-pyramid-outline,.layout-pyramid-left) .levels>li,
+  .layout-funnel.variant-4 .levels>li,
+  .layout-pyramid.variant-2 .levels>li,
+  .layout-pyramid.variant-3 .levels>li,
+  .layout-pyramid.variant-4 .levels>li,
+  .layout-pyramid-left.variant-2 .levels>li,
+  .layout-pyramid-left.variant-4 .levels>li,
+  .layout-big-numbers.variant-3 .kpi,
+  .layout-big-numbers.variant-4 .kpi:first-child,
+  .layout-bar-stats .bars>li,
+  .layout-circle-stats .rings>li,
+  .layout-circle-stats.variant-1 .rings,
+  .layout-circle-stats.variant-2 .rings,
+  .layout-circle-stats.variant-2 .rings>li,
+  .layout-circle-stats.variant-4 .rings{align-content:safe center}
+
+  /* Last resort (change slide-overflow, spec point 4): content that still reaches the foot line at the smallest text
+     level is cut at the foot of its area, never drawn over the foot line, and a mark sits at the cut. The deck's fit step
+     sets "cut" only then, so a slide that fits never changes. Layouts that place the content's parts in the slide's
+     own grid cut the body, which ends at the foot line (their content box draws nothing itself). The mark is an element
+     the fit step adds (lecture.js), so it can be named and open the notes, where the slide's full text then is. */
+  .slide.cut:not(.layout-accent-left-fit,.layout-accent-right-fit,.layout-section) .slide-content,
+  .slide.cut:is(.layout-accent-left-fit,.layout-accent-right-fit) .body{overflow:hidden;position:relative}
+  .slide.cut .cut-mark{display:inline-block;position:absolute;right:0;bottom:0;z-index:2;margin:0;border:0;min-width:0;min-height:0;cursor:pointer;
+    padding:0 .5em;border-radius:999px;font:700 26px/1.15 var(--sans);color:var(--c-on-accent);background:var(--c-accent)}
+  .slide.cut span.cut-mark{cursor:default}
+  .slide.cut .cut-mark:focus-visible{outline:3px solid var(--c-accent);outline-offset:3px}
 }
+/* The mark belongs to the cut canvas only; the stacked reading is never cut. */
+.cut-mark{display:none}
 
 /* === Phones: the same slides as a readable stacked list, no fixed canvas === */
 @media screen and (max-width:760px){
+  .cut-text{display:none}
   .slide{gap:12px}
   .slide h1{font-size:1.7rem;line-height:1.1}
   .slide h2{font-size:1.35rem;line-height:1.15}

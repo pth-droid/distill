@@ -46,20 +46,91 @@
     const scale = Math.min((deck.clientWidth - margin) / 1280, (deck.clientHeight - margin - notes) / 720);
     deck.style.setProperty('--scale', Math.max(.1, scale).toFixed(4));
   }
+  // Content higher than its area: the slide scrolls, or a box of text or a picture reaches past the foot of its area,
+  // over the foot line (layouts start such content at the top of its area, so it never runs out above). The area is
+  // the content box, or the slide down to its foot line where a layout places the content's parts in the slide's own
+  // grid. Boxes, not glyphs: a large numeral may rise past its line by design. The boxes that hold text or a picture,
+  // not the lists and grids around them, which may be as tall as the area by design. Panels placed on their own are
+  // not in the flow, so they are left out.
+  const visible = node => node.matches('img, svg, canvas, video, iframe') || [...node.childNodes].some(child => child.nodeType === 3 && child.data.trim());
+  // With toFoot, only content that reaches the foot line (or the slide's edge) counts: the gap above the foot line is
+  // free space, and content that ends in it covers nothing, so the last resort leaves it alone.
+  function overflows(slide, toFoot = false) {
+    if (slide.scrollHeight > slide.clientHeight + 1) return true;
+    const content = slide.querySelector('.slide-content');
+    if (!content) return false;
+    const scale = slide.getBoundingClientRect().width / slide.offsetWidth || 1;
+    const foot = slide.querySelector('.slide-foot');
+    const bottom = !toFoot && getComputedStyle(content).display !== 'contents' ? content.getBoundingClientRect().bottom
+      : foot ? foot.getBoundingClientRect().top : slide.getBoundingClientRect().bottom;
+    const placed = node => /absolute|fixed/.test(getComputedStyle(node).position) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT;
+    const walker = document.createTreeWalker(content, NodeFilter.SHOW_ELEMENT, {acceptNode: placed});
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!visible(node)) continue;
+      const box = node.getBoundingClientRect();
+      if (box.height && (box.bottom - bottom) / scale > 1) return true;
+    }
+    return false;
+  }
   // Shrink text that would overflow the fixed canvas instead of cutting it off. Measured with motion off:
-  // a part still rising into place is translated down and would count as overflow.
+  // a part still rising into place is translated down and would count as overflow. Content still too high at the
+  // smallest level is cut at the foot of its area with a mark (the last resort); the stacked reading shows it whole.
   function tighten() {
+    // Not presenting (the stacked reading, or print): the classes stay as presented, so print shows the slide as the
+    // room saw it; the stacked reading's styles neither cut nor show the copy in the notes.
     if (!presenting()) return;
     root.classList.add('fitting');
     for (const slide of document.querySelectorAll('.slide')) {
+      uncut(slide);
       slide.classList.remove('dense', 'denser');
       for (const level of ['dense', 'denser']) {
-        if (slide.scrollHeight <= slide.clientHeight + 1) break;
+        if (!overflows(slide)) break;
         slide.classList.remove('dense');
         slide.classList.add(level);
       }
+      if (slide.classList.contains('denser') && overflows(slide, true)) cut(slide);
     }
     root.classList.remove('fitting');
+  }
+  // A cut slide's notes begin with the whole text of its content, in reading order, so nothing is lost (AC-S5): a copy
+  // of the content without pictures, controls, hidden helper text or attributes (no ids, no edit fields twice). The
+  // mark at the cut names that place and opens the notes; on the phone copy, which never shows notes, it only names
+  // the cut. Print shows the slide as it is presented, and notes do not print.
+  const vi = root.lang === 'vi';
+  function cut(slide) {
+    slide.classList.add('cut');
+    const notes = slide.closest('.slide-frame')?.querySelector('.notes');
+    if (notes) {
+      const copy = slide.querySelector('.slide-content').cloneNode(true);
+      copy.querySelectorAll('img, svg, canvas, video, iframe, picture, audio, script, style, template, button, input, select, textarea, .sr-only, .glyph, [aria-hidden="true"], [hidden]').forEach(node => node.remove());
+      for (const node of [copy, ...copy.querySelectorAll('*')]) for (const {name} of [...node.attributes]) node.removeAttribute(name);
+      const block = document.createElement('div');
+      block.className = 'cut-text';
+      const label = document.createElement('p');
+      label.className = 'notes-label';
+      label.textContent = vi ? 'Toàn văn của slide' : 'Full text of this slide';
+      block.append(label, ...copy.childNodes);
+      notes.prepend(block);
+    }
+    const area = slide.matches('.layout-accent-left-fit, .layout-accent-right-fit') ? slide.querySelector('.body')
+      : slide.matches('.layout-section') ? null : slide.querySelector('.slide-content');
+    // Only where the deck's styles clip the area: elsewhere nothing is hidden on the slide.
+    if (!area || getComputedStyle(area).overflowY !== 'hidden') return;
+    const mark = document.createElement(phone ? 'span' : 'button');
+    mark.className = 'cut-mark';
+    mark.textContent = '…';
+    if (phone) { mark.setAttribute('role', 'img'); mark.setAttribute('aria-label', vi ? 'Slide bị cắt bớt' : 'This slide is cut off'); }
+    else {
+      mark.type = 'button';
+      mark.setAttribute('aria-label', vi ? 'Slide bị cắt bớt: toàn văn ở phần ghi chú' : 'This slide is cut off: the full text is in the notes');
+      mark.addEventListener('click', () => { setNotes(true); if (notes) notes.scrollTop = 0; });
+    }
+    area.append(mark);
+  }
+  function uncut(slide) {
+    slide.classList.remove('cut');
+    slide.querySelectorAll('.cut-mark').forEach(node => node.remove());
+    slide.closest('.slide-frame')?.querySelectorAll('.notes .cut-text').forEach(node => node.remove());
   }
   // Arriving forwards shows the first build item; arriving backwards shows the slide fully built.
   // The arrival names the motion: forward staggers in, back fades once, instant lands with none.

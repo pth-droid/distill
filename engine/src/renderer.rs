@@ -1403,33 +1403,55 @@ pub fn lecture_page(
     } else {
         deck::items(&caveat_values, "caveats", "ul", false)
     };
-    let summary_length = main_conclusion.chars().count()
-        + takeaways.iter().map(|value| value.chars().count()).sum::<usize>()
-        + caveat_values
-            .iter()
-            .map(|value| value.chars().count())
-            .sum::<usize>();
-    let mut recap = vec![choice(
-        "bullets",
-        if summary_length <= 600 { &[3] } else { &[1] },
-        format!(
-            "{}{}{}",
-            conclusion,
+    // A summary over its size budget becomes two slides (change slide-overflow): A keeps the conclusion, its status
+    // and its caveats; B the takeaways. Both are fixed frames drawn from the same saved fields as one slide was.
+    let split = deck::recap_splits(main_conclusion, &takeaways, &caveat_values);
+    let short_takeaways = (2..=4).contains(&takeaways.len()) && deck::fits(&takeaways, 56.0);
+    let mut recap = Vec::new();
+    let mut more = Vec::new();
+    if split {
+        recap.push(choice("bullets", &[1], format!("{conclusion}{caveats}")));
+        more.push(choice(
+            "bullets",
+            &[1, 3],
             deck::items(&takeaways, "bullets", "ul", false),
-            caveats
-        ),
-    )];
-    if (2..=4).contains(&takeaways.len()) && deck::fits(&takeaways, 56.0) {
+        ));
+        if short_takeaways {
+            more.push(choice(
+                "big-bullets",
+                &[1, 2, 3, 4],
+                deck::items(&takeaways, "big-list", "ol", false),
+            ));
+        }
+    } else {
+        let summary_length = main_conclusion.chars().count()
+            + takeaways.iter().map(|value| value.chars().count()).sum::<usize>()
+            + caveat_values
+                .iter()
+                .map(|value| value.chars().count())
+                .sum::<usize>();
         recap.push(choice(
-            "big-bullets",
-            &[1, 2, 3, 4],
+            "bullets",
+            if summary_length <= 600 { &[3] } else { &[1] },
             format!(
                 "{}{}{}",
                 conclusion,
-                deck::items(&takeaways, "big-list", "ol", false),
+                deck::items(&takeaways, "bullets", "ul", false),
                 caveats
             ),
         ));
+        if short_takeaways {
+            recap.push(choice(
+                "big-bullets",
+                &[1, 2, 3, 4],
+                format!(
+                    "{}{}{}",
+                    conclusion,
+                    deck::items(&takeaways, "big-list", "ol", false),
+                    caveats
+                ),
+            ));
+        }
     }
     let conclusion_evidence = array(knowledge, "main_conclusion_evidence");
     let recap_notes = if conclusion_evidence.is_empty() {
@@ -1468,6 +1490,25 @@ pub fn lecture_page(
         "",
         false,
     ));
+    if split {
+        slides.push(slide(
+            "recap",
+            if vi {
+                "Điều cần nhớ (tiếp)"
+            } else {
+                "What to remember (continued)"
+            },
+            "",
+            if vi { "TÓM TẮT" } else { "SUMMARY" },
+            None,
+            "",
+            "",
+            "",
+            more,
+            "",
+            false,
+        ));
+    }
 
     let limitations: Vec<deck::Text> = strings(knowledge, "limitations")
         .into_iter()
@@ -1828,6 +1869,114 @@ mod tests {
         let page = lecture_page(&source, &vietnamese, &lecture, None, "forest", false, false).unwrap();
         assert!(frame(&page, "0.0").contains("Người trình bày bổ sung"));
         assert!(page.contains("không đối chiếu với nguồn"));
+    }
+
+    /// The small deck with a summary of real length (the sizes of run 3): a 520-character conclusion that is an
+    /// inference, two long caveats and five long takeaways.
+    fn long_summary_deck() -> (Value, Value, Value) {
+        let (source, mut knowledge, mut lecture) = untitled_deck();
+        let words = |count: usize, word: &str| -> String {
+            let mut text = String::new();
+            while text.chars().count() < count {
+                text.push_str(word);
+                text.push(' ');
+            }
+            text.trim_end().to_string()
+        };
+        knowledge["main_conclusion"] = json!(words(520, "conclusion"));
+        knowledge["main_conclusion_status"] = json!("inference");
+        knowledge["main_conclusion_caveats"] = json!([words(346, "caveat"), words(287, "caveat")]);
+        lecture["takeaways"] = json!((0..5).map(|index| words(150, &format!("takeaway{index}"))).collect::<Vec<_>>());
+        (source, knowledge, lecture)
+    }
+
+    /// The frames of a deck, in order.
+    fn frames(page: &str) -> Vec<&str> {
+        page.split(r#"<article class="slide-frame""#).skip(1).map(|rest| &rest[..rest.find("</article>").unwrap()]).collect()
+    }
+
+    /// AC-S2: a summary over its size budget is drawn as two slides of kind recap: A with the conclusion, its status
+    /// mark, its caveats and the source notes, under today's title; B with the takeaways, under a title that says it
+    /// goes on. The slide count, the head of every slide, the outline, the notes and the phone copy agree with it.
+    #[test]
+    fn a_summary_over_its_budget_becomes_two_slides_and_every_count_agrees() {
+        let (source, knowledge, lecture) = long_summary_deck();
+        let (_, short_knowledge, short) = untitled_deck();
+        let before = frames(&lecture_page(&source, &short_knowledge, &short, None, "forest", false, false).unwrap()).len();
+        for phone in [false, true] {
+            let page = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, false).unwrap();
+            let all = frames(&page);
+            let total = all.len();
+            assert_eq!(total, before + 1, "phone {phone}");
+            assert_eq!(crate::slide_export::slide_count(&page), total);
+            assert!(page.contains(&format!(r#"<span id="counter">1 / {total}</span>"#)));
+            assert_eq!(page.matches("data-go=\"").count(), total);
+            assert_eq!(page.matches(r#"<aside class="notes""#).count(), total);
+            for (index, frame) in all.iter().enumerate() {
+                let number = index + 1;
+                assert!(frame.starts_with(&format!(r#" id="slide-{number}""#)), "{frame}");
+                assert!(frame.contains(&format!(r#"aria-label="{number} / {total}: "#)), "{frame}");
+                assert!(frame.contains(&format!("{number:02} / {total:02}</span>")), "{frame}");
+            }
+            let recaps: Vec<&&str> = all.iter().filter(|frame| frame.contains("kind-recap")).collect();
+            assert_eq!(recaps.len(), 2);
+            let (a, b) = (recaps[0], recaps[1]);
+            assert!(all[total - 3] == *a && all[total - 2] == *b && all[total - 1].contains("kind-limits"));
+            assert!(a.contains(": What to remember\"") && a.contains("<h2 data-part=\"0\">What to remember</h2>"));
+            assert!(a.contains("conclusion conclusion") && a.contains(r#"class="caveats""#) && !a.contains("takeaway0"));
+            assert!(a.contains(r#"<span class="status inference">Inference</span>"#));
+            assert!(b.contains(": What to remember (continued)\"") && b.contains(">What to remember (continued)</h2>"));
+            assert!(b.contains(r#"class="bullets""#) || b.contains(r#"class="big-list""#));
+            assert!((0..5).all(|index| b.contains(&format!("takeaway{index}"))), "{b}");
+            assert!(!b.contains("conclusion conclusion") && !b.contains("caveat") && !b.contains("class=\"status"));
+            assert!(b.contains("No presenter notes for this slide."));
+            assert!(page.contains(">What to remember</button></li><li><button type=\"button\" data-go=\""));
+            assert!(page.contains(">What to remember (continued)</button></li>"));
+        }
+        let mut vietnamese = knowledge.clone();
+        vietnamese["language"] = json!("vi");
+        let page = lecture_page(&source, &vietnamese, &lecture, None, "forest", false, false).unwrap();
+        assert!(page.contains(">Điều cần nhớ</h2>") && page.contains(">Điều cần nhớ (tiếp)</h2>"));
+        assert!(page.contains("Slide này không có ghi chú."));
+    }
+
+    /// AC-S2: a summary under the budget is one slide, drawn as before the change.
+    #[test]
+    fn a_summary_under_its_budget_stays_one_slide() {
+        let (source, knowledge, lecture) = untitled_deck();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        assert_eq!(page.matches("kind-recap").count(), 1);
+        assert!(!page.contains("What to remember (continued)"));
+    }
+
+    /// AC-S6: in edit mode the two summary slides are fixed frames like the one before them: no slide place, so no
+    /// insert bars and no slide tools. A takeaway on slide B saves to `takeaways.N` as before, and the summary still
+    /// keeps at least two takeaways.
+    #[test]
+    fn the_editor_changes_takeaways_on_the_second_summary_slide_and_keeps_the_frames_fixed() {
+        let (source, knowledge, lecture) = long_summary_deck();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, true).unwrap();
+        let all = frames(&page);
+        let recaps: Vec<usize> = (0..all.len()).filter(|index| all[*index].contains("kind-recap")).collect();
+        assert_eq!(recaps.len(), 2);
+        let (a, b) = (all[recaps[0]], all[recaps[1]]);
+        for index in 0..5 {
+            assert!(b.contains(&format!(r#"<span data-field="takeaways.{index}" data-limit="260">"#)), "{b}");
+        }
+        assert!(!a.contains("data-field=\"takeaways."));
+        for frame in [a, b] {
+            assert!(!frame.contains("data-slide=") && !frame.contains("data-divider="));
+        }
+        let points = crate::deck_edits::insert_points(&page, &lecture);
+        for index in &recaps {
+            assert!(!points.contains_key(&(index + 1).to_string()), "{points:?}");
+        }
+        let mut records = json!({"lecture": lecture.clone(), "knowledge": knowledge.clone()});
+        crate::deck_edits::apply(&mut records, &[json!({"field": "takeaways.4", "text": "Changed on slide B."})]).unwrap();
+        assert_eq!(records["lecture"]["takeaways"][4], "Changed on slide B.");
+        let error = crate::deck_edits::remove(&mut records, &["takeaways.0", "takeaways.1", "takeaways.2", "takeaways.3"].map(String::from))
+            .unwrap_err();
+        assert_eq!(error.message, "The summary needs at least two takeaways.");
     }
 
     #[test]
