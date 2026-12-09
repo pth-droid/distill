@@ -69,15 +69,20 @@ test('slide editor: rail, hide, undo, duplicate, add, drag to reorder, change la
   await deck.locator('[data-tool="hide"]').click();
   await expect(deck.locator('.rail-item.is-hidden')).toHaveCount(0);
 
-  // Duplicate and add keep the part's slides in order; the new slide is blank text ready to write.
+  // Duplicate and add keep the part's slides in order. Add slide opens the same choice as the bar under the slide in
+  // view; a template's new slide holds marked placeholder texts ready to type over.
   await slides.nth(0).locator('.rail-open').click();
   await deck.locator('[data-tool="duplicate"]').click();
   await expect(slides).toHaveCount(first + 1);
   expect((await titles())[1]).toBe(before[0]);
   await deck.locator('[data-tool="add"]').click();
+  await expect(page.locator('#insert-dialog')).toBeVisible();
+  await expect(page.locator('#insert-where')).toContainText('after slide');
+  await page.locator('#insert-templates [data-template="points"]').click();
   await expect(slides).toHaveCount(first + 2);
-  await expect(deck.locator('.rail-slide.is-current .rail-title')).toHaveText(/New slide|Slide mới/);
-  await expect(deck.locator('.slide-frame.is-current [data-field$=".points.0"]')).toHaveText(/Type your point here|Nhập ý/);
+  await expect(deck.locator('.rail-slide.is-current .rail-title')).toHaveText(/Slide title|Tiêu đề slide/);
+  await expect(deck.locator('.slide-frame.is-current [data-field$=".points.0"]')).toHaveText(/Point 1|Ý 1/);
+  await expect(deck.locator('.slide-frame.is-current [data-field$=".points.0"]')).toHaveClass(/placeholder-text/);
 
   // Drag the last slide above the first in the rail.
   const order = await titles();

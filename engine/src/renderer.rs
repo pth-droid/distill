@@ -580,6 +580,7 @@ fn slide(
         choices: Some(choices),
         at: at.to_string(),
         hidden,
+        untitled: false,
         layout: None,
         variant: None,
     }
@@ -847,6 +848,7 @@ pub fn lecture_page(
     let source_title = source.get("title").and_then(Value::as_str).unwrap_or_default();
 
     let mut slides: Vec<deck::Slide> = Vec::new();
+    let mut added_any = false;
     let lecture_title = lecture
         .get("title")
         .and_then(Value::as_str)
@@ -1132,6 +1134,7 @@ pub fn lecture_page(
                     choices: None,
                     at: String::new(),
                     hidden: false,
+                    untitled: false,
                     layout: None,
                     variant: None,
                 });
@@ -1293,12 +1296,38 @@ pub fn lecture_page(
             };
             let notes_field = format!("{at}.notes");
             let notes_edit = editable.then_some((notes_field.as_str(), 1600usize));
-            slides.push(slide(
+            // A slide whose title was removed shows without its heading, and its body takes the room; the
+            // title still names it in the outline and to screen readers. Edit mode keeps the heading, marked,
+            // so the title can be brought back.
+            let title_hidden = part_slide
+                .get("title_hidden")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let heading = if !title_hidden {
+                deck::Slide::heading_text(&slide_title)
+            } else if editable {
+                format!(
+                    r#"<h2 data-part="0" class="title-hidden">{}</h2>"#,
+                    deck::slide_text(&slide_title)
+                )
+            } else {
+                String::new()
+            };
+            // A slide the presenter added teaches their content, not the source: its foot line says so.
+            let mut footer = source_times(&unit_ids, &units, &snippets, video_id);
+            if part_slide.get("added").and_then(Value::as_bool) == Some(true) {
+                added_any = true;
+                footer.push_str(&format!(
+                    r#"<span class="added-mark">{}</span>"#,
+                    if vi { "Người trình bày bổ sung" } else { "Added by the presenter" }
+                ));
+            }
+            let mut content_slide = slide(
                 &layout,
                 &slide_title,
                 "",
                 &escape(title),
-                Some(deck::Slide::heading_text(&slide_title)),
+                Some(heading),
                 &notes_for(
                     part_slide
                         .get("notes")
@@ -1311,7 +1340,7 @@ pub fn lecture_page(
                     vi,
                     notes_edit,
                 ),
-                &source_times(&unit_ids, &units, &snippets, video_id),
+                &footer,
                 &badges(&statuses_of(&unit_ids, &units), vi),
                 choices,
                 &format!("{}.{}", number - 1, position),
@@ -1319,7 +1348,9 @@ pub fn lecture_page(
                     .get("hidden")
                     .and_then(Value::as_bool)
                     .unwrap_or(false),
-            ));
+            );
+            content_slide.untitled = title_hidden && !editable;
+            slides.push(content_slide);
         }
         if let Some(figure_slides) = placed.remove(&Some(number - 1)) {
             slides.extend(figure_slides);
@@ -1440,6 +1471,16 @@ pub fn lecture_page(
             "Slides teach a knowledge model checked against original quotations. AI explanations can still be wrong."
         }
     ));
+    if added_any {
+        limits.push_str(&format!(
+            r#"<p class="source-line">{}</p>"#,
+            if vi {
+                "Slide ghi “Người trình bày bổ sung” được viết từ nội dung của người trình bày, không đối chiếu với nguồn."
+            } else {
+                "Slides marked as added were written from the presenter's own content, which was not checked against the source."
+            }
+        ));
+    }
     slides.push(slide(
         "limits",
         if vi {
@@ -1500,10 +1541,13 @@ pub fn lecture_page(
         if let Some(layout) = &slide.layout {
             layouts.insert(layout.clone());
         }
-        let layout = match (&slide.layout, slide.variant) {
+        let mut layout = match (&slide.layout, slide.variant) {
             (Some(layout), Some(variant)) => format!(" layout-{layout} variant-{variant}"),
             _ => String::new(),
         };
+        if slide.untitled {
+            layout.push_str(" untitled");
+        }
         let mut content = slide.content.clone();
         if STILL.contains(&slide.kind.as_str()) {
             content = content.replace(" data-build", "");
@@ -1688,6 +1732,69 @@ mod tests {
             canvas_everywhere("@media (min-width:761px){a}\n@media (max-width: 850px){b}"),
             "@media (min-width:0px){a}\n@media (max-width:0px){b}"
         );
+    }
+
+    /// A small deck: one part with one points slide, its title removed in edit mode.
+    pub(crate) fn untitled_deck() -> (Value, Value, Value) {
+        let source = json!({"title": "Roasting talk", "snippets": []});
+        let knowledge = json!({
+            "language": "en", "main_question": "Why roast?", "main_conclusion": "Heat makes flavour.",
+            "units": [{"id": "u1", "title": "Heat", "summary": "Heat starts it.", "explanation": "Heat starts it.", "evidence": [], "status": "supported"}],
+            "chapters": [{"id": "c1", "title": "Heat", "unit_ids": ["u1"]}], "sections": [],
+        });
+        let lecture = json!({
+            "title": "Roasting", "objectives": ["a", "b"], "takeaways": ["c", "d"],
+            "parts": [{"chapter_id": "c1", "slides": [{
+                "layout": "points", "title": "Heat comes first", "points": ["One", "Two"], "columns": [], "entries": [],
+                "unit_ids": ["u1"], "notes": "", "hidden": false, "title_hidden": true,
+            }]}],
+        });
+        (source, knowledge, lecture)
+    }
+
+    fn frame<'a>(page: &'a str, at: &str) -> &'a str {
+        let start = page.find(&format!("data-slide=\"{at}\"")).expect("the slide is drawn");
+        let start = page[..start].rfind("<article").unwrap();
+        let end = start + page[start..].find("</article>").unwrap();
+        &page[start..end]
+    }
+
+    /// AC-S1: a removed title leaves the presented slide without its heading, and the body takes its
+    /// place; the title still names the slide to screen readers and in the outline. Edit mode keeps
+    /// the heading, marked, so it can be brought back.
+    #[test]
+    fn a_removed_title_leaves_the_heading_out_but_still_names_the_slide() {
+        let (source, knowledge, lecture) = untitled_deck();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        let slide = frame(&page, "0.0");
+        assert!(!slide.contains("<h2"), "{slide}");
+        assert!(slide.contains(": Heat comes first\""), "{slide}");
+        assert!(slide.contains(" untitled\""), "{slide}");
+        assert!(page.contains(">Heat comes first</button></li>"));
+
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, true).unwrap();
+        let slide = frame(&page, "0.0");
+        assert!(slide.contains(r#"<h2 data-part="0" class="title-hidden"><span data-field="parts.0.slides.0.title""#), "{slide}");
+        assert!(!slide.contains(" untitled\""), "{slide}");
+    }
+
+    /// AC-S6: a slide the presenter added says so in its foot line, in the deck's language, and the
+    /// limits slide says its content was not checked against the source. A deck with none says neither.
+    #[test]
+    fn an_added_slide_is_marked_and_the_limits_slide_says_it_was_not_checked() {
+        let (source, knowledge, mut lecture) = untitled_deck();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        assert!(!page.contains(r#"class="added-mark""#) && !page.contains("not checked against the source"));
+        lecture["parts"][0]["slides"][0]["added"] = json!(true);
+        lecture["parts"][0]["slides"][0]["unit_ids"] = json!([]);
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        assert!(frame(&page, "0.0").contains(r#"<span class="added-mark">Added by the presenter</span>"#));
+        assert!(page.contains("which was not checked against the source."));
+        let mut vietnamese = knowledge.clone();
+        vietnamese["language"] = json!("vi");
+        let page = lecture_page(&source, &vietnamese, &lecture, None, "forest", false, false).unwrap();
+        assert!(frame(&page, "0.0").contains("Người trình bày bổ sung"));
+        assert!(page.contains("không đối chiếu với nguồn"));
     }
 
     #[test]

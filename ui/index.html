@@ -125,8 +125,8 @@
       </section>
 
       <section id="view-reader" class="view reader-view" aria-labelledby="reader-title" hidden><header class="reader-header"><button type="button" class="orb back" data-view="library" aria-label="Back to library"><svg aria-hidden="true"><use href="#i-arrow-left"/></svg></button><h1 id="reader-title">Learning page</h1>
-        <div id="edit-bar" class="edit-bar" hidden><p id="edit-status" class="edit-status" role="status" aria-live="polite"></p><button id="edit-cancel" type="button" class="button glass">Cancel</button><button id="edit-save" type="button" class="button primary" disabled>Save changes</button></div>
-        <div class="reader-actions"><button id="reader-edit" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit slides</button><button id="reader-share" type="button" class="button glass" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-phone"/></svg>Share to phone</button><a id="reader-export" class="button primary" href="#"><svg aria-hidden="true"><use href="#i-download"/></svg><span id="reader-export-label">Export HTML</span></a></div></header>
+        <div id="edit-bar" class="edit-bar" hidden><p id="edit-status" class="edit-status" role="status" aria-live="polite"></p><button id="edit-add-stop" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-close"/></svg>Stop adding</button><button id="edit-cancel" type="button" class="button glass">Cancel</button><button id="edit-save" type="button" class="button primary" disabled>Save changes</button></div>
+        <div class="reader-actions"><button id="reader-look" type="button" class="button glass" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-palette"/></svg>Look</button><button id="reader-edit" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit slides</button><button id="reader-share" type="button" class="button glass" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-phone"/></svg>Share to phone</button><a id="reader-export" class="button primary" href="#"><svg aria-hidden="true"><use href="#i-download"/></svg><span id="reader-export-label">Export HTML</span></a></div></header>
         <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title">
           <h2 id="share-title">Present from your phone</h2>
           <p class="share-lede">A phone copy of these slides. Only the slide shows, so mirroring the phone to a TV puts the slide alone on the screen.</p>
@@ -162,6 +162,12 @@
             <div class="button-row"><button id="export-cancel" type="button" class="button quiet">Close</button><button id="export-go" type="submit" class="button primary"><svg aria-hidden="true"><use href="#i-download"/></svg>Download</button></div>
           </form>
         </dialog>
+        <dialog id="deck-look-dialog" class="share-dialog deck-look-dialog" aria-labelledby="deck-look-title">
+          <h2 id="deck-look-title">Look of these slides</h2>
+          <p class="share-lede">Draws this deck, and its phone copy, again in the look you choose. Other decks keep theirs; Settings → Slide looks changes a look for every deck.</p>
+          <div id="deck-look-options" class="look-options" role="group" aria-labelledby="deck-look-title"></div>
+          <div class="button-row"><button id="deck-look-cancel" type="button" class="button quiet">Cancel</button><button id="deck-look-apply" type="button" class="button primary">Use this look</button></div>
+        </dialog>
         <dialog id="layout-dialog" class="share-dialog layout-dialog" aria-labelledby="layout-title">
           <h2 id="layout-title">Change layout</h2>
           <p class="share-lede">The slide keeps its title, notes and ideas. Choose a layout to preview it; nothing changes until you apply it.</p>
@@ -169,6 +175,31 @@
             <div class="layout-side"><div class="layout-preview"><iframe id="layout-frame" title="Preview of the slide in the chosen layout" sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe><p id="layout-empty" class="layout-empty">Choose a layout to see the slide in it.</p></div>
               <ul id="layout-warnings" class="layout-warnings" aria-live="polite"></ul></div></div>
           <div class="button-row"><button id="layout-cancel" type="button" class="button quiet">Cancel</button><button id="layout-apply" type="button" class="button primary" disabled>Apply layout</button></div>
+        </dialog>
+        <!-- An insert bar's +: a blank slide from a template, put in at once, or slides written by the AI. -->
+        <dialog id="insert-dialog" class="share-dialog insert-dialog" aria-labelledby="insert-title" aria-describedby="insert-where">
+          <h2 id="insert-title">Add a slide here</h2>
+          <p id="insert-where" class="share-lede"></p>
+          <h3 id="insert-blank-title" class="insert-heading">Blank slide from a template</h3>
+          <p class="hint">Goes in at once, without AI. Type over its marked placeholder texts on the slide.</p>
+          <div id="insert-templates" class="template-grid" role="group" aria-labelledby="insert-blank-title"></div>
+          <h3 class="insert-heading">Write with AI</h3>
+          <p class="hint">Describe what the slides should cover. The AI decides how many it needs and lays them out.</p>
+          <div class="button-row"><button id="insert-cancel" type="button" class="button quiet">Cancel</button><button id="insert-ai" type="button" class="button secondary" aria-haspopup="dialog"><svg aria-hidden="true"><use href="#i-spark"/></svg>Write with AI</button></div>
+        </dialog>
+        <!-- Add slides with AI: what the new slides should cover, in the person's words. The AI decides how many. -->
+        <dialog id="add-slides-dialog" class="share-dialog add-dialog" aria-labelledby="add-slides-title" aria-describedby="add-slides-lede">
+          <form id="add-slides-form" method="dialog" novalidate>
+            <h2 id="add-slides-title">Add slides with AI</h2>
+            <p id="add-slides-lede" class="share-lede">Type or paste what the new slides should cover. The AI decides how many slides it needs and lays each one out. <span id="add-slides-where"></span></p>
+            <label for="add-slides-content">Content for the new slides</label>
+            <textarea id="add-slides-content" rows="7" maxlength="4000" required aria-describedby="add-slides-count add-slides-error" placeholder="For example: three ways grind size changes extraction, with the 18 g dose we use."></textarea>
+            <p id="add-slides-count" class="hint" aria-live="polite">0 of 4000 characters. Numbers you give are kept exactly; none are made up.</p>
+            <p id="add-slides-provider" class="hint"></p>
+            <div id="add-slides-paid-row" hidden><label class="check"><input id="add-slides-paid" type="checkbox">I approve API requests for these slides. Hosted providers may charge.</label></div>
+            <p id="add-slides-error" class="form-error" role="alert" hidden></p>
+            <div class="button-row"><button id="add-slides-cancel" type="button" class="button quiet">Cancel</button><button id="add-slides-submit" type="submit" class="button primary"><svg aria-hidden="true"><use href="#i-spark"/></svg>Add slides</button></div>
+          </form>
         </dialog><div class="frame-wrap"><iframe id="reader-frame" title="Interactive learning page" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" allow="fullscreen" referrerpolicy="no-referrer"></iframe></div></section>
 
       <section id="view-settings" class="view settings-view" aria-labelledby="settings-title" hidden>
@@ -252,6 +283,7 @@
               <form id="library-folder-form"><label for="library-folder">Library folder</label><input id="library-folder" type="text" maxlength="4096" placeholder="D:\MyLearningLibrary" required><p class="hint">Paste a full folder path, or browse. Choose a new or empty folder: saved pages, source files and preferences are copied there, and the current folder stays as a backup. Finish or cancel processing first. The choice is remembered for the next launch.</p><div class="button-row folder-actions"><button id="library-browse-button" type="button" class="button secondary"><svg aria-hidden="true"><use href="#i-folder"/></svg>Browse…</button><button id="library-folder-button" type="submit" class="button primary">Change library folder</button></div></form>
               <div class="tool-row"><span class="tile-icon" aria-hidden="true"><svg><use href="#i-archive"/></svg></span><div><h3>Backup</h3><p class="hint">Saved source files, pages, jobs, preferences and slide looks. API keys are not included.</p></div><button id="backup-button" type="button" class="button secondary"><svg aria-hidden="true"><use href="#i-download"/></svg>Download library backup</button></div>
               <div class="tool-row downloader-panel" aria-labelledby="downloader-title"><span class="tile-icon" aria-hidden="true"><svg><use href="#i-download"/></svg></span><div><h3 id="downloader-title">YouTube downloader</h3><p id="ytdlp-status" class="hint status-line" aria-live="polite">Checking yt-dlp…</p><p class="hint">YouTube changes often. When captions or audio stop downloading, update yt-dlp first. The update downloads the latest yt-dlp release from GitHub and replaces only this app's copy.</p></div><div class="button-row"><button id="ytdlp-check" type="button" class="button quiet"><svg aria-hidden="true"><use href="#i-refresh"/></svg>Check for update</button><button id="ytdlp-update" type="button" class="button secondary" hidden>Update yt-dlp</button></div></div>
+              <div class="tool-row ffmpeg-panel" aria-labelledby="ffmpeg-title"><span class="tile-icon" aria-hidden="true"><svg><use href="#i-wave"/></svg></span><div><h3 id="ffmpeg-title">FFmpeg</h3><p id="ffmpeg-status" class="hint status-line" aria-live="polite">Checking FFmpeg…</p><p class="hint">Audio files need FFmpeg to be prepared. Distill installs it by itself the first time you transcribe a recording. The install downloads about 119 MB from GitHub into this app's own folder, checks the file, and touches nothing else on this computer.</p></div><div class="button-row"><button id="ffmpeg-install" type="button" class="button secondary" hidden>Install FFmpeg</button></div></div>
             </section>
 
             <form id="settings-form" class="settings-savebar" hidden><p><strong>Unsaved changes</strong><span>New pages use your defaults once you save.</span></p><div class="button-row"><button id="settings-discard" type="button" class="button quiet">Discard</button><button class="button primary" type="submit">Save preferences</button></div></form>

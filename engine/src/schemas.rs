@@ -41,3 +41,26 @@ pub fn lecture_frame() -> Value {
 pub fn figure_set() -> Value {
     parse(include_str!("schemas/figure_set.json"))
 }
+
+/// Slides written from a presenter's content (AC-S6). The slide contract of lecture_parts, except
+/// that a slide may cite no idea. The edit-only marks (added, placeholders) are in no schema.
+pub fn added_slides() -> Value {
+    parse(include_str!("schemas/added_slides.json"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn edit_only_marks_stay_out_of_what_the_ai_writes() {
+        for schema in [lecture_parts(), lecture_frame(), added_slides()] {
+            assert!(!schema.is_null());
+            let text = schema.to_string();
+            assert!(!text.contains("\"added\"") && !text.contains("placeholders"), "{text}");
+        }
+        assert_eq!(added_slides()["title"], "AddedSlides");
+        assert_eq!(added_slides()["properties"]["slides"]["maxItems"], 6);
+        assert!(lecture_parts().to_string().contains("\"minItems\":1"));
+    }
+}

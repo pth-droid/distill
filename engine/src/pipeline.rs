@@ -21,6 +21,8 @@ pub const PRESENTATION_REVISION: &str = "2";
 pub const FIGURE_REVISION: &str = "1";
 pub const LECTURE_REVISION: &str = "1";
 const LECTURE_PARTS_INSTRUCTION: &str = "Write lecture slides for each supplied chapter, one part per chapter in the supplied order. Use the chapter's slide range. Cite only that chapter's supplied idea IDs.";
+const ADDED_SLIDES_INSTRUCTION: &str = "Write the slides the presenter asked for, following the added-slides guidance. Decide how many slides presenter_content needs, at most most_slides, and the layout of each.";
+pub const ADDED_FAILED: &str = "The AI could not write slides that keep to the deck's rules after three tries, so nothing was added. Try again, or reword the content.";
 const LECTURE_FRAME_INSTRUCTION: &str = "Write the lecture title, objectives and takeaways for a presenter explaining the ideas to an audience.";
 // Figures are considered only for sources that explain mechanisms or procedures.
 pub const PROCESS_KINDS: [&str; 2] = ["mechanism", "step"];
@@ -119,6 +121,7 @@ enum Contract {
     LectureParts,
     LectureFrame,
     FigureSet,
+    AddedSlides,
 }
 
 impl Contract {
@@ -132,6 +135,7 @@ impl Contract {
             Self::LectureParts => crate::schemas::lecture_parts(),
             Self::LectureFrame => crate::schemas::lecture_frame(),
             Self::FigureSet => crate::schemas::figure_set(),
+            Self::AddedSlides => crate::schemas::added_slides(),
         }
     }
 
@@ -145,6 +149,7 @@ impl Contract {
             Self::LectureParts => models::normalize_lecture_parts(value),
             Self::LectureFrame => models::normalize_lecture_frame(value),
             Self::FigureSet => models::normalize_figure_set(value),
+            Self::AddedSlides => models::normalize_added_slides(value),
         }
     }
 }
@@ -404,7 +409,7 @@ impl Pipeline {
             let mapped = match stage {
                 "presentation" | "figures" => "selecting_visuals",
                 "grounding" => "validating",
-                "lecture" => "rendering",
+                "lecture" | "added" => "rendering",
                 _ => "analyzing",
             };
             let progress = self.progress.as_ref().map(|progress| {
@@ -940,6 +945,106 @@ impl Pipeline {
             groups.push(current);
         }
         Ok(groups)
+    }
+
+    /// Slides a presenter asked for in edit mode, written from their content into one part of a
+    /// finished deck (AC-S6). The model gets the part's chapter as the first draft did, the titles
+    /// around the new place, and the content as data; the result goes through the same repair loop
+    /// and slide contracts. A slide may cite only ideas of that part's chapter, a quote needs cited
+    /// evidence, and a stats figure must come from the content or the cited ideas.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn added_slides(
+        &self,
+        source: &Value,
+        knowledge: &Value,
+        lecture: &Value,
+        preferences: &Value,
+        part: usize,
+        at: usize,
+        content: &str,
+        work_dir: &Path,
+    ) -> Result<Vec<Value>, PipelineFailure> {
+        let units: HashMap<String, Value> = models::units_by_id(knowledge);
+        let order: HashMap<String, usize> = array(knowledge, "units")
+            .iter()
+            .enumerate()
+            .filter_map(|(index, unit)| unit.get("id").and_then(Value::as_str).map(|id| (id.to_string(), index)))
+            .collect();
+        let section_units: HashMap<String, Vec<String>> = array(knowledge, "sections")
+            .into_iter()
+            .filter_map(|section| {
+                section.get("id").and_then(Value::as_str).map(|id| (id.to_string(), string_ids(section.get("unit_ids"))))
+            })
+            .collect();
+        let relationships = array(knowledge, "relationships");
+        let budget = self.budget(&crate::schemas::added_slides(), "added")?;
+        let main_question = knowledge.get("main_question").and_then(Value::as_str).unwrap_or_default().to_string();
+        let slides = lecture
+            .get("parts")
+            .and_then(|parts| parts.get(part))
+            .and_then(|part| part.get("slides"))
+            .and_then(Value::as_array)
+            .cloned()
+            .ok_or_else(|| PipelineError::new(crate::deck_edits::CHANGED))?;
+        let room = models::DRAFT_PART_SLIDES.min(models::PART_CAP.saturating_sub(slides.len()));
+        if room == 0 || at > slides.len() {
+            return Err(PipelineError::new(crate::deck_edits::CHANGED).into());
+        }
+        let chapter_id = lecture["parts"][part].get("chapter_id").and_then(Value::as_str).unwrap_or_default();
+        let chapter = array(knowledge, "chapters")
+            .into_iter()
+            .find(|chapter| chapter.get("id").and_then(Value::as_str) == Some(chapter_id))
+            .unwrap_or_else(|| {
+                json!({"id": "overview", "title": main_question, "section_ids": [],
+                       "unit_ids": knowledge.get("overview_ids").cloned().unwrap_or(json!([])), "detail": "standard"})
+            });
+        let positions = crate::metrics::source_positions(source);
+        let body = lecture_chapter_body(&chapter, &units, &section_units, &order, &positions, &relationships, budget)
+            .unwrap_or_else(|| json!({"id": chapter_id, "title": chapter.get("title").cloned().unwrap_or(Value::Null), "units": []}));
+        let allowed: HashSet<String> = array(&body, "units")
+            .iter()
+            .filter_map(|unit| unit.get("id").and_then(Value::as_str))
+            .map(str::to_string)
+            .collect();
+        let titles = |slides: &[Value]| -> Vec<Value> {
+            slides.iter().map(|slide| slide.get("title").cloned().unwrap_or(Value::Null)).collect()
+        };
+        let request = json!({
+            "language": knowledge.get("language").cloned().unwrap_or(json!("vi")),
+            "knowledge_level": preferences.get("knowledge_level").cloned().unwrap_or(json!("balanced")),
+            "learning_goal": preferences.get("learning_goal").cloned().unwrap_or(json!("")),
+            "lecture_topic": main_question,
+            "deck_title": lecture.get("title").cloned().unwrap_or(Value::Null),
+            "part": body,
+            "slides_before": titles(&slides[..at]),
+            "slides_after": titles(&slides[at..]),
+            "most_slides": room,
+            "presenter_content": content,
+        });
+        self.notify("rendering", "Writing the new slides", json!({}))?;
+        let content_for_validator = content.to_string();
+        let units_for_validator = units.clone();
+        let validator = move |value: &mut Value| -> Result<(), String> {
+            let slides = array(value, "slides");
+            if slides.len() > room {
+                return Err(format!("Write at most {room} slides"));
+            }
+            for slide in &slides {
+                models::check_lecture_slide(&models::without_stats(slide), Some(&allowed), &units_for_validator)?;
+                models::check_added_stats(slide, &units_for_validator, &content_for_validator)?;
+            }
+            Ok(())
+        };
+        match self
+            .request("added", Contract::AddedSlides, request, ADDED_SLIDES_INSTRUCTION, work_dir, Some(&validator))
+            .await
+        {
+            Ok(value) => Ok(array(&value, "slides")),
+            Err(PipelineFailure::Pipeline(error)) if error.message.contains("after three attempts") => {
+                Err(PipelineError::with_diagnostics(ADDED_FAILED, error.diagnostics).into())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// Teach the validated knowledge as slides, chapter by chapter. No new source analysis happens here.
