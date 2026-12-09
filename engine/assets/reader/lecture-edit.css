@@ -59,6 +59,13 @@
 .rail-shot [data-part],.rail-shot .build-pending{animation:none!important;opacity:1!important}
 .rail-divider .rail-open{padding-top:12px}
 .rail-slide .rail-open{cursor:grab}
+/* Selected slides (Shift or Ctrl and a click): an accent wash, and the number in an accent pill. The current slide keeps its
+   solid accent ring, so a slide can show both. */
+.rail-item.is-selected .rail-open{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.rail-item.is-selected .rail-number{align-self:start;border-radius:999px;background:var(--accent);color:var(--surface);box-shadow:0 0 0 3px var(--accent)}
+/* The drag image of a block: the thumbnail with a count badge, drawn off screen while the drag lasts. */
+.rail-ghost{position:fixed;left:-10000px;top:0;box-sizing:border-box;width:180px;padding:6px;border:2px solid var(--accent);border-radius:8px;background:var(--surface)}
+.rail-count{position:absolute;top:-2px;right:-2px;padding:2px 8px;border-radius:999px;font:600 .7rem/1.4 var(--mono);background:var(--accent);color:var(--surface)}
 .rail-slide.dragging{opacity:.4}
 /* The drop line: where the dragged slides land, laid over the rail so nothing moves under the pointer. lecture-edit.js
    sets its place and width (a thumbnail's) through custom properties. It jumps from gap to gap with no animation. */

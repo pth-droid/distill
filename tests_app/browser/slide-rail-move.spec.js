@@ -337,3 +337,186 @@ test('a drop line shows where the dragged slide will land, without moving the ra
   expect((await deck.locator('.edit-rail').evaluate(readLine)).shown).toBe(false);
   expect(await titles()).toEqual([before[1], before[2], before[0]]);
 });
+
+// Four content slides with their own titles: the fixture's two, then two Points slides added through the app's own path
+// (Add slide, then the Points template), renamed in place and saved. Edit mode opens again at the first slide.
+async function fourSlides(page, deck) {
+  for (const name of ['Third slide', 'Fourth slide']) {
+    const count = await deck.locator('.rail-slide').count();
+    await deck.locator('.rail-slide').last().locator('.rail-open').click();
+    await deck.locator('[data-tool="add"]').click();
+    await page.locator('#insert-dialog [data-template="points"]').click();
+    await expect(page.locator('#notice')).toContainText('Blank slide added');
+    await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+    await expect(deck.locator('.rail-slide')).toHaveCount(count + 1);
+    const heading = deck.locator('.slide-frame.is-current h2 [data-field]').first();
+    await heading.click();
+    await page.keyboard.press('Control+A');
+    await page.keyboard.type(name);
+    await expect(heading).toHaveText(name);
+    await expect(page.locator('#edit-status')).toContainText('not saved');
+  }
+  await page.locator('#edit-save').click();
+  await expect(deck.locator('html')).not.toHaveClass(/editing/);
+  await page.getByRole('button', {name: 'Edit slides'}).click();
+  await expect(deck.locator('html')).toHaveClass(/editing/);
+  await expect(deck.locator('.rail-slide')).toHaveCount(4);
+}
+
+// The structure ops the workspace sends, in order.
+function watchOps(page) {
+  const ops = [];
+  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/slides/structure')) ops.push(JSON.parse(request.postData()).op); });
+  return ops;
+}
+
+test('Shift and Ctrl select content slides in the rail; a plain click or Esc clears the selection', async ({page}) => {
+  const deck = await openEditor(page, 'Select deck');
+  await fourSlides(page, deck);
+  const slides = deck.locator('.rail-slide'), selected = deck.locator('.rail-item.is-selected');
+  const names = () => selected.locator('.rail-title').allTextContents();
+  const [a, b, c, d] = await slides.locator('.rail-title').allTextContents();
+  expect([c, d]).toEqual(['Third slide', 'Fourth slide']);
+  await slides.nth(0).locator('.rail-open').click();
+  await expect(selected).toHaveCount(0);
+
+  // Shift+click: the range from the current slide to the clicked one.
+  await slides.nth(2).locator('.rail-open').click({modifiers: ['Shift']});
+  await expect.poll(names).toEqual([a, b, c]);
+  await expect(slides.nth(1).locator('.rail-open')).toHaveAttribute('aria-pressed', 'true');
+  await expect(slides.nth(3).locator('.rail-open')).toHaveAttribute('aria-pressed', 'false');
+  // The current slide stays the one in view; a selected slide looks different from the current one.
+  await expect(deck.locator('.rail-slide.is-current .rail-title')).toHaveText(a);
+  const look = locator => locator.evaluate(node => { const style = getComputedStyle(node); return [style.backgroundColor, style.borderTopColor].join(' '); });
+  await slides.nth(3).locator('.rail-open').click({modifiers: ['Control']});
+  await slides.nth(0).locator('.rail-open').click({modifiers: ['Control']});
+  await expect.poll(names).toEqual([b, c, d]);
+  // A is now current only, B is selected only, D is selected only.
+  const plain = await look(slides.nth(0).locator('.rail-open'));
+  const chosen = await look(slides.nth(1).locator('.rail-open'));
+  expect(chosen).not.toBe(plain);
+  expect(await look(slides.nth(1).locator('.rail-number'))).not.toBe(await look(slides.nth(0).locator('.rail-number')));
+  // Ctrl+click toggles one slide out.
+  await slides.nth(2).locator('.rail-open').click({modifiers: ['Control']});
+  await expect.poll(names).toEqual([b, d]);
+
+  // Only content slides join: a Shift+click on the title frame selects the content slides up to the anchor (C, the
+  // last slide clicked).
+  await deck.locator('.rail-item').first().locator('.rail-open').click({modifiers: ['Shift']});
+  await expect.poll(names).toEqual([a, b, c]);
+  await expect(deck.locator('.rail-item.is-selected:not(.rail-slide)')).toHaveCount(0);
+  await expect(deck.locator('.rail-item:not(.rail-slide) .rail-open[aria-pressed]')).toHaveCount(0);
+  // Esc clears.
+  await slides.nth(3).locator('.rail-open').focus();
+  await page.keyboard.press('Escape');
+  await expect(selected).toHaveCount(0);
+  // Shift+Space on a focused thumbnail extends the range from the anchor.
+  await slides.nth(1).locator('.rail-open').click();
+  await slides.nth(3).locator('.rail-open').focus();
+  await page.keyboard.press('Shift+Space');
+  await expect.poll(names).toEqual([b, c, d]);
+  // A plain click opens the slide and clears the selection.
+  await slides.nth(2).locator('.rail-open').click();
+  await expect(selected).toHaveCount(0);
+  await expect(deck.locator('.rail-slide.is-current .rail-title')).toHaveText(c);
+});
+
+test('dragging a selected slide moves the whole selection in one step; one Undo puts it back', async ({page}) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const deck = await openEditor(page, 'Block deck');
+  await fourSlides(page, deck);
+  const ops = watchOps(page);
+  const slides = deck.locator('.rail-slide');
+  const titles = () => slides.locator('.rail-title').allTextContents().catch(() => null);
+  const [a, b, c, d] = await titles();
+
+  // Select B and D, then drag B onto the upper half of A: the block lands first, in its order, with a count on the drag.
+  await slides.nth(1).locator('.rail-open').click({modifiers: ['Control']});
+  await slides.nth(3).locator('.rail-open').click({modifiers: ['Control']});
+  const from = await slides.nth(1).boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2 + 6, {steps: 2});
+  await expect(deck.locator('.rail-ghost .rail-count')).toHaveText('2 slides');
+  await expect(deck.locator('.rail-slide.dragging')).toHaveCount(2);
+  const onto = await slides.nth(0).boundingBox();
+  await page.mouse.move(onto.x + onto.width / 2, onto.y + onto.height * 0.25, {steps: 4});
+  await expect(deck.locator('.rail-drop-line')).toBeVisible();
+  await page.mouse.up();
+  await expect(page.locator('#notice')).toContainText('2 slides moved.');
+  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+  await expect.poll(titles).toEqual([b, d, a, c]);
+  await expect(deck.locator('.rail-slide.is-current .rail-title')).toHaveText(b);
+  await expect(deck.locator('.rail-item.is-selected')).toHaveCount(0);
+  await expect(deck.locator('.rail-ghost')).toHaveCount(0);
+  expect(ops).toEqual([{type: 'move', slides: [[0, 1], [0, 3]], to: [0, 0]}]);
+
+  // One Undo puts all of them back; Redo moves them again.
+  await deck.locator('[data-tool="undo"]').click();
+  await expect(page.locator('#notice')).toContainText('Undone');
+  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+  await expect.poll(titles).toEqual([a, b, c, d]);
+  await deck.locator('[data-tool="redo"]').click();
+  await expect(page.locator('#notice')).toContainText('Redone');
+  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+  await expect.poll(titles).toEqual([b, d, a, c]);
+  expect(ops.length).toBe(3);
+
+  // A drop inside the selection changes nothing: no line, no request. (D and A stand together, second and third.)
+  await slides.nth(1).locator('.rail-open').click({modifiers: ['Control']});
+  await slides.nth(2).locator('.rail-open').click({modifiers: ['Control']});
+  const inside = await slides.nth(1).boundingBox(), next = await slides.nth(2).boundingBox();
+  await page.mouse.move(inside.x + inside.width / 2, inside.y + inside.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(inside.x + inside.width / 2, inside.y + inside.height / 2 + 6, {steps: 2});
+  await page.mouse.move(next.x + next.width / 2, next.y + next.height * 0.25, {steps: 4});
+  await expect(deck.locator('.rail-drop-line')).toBeHidden();
+  await page.mouse.move(next.x + next.width / 2, next.y + next.height * 0.75, {steps: 2});
+  await expect(deck.locator('.rail-drop-line')).toBeHidden();
+  await page.mouse.up();
+  await page.waitForTimeout(400);
+  expect(ops.length).toBe(3);
+
+  // Dragging a slide that is not selected moves only that slide, in the single-slide shape, and clears the selection.
+  await expect(deck.locator('.rail-item.is-selected')).toHaveCount(2);
+  await slides.nth(3).dragTo(slides.nth(0), {targetPosition: {x: 60, y: 6}});
+  await expect(page.locator('#notice')).toContainText('Slide moved.');
+  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+  await expect.poll(titles).toEqual([c, b, d, a]);
+  expect(ops[3]).toEqual({type: 'move', slide: [0, 3], to: [0, 0]});
+  await expect(deck.locator('.rail-item.is-selected')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('Alt+Up and Alt+Down on a selected thumbnail move the whole selection one place', async ({page}) => {
+  const deck = await openEditor(page, 'Block keys deck');
+  await fourSlides(page, deck);
+  const ops = watchOps(page);
+  const slides = deck.locator('.rail-slide');
+  const titles = () => slides.locator('.rail-title').allTextContents().catch(() => null);
+  const [a, b, c, d] = await titles();
+  // B and C down one place: D comes before them.
+  await slides.nth(1).locator('.rail-open').click();
+  await slides.nth(2).locator('.rail-open').click({modifiers: ['Shift']});
+  await slides.nth(2).locator('.rail-open').focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(page.locator('#notice')).toContainText('2 slides moved.');
+  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+  await expect.poll(titles).toEqual([a, d, b, c]);
+  expect(ops).toEqual([{type: 'move', slides: [[0, 1], [0, 2]], to: [0, 4]}]);
+  // At the end of the deck Alt+Down does nothing; Alt+Up moves them back.
+  await slides.nth(2).locator('.rail-open').click();
+  await slides.nth(3).locator('.rail-open').click({modifiers: ['Shift']});
+  await page.locator('#notice').evaluate(node => { node.hidden = true; });
+  await slides.nth(3).locator('.rail-open').focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.waitForTimeout(400);
+  expect(ops.length).toBe(1);
+  await expect(page.locator('#notice')).toBeHidden();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(page.locator('#notice')).toContainText('2 slides moved.');
+  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+  await expect.poll(titles).toEqual([a, b, c, d]);
+  expect(ops[1]).toEqual({type: 'move', slides: [[0, 2], [0, 3]], to: [0, 1]});
+});

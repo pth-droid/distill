@@ -106,6 +106,62 @@ fn label(kind: &str) -> &'static str {
         .unwrap_or("Edit slide")
 }
 
+/// Move several slides as one block (RM-D10). The gap is named in the deck as it is before the move,
+/// `[part, gap]`: before that part's slide `gap`, or after its last slide when `gap` is its length. A
+/// rail shows the deck as it is, so the page can name a gap without working out the deck after the
+/// move. The block keeps the deck's order, and the whole move is checked against the deck it makes:
+/// either every slide lands or nothing changes. Returns the first moved slide's new place ("P.S").
+fn move_block(parts: &mut [Value], op: &Value) -> Result<String, EditError> {
+    let nowhere = || EditError::new("That place is not in the deck.", 409);
+    let listed = op.get("slides").and_then(Value::as_array).filter(|list| !list.is_empty()).ok_or_else(gone)?;
+    let mut moving = Vec::new();
+    for at in listed {
+        let found = locate(parts, Some(at))?;
+        if moving.contains(&found) {
+            return Err(EditError::new("A slide is named twice in this move.", 422));
+        }
+        moving.push(found);
+    }
+    moving.sort_unstable();
+    let target = op.get("to").and_then(Value::as_array).filter(|target| target.len() >= 2).ok_or_else(nowhere)?;
+    let to_part = index(target.first()).ok_or_else(nowhere)?;
+    let gap = index(target.get(1)).ok_or_else(nowhere)?;
+    if to_part >= parts.len() || gap > slides_of(parts, to_part)?.len() {
+        return Err(nowhere());
+    }
+    // The move is worked out on addresses first, so "nothing changes" compares places, not slide contents.
+    let before: Vec<Vec<(usize, usize)>> = (0..parts.len())
+        .map(|part| slides_of(parts, part).map(|slides| (0..slides.len()).map(|place| (part, place)).collect()))
+        .collect::<Result<_, _>>()?;
+    let mut after: Vec<Vec<(usize, usize)>> =
+        before.iter().map(|slides| slides.iter().copied().filter(|at| !moving.contains(at)).collect()).collect();
+    let first = gap - moving.iter().filter(|(part, place)| *part == to_part && *place < gap).count();
+    after[to_part].splice(first..first, moving.iter().copied());
+    if after == before {
+        return Err(EditError::new("The slides are already there.", 422));
+    }
+    if after.iter().any(Vec::is_empty) {
+        return Err(EditError::new(
+            "A part keeps at least one slide. Add another first, or hide this one.",
+            422,
+        ));
+    }
+    if after.iter().any(|slides| slides.len() > PART_SLIDES) {
+        return Err(EditError::new(
+            format!("A part holds at most {PART_SLIDES} slides. Delete or move one first."),
+            422,
+        ));
+    }
+    let drawn: Vec<Vec<Value>> = after
+        .iter()
+        .map(|slides| slides.iter().map(|(part, place)| parts[*part]["slides"][*place].clone()).collect())
+        .collect();
+    for (part, slides) in parts.iter_mut().zip(drawn) {
+        part["slides"] = Value::Array(slides);
+    }
+    Ok(format!("{to_part}.{first}"))
+}
+
 /// Apply one structure edit to the plan's records. Returns where the edited
 /// slide is now ("P.S"), and warnings.
 fn change(
@@ -161,6 +217,9 @@ fn change(
         return Ok((Some(format!("{}.{}", part.0, place)), Vec::new()));
     }
 
+    if kind == "move" && op.get("slides").is_some() {
+        return Ok((Some(move_block(parts, op)?), Vec::new()));
+    }
     let (part, place) = locate(parts, op.get("slide"))?;
     if kind == "hide" || kind == "show" {
         let slides = slides_of_mut(parts, part)?;
@@ -357,10 +416,11 @@ pub async fn structure(
         {
             edited["layout_seed"] = lecture.get("title").cloned().unwrap_or(Value::String(String::new()));
         }
+        let several = op.get("slides").and_then(Value::as_array).map_or(false, |slides| slides.len() > 1);
         undo.push(snapshot(
             &lecture,
             &knowledge,
-            label(kind),
+            if kind == "move" && several { "Move slides" } else { label(kind) },
         ));
         redo = Vec::new();
         let titles = !changes.is_empty()
@@ -531,6 +591,97 @@ mod tests {
         assert_eq!(at.0.as_deref(), Some("1.0"));
         assert_eq!(lecture["parts"][0]["slides"].as_array().unwrap().len(), 1);
         assert_eq!(lecture["parts"][1]["slides"][0]["title"], "Một");
+    }
+
+    fn titles(lecture: &Value) -> Vec<Vec<String>> {
+        lecture["parts"].as_array().unwrap().iter().map(|part| {
+            part["slides"].as_array().unwrap().iter().map(|slide| slide["title"].as_str().unwrap().to_string()).collect()
+        }).collect()
+    }
+
+    /// Four slides in part 0 and one in part 1, each titled by its letter.
+    fn letters() -> Value {
+        let mut lecture = plan();
+        let slide = |title: &str| {
+            let mut slide = lecture["parts"][0]["slides"][0].clone();
+            slide["title"] = json!(title);
+            slide
+        };
+        let first = vec![slide("A"), slide("B"), slide("C"), slide("D")];
+        let second = vec![slide("E")];
+        lecture["parts"][0]["slides"] = json!(first);
+        lecture["parts"][1]["slides"] = json!(second);
+        lecture
+    }
+
+    /// RM-D10: several slides move as one block, in deck order, to a gap named in the deck as it was
+    /// before the move; the answer names the first moved slide's new place.
+    #[test]
+    fn several_slides_move_as_one_block_to_a_gap() {
+        let mut lecture = letters();
+        let op = json!({"type": "move", "slides": [[0, 3], [0, 1]], "to": [0, 0]});
+        let at = change(&mut lecture, &knowledge(), &op).unwrap();
+        assert_eq!(titles(&lecture), vec![vec!["B", "D", "A", "C"], vec!["E"]]);
+        assert_eq!(at.0.as_deref(), Some("0.0"));
+
+        // To the end of a part and across parts: the gap after E, then the gap between A and B.
+        let mut lecture = letters();
+        let at = change(&mut lecture, &knowledge(), &json!({"type": "move", "slides": [[0, 0], [0, 2]], "to": [1, 1]})).unwrap();
+        assert_eq!(titles(&lecture), vec![vec!["B", "D"], vec!["E", "A", "C"]]);
+        assert_eq!(at.0.as_deref(), Some("1.1"));
+        let mut lecture = letters();
+        let at = change(&mut lecture, &knowledge(), &json!({"type": "move", "slides": [[0, 2], [0, 3]], "to": [0, 1]})).unwrap();
+        assert_eq!(titles(&lecture), vec![vec!["A", "C", "D", "B"], vec!["E"]]);
+        assert_eq!(at.0.as_deref(), Some("0.1"));
+        // A gap inside or right next to a block that already stands together changes nothing: refused.
+        for gap in [1, 2, 3] {
+            let mut lecture = letters();
+            let error = change(&mut lecture, &knowledge(), &json!({"type": "move", "slides": [[0, 1], [0, 2]], "to": [0, gap]})).unwrap_err();
+            assert_eq!((error.status, error.message.as_str()), (422, "The slides are already there."), "gap {gap}");
+            assert_eq!(titles(&lecture), titles(&letters()));
+        }
+        // A gap inside a block with a slide between gathers the block there.
+        let mut lecture = letters();
+        change(&mut lecture, &knowledge(), &json!({"type": "move", "slides": [[0, 0], [0, 2]], "to": [0, 2]})).unwrap();
+        assert_eq!(titles(&lecture), vec![vec!["B", "A", "C", "D"], vec!["E"]]);
+    }
+
+    /// RM-D10: the whole move is checked against the deck it makes; a refused move changes nothing.
+    #[test]
+    fn a_block_move_that_breaks_a_rule_is_refused_whole() {
+        let refused = |op: Value| {
+            let mut lecture = letters();
+            let error = change(&mut lecture, &knowledge(), &op).unwrap_err();
+            assert_eq!(titles(&lecture), titles(&letters()), "{op}");
+            error
+        };
+        // The part left empty.
+        let error = refused(json!({"type": "move", "slides": [[1, 0]], "to": [0, 0]}));
+        assert!(error.message.starts_with("A part keeps at least one slide."), "{}", error.message);
+        // A part over twelve slides.
+        let mut lecture = letters();
+        lecture["parts"][1]["slides"] = json!(vec![lecture["parts"][1]["slides"][0].clone(); 11]);
+        let error = change(&mut lecture, &knowledge(), &json!({"type": "move", "slides": [[0, 0], [0, 1]], "to": [1, 0]})).unwrap_err();
+        assert!(error.message.contains("at most 12"), "{}", error.message);
+        assert_eq!(lecture["parts"][0]["slides"].as_array().unwrap().len(), 4);
+        // A slide named twice, a slide not in the deck, a part divider's place (not a content slide), no slides.
+        assert_eq!(refused(json!({"type": "move", "slides": [[0, 1], [0, 1]], "to": [1, 0]})).message, "A slide is named twice in this move.");
+        assert_eq!(refused(json!({"type": "move", "slides": [[0, 1], [0, 9]], "to": [1, 0]})).status, 409);
+        assert_eq!(refused(json!({"type": "move", "slides": [[0], [0, 1]], "to": [1, 0]})).status, 409);
+        assert_eq!(refused(json!({"type": "move", "slides": [1, 0], "to": [1, 0]})).status, 409);
+        assert_eq!(refused(json!({"type": "move", "slides": [], "to": [1, 0]})).status, 409);
+        // A gap that is not in the deck.
+        assert_eq!(refused(json!({"type": "move", "slides": [[0, 1]], "to": [1, 2]})).message, "That place is not in the deck.");
+        assert_eq!(refused(json!({"type": "move", "slides": [[0, 1]], "to": [2, 0]})).message, "That place is not in the deck.");
+    }
+
+    /// The single-slide shape keeps its meaning: `to` is the slide's place after the move.
+    #[test]
+    fn the_single_slide_move_still_names_the_place_after_the_move() {
+        let mut lecture = letters();
+        let at = change(&mut lecture, &knowledge(), &json!({"type": "move", "slide": [0, 0], "to": [0, 2]})).unwrap();
+        assert_eq!(titles(&lecture), vec![vec!["B", "C", "A", "D"], vec!["E"]]);
+        assert_eq!(at.0.as_deref(), Some("0.2"));
     }
 
     /// AC-S5: the add edit with a template layout puts a blank slide at the named place, marked added

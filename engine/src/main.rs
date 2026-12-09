@@ -5034,7 +5034,7 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
     };
     let mut fields = Vec::new();
     for key in map.keys() {
-        if !["type", "slide", "to", "part", "index", "layout"].contains(&key.as_str()) {
+        if !["type", "slide", "slides", "to", "part", "index", "layout"].contains(&key.as_str()) {
             fields.push(format!("body.op.{key}"));
         }
     }
@@ -5049,6 +5049,12 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
             if !value.is_null() && !pair_of_numbers(value) {
                 fields.push(format!("body.op.{key}"));
             }
+        }
+    }
+    // A block move names its slides as a list of [part, place] pairs (RM-D10); a deck holds far fewer than 200.
+    if let Some(value) = map.get("slides") {
+        if !value.as_array().map_or(false, |slides| !slides.is_empty() && slides.len() <= 200 && slides.iter().all(pair_of_numbers)) {
+            fields.push("body.op.slides".into());
         }
     }
     for key in ["part", "index"] {

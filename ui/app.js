@@ -214,7 +214,7 @@ async function structureOp(op){
   if(dropped&&!confirm(`${op.type==='undo'?'Undo':'Redo'} drops the ${dropped} ${dropped===1?'change':'changes'} you have not saved. Continue?`))return;
   state.structuring=true;
   try{const result=await json(`/api/generations/${state.readerId}/slides/structure`,{method:'POST',body:JSON.stringify(undoing?{version:edit.version,changes:[],op}:{version:edit.version,changes:edit.changes,removals:edit.removals||[],titles:edit.titles||{},op})});
-    editReload(result.at);notice([op.type==='add'&&!op.layout?'Blank slide added. Click its text to write it.':structureNotes[op.type],...result.warnings].join(' '));}
+    editReload(result.at);notice([op.type==='add'&&!op.layout?'Blank slide added. Click its text to write it.':op.type==='move'&&op.slides?.length>1?`${op.slides.length} slides moved.`:structureNotes[op.type],...result.warnings].join(' '));}
   catch(error){notice(error.message,true);}finally{state.structuring=false;}
 }
 // Adding slides: an insert bar's + (or Add slide in the tools) names a place the server offered. A blank slide from a

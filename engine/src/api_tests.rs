@@ -498,6 +498,70 @@ async fn a_blank_slide_goes_in_at_a_bar_and_its_placeholders_go_as_they_are_type
     assert_eq!(saved_plan(&folder)["parts"][0]["slides"].as_array().unwrap().len(), 2);
 }
 
+/// RM-D10, AC-R9: several slides move in one request as one edit step, with the unsaved text; one Undo
+/// puts them all back and Redo moves them again; a stale version or a refused move changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn several_slides_move_in_one_step_and_one_undo_puts_them_back() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let titles = |folder: &Path| -> Vec<String> {
+        saved_plan(folder)["parts"][0]["slides"].as_array().unwrap().iter().map(|slide| slide["title"].as_str().unwrap().to_string()).collect()
+    };
+    // Two more slides, so the part holds four: Nhiệt đi trước, Bảng, then two blank points slides.
+    for index in [2, 3] {
+        let version = deck_edits::records_version(&folder).unwrap();
+        let body = json!({"version": version, "op": {"type": "add", "layout": "points", "part": 0, "index": index}});
+        let (status, value) = structure_op(&library, &id, body).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+    }
+    let version = deck_edits::records_version(&folder).unwrap();
+    let rename = |slide: usize, text: &str| json!({"field": format!("parts.0.slides.{slide}.title"), "span": "", "text": text});
+    let stale = version.clone();
+    let body = json!({"version": version, "changes": [rename(2, "Ba"), rename(3, "Bốn")]});
+    let (status, value) = body_of(save_slides(State(library.state.clone()), RoutePath(id.clone()), Json(body)).await).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let start = titles(&folder);
+    assert_eq!(start, vec!["Nhiệt đi trước", "Bảng", "Ba", "Bốn"]);
+    let steps = |folder: &Path| deck_edits::load_history(folder)["undo"].as_array().map_or(0, Vec::len);
+    let before = steps(&folder);
+
+    // A stale version (from before the save) is refused and changes nothing.
+    let op = json!({"type": "move", "slides": [[0, 3], [0, 1]], "to": [0, 0]});
+    let (status, value) = structure_op(&library, &id, json!({"version": stale, "op": op})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{value}");
+    // A list that is not slides is refused before anything is read.
+    let version = deck_edits::records_version(&folder).unwrap();
+    for slides in [json!([]), json!([[0, 1], "0.2"]), json!([0, 1])] {
+        let (status, value) = structure_op(&library, &id, json!({"version": version, "op": {"type": "move", "slides": slides, "to": [0, 0]}})).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{value}");
+    }
+    assert_eq!(titles(&folder), start);
+    // A move that changes nothing is refused with a plain message.
+    let version = deck_edits::records_version(&folder).unwrap();
+    let (status, value) = structure_op(&library, &id, json!({"version": version, "op": {"type": "move", "slides": [[0, 1], [0, 2]], "to": [0, 2]}})).await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("The slides are already there.")));
+    assert_eq!(steps(&folder), before);
+
+    // The block moves with a text change not saved yet, in one step.
+    let body = json!({"version": version, "changes": [rename(0, "Nhiệt trước")], "op": op});
+    let (status, value) = structure_op(&library, &id, body).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["at"], "0.0");
+    assert_eq!(titles(&folder), vec!["Bảng", "Bốn", "Nhiệt trước", "Ba"]);
+    assert_eq!(steps(&folder), before + 1);
+    assert_eq!(value["history"]["undo"], json!(before + 1));
+
+    let version = deck_edits::records_version(&folder).unwrap();
+    let (status, value) = structure_op(&library, &id, json!({"version": version, "op": {"type": "undo"}})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(titles(&folder), start);
+    let version = deck_edits::records_version(&folder).unwrap();
+    let (status, value) = structure_op(&library, &id, json!({"version": version, "op": {"type": "redo"}})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(titles(&folder), vec!["Bảng", "Bốn", "Nhiệt trước", "Ba"]);
+}
+
 async fn ask_for_slides(library: &Library, id: &str, body: Value) -> (StatusCode, Value) {
     body_of(add_slides(State(library.state.clone()), RoutePath(id.to_string()), Json(body)).await).await
 }
