@@ -163,6 +163,18 @@
       while (chars.length && measure(chars.join('') + '…') > available) chars.pop();
       return chars.join('').trimEnd() + '…';
     };
+    // Break at spaces into at most `lines` lines; only the last line can end in "…".
+    const wrap = (text, available, lines) => {
+      const words = text.split(' ');
+      const rows = [];
+      while (words.length && rows.length < lines - 1) {
+        let row = words.shift();
+        while (words.length && measure(row + ' ' + words[0]) <= available) row += ' ' + words.shift();
+        rows.push(row);
+      }
+      if (words.length) rows.push(words.join(' '));
+      return rows.map(row => fit(row, available)).join('\n');
+    };
     // A mark always keeps its series or category colour, so the key stays true.
     // A highlight adds weight instead: an ink outline, a bold label, a thicker line.
     const color = index => index < 5 ? token('--fig-' + (index + 1)) : token('--muted');
@@ -178,10 +190,15 @@
       top: 38 + inset, bottom: 42, outerBoundsMode: 'none'};
     const compactNumber = new Intl.NumberFormat(document.documentElement.lang, {notation: 'compact', maximumFractionDigits: 1});
     const largeScale = spec.series.some(item => item.values.some(mark => Math.abs(mark.value) >= 100000));
+    // A Vietnamese piece writes "4,5" and "41.200"; other languages keep the library's own ticks.
+    const localNumber = document.documentElement.lang === 'vi'
+      ? new Intl.NumberFormat('vi', {maximumFractionDigits: 10}) : null;
+    const plainNumber = localNumber ? value => localNumber.format(value) : undefined;
     const numeric = {
       type: 'value', axisLine: {...axisLine, onZero: false}, axisTick: {show: false},
       axisLabel: {...label, show: !spec.series.some(item => item.values.some(mark => mark.illustrative)),
-        formatter: style.percent_axis && unit === '%' ? value => value + '%' : largeScale ? value => compactNumber.format(value) : undefined},
+        formatter: style.percent_axis && unit === '%' ? value => (localNumber ? localNumber.format(value) : value) + '%'
+          : largeScale ? value => compactNumber.format(value) : plainNumber},
       name: style.axis_titles ? unit : '', nameTextStyle: label,
       splitLine: gridLines,
     };
@@ -198,7 +215,7 @@
       };
     };
     return {
-      spec, slide, narrow, style, token, fontSize, label, color, outline, category, numeric, fit, measure, width, valueGrid, grid,
+      spec, slide, narrow, style, token, fontSize, label, color, outline, category, numeric, fit, wrap, measure, width, valueGrid, grid,
       textStyle: {...label, fontFamily: css.fontFamily},
     };
   }
@@ -302,11 +319,20 @@
   function area(context) { return timeSeries(context, true); }
 
   function beforeAndAfter(context) {
-    const {spec, numeric, category, grid, color, token, narrow, style} = context;
+    const {spec, numeric, category, grid, color, token, narrow, style, measure, wrap, width, fontSize} = context;
+    // The names get the room they need, up to about a third of the width; a
+    // name that still does not fit breaks onto more lines when the rows are few
+    // (a third line only on a phone with one to three rows).
+    const least = narrow ? 68 : 130;
+    const most = Math.max(least, Math.floor(width * (narrow ? .4 : .34)));
+    const left = Math.min(most, Math.max(least, Math.ceil(Math.max(...spec.categories.map(measure))) + 12));
+    const lines = spec.categories.length > 5 ? 1 : narrow && spec.categories.length <= 3 ? 3 : 2;
+    const names = category(spec.categories, left);
     const axes = {
-      grid: {...grid, left: narrow ? 68 : 130, right: narrow ? 20 : 100},
+      grid: {...grid, left, right: narrow ? 20 : 100},
       xAxis: {...numeric, scale: true},
-      yAxis: {...category(spec.categories, narrow ? 68 : 130), inverse: true},
+      yAxis: {...names, inverse: true, axisLabel: {...names.axisLabel, lineHeight: fontSize + 4,
+        formatter: name => wrap(name, left - 12, lines)}},
     };
     const connectors = spec.categories.map((_, i) => ({
       type: 'line', silent: true, symbol: 'none', lineStyle: {color: token('--muted'), width: style.line_width},

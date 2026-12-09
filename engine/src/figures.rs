@@ -1229,6 +1229,21 @@ fn scale_ladder(figure: &Value, ctx: &FigureContext, _number: usize) -> Value {
     )})
 }
 
+/// A plain number text ("1250000.5") written the Vietnamese way
+/// ("1.250.000,5"): "." groups thousands and "," marks decimals (C5f).
+fn vietnamese_number(plain: &str) -> String {
+    let (sign, rest) = plain.strip_prefix('-').map_or(("", plain), |rest| ("-", rest));
+    let (whole, fraction) = rest.split_once('.').unwrap_or((rest, ""));
+    let mut grouped = String::new();
+    for (index, digit) in whole.chars().enumerate() {
+        if index > 0 && (whole.len() - index) % 3 == 0 {
+            grouped.push('.');
+        }
+        grouped.push(digit);
+    }
+    if fraction.is_empty() { format!("{sign}{grouped}") } else { format!("{sign}{grouped},{fraction}") }
+}
+
 fn chart_parts(chart: &Value, ctx: &FigureContext) -> (Value, String) {
     let categories = array(chart, "categories");
     let mut head = vec![ctx.t("Category", "Danh mục")];
@@ -1250,7 +1265,7 @@ fn chart_parts(chart: &Value, ctx: &FigureContext) -> (Value, String) {
                 if display.is_empty() {
                     display = f64_of(&value, "value").to_string();
                     if ctx.vi {
-                        display = display.replace('.', ",");
+                        display = vietnamese_number(&display);
                     }
                 }
                 if !unit.is_empty() && !display.ends_with(unit) && !display.starts_with(unit) {
@@ -1397,6 +1412,24 @@ mod tests {
         assert_eq!(float_repr(0.0), "0.0");
         assert_eq!(float_repr(60.0), "60.0");
         assert_eq!(float_repr(60.25), "60.25");
+    }
+
+    #[test]
+    fn a_chart_value_without_text_follows_the_piece_language() {
+        let chart = json!({"form": "ranked_bar", "unit": "đồng", "categories": ["A", "B", "C", "D"],
+            "series": [{"label": "Giá trị", "values": [
+                {"value": 41200.0, "origin": "source"}, {"value": 1250000.5, "origin": "source"},
+                {"value": -3.5, "origin": "source"}, {"value": 999.0, "text": "999", "origin": "source"},
+            ]}]});
+        let shown = |vi: bool| {
+            let ctx = FigureContext { vi, mode: "page", units: HashMap::new(), relationships: HashMap::new() };
+            let (data, _) = chart_parts(&chart, &ctx);
+            data["series"][0]["values"].as_array().unwrap().iter()
+                .map(|value| value["display"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+        };
+        assert_eq!(shown(true), ["41.200 đồng", "1.250.000,5 đồng", "-3,5 đồng", "999 đồng"]);
+        // English and unknown languages keep today's text.
+        assert_eq!(shown(false), ["41200 đồng", "1250000.5 đồng", "-3.5 đồng", "999 đồng"]);
     }
 
     #[test]

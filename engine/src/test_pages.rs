@@ -65,8 +65,55 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
     if spec.get("data_charts").is_some() {
         written += write_data_charts(&spec, out)?;
         written += write_chart_limits(&spec, out)?;
+        written += write_live_charts(&spec, out)?;
     }
     Ok(written)
+}
+
+/// The three charts of the fifth live run (2026-12-09) in a Vietnamese piece,
+/// plus the branch counts that run dropped: `chart-fixtures/live-vi-<id>.html`
+/// and `-deck.html` (C5f).
+fn write_live_charts(spec: &Value, out: &Path) -> Result<usize, String> {
+    let quote = "Doanh thu quý: 4,2 tỷ đồng, 4,8 tỷ đồng, 5,9 tỷ đồng, 7,1 tỷ đồng. \
+        Thời gian chờ: 6,5 phút, 3,8 phút. \
+        Lượt khách: 41.200 lượt khách, 33.500 lượt khách, 18.900 lượt khách.";
+    let (source, knowledge) = chart_records(spec, &json!(quote), "vi")?;
+    let figures = part(spec, "figures")?;
+    let marks = |values: &[(f64, &str)]| -> Value {
+        values.iter().map(|(value, text)| json!({
+            "value": value, "text": text, "origin": "source", "unit_ids": ["chart-measures"]
+        })).collect()
+    };
+    let charts = [
+        ("line", json!({"form": "line", "axis": "time", "unit": "tỷ đồng", "highlight": "Quý 4",
+            "finding": "Doanh thu tăng từ 4,2 tỷ đồng lên 7,1 tỷ đồng.",
+            "categories": ["Quý 1", "Quý 2", "Quý 3", "Quý 4"],
+            "series": [{"label": "Doanh thu", "values": marks(&[(4.2, "4,2 tỷ đồng"), (4.8, "4,8 tỷ đồng"),
+                (5.9, "5,9 tỷ đồng"), (7.1, "7,1 tỷ đồng")])}]})),
+        ("before_and_after", json!({"form": "before_and_after", "axis": "names", "unit": "phút",
+            "finding": "Thời gian chờ giảm từ 6,5 phút xuống 3,8 phút.",
+            "categories": ["Thời gian chờ trung bình tại quầy"],
+            "series": [
+                {"label": "Trước khi đổi máy", "values": marks(&[(6.5, "6,5 phút")])},
+                {"label": "Sau khi đổi máy", "values": marks(&[(3.8, "3,8 phút")])}]})),
+        ("ranked_bar", json!({"form": "ranked_bar", "axis": "names", "unit": "lượt khách",
+            "finding": "Bạch Đằng dẫn đầu với 41.200 lượt khách.",
+            "categories": ["Bạch Đằng", "Nguyễn Văn Linh", "Sơn Trà"],
+            "series": [{"label": "Lượt khách", "values": marks(&[(41200.0, "41.200 lượt khách"),
+                (33500.0, "33.500 lượt khách"), (18900.0, "18.900 lượt khách")])}]})),
+    ];
+    let output = folder(out, "chart-fixtures")?;
+    for (id, chart) in &charts {
+        let plan = json!({"figures": [{
+            "id": id, "type": "chart", "title": "Kết quả năm", "reader_question": "Số liệu nói gì?",
+            "unit_ids": ["chart-measures"], "chart": chart,
+        }]});
+        crate::renderer::render_page(&source, &knowledge, part(figures, "presentation")?,
+            &output.join(format!("live-vi-{id}.html")), Some(&plan))?;
+        crate::renderer::render_lecture(&source, &knowledge, part(figures, "lecture")?,
+            &output.join(format!("live-vi-{id}-deck.html")), Some(&plan), "forest")?;
+    }
+    Ok(charts.len() * 2)
 }
 
 /// Extend the common fixture with an authored snippet that states the chart values.

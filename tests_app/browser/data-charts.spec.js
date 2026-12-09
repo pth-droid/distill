@@ -454,3 +454,122 @@ test('look styles change the same chart without changing its form or values', as
   await expect(chart.locator('.chart-key-item')).toHaveCount(0);
   await expect(svg.getByText('Set A', {exact: false}).first()).toBeVisible();
 });
+
+// C5f: the fifth live run's charts in a Vietnamese piece (engine/src/test_pages.rs).
+const liveVi = name => chartFixture('live-vi-' + name);
+const svgTexts = svg => svg.locator('text').evaluateAll(nodes => nodes
+  .filter(node => node.getBoundingClientRect().width > 0)
+  .map(node => node.textContent));
+const englishDecimal = /^-?\d+\.\d+$/;
+
+async function readerPage(browser, url, width) {
+  const reader = await browser.newPage({viewport: {width, height: 820}, hasTouch: width < 500});
+  const errors = [];
+  reader.on('pageerror', error => errors.push(error.message));
+  await reader.goto(url);
+  await expect(reader.locator('.data-chart svg').first()).toBeVisible();
+  return {reader, errors};
+}
+
+async function labelOverlaps(chart) {
+  return chart.evaluate(root => {
+    const boxes = [...root.querySelectorAll('svg text')]
+      .map(node => ({text: node.textContent, rect: node.getBoundingClientRect()}))
+      .filter(({rect}) => rect.width && rect.height);
+    const svg = root.querySelector('svg').getBoundingClientRect();
+    const problems = [];
+    for (const [i, a] of boxes.entries()) {
+      if (a.rect.left < svg.left - 2 || a.rect.right > svg.right + 2) problems.push('outside: ' + a.text);
+      for (const b of boxes.slice(i + 1)) {
+        if (Math.min(a.rect.right, b.rect.right) - Math.max(a.rect.left, b.rect.left) > 2 &&
+          Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top) > 3) {
+          problems.push('overlap: ' + a.text + ' / ' + b.text);
+        }
+      }
+    }
+    return problems;
+  });
+}
+
+test('a Vietnamese piece writes axis numbers with a decimal comma on page and slide', async ({browser, page}) => {
+  for (const form of ['line', 'before_and_after']) {
+    for (const width of [1280, 375]) {
+      const {reader, errors} = await readerPage(browser, liveVi(form), width);
+      try {
+        const svg = reader.locator('.data-chart svg').first();
+        await expect.poll(() => svgTexts(svg), form + ' ' + width).toContain('4,5');
+        expect((await svgTexts(svg)).filter(text => englishDecimal.test(text)), form + ' ' + width).toEqual([]);
+        expect(errors).toEqual([]);
+      } finally {
+        await reader.close();
+      }
+    }
+    const frame = await openSlide(page, liveVi(form + '-deck'));
+    const svg = frame.locator('.data-chart svg').first();
+    await expect.poll(() => svgTexts(svg), form + ' slide').toContain('4,5');
+    expect((await svgTexts(svg)).filter(text => englishDecimal.test(text)), form + ' slide').toEqual([]);
+    await picture(frame.locator('.slide'), 'live-vi-' + form + '-slide');
+  }
+  // The same deck read as English keeps today's ticks.
+  const html = await fs.readFile(new URL(liveVi('line-deck')), 'utf8');
+  const english = html.replace('<html lang="vi"', '<html lang="en"');
+  expect(english).not.toBe(html);
+  const file = test.info().outputPath('live-en-line-deck.html');
+  await fs.writeFile(file, english);
+  const frame = await openSlide(page, pathToFileURL(file).href);
+  const svg = frame.locator('.data-chart svg').first();
+  await expect.poll(() => svgTexts(svg)).toContain('4.5');
+  expect(await svgTexts(svg)).not.toContain('4,5');
+});
+
+test('a Vietnamese ranked bar shows the grouped value text and draws by the number', async ({browser, page}) => {
+  const {reader, errors} = await readerPage(browser, liveVi('ranked_bar'), 1280);
+  try {
+    const figure = reader.locator('[data-figure-type="chart"]');
+    await expect(figure.locator('tbody td')).toHaveText([
+      'Bạch Đằng', '41.200 lượt khách', 'Nguyễn Văn Linh', '33.500 lượt khách', 'Sơn Trà', '18.900 lượt khách']);
+    await figure.getByRole('button', {name: /Bạch Đằng/}).hover();
+    await expect(figure.locator('output').first()).toContainText('41.200 lượt khách');
+    expect(errors).toEqual([]);
+  } finally {
+    await reader.close();
+  }
+  const frame = await openSlide(page, liveVi('ranked_bar-deck'));
+  const svg = frame.locator('.data-chart svg').first();
+  await expect(svg.getByText('41.200 lượt khách')).toBeVisible();
+  // Bar lengths follow 41200 : 18900, not 41.2 : 18.9 read from the text.
+  const widths = await svg.evaluate(node => [...node.querySelectorAll('path')]
+    .filter(path => !['', 'none', 'transparent'].includes(path.getAttribute('fill') || '') && !path.closest('pattern, defs, clipPath'))
+    .map(path => path.getBoundingClientRect().width).filter(width => width > 0));
+  expect(widths.length).toBe(3);
+  const ratio = Math.max(...widths) / Math.min(...widths);
+  expect(ratio).toBeGreaterThan(41200 / 18900 - .1);
+  expect(ratio).toBeLessThan(41200 / 18900 + .1);
+  await picture(frame.locator('.slide'), 'live-vi-ranked_bar-slide');
+});
+
+test('a long single before-and-after category stays readable on slide, page and phone', async ({browser, page}) => {
+  const words = 'Thời gian chờ trung bình tại quầy'.split(' ');
+  const expectReadable = async (chart, where) => {
+    const texts = await svgTexts(chart.locator('svg').first());
+    expect(texts.filter(text => text.includes('…')), where).toEqual([]);
+    const joined = texts.join(' ');
+    for (const word of words) expect(joined, where).toContain(word);
+    expect(await labelOverlaps(chart), where).toEqual([]);
+  };
+  for (const width of [1280, 768, 375, 320]) {
+    const {reader, errors} = await readerPage(browser, liveVi('before_and_after'), width);
+    try {
+      await expectReadable(reader.locator('.data-chart'), 'page ' + width);
+      expect(await reader.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      if (width === 1280 || width === 375) {
+        await picture(reader.locator('[data-figure-type="chart"]'), 'live-vi-before_and_after-page-' + width);
+      }
+      expect(errors).toEqual([]);
+    } finally {
+      await reader.close();
+    }
+  }
+  const frame = await openSlide(page, liveVi('before_and_after-deck'));
+  await expectReadable(frame.locator('.data-chart'), 'slide');
+});
