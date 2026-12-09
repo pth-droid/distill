@@ -53,5 +53,26 @@ In a lecture deck's edit mode a person can: remove one slide's title; remove one
 | Task | Outcome | ACs | Owner | Status |
 | --- | --- | --- | --- | --- |
 | T1 | Title removal, block removal, deck look | AC-S1, AC-S2, AC-S3 | builder (Opus, Tier 2) | done (accepted by the lead at b922d3f) |
-| T2 | Insert bars, blank templates, AI insertion job | AC-S4, AC-S5, AC-S6 | same builder | built, waiting for lead review |
-| T3 | Lead review, owner check, release | AC-S7 | lead | blocked on T2 |
+| T2 | Insert bars, blank templates, AI insertion job | AC-S4, AC-S5, AC-S6 | same builder | done (accepted by the lead at 18a7744) |
+| T3 | Lead review, owner check, release | AC-S7 | lead | done; owner OK recorded 2026-12-09 |
+
+## Verification summary (reviewed candidate 18a7744c6e20f4b40ccf98d16309bb0f51002b3d)
+Base: 147f29f (master). Author: builder (Opus). Reviewer: the lead (a separate session from the builder). The release commit that adds this section changes documentation only; the code is the reviewed candidate.
+
+| Check | Result |
+| --- | --- |
+| `cargo test` in `engine/` | 125 passed (base: 102) |
+| `cargo test --features test-fixtures` in `engine/` | 147 passed (base: 124) |
+| Playwright suite | 70 passed, 18 failed. The 18 failures have the same names as the base run (E-01, AdGuard blocks loopback); none is new. Base: 65 passed. |
+| Installer package | built, 29.5 MB |
+| Installer smoke | 27 passed, 0 failed |
+| `verify-child-stdin` | PASS |
+| `verify-lifecycle` | close PASS, kill PASS, alone PASS, overall PASS; no process left behind |
+| Mutation spot check | removing the place rule in `check_point` made 4 tests fail; reverted, tree clean |
+| Owner check | five screenshots and a click path walked by the lead; the owner replied "OK, release" on 2026-12-09 |
+
+Not verified: slides written by a real Codex or Claude model (every test uses the fixture provider), real touch devices, the Look dialog with customised looks, and the placeholder colour in every look (only the default looks were inspected).
+
+Owner notes: placeholder text uses the look's warning colours and can look brown or orange in some looks. The notice toast covers the edit status line for about 12 seconds. On narrow windows the Stop button of a running add job sits in the page header. Every saved `lecture.json` now writes `"title_hidden": false` on each slide. The slide toolbar is now one sideways-scrolling row on phone width, which also affects master's older buttons there.
+
+Deployment: none. Distill is a desktop app and the installer is built locally and not published. Migration: none (no database schema change).
