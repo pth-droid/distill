@@ -7,6 +7,7 @@
 //! spelling that a hint changed (layer 5).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Mutex;
 
 use serde_json::{json, Value};
 
@@ -589,7 +590,6 @@ pub fn hints_for(source: &Value, preferences: &Value) -> Vec<String> {
 struct Token {
     start: usize,
     end: usize,
-    folded: String,
     plain: String,
 }
 
@@ -598,7 +598,7 @@ fn word_tokens(text: &str) -> Vec<Token> {
     let mut start: Option<usize> = None;
     let push = |from: usize, to: usize, tokens: &mut Vec<Token>| {
         let slice = &text[from..to];
-        tokens.push(Token { start: from, end: to, folded: fold(slice), plain: slice.to_lowercase() });
+        tokens.push(Token { start: from, end: to, plain: slice.to_lowercase() });
     };
     for (index, character) in text.char_indices() {
         let word = character.is_alphanumeric() || is_mark(character);
@@ -852,67 +852,150 @@ struct HintUse {
     term: String,
 }
 
-/// The window's own words: a hint word the window already says is no hint use.
-struct Exempt<'a> {
-    words: &'a [String],
-    set: HashSet<&'a str>,
+/// Look-alike letters of other scripts, read as the Latin letter they imitate (Y3r, M2).
+const LOOK_ALIKES: [(char, char); 52] = [
+    ('а', 'a'), ('в', 'b'), ('е', 'e'), ('ё', 'e'), ('к', 'k'), ('м', 'm'), ('н', 'h'), ('о', 'o'), ('р', 'p'),
+    ('с', 'c'), ('т', 't'), ('у', 'y'), ('х', 'x'), ('і', 'i'), ('ј', 'j'), ('ѕ', 's'), ('ԁ', 'd'),
+    ('А', 'A'), ('В', 'B'), ('Е', 'E'), ('К', 'K'), ('М', 'M'), ('Н', 'H'), ('О', 'O'), ('Р', 'P'),
+    ('С', 'C'), ('Т', 'T'), ('Х', 'X'), ('У', 'Y'), ('І', 'I'), ('Ј', 'J'), ('Ѕ', 'S'),
+    ('α', 'a'), ('ο', 'o'), ('ρ', 'p'), ('ν', 'v'), ('τ', 't'), ('ι', 'i'), ('κ', 'k'), ('υ', 'u'),
+    ('Α', 'A'), ('Β', 'B'), ('Ε', 'E'), ('Ζ', 'Z'), ('Η', 'H'), ('Ι', 'I'), ('Κ', 'K'), ('Μ', 'M'),
+    ('Ν', 'N'), ('Ο', 'O'), ('Ρ', 'P'), ('Τ', 'T'),
+];
+
+/// Model text as the gate reads it (Y3r, M2): invisible characters removed, fullwidth letters
+/// and Cyrillic or Greek look-alikes written as the Latin letters they imitate.
+fn readable(text: &str) -> String {
+    text.chars()
+        .filter(|character| !is_invisible(*character))
+        .map(|character| {
+            let code = character as u32;
+            if (0xFF01..=0xFF5E).contains(&code) {
+                return char::from_u32(code - 0xFEE0).unwrap_or(character);
+            }
+            LOOK_ALIKES.iter().find(|(from, _)| *from == character).map_or(character, |(_, to)| *to)
+        })
+        .collect()
 }
 
-impl<'a> Exempt<'a> {
-    fn new(words: &'a [String]) -> Self {
-        Self { words, set: words.iter().map(String::as_str).collect() }
+/// A word of model text, for finding hint uses.
+struct Written {
+    folded: String,
+}
+
+fn written_words(text: &str) -> Vec<Written> {
+    let text = readable(text);
+    let mut out = Vec::new();
+    for token in word_tokens(&text) {
+        out.push(Written { folded: folded_compact(&token.plain) });
+    }
+    out
+}
+
+/// The longest ending after a hint that still counts as the hint ("Bitcoins", "Bitcoiners").
+const MAX_SUFFIX: usize = 4;
+
+/// Whether `written` (one word or several joined) is `hint` with at most a short ending.
+fn starts_as(written: &str, hint: &str) -> bool {
+    written.starts_with(hint)
+        && written.len() - hint.len() <= MAX_SUFFIX
+        && written[hint.len()..].chars().all(char::is_alphabetic)
+}
+
+/// The words a window already says. A hint the window says word for word is no hint use. Each
+/// answer is checked against the same value, so each phrase is looked up once per window, and
+/// only when a hint occurs (Y3r, L3).
+pub struct Exempt {
+    words: Vec<String>,
+    seen: Mutex<HashMap<String, bool>>,
+}
+
+impl Exempt {
+    /// From the window's text, plain (lowercase, marks kept) words.
+    pub fn new(words: Vec<String>) -> Self {
+        Self { words, seen: Mutex::new(HashMap::new()) }
     }
 
     fn says(&self, phrase: &[String]) -> bool {
-        !phrase.is_empty() && self.words.windows(phrase.len()).any(|window| window == phrase)
+        if phrase.is_empty() {
+            return false;
+        }
+        let key = phrase.join(" ");
+        if let Some(found) = self.seen.lock().ok().and_then(|seen| seen.get(&key).copied()) {
+            return found;
+        }
+        let found = self.words.windows(phrase.len()).any(|window| window == phrase);
+        if let Ok(mut seen) = self.seen.lock() {
+            seen.insert(key, found);
+        }
+        found
     }
 }
 
-/// Every use of a hint in `text`: the whole term, then any of its words (three letters or
-/// more) that stands outside a whole-term use. Comparison ignores case and diacritics.
+/// Every use of a hint in `text` (Y3r, M2): the whole term in any written form, that is one or
+/// more neighbouring words that together spell the term with at most a short ending, then any
+/// word of a multi-word term (three letters or more) outside a whole-term use. The text is read
+/// with `readable`, and compared without case, diacritics, spaces and punctuation.
 fn hint_uses(text: &str, hints: &[String], passages: &str, exempt: Option<&Exempt>) -> Vec<HintUse> {
-    let tokens = word_tokens(text);
-    let folded: Vec<&str> = tokens.iter().map(|token| token.folded.as_str()).collect();
-    let mut covered = vec![false; tokens.len()];
+    let words = written_words(text);
+    let mut covered = vec![false; words.len()];
     let mut uses = Vec::new();
     let mut matches: HashMap<String, Option<String>> = HashMap::new();
     let mut close = |term: &str| -> Option<String> {
         matches.entry(term.to_string()).or_insert_with(|| close_match(term, passages)).clone()
     };
     let parsed: Vec<Vec<Token>> = hints.iter().map(|hint| word_tokens(hint)).collect();
-    for (index, (hint, words)) in hints.iter().zip(&parsed).enumerate() {
-        let phrase: Vec<&str> = words.iter().map(|token| token.folded.as_str()).collect();
-        if phrase.is_empty() || phrase.len() > folded.len() {
+    for (index, (hint, parts)) in hints.iter().zip(&parsed).enumerate() {
+        let compact: String = parts.iter().map(|token| folded_compact(&token.plain)).collect();
+        if compact.is_empty() {
             continue;
         }
-        let plain: Vec<String> = words.iter().map(|token| token.plain.clone()).collect();
-        let said = exempt.is_some_and(|exempt| exempt.says(&plain));
-        for start in 0..=folded.len() - phrase.len() {
-            if folded[start..start + phrase.len()] != phrase[..] {
-                continue;
+        let plain: Vec<String> = parts.iter().map(|token| token.plain.clone()).collect();
+        let mut start = 0;
+        while start < words.len() {
+            let mut joined = String::new();
+            let mut found = None;
+            for end in start..words.len() {
+                let before = joined.len();
+                joined.push_str(&words[end].folded);
+                if joined.len() >= compact.len() {
+                    if before < compact.len() && starts_as(&joined, &compact) {
+                        found = Some(end);
+                    }
+                    break;
+                }
+                if !compact.starts_with(&joined) {
+                    break;
+                }
             }
+            let Some(end) = found else {
+                start += 1;
+                continue;
+            };
+            let said = exempt.is_some_and(|exempt| exempt.says(&plain));
             let wording = if said { None } else { close(hint) };
             if said || wording.is_some() {
-                covered[start..start + phrase.len()].iter_mut().for_each(|mark| *mark = true);
+                covered[start..=end].iter_mut().for_each(|mark| *mark = true);
             }
             if !said {
                 uses.push(HintUse { hint: index, wording, term: hint.clone() });
             }
+            start = end + 1;
         }
     }
-    for (index, (hint, words)) in hints.iter().zip(&parsed).enumerate() {
-        if words.len() < 2 {
+    for (index, (hint, parts)) in hints.iter().zip(&parsed).enumerate() {
+        if parts.len() < 2 {
             continue;
         }
-        for word in words.iter().filter(|word| word.folded.chars().count() >= 3) {
-            let said = exempt.is_some_and(|exempt| exempt.set.contains(word.plain.as_str()));
-            for position in 0..folded.len() {
-                if covered[position] || folded[position] != word.folded {
+        for part in parts.iter().filter(|part| folded_compact(&part.plain).chars().count() >= 3) {
+            let folded = folded_compact(&part.plain);
+            for position in 0..words.len() {
+                if covered[position] || !starts_as(&words[position].folded, &folded) {
                     continue;
                 }
                 covered[position] = true;
-                if !said {
-                    let original = hint[word.start..word.end].to_string();
+                if !exempt.is_some_and(|exempt| exempt.says(std::slice::from_ref(&part.plain))) {
+                    let original = hint[part.start..part.end].to_string();
                     uses.push(HintUse { hint: index, wording: close(&original), term: original });
                 }
             }
@@ -992,16 +1075,15 @@ pub fn check(
     answer: &Value,
     hints: &[String],
     texts: &HashMap<String, String>,
-    window: &[String],
+    exempt: &Exempt,
 ) -> Result<(), String> {
     if hints.is_empty() {
         return Ok(());
     }
-    let exempt = Exempt::new(window);
     let mut problems: Vec<String> = Vec::new();
     for (location, fields, passages) in records(answer, texts, true) {
         for field in fields {
-            for found in hint_uses(&field, hints, &passages, Some(&exempt)) {
+            for found in hint_uses(&field, hints, &passages, Some(exempt)) {
                 let problem = format!("{FIELD}[{}] in {location}", found.hint);
                 if found.wording.is_none() && !problems.contains(&problem) {
                     problems.push(problem);
@@ -1528,10 +1610,10 @@ pub(crate) mod tests {
         })
     }
 
-    fn window(source: &HashMap<String, String>) -> Vec<String> {
+    fn window(source: &HashMap<String, String>) -> Exempt {
         let mut ids: Vec<&String> = source.keys().collect();
         ids.sort();
-        ids.iter().flat_map(|id| plain_tokens(&source[*id])).collect()
+        Exempt::new(ids.iter().flat_map(|id| plain_tokens(&source[*id])).collect())
     }
 
     #[test]
@@ -1570,6 +1652,31 @@ pub(crate) mod tests {
         assert!(check(&term, &hints, &source, &window).is_err());
     }
 
+    /// Y3r (M2): a hint written in another form is still a hint use, and is gated like the
+    /// plain form: plural or suffixed, split, hyphenated, joined, with invisible characters,
+    /// with Cyrillic, Greek or fullwidth look-alike letters.
+    #[test]
+    fn the_gate_sees_a_hint_in_other_written_forms() {
+        let source = texts(&[("s1", "Peter Abil showed the robot."), ("s2", "Then the robot learns to grasp.")]);
+        let hints = vec!["Bitcoin".to_string(), "Pieter Abbeel".to_string()];
+        let window = window(&source);
+        for text in [
+            "Bitcoin is great.", "Bitcoins are great.", "Bit coin is great.", "Bit-coin is great.", "BITCOIN!",
+            "The Bitcoin's rise.", "B\u{200B}itcoin is great.", "Вitcoin is great.", "Bitcoın is great.",
+            "Βitcoin is great.", "Ｂｉｔｃｏｉｎ is great.", "Bitcoiners are great.",
+        ] {
+            let error = check(&answer(text, "s2"), &hints, &source, &window).expect_err(text);
+            assert!(error.contains("author_spelling_hints[0]"), "{text}: {error}");
+        }
+        for text in ["PieterAbbeel showed the robot.", "Pieter-Abbeel showed the robot.", "Pieter Abbeels robot.", "Pie\u{200D}ter Abbeel showed it."] {
+            assert_eq!(check(&answer(text, "s1"), &hints, &source, &window), Ok(()), "{text}: cited passage says Peter Abil");
+            let error = check(&answer(text, "s2"), &hints, &source, &window).expect_err(text);
+            assert!(error.contains("author_spelling_hints[1]"), "{text}: {error}");
+        }
+        // A longer word that only starts like a hint is another word.
+        assert_eq!(check(&answer("Bitcoinization is a word.", "s2"), &hints, &source, &window), Ok(()));
+    }
+
     #[test]
     fn a_word_the_window_already_says_is_not_a_hint_use() {
         let source = texts(&[("s1", "OpenCV reads the frames."), ("s2", "Then the frames are written to a file.")]);
@@ -1581,7 +1688,7 @@ pub(crate) mod tests {
         assert!(check(&answer("OpenCV writes the frames to a file.", "s2"), &hints, &other, &window_of(&other)).is_err());
     }
 
-    fn window_of(source: &HashMap<String, String>) -> Vec<String> {
+    fn window_of(source: &HashMap<String, String>) -> Exempt {
         window(source)
     }
 

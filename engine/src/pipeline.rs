@@ -2375,12 +2375,14 @@ impl Pipeline {
                         Some((snippet.get("id")?.as_str()?.to_string(), snippet.get("text")?.as_str()?.to_string()))
                     })
                     .collect();
-                let window_words: Vec<String> = window
-                    .iter()
-                    .flat_map(|snippet| {
-                        crate::spelling_hints::plain_tokens(snippet.get("text").and_then(Value::as_str).unwrap_or_default())
-                    })
-                    .collect();
+                let window_words = crate::spelling_hints::Exempt::new(
+                    window
+                        .iter()
+                        .flat_map(|snippet| {
+                            crate::spelling_hints::plain_tokens(snippet.get("text").and_then(Value::as_str).unwrap_or_default())
+                        })
+                        .collect(),
+                );
                 let gate_hints = hints.to_vec();
                 let gate_on = Arc::new(AtomicBool::new(true));
                 let window_for_validator = window.clone();
