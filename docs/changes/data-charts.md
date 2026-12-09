@@ -203,6 +203,12 @@ Third run (after the owner signed in to the Claude CLI), provider `claude_code` 
 - Finding: a real model writes a list of numbers with the unit once. The rule after D9 covers a range of two numbers, not a list. Synthesised ideas, which are the ideas a piece is built on, are written this way. The shares chart would have passed, so at least one more cause exists and is not known.
 - Not delivered: a chart on a real piece. Open for the owner: a rule based on the source passages that an idea cites, and a stored reason for each dropped chart.
 
+C5d (owner decisions D11 and D12, "Chốt cả hai", 2026-12-09), commit `af12035` (Claude Opus agent), reviewed:
+- D11: a chart value is accepted by the old rule on the cited ideas, or when a source snippet that a cited idea cites (`evidence[].snippet_ids`) states the number in the chart unit, by the same matching function. No list rule; the matching function is not changed. Snippet numbers follow the source language. A missing snippet id or an idea without evidence gives no proof. Numeric runs now use `figures_r3`.
+- D12: each dropped chart is recorded with a closed reason code (`form`, `unit_ids`, `value_not_in_source`, `value_text`, `duplicate_id`, `other`), the figure id and form, and for `value_not_in_source` the number and unit. Stored under `dropped` in `figures.json` and the checkpoint, and as `dropped_charts` in `generation.json`. One limitation line tells the reader how many charts were left out. No source text is stored.
+- Evidence: builder lines on the candidate `175 passed; 0 failed; 10 ignored` (with fixtures), `149 passed; 0 failed; 8 ignored`, browser `60 passed (3.2m)`; RED shown on the real run's text (4.2 tỷ đồng and 33500 lượt khách dropped), GREEN after; two mutation checks by the builder; page and lecture hashes of the chart fixture equal to the build of `7847442`. The lead read the diff of the proof and the reason mapping.
+- Limits: the limitation line is English and says "numbers" for every reason; drops at a later re-render of an old piece are not recorded; no real model run yet on this candidate.
+
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
 - Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).
