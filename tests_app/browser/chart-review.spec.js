@@ -8,6 +8,9 @@ const {looks} = require('../../engine/src/look_details.json');
 
 const url = name => pathToFileURL(path.resolve('.feasibility/chart-fixtures', name + '.html')).href;
 const pictures = process.env.DISTILL_CHART_REVIEW_PICTURES;
+// A filled mark with an ink outline. The CSS may write the ink short (#fff).
+const outlinedBy = hex => [hex, hex.replace(/^#(.)\1(.)\2(.)\3$/i, '#$1$2$3')]
+  .map(form => `path[stroke="${form}"]:not([fill="none"])`).join(', ');
 
 async function picture(locator, name) {
   if (!pictures) return;
@@ -106,7 +109,7 @@ test('the chart thumbnail is ready before the generated read-only slide is opene
   const chartSlide = page.locator('.slide-frame').filter({has: page.locator('.data-chart')});
   await expect(chartSlide).not.toHaveClass(/is-current/);
   const rail = page.getByRole('button', {name: /North leads Set A with 24 kg/});
-  await expect(rail.locator('.rail-shot .data-chart svg path[fill="#205e5b"], .rail-shot .data-chart svg path[fill="#94d8c9"]').first())
+  await expect(rail.locator('.rail-shot .data-chart svg path[stroke="#222b30"]:not([fill="none"]), .rail-shot .data-chart svg path[stroke="#e5eee9"]:not([fill="none"])').first())
     .toBeVisible({timeout: 4000});
   await rail.click();
   await expect(chartSlide).toHaveClass(/is-current/);
@@ -247,8 +250,9 @@ for (const form of Object.keys(plans)) {
       const figure = page.locator('[data-figure-type="chart"]');
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
       await expect(figure.locator('svg').first()).toBeVisible();
-      const accent = theme === 'dark' ? '#94d8c9' : '#205e5b';
-      await expect(figure.locator(`svg path[fill="${accent}"]`).first()).toBeVisible();
+      // The highlighted mark keeps its colour and carries the ink outline.
+      const ink = theme === 'dark' ? '#e5eee9' : '#222b30';
+      await expect(figure.locator(`svg path[stroke="${ink}"]:not([fill="none"])`).first()).toBeVisible();
       await picture(figure, form + '-page-' + width + '-' + theme);
     }
     const frame = await chartSlide(page, form + '-deck');
@@ -256,7 +260,7 @@ for (const form of Object.keys(plans)) {
       document.documentElement.dataset.look = 'forest';
       document.documentElement.dataset.theme = 'light';
     });
-    await expect(frame.locator('svg path[fill="#205e5b"]').first()).toBeVisible();
+    await expect(frame.locator('svg path[stroke="#222b30"]:not([fill="none"])').first()).toBeVisible();
     await picture(frame.locator('.slide-box'), form + '-slide-default');
   });
 }
@@ -269,8 +273,27 @@ test('owner pictures capture grouped columns under all looks in both themes', as
         document.documentElement.dataset.look = id;
         document.documentElement.dataset.theme = theme;
       }, {id: look.id, theme});
-      await expect(frame.locator(`svg path[fill="${look.designed[theme].accent}"]`).first()).toBeVisible();
+      await expect(frame.locator('svg').locator(outlinedBy(look.designed[theme].ink)).first()).toBeVisible();
       await picture(frame.locator('.slide-box'), 'grouped-column-' + look.id + '-' + theme);
+    }
+  }
+});
+
+// The accent is the same as, or near, a series colour in these looks, so the
+// highlight must show by outline and weight, never by a changed colour.
+test('owner pictures capture the highlight of every form where the accent is near a series colour', async ({page}) => {
+  for (const form of Object.keys(plans)) {
+    const frame = await chartSlide(page, form + '-deck');
+    for (const [id, theme] of [['maroon', 'light'], ['workshop', 'light'], ['navy', 'dark']]) {
+      await page.evaluate(({id, theme}) => {
+        document.documentElement.dataset.look = id;
+        document.documentElement.dataset.theme = theme;
+      }, {id, theme});
+      const tokens = looks.find(look => look.id === id).designed[theme];
+      await expect(frame.locator('svg').locator(outlinedBy(tokens.ink)).first(), form + ' ' + id + ' ' + theme)
+        .toBeVisible();
+      expect.soft(await labelIssues(frame.locator('.data-chart')), form + ' ' + id + ' ' + theme + ' labels').toEqual([]);
+      await picture(frame.locator('.slide-box'), 'highlight-' + form + '-' + id + '-' + theme);
     }
   }
 });
@@ -279,11 +302,11 @@ test('reader print keeps the chart light and prints a collapsed table', async ({
   await page.goto(url('ranked_bar'));
   const figure = page.locator('[data-figure-type="chart"]');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-  await expect(figure.locator('.data-chart svg path[fill="#94d8c9"]')).toBeVisible();
+  await expect(figure.locator('.data-chart svg path[fill="#14a08e"][stroke="#e5eee9"]')).toBeVisible();
   await figure.locator('.chart-numbers summary').click();
   await expect(figure.getByRole('table')).toBeHidden();
   await page.emulateMedia({media: 'print'});
-  await expect(figure.locator('.data-chart svg path[fill="#205e5b"]')).toBeVisible();
+  await expect(figure.locator('.data-chart svg path[fill="#00897b"][stroke="#222b30"]')).toBeVisible();
   await expect(figure.getByRole('table')).toBeVisible();
   await expect(figure.locator('tbody td')).toHaveText(['North', '24 kg', 'South', '16.5 kg', 'East', '8 kg']);
 });

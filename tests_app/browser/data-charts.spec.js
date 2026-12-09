@@ -16,13 +16,19 @@ async function picture(locator, name) {
   }
 }
 
+// Reader page tokens: a highlighted mark keeps its series colour and gains an ink outline.
 const accent = {light: '#205e5b', dark: '#94d8c9'};
+const ink = {light: '#222b30', dark: '#e5eee9'};
+// A filled mark with an ink outline. The CSS may write the ink short (#fff).
+const outlinedBy = hex => [hex, hex.replace(/^#(.)\1(.)\2(.)\3$/i, '#$1$2$3')]
+  .map(form => `path[stroke="${form}"]:not([fill="none"])`).join(', ');
+const outlined = theme => outlinedBy(ink[theme]);
 const display = (mark, unit) => mark.text ?? mark.value + (unit === '%' || !unit ? unit : ' ' + unit);
 
-async function paintedPoint(svg, fill) {
+async function paintedPoint(svg, selector) {
   await svg.scrollIntoViewIfNeeded();
-  return svg.evaluate((node, fill) => {
-    for (const mark of node.querySelectorAll('path[fill="' + fill + '"]')) {
+  return svg.evaluate((node, selector) => {
+    for (const mark of node.querySelectorAll(selector)) {
       const box = mark.getBoundingClientRect();
       for (const y of [.5, .3, .7]) {
         for (const x of [.5, .3, .7, .15, .85]) {
@@ -32,7 +38,7 @@ async function paintedPoint(svg, fill) {
       }
     }
     return null;
-  }, fill);
+  }, selector);
 }
 
 function expectedValues(plan) {
@@ -66,14 +72,15 @@ for (const [form, plan] of Object.entries(plans)) {
         for (const theme of ['light', 'dark']) {
           await reader.mouse.move(1, 1);
           await reader.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
-          await expect(svg.locator(`path[fill="${accent[theme]}"]`).first()).toBeVisible();
+          await expect(svg.locator(outlined(theme)).first()).toBeVisible();
+          await expect(svg.locator(`path[fill="${accent[theme]}"]`)).toHaveCount(0);
           expect(await reader.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
           if (theme === 'light') await picture(figure, form + '-page-' + width);
           if (form === 'ranked_bar') {
             const row = chart.getByRole('button', {name: new RegExp(plan.chart.highlight)});
             await (mobile ? row.tap() : row.hover());
           } else {
-            const point = await paintedPoint(svg, accent[theme]);
+            const point = await paintedPoint(svg, outlined(theme));
             expect(point, form + ' highlighted mark must be hit-testable').not.toBeNull();
             await (mobile ? reader.touchscreen.tap(point.x, point.y) : reader.mouse.move(point.x, point.y));
           }
@@ -213,7 +220,9 @@ test('ranked bars reveal exact labels and values and redraw in the available wid
   const svg = chart.locator('svg');
   await expect(svg).toBeVisible({timeout: 3000});
   await expect(chart).toHaveAttribute('data-layout', 'wide');
-  await expect(svg.locator('path[fill="#205e5b"]')).toHaveCount(1);
+  await expect(svg.locator(outlined('light'))).toHaveCount(1);
+  await expect(svg.locator('path[fill="#00897b"]')).toHaveCount(4);
+  await expect(svg.locator(`path[fill="${accent.light}"]`)).toHaveCount(0);
   const initialWidth = await svg.getAttribute('width');
 
   await chart.getByRole('button', {name: /Nứt lần đầu/}).hover();
@@ -223,7 +232,8 @@ test('ranked bars reveal exact labels and values and redraw in the available wid
   await expect(chart.locator('output')).not.toContainText('73');
 
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-  await expect(svg.locator('path[fill="#94d8c9"]')).toHaveCount(1);
+  await expect(svg.locator(outlined('dark'))).toHaveCount(1);
+  await expect(svg.locator(`path[fill="${accent.dark}"]`)).toHaveCount(0);
   for (const width of [1024, 760, 500, 375, 320]) {
     await page.setViewportSize({width, height: 800});
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
@@ -290,7 +300,11 @@ test('the slide shows the finding and direct chart labels, with the full table i
       const tokens = look.designed[theme];
       const fills = (tag) => svg.locator(tag).evaluateAll(nodes => nodes.map(node => getComputedStyle(node).fill));
       const rgb = hex => 'rgb(' + hex.slice(1).match(/../g).map(channel => parseInt(channel, 16)).join(', ') + ')';
-      await expect.poll(() => fills('path')).toEqual(expect.arrayContaining([rgb(tokens.accent), rgb(tokens['data-1'])]));
+      // Every bar keeps series colour 1; only the highlighted bar carries the ink outline.
+      await expect.poll(() => svg.locator('path:not([fill="none"])').evaluateAll(nodes =>
+        nodes.map(node => [getComputedStyle(node).fill, getComputedStyle(node).stroke])))
+        .toEqual(expect.arrayContaining([[rgb(tokens['data-1']), rgb(tokens.ink)], [rgb(tokens['data-1']), 'none']]));
+      if (tokens.accent !== tokens['data-1']) expect(await fills('path')).not.toContain(rgb(tokens.accent));
       await expect.poll(() => fills('text')).toEqual(expect.arrayContaining([rgb(tokens.ink)]));
     }
   }
@@ -299,6 +313,101 @@ test('the slide shows the finding and direct chart labels, with the full table i
   await expect(notes.getByRole('table')).toBeVisible();
   await expect(notes.locator('tbody tr')).toHaveCount(4);
   await expect(slide.getByRole('table')).toHaveCount(0);
+});
+
+// Every painted path of the chart, with the colours and stroke the SVG carries.
+async function paintedPaths(svg) {
+  return svg.evaluate(node => [...node.querySelectorAll('path')]
+    .filter(path => !path.closest('pattern, defs, clipPath'))
+    .map(path => {
+      const box = path.getBoundingClientRect();
+      return {
+        fill: (path.getAttribute('fill') || '').toLowerCase(),
+        stroke: (path.getAttribute('stroke') || '').toLowerCase(),
+        width: parseFloat(path.getAttribute('stroke-width') || '0'),
+        x: box.left, area: box.width * box.height,
+      };
+    }));
+}
+
+async function openSlide(page, url) {
+  await page.setViewportSize({width: 1366, height: 820});
+  await page.goto(url);
+  const frame = page.locator('.slide-frame').filter({has: page.locator('.data-chart')});
+  await expect(frame).toHaveCount(1);
+  await page.goto(url + '#' + await frame.getAttribute('id'));
+  await expect(frame.locator('.data-chart svg').first()).toBeVisible();
+  return frame;
+}
+
+// Looks where the accent equals or is near a series colour (maroon light: the
+// same hex as series 1; workshop light: almost the same; navy dark: near series 2).
+const highlightLooks = [['maroon', 'light'], ['workshop', 'light'], ['navy', 'dark']];
+
+test('a highlighted category keeps each series colour and gains an ink outline', async ({page}) => {
+  const frame = await openSlide(page, chartFixture('grouped_column-deck'));
+  const chart = frame.locator('.data-chart');
+  const svg = chart.locator('svg').first();
+  for (const [id, theme] of highlightLooks) {
+    await page.evaluate(({id, theme}) => {
+      document.documentElement.dataset.look = id;
+      document.documentElement.dataset.theme = theme;
+    }, {id, theme});
+    const tokens = looks.find(look => look.id === id).designed[theme];
+    const [first, second] = [tokens['data-1'], tokens['data-2']];
+    const name = id + ' ' + theme;
+    await expect.poll(async () => (await paintedPaths(svg)).filter(path => path.fill === second).length, name)
+      .toBe(3);
+    const paths = await paintedPaths(svg);
+    const marks = paths.filter(path => path.area > 0 && path.fill && path.fill !== 'none' && path.fill !== 'transparent');
+    // (a) Each of the six bars keeps its own series colour; no bar is repainted.
+    expect(marks.map(mark => mark.fill).sort(), name).toEqual([first, first, first, second, second, second].sort());
+    if (tokens.accent !== first) expect(marks.filter(mark => mark.fill === tokens.accent), name).toEqual([]);
+    for (const fill of [first, second]) {
+      const bars = marks.filter(mark => mark.fill === fill).sort((a, b) => a.x - b.x);
+      // (b) The North bar (leftmost) of each series keeps that series colour and
+      // (c) carries the ink outline; the other bars carry none.
+      expect(bars[0].stroke, name + ' North ' + fill).toBe(tokens.ink);
+      expect(bars[0].width, name + ' North ' + fill).toBeGreaterThanOrEqual(2);
+      for (const bar of bars.slice(1)) expect(bar.stroke === tokens.ink && bar.width > 0, name).toBe(false);
+    }
+    // The key shows the series colours, so it agrees with the bars.
+    const keys = chart.locator('.chart-key-item');
+    if (await keys.count()) {
+      expect(await keys.evaluateAll(items => items.map(item => item.style.getPropertyValue('--chart-key-color'))), name)
+        .toEqual([first, second]);
+    }
+  }
+});
+
+test('a highlighted series line is thicker and keeps its colour', async ({page}, testInfo) => {
+  const limits = require('../fixtures/chart-limits.json');
+  const html = await fs.readFile(new URL(chartFixture('limits-line-deck')), 'utf8');
+  const highlighted = html.replace('"highlight": null}', '"highlight": ' + JSON.stringify(limits.series[1]) + '}');
+  expect(highlighted).not.toBe(html);
+  const file = testInfo.outputPath('limits-line-highlight-deck.html');
+  await fs.writeFile(file, highlighted);
+  const frame = await openSlide(page, pathToFileURL(file).href);
+  const svg = frame.locator('.data-chart svg').first();
+  for (const [id, theme] of highlightLooks) {
+    await page.evaluate(({id, theme}) => {
+      document.documentElement.dataset.look = id;
+      document.documentElement.dataset.theme = theme;
+    }, {id, theme});
+    const tokens = looks.find(look => look.id === id).designed[theme];
+    const name = id + ' ' + theme;
+    const line = async fill => (await paintedPaths(svg))
+      .filter(path => path.fill === 'none' && path.stroke === fill)
+      .reduce((widest, path) => Math.max(widest, path.width), 0);
+    await expect.poll(() => line(tokens['data-2']), name).toBeGreaterThan(0);
+    const [plain, strong] = [await line(tokens['data-1']), await line(tokens['data-2'])];
+    expect(plain, name).toBeGreaterThan(0);
+    // (d) The highlighted series is about 1.6 times as thick as the others.
+    expect(strong / plain, name).toBeGreaterThanOrEqual(1.5);
+    expect(await line(tokens['data-3']), name).toBe(plain);
+    const fills = (await paintedPaths(svg)).map(path => path.fill);
+    if (tokens.accent !== tokens['data-1']) expect(fills, name).not.toContain(tokens.accent);
+  }
 });
 
 test('look styles change the same chart without changing its form or values', async ({page}) => {
@@ -319,8 +428,8 @@ test('look styles change the same chart without changing its form or values', as
         document.documentElement.dataset.look = look;
         document.documentElement.dataset.theme = theme;
       }, {look: look.id, theme});
-      const hex = look.designed[theme].accent;
-      const accentMark = svg.locator(`path[fill="${hex}"]`).first();
+      const hex = look.designed[theme].ink;
+      const accentMark = svg.locator(outlinedBy(hex)).first();
       await expect(accentMark).toBeVisible();
       expect(JSON.parse(await chart.locator('.chart-data').textContent())).toEqual(original);
       await expect(chart).toHaveAttribute('data-chart-form', 'grouped_column');
@@ -337,9 +446,10 @@ test('look styles change the same chart without changing its form or values', as
     }
   }
   expect(geometry.get('forest')).not.toEqual(geometry.get('navy'));
-  await expect(chart.locator('.chart-key-item')).toHaveCount(2);
-  await expect(svg.getByText('Set A', {exact: true})).toBeVisible({timeout: 3000});
-  await expect(svg.getByText('Set B', {exact: true})).toBeVisible({timeout: 3000});
+  // The highlight no longer shares one colour across series, so the key names
+  // the series and the highlighted bars carry no extra series label.
+  await expect(chart.locator('.chart-key-item')).toHaveText(['Set A', 'Set B']);
+  await expect(svg.getByText('Set A', {exact: true})).toHaveCount(0);
   await page.evaluate(() => { document.documentElement.dataset.look = 'editorial'; });
   await expect(chart.locator('.chart-key-item')).toHaveCount(0);
   await expect(svg.getByText('Set A', {exact: false}).first()).toBeVisible();

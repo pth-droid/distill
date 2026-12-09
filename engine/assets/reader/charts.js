@@ -73,7 +73,7 @@
       if (!root.clientWidth) return;
       const narrow = root.clientWidth < 500;
       root.dataset.layout = narrow ? 'narrow' : 'wide';
-      const {style, numeric, label, token, fontSize, textStyle} = chartContext(root, spec);
+      const {style, numeric, label, token, fontSize, textStyle, color, outline} = chartContext(root, spec);
       if (measure) measure.font = label.fontWeight + ' ' + fontSize + 'px ' + textStyle.fontFamily;
       for (const plot of plots) {
         const {canvas, marks, series, index} = plot;
@@ -104,16 +104,20 @@
               ...label, show: slide, position: 'right', distance: 6,
               formatter: ({dataIndex}) => marks[dataIndex].display,
             },
-            data: marks.map((mark, i) => ({
-              value: mark.value / scale,
-              itemStyle: {
-                color: spec.highlight === series.label || spec.highlight === categories[i]
-                  ? token('--accent') : token('--fig-' + (index + 1)),
-                opacity: mark.illustrative ? .55 : 1,
-                borderRadius: style.radius,
-                decal: pattern(style, index, token),
-              },
-            })),
+            data: marks.map((mark, i) => {
+              const highlighted = spec.highlight === series.label || spec.highlight === categories[i];
+              return {
+                value: mark.value / scale,
+                itemStyle: {
+                  color: color(index),
+                  opacity: mark.illustrative ? .55 : 1,
+                  borderRadius: style.radius,
+                  decal: pattern(style, index, token),
+                  ...(highlighted ? outline : {}),
+                },
+                ...(highlighted ? {label: {fontWeight: 700}} : {}),
+              };
+            }),
           }],
         }, {notMerge: true});
       }
@@ -159,8 +163,10 @@
       while (chars.length && measure(chars.join('') + '…') > available) chars.pop();
       return chars.join('').trimEnd() + '…';
     };
-    const color = (index, name) => name === spec.highlight
-      ? token('--accent') : index < 5 ? token('--fig-' + (index + 1)) : token('--muted');
+    // A mark always keeps its series or category colour, so the key stays true.
+    // A highlight adds weight instead: an ink outline, a bold label, a thicker line.
+    const color = index => index < 5 ? token('--fig-' + (index + 1)) : token('--muted');
+    const outline = {borderColor: token('--ink'), borderWidth: slide ? 3 : 2};
     const axisLine = {show: true, lineStyle: {color: token('--line'), width: style.patterns ? 2 : 1}};
     const gridLines = {
       show: style.grid === 'full' || style.grid === 'soft',
@@ -192,34 +198,37 @@
       };
     };
     return {
-      spec, slide, narrow, style, token, fontSize, label, color, category, numeric, fit, measure, width, valueGrid, grid,
+      spec, slide, narrow, style, token, fontSize, label, color, outline, category, numeric, fit, measure, width, valueGrid, grid,
       textStyle: {...label, fontFamily: css.fontFamily},
     };
   }
 
-  function fillStyle(context, index, name, illustrative) {
-    const {style, color, token} = context;
-    return {color: color(index, name), opacity: illustrative ? .55 : 1,
-      borderRadius: style.radius, decal: pattern(style, index, token)};
+  function fillStyle(context, index, highlighted, illustrative) {
+    const {style, color, token, outline} = context;
+    return {color: color(index), opacity: illustrative ? .55 : 1,
+      borderRadius: style.radius, decal: pattern(style, index, token), ...(highlighted ? outline : {})};
   }
 
-  function markData(context, series, seriesIndex, mark, categoryIndex) {
+  // The value label of a highlighted mark is bold.
+  const strongLabel = highlighted => highlighted ? {label: {fontWeight: 700}} : {};
+
+  function markData(context, series, seriesIndex, mark, categoryIndex, seriesHighlight = true) {
     const {spec} = context;
     const category = spec.categories[categoryIndex];
     const name = spec.series.length === 1 ? category : category + ' \u00b7 ' + series.label;
-    const highlightedCategory = category === spec.highlight;
+    const highlighted = category === spec.highlight || (seriesHighlight && series.label === spec.highlight);
     return {
       value: mark.value, display: mark.display, readout: name + ' \u00b7 ' + mark.display,
       seriesLabel: spec.series.length > 1 ? series.label : '',
-      highlightedCategory,
-      itemStyle: fillStyle(context, seriesIndex, highlightedCategory ? category : series.label, mark.illustrative),
+      highlighted,
+      itemStyle: fillStyle(context, seriesIndex, highlighted, mark.illustrative),
+      ...strongLabel(highlighted),
     };
   }
 
   function markLabel(context, position, show = context.slide) {
     return {...context.label, show: show && !context.valueGrid, position, lineHeight: context.fontSize + 4, formatter: ({data}) => {
-      const sharedColor = data.highlightedCategory && !context.style.patterns;
-      const direct = context.style.label_mode === 'direct' || sharedColor;
+      const direct = context.style.label_mode === 'direct';
       return direct && data.seriesLabel ? data.seriesLabel + '\n' + data.display : data.display;
     }};
   }
@@ -256,7 +265,7 @@
         label: markLabel(context, stack ? 'inside' : 'top'),
         data: item.values.map((mark, i) => {
           const data = markData(context, item, index, mark, i);
-          if (stack) data.label = insideLabel(context, data.itemStyle.color);
+          if (stack) data.label = {...data.label, ...insideLabel(context, data.itemStyle.color)};
           return data;
         }),
       })),
@@ -275,12 +284,16 @@
         // Thinned axis labels must not hide the marks a reader hovers or taps.
         showAllSymbol: true,
         symbolSize: narrow ? 11 : style.density === 'dense' ? 11 : 14,
-        lineStyle: {color: color(index, item.label), width: style.line_width,
+        // A highlighted series is drawn thicker; a highlighted category outlines its points.
+        lineStyle: {color: color(index), width: style.line_width * (item.label === spec.highlight ? 1.6 : 1),
           type: style.patterns ? ['solid', 'dashed', 'dotted', [7, 3, 2, 3]][index] : 'solid'},
-        itemStyle: {color: color(index, item.label)},
+        itemStyle: {color: color(index)},
         areaStyle: fill ? {opacity: .18} : undefined,
         label: markLabel(context, index % 2 ? 'bottom' : 'top'),
-        data: item.values.map((mark, i) => markData(context, item, index, mark, i)),
+        data: item.values.map((mark, i) => ({
+          ...markData(context, item, index, mark, i, false),
+          ...strongLabel(spec.categories[i] === spec.highlight || item.label === spec.highlight),
+        })),
       })),
     };
   }
@@ -301,7 +314,7 @@
     }));
     const moments = spec.series.map((item, index) => ({
       name: item.label, type: 'scatter', symbol: index ? 'diamond' : 'circle',
-      symbolSize: narrow ? 13 : 17, itemStyle: {color: color(index, item.label)},
+      symbolSize: narrow ? 13 : 17, itemStyle: {color: color(index)},
       label: markLabel(context, index ? 'top' : 'bottom'),
       data: item.values.map((mark, i) => ({
         ...markData(context, item, index, mark, i), value: [mark.value, i],
@@ -347,9 +360,10 @@
       const name = spec.categories[i];
       const share = allStated ? percent(mark.value / total) : '';
       const valueLabel = share && share !== mark.display ? mark.display + ' \u00b7 ' + share : mark.display;
+      const highlighted = name === spec.highlight || item.label === spec.highlight;
       return {
         name, value: mark.value, display: valueLabel, readout: name + ' \u00b7 ' + valueLabel,
-        itemStyle: fillStyle(context, i, name, mark.illustrative),
+        itemStyle: fillStyle(context, i, highlighted, mark.illustrative), ...strongLabel(highlighted),
       };
     });
     const featured = item.values[spec.categories.indexOf(spec.highlight)] ??
@@ -387,13 +401,14 @@
           const mark = item.values[index];
           const value = mark.value / totals[i];
           const share = item.values.every(point => !point.illustrative) ? percent(value) : '';
-          const itemStyle = fillStyle(context, index, item.label === spec.highlight ? item.label : name, mark.illustrative);
+          const highlighted = item.label === spec.highlight || name === spec.highlight;
+          const itemStyle = fillStyle(context, index, highlighted, mark.illustrative);
           return {
             value, display: mark.display,
             readout: item.label + ' \u00b7 ' + name + ' \u00b7 ' + mark.display +
               (share && share !== mark.display ? ' \u00b7 ' + share : ''),
             seriesLabel: style.legend ? '' : name,
-            itemStyle, label: insideLabel(context, itemStyle.color),
+            itemStyle, label: {...strongLabel(highlighted).label, ...insideLabel(context, itemStyle.color)},
           };
         }),
       })),
@@ -431,7 +446,8 @@
             value: parts.map(mark => mark.value),
             display: category + '\n' + parts.map(mark => mark.display).join(' \u00b7 '),
             readout: category + ' \u00b7 ' + spec.series.map((item, j) => item.label + ' ' + parts[j].display).join(' \u00b7 '),
-            itemStyle: fillStyle(context, 0, category, parts.some(mark => mark.illustrative)),
+            itemStyle: fillStyle(context, 0, category === spec.highlight, parts.some(mark => mark.illustrative)),
+            ...strongLabel(category === spec.highlight),
           };
         }),
       }],
@@ -541,14 +557,14 @@
           const reference = spec.form === 'share_bar' ? numberReference(index) : seriesReference(index);
           const label = valueGrid ? reference + ' · ' + context.fit(key, 145) : key;
           const item = element('span', 'chart-key-item', seriesKey, label);
-          item.style.setProperty('--chart-key-color', context.color(index, key));
+          item.style.setProperty('--chart-key-color', context.color(index));
           item.title = key;
         });
       }
       if (valueGrid && !keys.length) {
         spec.series.forEach((item, index) => {
           const label = element('span', 'chart-key-item', seriesKey, seriesReference(index) + ' · ' + context.fit(item.label, 145));
-          label.style.setProperty('--chart-key-color', context.color(index, item.label));
+          label.style.setProperty('--chart-key-color', context.color(index));
           label.title = item.label;
         });
       }
