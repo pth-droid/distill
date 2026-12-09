@@ -168,6 +168,30 @@ Candidate `d3ec5ed` plus one repair by the lead. Evidence: `D:\Working\distill\.
 - Large numbers are drawn as `1250000 đồng`. A source that writes `1.250.000` is not matched by the number rule today, so such a chart is dropped. This goes with decision D9.
 - Slide editor: the chart slide and its thumbnail show the chart; the chart slide is read-only. Phone copy: the file-based route draws the chart; the server route hits the old parse error. Print: checked with emulated print media only.
 - Not verified: real phones, Safari, a print on paper, what a real model writes.
+## C5b, C5c and the live run (2026-12-09, lead)
+Branch and worktree of this change: `claude/compassionate-swirles-c57f0c` at `D:\Working\distill\.claude\worktrees\compassionate-swirles-c57f0c` (made by the desktop app).
+
+Owner decisions (2026-12-09): D9 approved as controlled loosening; D10 approved (side table of values on a slide at the limits); highlight by weight approved; one paid live run approved, with the saved provider key read-only on a temporary library; the owner adds the AdGuard loopback exclusion (OD-01) for the 18 old browser failures; project-setup now allows app-made worktrees and names PowerShell for the evidence root.
+
+C5b, commit `fb2d0f3` (Claude Opus agent), reviewed:
+- Defect found by the lead after the owner asked about colours: a highlighted mark was filled with `--accent`. Measured over the seven looks: accent equals series colour 1 in maroon light (`#a21c21`), is almost equal in workshop and editorial light, close in navy, slate and contrast light. A highlighted category in a multi-series chart painted every bar of that category in one colour, against the key. The C3b and C5 reviews missed this.
+- Repair: a mark always keeps its series colour. Highlight is an ink outline (3 px slide, 2 px page), a 1.6x line for a highlighted series, a bold value label. Key swatches use the series colour.
+- Evidence: builder lines `60 passed (3.6m)` (data-charts, chart-review, figures) and engine `164 passed; 0 failed; 10 ignored` on the candidate; the lead read the diff and three pictures (grouped column maroon light, line navy dark, donut workshop light) in `C5b\screenshots`.
+- Limits: on a line chart a highlighted category is only an outlined point and a bold label. The lead's simulation estimates weak colour-blind separation for some series pairs (orange/gold, blue/violet); not verified; direct labels and the numbers table remain.
+
+C5c (D9), commit `1c6697d` (Claude Opus agent), reviewed:
+- Unit spellings from a closed list (`CHART_UNIT_SPELLINGS`: %, phần trăm, percent, per cent; kg, kilogram, kilograms, ki-lô-gam). One unit for a range through a closed list of connectors. Grouped thousands, read by the knowledge language (vi: "." groups; en: "," groups; other: both readings). Evidence quotes accept both readings.
+- Still dropped: "16,5 tỷ đồng" with unit "đồng"; a range with other words between; a number inside a word.
+- Stricter than before (default, can be changed): a number followed by a scale word ("12 triệu", "$12 million") no longer matches the bare number.
+- Evidence: builder lines `168 passed; 0 failed; 10 ignored` (with fixtures) and `142 passed; 0 failed; 8 ignored` on the candidate; the lead read the rule and the test tables.
+- Limit: a display `text` such as "1.250.000 đồng" for 1250000 is still rejected by the text check.
+
+Live run (the one approved paid run): FAILED before the figure stage, so AC-C1 is still not verified on a real model.
+- Setup: debug engine built from `1c6697d`, temporary `DISTILL_DATA_DIR` and `DISTILL_CONFIG_DIR`, provider DeepSeek `deepseek-flash`, a lead-written Vietnamese text (about 3,500 bytes: numbers by quarter, shares, before/after, three branches).
+- Result line: `"error":{"code":"processing_failed","message":"The model returned invalid extraction data after three attempts. Saved progress can be retried.","diagnostics":{"stage":"extraction","stage_attempts":3,"validation":{"type":"ValueError","rule":"other_validation_error"}}}`.
+- This change does not edit the extraction stage (diff of `pipeline.rs` and `models.rs` against `147f29f` read). The exact validation message is not stored, so the cause is not known.
+- A second run needs a new approval from the owner.
+
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
 - Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).
