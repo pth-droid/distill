@@ -6819,5 +6819,565 @@
     ]
    }
   }
- ]
+ ],
+ "overflow": {
+  "about": "Real-length text (change slide-overflow, decision S4). Each deck takes the main question, conclusion, caveats, takeaways, title, objectives and limitations of the real piece of one live run (3, 5, 6), and the same four parts (\"parts\", added to each lecture) in every lecture layout with the real points of runs 5 and 6 or texts written at their lengths. Source and the rest of the knowledge model come from \"variants\". Rendered as a deck and a phone copy in .feasibility/overflow-fixtures/; the run 6 deck also with the layout seeds in \"rotations\", which draw its slides in other layouts.",
+  "parts": [
+   {
+    "chapter_id": "heat_paths",
+    "slides": [
+     {
+      "layout": "points",
+      "title": "Doanh thu tăng liên tục qua bốn quý, cà phê pha máy là nguồn thu lớn nhất",
+      "points": [
+       "Doanh thu: 4,2 → 4,8 → 5,9 → 7,1 tỷ đồng (Q1–Q4)",
+       "Người trình bày cho rằng Q4 cao nhờ mùa du lịch cuối năm và khung giờ tối mở từ tháng chín",
+       "Cơ cấu: cà phê pha máy 46%, trà và nước trái cây 27%, bánh ngọt 18%, hạt đóng gói 9%",
+       "Lưu ý: số liệu chỉ để minh họa, kiểm thử"
+      ],
+      "columns": [],
+      "entries": [],
+      "unit_ids": [
+       "heat"
+      ],
+      "notes": "Giải thích từng ý theo thứ tự.",
+      "hidden": false
+     },
+     {
+      "layout": "steps",
+      "title": "Một mẻ rang đi qua bốn bước, từ lúc nạp hạt vào trống đến lúc hạt bắt đầu nóng lên đều",
+      "points": [
+       "Nạp hạt xanh vào trống đã làm nóng sẵn ở khoảng 200°C, nhiệt độ đo được của khối hạt tụt xuống ngay",
+       "Hạt nhận nhiệt qua ba đường cùng lúc nên nhiệt độ của khối hạt ngừng giảm sau khoảng một phút rưỡi",
+       "Khối hạt chạm điểm chuyển gần 90°C; người rang ghi lại mốc này để so sánh giữa các mẻ với nhau",
+       "Sau điểm chuyển, hạt nóng lên đều và tốc độ tăng nhiệt bắt đầu giảm dần cho tới cuối pha sấy"
+      ],
+      "columns": [],
+      "entries": [],
+      "unit_ids": [
+       "heat",
+       "charge"
+      ],
+      "notes": "Đi qua từng bước.",
+      "hidden": false
+     },
+     {
+      "layout": "compare",
+      "title": "Gió ít và gió nhiều thay đổi cả cách truyền nhiệt lẫn lượng khói ở lại trong trống",
+      "points": [],
+      "columns": [
+       {
+        "heading": "Gió ít",
+        "points": [
+         "Đối lưu yếu hơn, nên phần lớn nhiệt đến hạt qua thành trống bằng dẫn nhiệt",
+         "Ẩm và khói ở lại lâu hơn trong trống, có thể làm hương vị nặng và khói hơn",
+         "Tốc độ tăng nhiệt ổn định nhưng chậm, nhất là ở đầu mẻ khi hạt còn nhiều nước"
+        ]
+       },
+       {
+        "heading": "Gió nhiều",
+        "points": [
+         "Đối lưu mạnh hơn, khí nóng mang nhiệt đến bề mặt hạt nhanh và đều hơn",
+         "Ẩm và khói ra khỏi trống nhanh, hương vị sạch hơn nhưng có thể mỏng hơn",
+         "Tốc độ tăng nhiệt có thể tăng nhanh, cần theo dõi để mẻ rang không đi quá nhanh"
+        ]
+       }
+      ],
+      "entries": [],
+      "unit_ids": [
+       "airflow",
+       "convection"
+      ],
+      "notes": "",
+      "hidden": false
+     },
+     {
+      "layout": "quote",
+      "title": "Gió làm hai việc cùng lúc: mang nhiệt vào hạt và đưa khói, ẩm ra khỏi trống",
+      "points": [
+       "Gió vừa truyền nhiệt vừa làm sạch trống, nên mỗi lần chỉnh gió là chỉnh cả hai việc cùng lúc",
+       "Người rang cần ghi lại mức gió của từng mẻ để biết thay đổi hương vị đến từ nhiệt hay từ khói"
+      ],
+      "columns": [],
+      "entries": [],
+      "unit_ids": [
+       "airflow"
+      ],
+      "notes": "Đọc trích dẫn rồi giải thích.",
+      "hidden": false
+     },
+     {
+      "layout": "columns",
+      "title": "Ba đường truyền nhiệt vào hạt và dấu hiệu nhận ra từng đường trong một mẻ rang",
+      "points": [],
+      "columns": [
+       {
+        "heading": "Dẫn nhiệt",
+        "points": [
+         "Hạt chạm thành trống nóng và nhận nhiệt trực tiếp qua chỗ tiếp xúc",
+         "Mạnh nhất ở đầu mẻ, khi trống còn giữ nhiều nhiệt từ lúc làm nóng sẵn"
+        ]
+       },
+       {
+        "heading": "Đối lưu",
+        "points": [
+         "Khí nóng thổi qua khối hạt và mang nhiệt tới mọi mặt của hạt",
+         "Tăng khi người rang mở gió, đồng thời đưa khói và ẩm ra khỏi trống"
+        ]
+       },
+       {
+        "heading": "Bức xạ",
+        "points": [
+         "Thành trống hoặc đèn halogen tỏa nhiệt tới hạt mà không cần chạm",
+         "Khó đo riêng, nhưng góp phần làm bề mặt hạt nóng đều hơn"
+        ]
+       }
+      ],
+      "entries": [],
+      "unit_ids": [
+       "heat"
+      ],
+      "notes": "",
+      "hidden": false
+     },
+     {
+      "layout": "points",
+      "title": "Vận hành và chi nhánh: máy mới rút ngắn thời gian chờ, Sơn Trà cần chỗ đỗ xe",
+      "points": [
+       "Bạch Đằng đổi máy pha: thời gian chờ từ 6,5 xuống 3,8 phút, ít khách bỏ hàng giờ cao điểm hơn",
+       "Quy trình 4 bước: nhận đơn và nhập máy → in phiếu ở khu pha chế → pha theo phiếu → gọi số, giao đồ",
+       "Lượt khách Q4: Bạch Đằng 41.200, Nguyễn Văn Linh 33.500, Sơn Trà 18.900",
+       "Năm tới: ưu tiên thêm chỗ đỗ xe cho Sơn Trà"
+      ],
+      "columns": [],
+      "entries": [],
+      "unit_ids": [
+       "airflow",
+       "convection"
+      ],
+      "notes": "Giải thích từng ý theo thứ tự.",
+      "hidden": false
+     }
+    ]
+   },
+   {
+    "chapter_id": "inside_bean",
+    "slides": [
+     {
+      "layout": "timeline",
+      "title": "Các mốc thời gian của một mẻ rang, từ điểm chuyển đến lúc ra lò",
+      "points": [],
+      "columns": [],
+      "entries": [
+       {
+        "label": "1:30",
+        "text": "Điểm chuyển gần 90°C, khối hạt ngừng giảm nhiệt và bắt đầu nóng lên đều"
+       },
+       {
+        "label": "4:30",
+        "text": "Hạt chuyển vàng, phản ứng Maillard bắt đầu và mùi bánh mì nướng xuất hiện"
+       },
+       {
+        "label": "9:00",
+        "text": "Nứt lần 1 gần 196°C, hơi nước và CO₂ làm vỡ thành tế bào của hạt"
+       },
+       {
+        "label": "11:00",
+        "text": "Ra lò ở khoảng 210°C, người rang làm nguội hạt thật nhanh để dừng phản ứng"
+       }
+      ],
+      "unit_ids": [
+       "maillard",
+       "crack"
+      ],
+      "notes": "",
+      "hidden": false
+     },
+     {
+      "layout": "pyramid",
+      "title": "Hương vị được dựng trên các phản ứng hóa học, từ nền nhiệt đến hương thơm",
+      "points": [],
+      "columns": [],
+      "entries": [
+       {
+        "label": "Hương thơm",
+        "text": "Phần người uống nhận ra đầu tiên, sinh ra từ hàng trăm hợp chất dễ bay hơi"
+       },
+       {
+        "label": "Melanoidin",
+        "text": "Tạo màu nâu và vị đậm, hình thành khi phản ứng Maillard kéo dài đủ lâu"
+       },
+       {
+        "label": "Maillard",
+        "text": "Đường và axit amin phản ứng với nhau khi hạt đã khô và đủ nóng"
+       },
+       {
+        "label": "Nhiệt đều",
+        "text": "Nền móng của mọi biến đổi; hạt nóng không đều sẽ cho vị không đều"
+       }
+      ],
+      "unit_ids": [
+       "maillard",
+       "chemistry"
+      ],
+      "notes": "",
+      "hidden": false
+     },
+     {
+      "layout": "steps",
+      "title": "Ba pha của một mẻ rang và điều người rang theo dõi trong từng pha",
+      "points": [
+       "Sấy: độ ẩm của hạt giảm từ khoảng 11% xuống gần 2%, hạt chuyển từ xanh sang vàng nhạt",
+       "Maillard: hạt chuyển vàng ở khoảng 150°C, đường và axit amin phản ứng, mùi thơm bắt đầu rõ",
+       "Phát triển: sau nứt lần 1, người rang quyết định thời điểm ra lò ở khoảng 210°C theo vị mong muốn"
+      ],
+      "columns": [],
+      "entries": [],
+      "unit_ids": [
+       "maillard",
+       "crack"
+      ],
+      "notes": "Đi qua từng bước.",
+      "hidden": false
+     },
+     {
+      "layout": "points",
+      "title": "Áp suất trong hạt tăng dần và dẫn đến nứt lần 1 ở gần phút thứ chín của mẻ rang",
+      "points": [
+       "Hơi nước và CO₂ tích tụ bên trong hạt khi nhiệt độ tăng và thành tế bào khô lại",
+       "Thành tế bào nứt khi áp suất đủ lớn, gần 196°C ở khoảng phút thứ 9 của mẻ rang",
+       "Tiếng nứt là mốc dễ nghe nhất của mẻ rang, người rang dùng nó để tính thời gian phát triển",
+       "Sau nứt lần 1, tốc độ tăng nhiệt thường giảm; giảm quá mạnh có thể làm vị phẳng và nhạt"
+      ],
+      "columns": [],
+      "entries": [],
+      "unit_ids": [
+       "crack",
+       "ror"
+      ],
+      "notes": "",
+      "hidden": false
+     }
+    ]
+   },
+   {
+    "chapter_id": "water_flow",
+    "slides": [
+     {
+      "layout": "funnel",
+      "title": "Từ bột cà phê đến ly espresso: phần chất tan còn lại sau mỗi bước của dòng nước",
+      "points": [],
+      "columns": [],
+      "entries": [
+       {
+        "label": "Bột cà phê",
+        "text": "Toàn bộ chất có thể hòa tan nằm trong bột trước khi nước chạm vào"
+       },
+       {
+        "label": "Bề mặt hạt",
+        "text": "Chất ở bề mặt được rửa trôi trước, rất nhanh, ngay trong vài giây đầu"
+       },
+       {
+        "label": "Bên trong hạt",
+        "text": "Chất bên trong khuếch tán ra chậm hơn và cần nước tiếp xúc lâu hơn"
+       },
+       {
+        "label": "Ly espresso",
+        "text": "Phần chất tan được giữ lại trong ly, quyết định độ đậm và vị của shot"
+       }
+      ],
+      "unit_ids": [
+       "dissolve"
+      ],
+      "notes": "",
+      "hidden": false
+     },
+     {
+      "layout": "stats",
+      "title": "Hai con số của máy pha quyết định dòng nước đi qua bánh cà phê ra sao",
+      "points": [],
+      "columns": [],
+      "entries": [
+       {
+        "label": "9 bar",
+        "text": "Áp suất bơm đẩy nước qua bánh cà phê đã nén chặt trong tay cầm"
+       },
+       {
+        "label": "8 giây",
+        "text": "Ngâm trước ở áp suất thấp để bánh cà phê ướt đều trước khi chịu áp suất đầy đủ"
+       }
+      ],
+      "unit_ids": [
+       "pressure",
+       "preinfusion"
+      ],
+      "notes": "",
+      "hidden": false
+     },
+     {
+      "layout": "table",
+      "title": "Ba kết quả chiết và dấu hiệu nhận ra từng kết quả trong ly",
+      "points": [],
+      "columns": [
+       {
+        "heading": "Kết quả",
+        "points": [
+         "Chiết thiếu",
+         "Chiết đúng",
+         "Chiết quá"
+        ]
+       },
+       {
+        "heading": "Dòng nước",
+        "points": [
+         "Đi tắt qua kênh nứt trong bánh cà phê",
+         "Đều qua toàn bộ bánh cà phê",
+         "Quá chậm vì bột quá mịn hoặc nén quá chặt"
+        ]
+       },
+       {
+        "heading": "Vị",
+        "points": [
+         "Chua, mỏng, kết thúc ngắn",
+         "Cân bằng giữa chua, ngọt và đắng",
+         "Đắng, khô, để lại vị chát ở cuối"
+        ]
+       }
+      ],
+      "entries": [],
+      "unit_ids": [
+       "channel",
+       "control_chart"
+      ],
+      "notes": "",
+      "hidden": false
+     },
+     {
+      "layout": "points",
+      "title": "Kênh nước làm shot chiết thiếu dù thời gian chiết và lượng nước đều đúng",
+      "points": [
+       "Nước luôn tìm đường dễ nhất, nên một vết nứt nhỏ trong bánh cà phê đủ để tạo thành kênh",
+       "Phần bột quanh kênh bị chiết quá, phần còn lại bị chiết thiếu, nên ly vừa chua vừa đắng",
+       "Phân bột đều và nén phẳng trước khi pha là cách đơn giản nhất để tránh tạo kênh nước"
+      ],
+      "columns": [],
+      "entries": [],
+      "unit_ids": [
+       "channel",
+       "shot"
+      ],
+      "notes": "",
+      "hidden": false
+     }
+    ]
+   },
+   {
+    "chapter_id": "brew_targets",
+    "slides": [
+     {
+      "layout": "points",
+      "title": "Ưu tiên năm tới: thêm chỗ đỗ xe cho chi nhánh Sơn Trà",
+      "points": [
+       "Doanh thu tăng qua cả bốn quý",
+       "Cà phê pha máy là nguồn thu chính",
+       "Đổi máy pha rút ngắn thời gian chờ",
+       "Năm tới: thêm chỗ đỗ xe cho Sơn Trà"
+      ],
+      "columns": [],
+      "entries": [],
+      "unit_ids": [
+       "shot",
+       "control_chart"
+      ],
+      "notes": "Giải thích từng ý theo thứ tự.",
+      "hidden": false
+     },
+     {
+      "layout": "steps",
+      "title": "Đổi máy pha giúp giảm thời gian chờ ở Bạch Đằng từ 6,5 xuống 3,8 phút",
+      "points": [
+       "Máy mới pha được hai ly cùng lúc",
+       "Nhân viên không phải chờ máy làm nóng lại giữa hai lượt pha",
+       "Thời gian chờ trung bình giảm từ 6,5 phút xuống 3,8 phút",
+       "Số khách bỏ hàng giờ cao điểm cũng giảm (không có con số)"
+      ],
+      "columns": [],
+      "entries": [],
+      "unit_ids": [
+       "shot"
+      ],
+      "notes": "Đi qua từng bước.",
+      "hidden": false
+     },
+     {
+      "layout": "timeline",
+      "title": "Theo dõi một shot espresso qua bốn mốc thời gian từ lúc bấm nút đến lúc dừng",
+      "points": [],
+      "columns": [],
+      "entries": [
+       {
+        "label": "0 giây",
+        "text": "Bơm bắt đầu đẩy nước vào bánh cà phê ở áp suất thấp để ngâm trước"
+       },
+       {
+        "label": "8 giây",
+        "text": "Kết thúc ngâm trước, áp suất tăng lên đủ để nước đi qua bánh cà phê"
+       },
+       {
+        "label": "15 giây",
+        "text": "Giọt đầu tiên xuất hiện dưới tay cầm, màu đậm và sánh như mật ong"
+       },
+       {
+        "label": "30 giây",
+        "text": "Dừng shot khi đủ lượng trong ly, màu chuyển nhạt dần ở cuối dòng chảy"
+       }
+      ],
+      "unit_ids": [
+       "preinfusion",
+       "shot"
+      ],
+      "notes": "",
+      "hidden": false
+     }
+    ]
+   }
+  ],
+  "decks": [
+   {
+    "name": "recap-run3",
+    "knowledge": {
+     "main_question": "Năm vừa qua, chuỗi cà phê Sông Hàn đạt kết quả thế nào về doanh thu, cơ cấu sản phẩm, vận hành và các chi nhánh, và năm tới sẽ ưu tiên gì?",
+     "main_conclusion": "Theo người trình bày, doanh thu tăng liên tục từ 4,2 tỷ đồng (quý một) lên 7,1 tỷ đồng (quý bốn). Lý do chính được nêu là mùa du lịch cuối năm và khung giờ tối mở thêm từ tháng chín. Cà phê pha máy là nhóm sản phẩm chính, chiếm 46% doanh thu. Đổi máy pha ở Bạch Đằng giảm thời gian chờ từ 6,5 xuống 3,8 phút. Sơn Trà có ít lượt khách nhất, một phần vì chưa có chỗ đỗ xe. Năm tới chuỗi ưu tiên thêm chỗ đỗ xe cho Sơn Trà. Đây là số liệu minh họa để kiểm thử, và các nguyên nhân là nhận định chưa được phân tích tách biệt.",
+     "main_conclusion_status": "uncertain",
+     "main_conclusion_caveats": [
+      "Kết luận nói Sơn Trà có ít lượt khách nhất nhưng bỏ phạm vi so sánh: nguồn (s000006) chỉ so sánh lượt khách trong quý bốn (18.900 lượt). Kết luận cũng bỏ lý do chính mà nguồn nêu cùng lúc: chi nhánh 'mới mở từ tháng mười'. Ghi 'một phần vì chưa có chỗ đỗ xe' mà không nhắc lý do mới mở thì người đọc dễ hiểu chỗ đỗ xe là yếu tố duy nhất được nêu.",
+      "Câu 'các nguyên nhân là nhận định chưa được phân tích tách biệt' không có trong các đoạn nguồn được trích. Người trình bày nêu nguyên nhân như khẳng định (ví dụ 'Lý do chính là...'). Nếu giữ câu này thì cần ghi rõ đây là suy luận hoặc lưu ý của người tổng hợp, không phải điều nguồn nói."
+     ],
+     "limitations": [
+      "03Mối quan hệ extraction_0000_r2 chỉ là suy luận: s000006 nêu Sơn Trà chưa có chỗ đỗ xe, còn s000008 nêu kế hoạch thêm chỗ đỗ xe, nhưng nguồn không nói rõ kế hoạch này xuất phát từ số lượt khách thấp.",
+      "Mối quan hệ extraction_0000_r2 chỉ là suy luận: s000006 nêu Sơn Trà chưa có chỗ đỗ xe, còn s000008 nêu kế hoạch thêm chỗ đỗ xe, nhưng nguồn không nói rõ kế hoạch này xuất phát từ số lượt khách thấp.",
+      "04Trong extraction_0000_u4, nhận định thời gian chờ giảm kéo theo số khách bỏ hàng giờ cao điểm giảm chỉ là lời khẳng định của người trình bày; nguồn không có số liệu đo lường đi kèm.",
+      "Trong extraction_0000_u4, nhận định thời gian chờ giảm kéo theo số khách bỏ hàng giờ cao điểm giảm chỉ là lời khẳng định của người trình bày; nguồn không có số liệu đo lường đi kèm.",
+      "05Toàn bộ số liệu được tiêu đề báo cáo (s000001) ghi là minh họa để kiểm thử; caveat này mới chỉ được ghi ở extraction_0000_u1.",
+      "Toàn bộ số liệu được tiêu đề báo cáo (s000001) ghi là minh họa để kiểm thử; caveat này mới chỉ được ghi ở extraction_0000_u1."
+     ]
+    },
+    "lecture": {
+     "title": "Chuỗi cà phê Sông Hàn: kết quả năm qua và ưu tiên năm tới",
+     "objectives": [
+      "Giải thích xu hướng doanh thu qua bốn quý (4,2 → 7,1 tỷ đồng) và hai nguyên nhân người trình bày nêu.",
+      "Nhận diện cơ cấu doanh thu theo bốn nhóm sản phẩm, trong đó cà phê pha máy chiếm 46%.",
+      "Mô tả quy trình phục vụ bốn bước và giải thích việc đổi máy pha ở Bạch Đằng giảm thời gian chờ từ 6,5 xuống 3,8 phút như thế nào.",
+      "So sánh lượt khách quý bốn của ba chi nhánh và liên hệ với ưu tiên thêm chỗ đỗ xe cho Sơn Trà."
+     ],
+     "takeaways": [
+      "Doanh thu tăng liên tục qua các quý (4,2; 4,8; 5,9; 7,1 tỷ đồng). Người trình bày cho rằng lý do chính là mùa du lịch cuối năm và khung giờ tối mở thêm từ tháng chín.",
+      "Cà phê pha máy là nhóm chính (46%), sau đó là trà và nước trái cây (27%), bánh ngọt (18%) và hạt cà phê đóng gói (9%).",
+      "Ở Bạch Đằng, đổi máy pha giảm thời gian chờ trung bình từ 6,5 xuống 3,8 phút, nhờ đó số khách bỏ hàng trong giờ cao điểm giảm.",
+      "Trong quý bốn, Sơn Trà có ít lượt khách nhất (18.900), so với Bạch Đằng (41.200) và Nguyễn Văn Linh (33.500).",
+      "Năm tới, chuỗi ưu tiên thêm chỗ đỗ xe cho chi nhánh Sơn Trà.",
+      "Lưu ý: đây là số liệu minh họa dùng để kiểm thử."
+     ],
+     "schema_version": "1.1",
+     "layout_seed": "slide-overflow-run3"
+    }
+   },
+   {
+    "name": "recap-run5",
+    "knowledge": {
+     "main_question": "Chuỗi quán cà phê Sông Hàn đạt kết quả gì trong năm vừa qua (doanh thu, cơ cấu sản phẩm, đổi máy pha, chi nhánh, quy trình) và năm tới sẽ ưu tiên điều gì?",
+     "main_conclusion": "Theo báo cáo, với số liệu chỉ mang tính minh họa để kiểm thử, doanh thu tăng từ 4,2 tỷ đồng ở quý một lên 7,1 tỷ đồng ở quý bốn. Người trình bày cho rằng lý do chính là mùa du lịch cuối năm và khung giờ buổi tối mở thêm từ tháng chín. Cà phê pha máy là nhóm sản phẩm chính với 46% doanh thu. Đổi máy pha ở Bạch Đằng giúp giảm thời gian chờ từ 6,5 phút xuống 3,8 phút. Trong quý bốn, Sơn Trà có lượt khách thấp nhất. Năm tới, chuỗi ưu tiên thêm chỗ đỗ xe cho Sơn Trà. Báo cáo không nói rõ ưu tiên này xuất phát từ lượt khách thấp.",
+     "main_conclusion_status": "uncertain",
+     "main_conclusion_caveats": [
+      "Kết luận nói Sơn Trà có lượt khách thấp nhất trong quý bốn nhưng bỏ qua lý do người trình bày đưa ra ở s000006: chi nhánh này 'mới mở từ tháng mười và chưa có chỗ đỗ xe'. Vì vậy, việc so sánh với hai chi nhánh còn lại không tương đương. Lý do này cũng nhắc đến việc thiếu chỗ đỗ xe. Câu 'Báo cáo không nói rõ ưu tiên này xuất phát từ lượt khách thấp' đúng theo nghĩa hẹp, nhưng nên ghi thêm rằng báo cáo có nêu thiếu chỗ đỗ xe là một nguyên nhân khiến lượt khách thấp.",
+      "Nguồn nói rõ 6,5 và 3,8 phút là thời gian chờ trung bình của một khách (s000005), nhưng kết luận bỏ chữ 'trung bình'."
+     ],
+     "limitations": [
+      "01Số liệu là minh họa để kiểm thử; các nguyên nhân là phát biểu của người trình bày, chưa được kiểm chứng.",
+      "Số liệu là minh họa để kiểm thử; các nguyên nhân là phát biểu của người trình bày, chưa được kiểm chứng.",
+      "02Số liệu doanh thu, cơ cấu sản phẩm và lượt khách đều là số liệu minh họa để kiểm thử (s000001), không phải kết quả kinh doanh thực tế.",
+      "Số liệu doanh thu, cơ cấu sản phẩm và lượt khách đều là số liệu minh họa để kiểm thử (s000001), không phải kết quả kinh doanh thực tế.",
+      "03Mức giảm số khách bỏ hàng sau khi đổi máy pha chỉ được người trình bày khẳng định, không có con số đi kèm (s000005).",
+      "Mức giảm số khách bỏ hàng sau khi đổi máy pha chỉ được người trình bày khẳng định, không có con số đi kèm (s000005).",
+      "04Các lý do giải thích tăng trưởng doanh thu và chênh lệch lượt khách giữa các chi nhánh là nhận định của người trình bày, không có dữ liệu chứng minh trong nguồn.",
+      "Các lý do giải thích tăng trưởng doanh thu và chênh lệch lượt khách giữa các chi nhánh là nhận định của người trình bày, không có dữ liệu chứng minh trong nguồn.",
+      "05Các lý do nhân quả như mùa du lịch, khung giờ buổi tối, tuyến đi bộ ven sông và việc chưa có chỗ đỗ xe là lời khẳng định của người trình bày. Nguồn không cung cấp dữ liệu để kiểm chứng các lý do này.",
+      "Các lý do nhân quả như mùa du lịch, khung giờ buổi tối, tuyến đi bộ ven sông và việc chưa có chỗ đỗ xe là lời khẳng định của người trình bày. Nguồn không cung cấp dữ liệu để kiểm chứng các lý do này."
+     ]
+    },
+    "lecture": {
+     "title": "Chuỗi cà phê Sông Hàn: kết quả năm qua và ưu tiên năm tới",
+     "objectives": [
+      "Giải thích xu hướng doanh thu qua bốn quý, từ 4,2 lên 7,1 tỷ đồng, và lý do người trình bày đưa ra (số liệu chỉ mang tính minh họa).",
+      "Nhận diện cơ cấu doanh thu theo nhóm sản phẩm, trong đó cà phê pha máy chiếm 46%.",
+      "Giải thích tác động của việc đổi máy pha ở Bạch Đằng lên thời gian chờ trung bình của một khách.",
+      "So sánh lượt khách quý bốn của ba chi nhánh và nêu lý do khiến việc so sánh Sơn Trà với hai chi nhánh còn lại không tương đương.",
+      "Mô tả quy trình phục vụ bốn bước và ưu tiên năm tới cho chi nhánh Sơn Trà."
+     ],
+     "takeaways": [
+      "Doanh thu tăng liên tục: 4,2 → 4,8 → 5,9 → 7,1 tỷ đồng. Theo người trình bày, lý do chính là mùa du lịch cuối năm và khung giờ buổi tối mở thêm từ tháng chín. Số liệu chỉ mang tính minh họa.",
+      "Cà phê pha máy là nguồn thu chính (46%), tiếp theo là trà và nước trái cây (27%), bánh ngọt (18%) và hạt cà phê đóng gói (9%).",
+      "Đổi máy pha ở Bạch Đằng giúp thời gian chờ trung bình của một khách giảm từ 6,5 phút xuống 3,8 phút.",
+      "Trong quý bốn, Sơn Trà có lượt khách thấp nhất (18.900 lượt). Tuy nhiên, chi nhánh này mới mở từ tháng mười và chưa có chỗ đỗ xe, nên không so sánh tương đương với hai chi nhánh còn lại được.",
+      "Năm tới, chuỗi ưu tiên thêm chỗ đỗ xe cho Sơn Trà. Báo cáo có nêu việc thiếu chỗ đỗ xe là một lý do khiến lượt khách thấp, nhưng không nói rõ ưu tiên này được chọn vì lượt khách thấp."
+     ],
+     "schema_version": "1.1",
+     "layout_seed": "slide-overflow-run5"
+    }
+   },
+   {
+    "name": "recap-run6",
+    "rotations": [
+     "r0",
+     "r10",
+     "r14"
+    ],
+    "knowledge": {
+     "main_question": "Năm vừa qua chuỗi cà phê Sông Hàn đạt kết quả gì về doanh thu, sản phẩm, vận hành và chi nhánh, và người trình bày giải thích các kết quả đó ra sao?",
+     "main_conclusion": "Theo báo cáo (số liệu minh họa để kiểm thử), doanh thu tăng từ 4,2 tỷ đồng ở quý một lên 7,1 tỷ đồng ở quý bốn. Người trình bày cho rằng lý do chính là mùa du lịch cuối năm và việc mở khung giờ buổi tối. Cà phê pha máy chiếm 46% doanh thu. Đổi máy pha ở Bạch Đằng giảm thời gian chờ từ 6,5 xuống 3,8 phút. Sơn Trà có ít lượt khách nhất, và năm tới chuỗi sẽ ưu tiên thêm chỗ đỗ xe cho chi nhánh này. Báo cáo không đưa dữ liệu riêng để kiểm chứng các lý do nêu ra.",
+     "main_conclusion_status": "uncertain",
+     "main_conclusion_caveats": [
+      "Câu 'Sơn Trà có ít lượt khách nhất' thiếu phạm vi: nguồn chỉ so sánh lượt khách trong quý bốn (18.900 lượt), không phải cả năm. Kết luận cũng bỏ lý do người trình bày nêu ra là chi nhánh mới mở từ tháng mười và chưa có chỗ đỗ xe (s000006). Lý do này giải thích vì sao chuỗi ưu tiên thêm chỗ đỗ xe cho chi nhánh này.",
+      "Kết luận nói 'mở khung giờ buổi tối' nhưng bỏ mất mốc thời gian 'từ tháng chín' có trong nguồn (s000003)."
+     ],
+     "limitations": [
+      "Số liệu được ghi rõ là minh họa để kiểm thử.",
+      "extraction_0000_r3: Nhãn quan hệ \"thiếu chỗ đỗ xe dẫn tới ưu tiên năm tới\" diễn đạt như một quan hệ nhân quả. Tuy vậy, quan hệ này được gắn trạng thái inference và loại relates_to, và chính caveat của nó thừa nhận báo cáo không nói kế hoạch xuất phát từ kết quả so sánh. s000006 và s000008 chỉ nêu riêng hai ý: Sơn Trà chưa có chỗ đỗ xe, và năm tới sẽ ưu tiên thêm chỗ đỗ xe. Không đoạn nào nói ý này dẫn tới ý kia. Nhãn nên dùng cách diễn đạt trung tính, hoặc ghi rõ đây là suy luận.",
+      "Mọi số liệu trong báo cáo đều được ghi là \"số liệu minh họa để kiểm thử\" (s000001), nên các mục này chỉ thể hiện đúng lời người trình bày, không phải dữ liệu đã được kiểm chứng.",
+      "Các nguyên nhân (mùa du lịch và khung giờ buổi tối, vị trí ven sông, thiếu chỗ đỗ xe) là lời giải thích của người trình bày. Không đoạn nào đưa ra dữ liệu riêng để chứng minh các nguyên nhân này.",
+      "Nguyên nhân tăng doanh thu quý bốn (mùa du lịch, khung giờ tối) và lý do chênh lệch lượt khách giữa các chi nhánh chỉ là lời khẳng định của người trình bày, nguồn không đưa dữ liệu riêng để kiểm chứng.",
+      "Nguồn không đưa con số về mức giảm khách bỏ hàng, nên quan hệ r2 chỉ dựa vào lời khẳng định định tính.",
+      "Toàn bộ số liệu là minh họa để kiểm thử.",
+      "Các lý do người trình bày nêu không được kiểm chứng bằng dữ liệu riêng.",
+      "Báo cáo không có số liệu về khách bỏ hàng.",
+      "Ghi chú 'số liệu minh họa để kiểm thử' trong caveat của s00g0000_p1 và s00g0000_p2 lấy từ tiêu đề s000001, nhưng hai mục này không trích dẫn s000001.",
+      "Các lý do tăng doanh thu, lý do dẫn đầu và lý do thấp nhất của các chi nhánh, và cơ chế giảm thời gian chờ chỉ là lời khẳng định của người trình bày. Báo cáo không có dữ liệu riêng để kiểm chứng các lý do này.",
+      "Đợt rà soát này chỉ đối chiếu kết luận chính với các đoạn nguồn được trích dẫn. Nó không chứng minh được mọi chủ đề trong nguồn đều đã được giữ lại, ví dụ quy trình phục vụ bốn bước (s000007) hay việc số khách bỏ hàng giảm.",
+      "Câu 'báo cáo không đưa dữ liệu riêng để kiểm chứng các lý do' là suy luận từ việc nguồn không có dữ liệu kiểm chứng, chứ không phải điều người trình bày nói ra trực tiếp.",
+      "Original video timestamp navigation is unavailable for this imported source.",
+      "Some source passages have no verified timestamp.",
+      "Source grounding was checked against the supplied transcript; speaker claims were not externally fact-checked."
+     ]
+    },
+    "lecture": {
+     "title": "Kết quả năm của chuỗi cà phê Sông Hàn: doanh thu, sản phẩm, vận hành và chi nhánh",
+     "objectives": [
+      "Giải thích doanh thu tăng qua bốn quý (4,2 → 4,8 → 5,9 → 7,1 tỷ đồng) và các lý do người trình bày nêu ra.",
+      "Xác định cơ cấu doanh thu theo bốn nhóm sản phẩm, trong đó cà phê pha máy chiếm 46%.",
+      "Trình bày quy trình phục vụ bốn bước và tác động của việc đổi máy pha ở Bạch Đằng lên thời gian chờ.",
+      "So sánh lượt khách quý bốn của ba chi nhánh và liên hệ với kế hoạch thêm chỗ đỗ xe cho Sơn Trà."
+     ],
+     "takeaways": [
+      "Doanh thu tăng từ 4,2 tỷ đồng (quý một) lên 7,1 tỷ đồng (quý bốn); đây là số liệu minh họa để kiểm thử.",
+      "Người trình bày cho rằng lý do chính là mùa du lịch cuối năm và khung giờ buổi tối mở từ tháng chín, nhưng báo cáo không có dữ liệu riêng để kiểm chứng.",
+      "Cà phê pha máy chiếm 46% doanh thu; trà và nước trái cây 27%, bánh ngọt 18%, hạt cà phê đóng gói 9%.",
+      "Đổi máy pha ở Bạch Đằng giảm thời gian chờ trung bình từ 6,5 xuống 3,8 phút, và báo cáo nói số khách bỏ hàng giờ cao điểm cũng giảm.",
+      "Trong quý bốn, Sơn Trà có ít lượt khách nhất (18.900 lượt). Năm tới chuỗi sẽ ưu tiên thêm chỗ đỗ xe cho chi nhánh này."
+     ],
+     "schema_version": "1.1",
+     "layout_seed": "slide-overflow-run6"
+    }
+   }
+  ]
+ }
 }
