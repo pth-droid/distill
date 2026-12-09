@@ -252,6 +252,11 @@ Owner check and final checks (2026-12-09):
 - Found by the owner after the check, outside this change: on the recap slide ("Điều cần nhớ", `kind-recap layout-bullets`) a long conclusion overlaps the title (title 85 to 125 px, conclusion from 103 px at 1280x720). Present in the real pieces of runs 3, 5 and 6; the slide layout files are not changed by this change. Waiting for the owner's choice: separate change or this branch.
 - Status: READY_FOR_PR for candidate `e30650b`, with the 18 old browser failures as a known environment limit. Push, PR and merge are not authorized.
 
+Release preflight (2026-12-09, owner: "data chart mở PR và merge luôn đi"):
+- origin/master had moved 17 commits (to 07b2d2b) since the branch point 147f29f. Merged origin/master into the branch (commit 2618a4f, no rebase). One conflict, engine/src/models.rs, resolved by the lead: stats_against keeps the presenter-stated set from master and this branch reading of idea texts; FIGURE_TYPES keeps chart; without_stats comes from master.
+- Lead runs on 2618a4f: cargo test --features test-fixtures "218 passed; 0 failed; 11 ignored"; cargo test "192 passed; 0 failed; 9 ignored"; full npx playwright test "130 passed (9.5m)", "18 failed", all 18 with Parse Error in start (8), provider-hub (6), lecture (2), looks (1), workspace (1): the old loopback set.
+- Not done on the merged candidate: a real model run; a new owner look (the merge brought no chart change).
+
 ## C0 result (2026-12-09)
 Evidence: `D:\Working\distill\.git\agent-workflow-state\data-charts\C0\C0-result.md` (raw output line, script, PNG, PDF).
 - Reduced ECharts 6.1.0 build (bar, line, pie, scatter; grid, tooltip, legend, mark line, aria, label layout; SVG renderer), minified: 617514 bytes (211877 gzip). Full build: 1140428 bytes (382896 gzip).
