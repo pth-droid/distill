@@ -144,3 +144,7 @@ All decisions M1 to M6 are approved by the owner; the numbers set from Y0 are th
 - Evidence: lead's run of `cargo test --features test-fixtures` (line below in the commit message of this record); builder plain `255 passed; 0 failed; 9 ignored`; full browser suite `188 passed`, `18 failed` (the old loopback set); four fixture hashes unchanged.
 - Product effect for the owner: the strict gate now corrects fewer than half of the real mishearings in the table.
 - Not verified: a real model run; the real downloader writing the marker.
+
+## Merge of master (2026-12-09, by the lead)
+- Commit `94c589a` merges `origin/master` `6008770` (data-charts and slide-overflow). One conflict, `engine/src/renderer.rs`: both sides added tests at the same place; both groups are kept.
+- Lead's runs on the merged tree: `cargo test --features test-fixtures` gives `test result: ok. 292 passed; 0 failed; 12 ignored`; `cargo test` gives `test result: ok. 263 passed; 0 failed; 9 ignored`; full browser suite `218 passed (6.6m)`, `18 failed` (lecture 2, looks 1, provider-hub 6, start 8, workspace 1; 18 `Parse Error` lines; the old loopback set).
