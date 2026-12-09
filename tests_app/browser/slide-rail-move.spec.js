@@ -65,7 +65,8 @@ test('a structure edit swaps in the new page without a flash: move up, move down
   page.on('pageerror', error => errors.push(error.message));
   const deck = await openEditor(page, 'No flash deck');
   const slides = deck.locator('.rail-slide');
-  const titles = () => slides.locator('.rail-title').allTextContents();
+  // A new page may still be replacing the first one in the new frame; poll again then.
+  const titles = () => slides.locator('.rail-title').allTextContents().catch(() => null);
   const before = await titles();
   expect(before.length).toBeGreaterThanOrEqual(2);
   await slowEditPage(page);
@@ -154,4 +155,97 @@ test('the old page cannot change the edit state while the new page loads, and th
   await expect(deck.locator('html')).not.toHaveClass(/editing/);
   await expect(deck.locator('#counter')).toHaveText(/\//);
   await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+});
+
+test('each content slide in the rail has a grip; dragging the grip moves the slide, the thumbnail never drags', async ({page}) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const deck = await openEditor(page, 'Grip deck');
+  const slides = deck.locator('.rail-slide');
+  // A new page may still be replacing the first one in the new frame; poll again then.
+  const titles = () => slides.locator('.rail-title').allTextContents().catch(() => null);
+  const before = await titles();
+  const count = before.length;
+  expect(count).toBeGreaterThanOrEqual(2);
+  // Pressing or dragging the thumbnail itself opens the slide and moves nothing.
+  let posts = 0;
+  page.on('request', request => { if (request.url().endsWith('/slides/structure')) posts += 1; });
+  await slides.nth(1).locator('.rail-open').dragTo(slides.nth(0).locator('.rail-open'), {targetPosition: {x: 40, y: 4}});
+  await page.waitForTimeout(400);
+  expect(posts).toBe(0);
+  expect(await titles()).toEqual(before);
+  await slides.nth(1).locator('.rail-open').click();
+  await expect(deck.locator('.rail-slide.is-current .rail-title')).toHaveText(before[1]);
+
+  // A grip on every content slide, none on the title, part dividers or the frames made from the deck.
+  await expect(deck.locator('.rail-slide .rail-grip')).toHaveCount(count);
+  await expect(deck.locator('.rail-item:not(.rail-slide) .rail-grip')).toHaveCount(0);
+  await expect(deck.locator('.rail-item[draggable="true"]')).toHaveCount(0);
+  await expect(deck.locator('.rail-grip[draggable="true"]')).toHaveCount(count);
+  const grip = slides.nth(1).locator('.rail-grip');
+  const number = Number(await slides.nth(1).locator('.rail-number').textContent());
+  await expect(grip).toHaveAccessibleName(`Drag to move slide ${number}`);
+  expect(await grip.evaluate(node => node.tagName)).toBe('BUTTON');
+
+  // The grip shows when its slide is pointed at.
+  await slides.nth(1).hover();
+  await expect(grip).toHaveCSS('opacity', '1');
+
+  // A structure edit swaps in a new page with a new rail; its grips must drag too.
+  await deck.locator('[data-tool="up"]').click();
+  await expect(page.locator('#notice')).toContainText('Slide moved');
+  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+  const swapped = [before[1], before[0], ...before.slice(2)];
+  await expect.poll(titles).toEqual(swapped);
+  expect(posts).toBe(1);
+
+  // Drag the last slide by its grip onto the upper half of the first: it becomes the first slide and stays current.
+  await slides.nth(count - 1).locator('.rail-grip').dragTo(slides.nth(0), {targetPosition: {x: 60, y: 6}});
+  await expect(page.locator('#notice')).toContainText('Slide moved');
+  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+  await expect.poll(titles).toEqual([swapped[count - 1], ...swapped.slice(0, count - 1)]);
+  await expect(deck.locator('.rail-slide.is-current .rail-title')).toHaveText(swapped[count - 1]);
+  expect(posts).toBe(2);
+  expect(errors).toEqual([]);
+});
+
+test('Alt+Up and Alt+Down on a grip move its slide; at the ends nothing happens', async ({page}) => {
+  const deck = await openEditor(page, 'Grip keys deck');
+  const slides = deck.locator('.rail-slide');
+  // A new page may still be replacing the first one in the new frame; poll again then.
+  const titles = () => slides.locator('.rail-title').allTextContents().catch(() => null);
+  const before = await titles();
+  let posts = 0;
+  page.on('request', request => { if (request.url().endsWith('/slides/structure')) posts += 1; });
+
+  await slides.nth(1).locator('.rail-grip').focus();
+  await expect(slides.nth(1).locator('.rail-grip')).toHaveCSS('opacity', '1');
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(page.locator('#notice')).toContainText('Slide moved');
+  await expect.poll(titles).toEqual([before[1], before[0], ...before.slice(2)]);
+  await expect(deck.locator('.rail-slide.is-current .rail-title')).toHaveText(before[1]);
+  await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+  expect(posts).toBe(1);
+
+  // At the first place Alt+Up does nothing and shows no error.
+  await page.locator('#notice').evaluate(node => { node.hidden = true; });
+  await slides.nth(0).locator('.rail-grip').focus();
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.waitForTimeout(400);
+  expect(posts).toBe(1);
+  await expect(page.locator('#notice')).toBeHidden();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(page.locator('#notice')).toContainText('Slide moved');
+  await expect.poll(titles).toEqual(before);
+  expect(posts).toBe(2);
+
+  // At the last place Alt+Down does nothing.
+  const last = (await slides.count()) - 1;
+  await page.locator('#notice').evaluate(node => { node.hidden = true; });
+  await slides.nth(last).locator('.rail-grip').focus();
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.waitForTimeout(400);
+  expect(posts).toBe(2);
+  await expect(page.locator('#notice')).toBeHidden();
+  expect(await titles()).toEqual(before);
 });

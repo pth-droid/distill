@@ -295,14 +295,15 @@
   const position = () => phone.matches ? inView : current() - 1;
   const selected = () => frames[position()];
   const here = () => spot(at(selected()));
-  tool('up', 'Move up', 'Move this slide earlier in the deck', () => {
-    const [part, index] = here();
-    tell({type: 'move', slide: [part, index], to: index > 0 ? [part, index - 1] : [part - 1, sizes[part - 1]]});
-  });
-  tool('down', 'Move down', 'Move this slide later in the deck', () => {
-    const [part, index] = here();
-    tell({type: 'move', slide: [part, index], to: index < sizes[part] - 1 ? [part, index + 1] : [part + 1, 0]});
-  });
+  // One place earlier or later, across a part's edge into the next part. The deck's first and last places have no move,
+  // so the buttons are off there and a grip's keys do nothing.
+  const moveBy = ([part, index], by) => {
+    if (by < 0) return part === 0 && index === 0 ? null : {type: 'move', slide: [part, index], to: index > 0 ? [part, index - 1] : [part - 1, sizes[part - 1]]};
+    return part === parts - 1 && index === sizes[part] - 1 ? null : {type: 'move', slide: [part, index], to: index < sizes[part] - 1 ? [part, index + 1] : [part + 1, 0]};
+  };
+  const moveOne = (slide, by) => { const op = moveBy(slide, by); if (op) tell(op); };
+  tool('up', 'Move up', 'Move this slide earlier in the deck', () => moveOne(here(), -1));
+  tool('down', 'Move down', 'Move this slide later in the deck', () => moveOne(here(), 1));
   tool('hide', 'Hide', 'Leave this slide out when presenting and exporting', () => tell({type: selected().dataset.hidden ? 'show' : 'hide', slide: here()}));
   // The title waits for the save like a text change; the outline and screen readers still name the slide by it.
   tool('title', 'Remove title', 'Show this slide without its heading; its title still names it in the outline', () => {
@@ -340,7 +341,16 @@
                 element('span', 'rail-title', frame.querySelector('h1, h2')?.textContent || ''));
     if (frame.dataset.hidden) open.append(element('span', 'rail-tag', 'Hidden'));
     item.append(open);
-    if (kind(frame) === 'slide') item.draggable = true;
+    // Only the grip drags, so pressing the thumbnail always opens its slide. Touch has no drag here: on a touch screen
+    // Move up and Move down move a slide.
+    if (kind(frame) === 'slide') {
+      const grip = element('button', 'rail-grip');
+      grip.type = 'button';
+      grip.draggable = true;
+      grip.setAttribute('aria-label', `Drag to move slide ${index + 1}`);
+      grip.title = 'Drag to move this slide. Alt+Up and Alt+Down move it one place.';
+      item.append(grip);
+    }
     list.append(item);
     return item;
   });
@@ -418,8 +428,8 @@
   // The deck was moved beside the rail, so it fits itself to the room it has now.
   dispatchEvent(new Event('resize'));
 
-  // Drag a content slide in the rail: onto the upper or lower half of another slide, or onto a part's divider to make it
-  // that part's first slide. Parts keep one to twelve slides; the server refuses a move that would break that.
+  // Drag a content slide in the rail by its grip: onto the upper or lower half of another slide, or onto a part's divider
+  // to make it that part's first slide. Parts keep one to twelve slides; the server refuses a move that would break that.
   let dragging = null;
   const clearMarks = () => rail.querySelectorAll('.drop-before, .drop-after, .dragging').forEach(node => node.classList.remove('drop-before', 'drop-after', 'dragging'));
   function target(event) {
@@ -436,11 +446,14 @@
     return null;
   }
   list.addEventListener('dragstart', event => {
-    const item = event.target.closest?.('.rail-slide');
-    if (!item) return;
+    const item = event.target.closest?.('.rail-grip')?.closest('.rail-slide');
+    if (!item) { event.preventDefault(); return; }
     dragging = spot(item.dataset.at);
     event.dataTransfer.effectAllowed = 'move';
     event.dataTransfer.setData('text/plain', item.dataset.at);
+    // The whole thumbnail travels under the pointer, not the small grip.
+    const box = item.getBoundingClientRect();
+    event.dataTransfer.setDragImage(item, event.clientX - box.left, event.clientY - box.top);
     item.classList.add('dragging');
   });
   list.addEventListener('dragover', event => {
@@ -461,6 +474,13 @@
     tell({type: 'move', slide: from, to: found.to});
   });
   list.addEventListener('dragend', () => { clearMarks(); dragging = null; });
+  // The keyboard way to drag: Alt+Up and Alt+Down on a grip, the same move as the buttons. The deck leaves Alt keys alone.
+  list.addEventListener('keydown', event => {
+    const grip = event.target.closest?.('.rail-grip');
+    if (!grip || !event.altKey || event.ctrlKey || event.metaKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown')) return;
+    event.preventDefault();
+    if (!adding) moveOne(spot(grip.closest('.rail-item').dataset.at), event.key === 'ArrowUp' ? -1 : 1);
+  });
   paint();
   report();
 })();
