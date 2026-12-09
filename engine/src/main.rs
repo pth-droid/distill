@@ -875,8 +875,10 @@ async fn retry_job(
     if language_changed {
         clear_checkpoints(pool, &id, &[]).await;
     } else if changed {
-        clear_checkpoints(pool, &id, &["source"]).await;
+        clear_checkpoints(pool, &id, &["source", crate::spelling_hints::DOWNLOAD_MARK]).await;
     }
+    // Y3r (L1): a retry reads the current spelling hint setting; a missing setting is off.
+    selected.insert("author_spelling_hints".into(), json!(settings.get("author_spelling_hints").and_then(Value::as_bool) == Some(true)));
     input.insert("preferences".into(), Value::Object(selected));
     let progress = json!({"stage": "queued", "message": "Queued. Completed work will be reused where compatible."});
     let result = sqlx::query(
@@ -1946,6 +1948,8 @@ async fn new_job(State(state): State<AppState>, Json(body): Json<Value>) -> Resp
             if source_language.is_empty() || language.to_lowercase() == source_language.to_lowercase()
             {
                 copy_named_checkpoint(pool, &donor_job, &job_id, "source").await;
+                // Y3r (L2): the downloader's mark goes with the source only if the donor has one.
+                copy_named_checkpoint(pool, &donor_job, &job_id, crate::spelling_hints::DOWNLOAD_MARK).await;
                 write_job_json(&state.storage(), &job_id, "source.json", &source);
                 let wanted = made_as(&Value::Object(selected.clone()));
                 let present = existing.iter().any(|generation| {

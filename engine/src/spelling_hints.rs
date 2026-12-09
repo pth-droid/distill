@@ -568,10 +568,43 @@ pub fn author_terms(description: &str, transcript: &Transcript) -> Vec<String> {
         .collect()
 }
 
+/// The name of the checkpoint that the worker writes beside the saved source when the app's
+/// own downloader fetched it (Y3r, L2). No import route writes it, and a replacement
+/// transcript deletes every checkpoint of its job.
+pub const DOWNLOAD_MARK: &str = "source_downloaded";
+
+/// The downloader's mark for a source: its video id, the hash of its snippets and the hash of
+/// its stored description. A mark fits only the source it was made for.
+pub fn download_mark(source: &Value) -> Value {
+    use sha2::Digest as _;
+    let description = source
+        .get("metadata")
+        .and_then(|metadata| metadata.get("description"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    json!({
+        "video_id": source.get("video_id").cloned().unwrap_or(Value::Null),
+        "content_hash": source.get("content_hash").cloned().unwrap_or(Value::Null),
+        "description_sha256": format!("{:x}", sha2::Sha256::digest(description.as_bytes())),
+    })
+}
+
+/// Whether a run may send hints (Y3r, L1 and L2): a YouTube job whose saved source carries the
+/// downloader's mark, with the current setting on and the job's own preference on. A missing
+/// setting or preference counts as off. Fields that a JSON import can carry (origin, video id,
+/// description) never decide it.
+pub fn hints_allowed(kind: &str, source: &Value, mark: Option<&Value>, setting: Option<bool>, preference: Option<bool>) -> bool {
+    kind == "youtube"
+        && setting == Some(true)
+        && preference == Some(true)
+        && mark.is_some_and(|mark| *mark == download_mark(source))
+}
+
 /// The hints for one run: only for a YouTube source with a description, with the setting on
-/// (the default). An imported file and a piece saved before Y1 have none.
+/// (a missing setting is off). An imported file and a piece saved before Y1 have none. The
+/// worker turns the setting off for a run unless `hints_allowed`.
 pub fn hints_for(source: &Value, preferences: &Value) -> Vec<String> {
-    if preferences.get("author_spelling_hints").and_then(Value::as_bool) == Some(false)
+    if preferences.get("author_spelling_hints").and_then(Value::as_bool) != Some(true)
         || source.get("origin").and_then(Value::as_str) == Some("import")
         || source.get("video_id").and_then(Value::as_str).map_or(true, str::is_empty)
     {
@@ -1969,18 +2002,53 @@ pub(crate) mod tests {
         let source = json!({"video_id": "L_Guz73e6fw", "origin": "generated_captions",
             "snippets": [{"id": "s1", "text": "we use open CV and numpy"}],
             "metadata": {"description": "We use OpenCV and NumPy here, with Zorblax Quentin."}});
-        assert_eq!(hints_for(&source, &json!({})), ["OpenCV", "NumPy"]);
-        assert_eq!(hints_for(&source, &json!({"author_spelling_hints": true})), ["OpenCV", "NumPy"]);
+        let on = json!({"author_spelling_hints": true});
+        assert_eq!(hints_for(&source, &on), ["OpenCV", "NumPy"]);
+        // Y3r (L1): a missing key counts as off.
+        assert!(hints_for(&source, &json!({})).is_empty(), "no key, no hints");
         assert!(hints_for(&source, &json!({"author_spelling_hints": false})).is_empty());
         let mut imported = source.clone();
         imported["origin"] = json!("import");
-        assert!(hints_for(&imported, &json!({})).is_empty(), "an imported file");
+        assert!(hints_for(&imported, &on).is_empty(), "an imported file");
         let mut no_video = source.clone();
         no_video["video_id"] = Value::Null;
-        assert!(hints_for(&no_video, &json!({})).is_empty());
+        assert!(hints_for(&no_video, &on).is_empty());
         let mut old = source.clone();
         old["metadata"] = json!({"author": "Channel"});
-        assert!(hints_for(&old, &json!({})).is_empty(), "a piece made before Y1 has no description");
+        assert!(hints_for(&old, &on).is_empty(), "a piece made before Y1 has no description");
+    }
+
+    /// Y3r (L2): hints only for a source the app's own downloader fetched. The decision reads
+    /// the job kind and the mark the downloader writes beside the source, never fields that a
+    /// JSON import can carry (the review's import: a direct transcript with a caption origin,
+    /// a video id and a description).
+    #[test]
+    fn hints_need_a_source_that_the_app_downloaded() {
+        let import = json!({"source_id": "L_Guz73e6fw", "video_id": "L_Guz73e6fw", "origin": "generated_captions",
+            "title": "Talk", "language": "en",
+            "snippets": [{"id": "s1", "text": "we use open CV here", "start": 0.0, "end": 2.0}],
+            "metadata": {"description": "We use OpenCV here."}});
+        let imported = crate::parse_import(import.to_string().as_bytes(), "talk.json", serde_json::Map::new()).unwrap();
+        assert_eq!(imported["origin"], "generated_captions", "the import keeps the origin it was given");
+        assert_eq!(imported["metadata"]["description"], "We use OpenCV here.");
+        let downloaded = {
+            let mut source = imported.clone();
+            source["metadata"]["description"] = json!("We use OpenCV in this lecture.");
+            source
+        };
+        let mark = download_mark(&downloaded);
+        // The import, as a new import job or as a replacement transcript of a YouTube job.
+        assert!(!hints_allowed("import", &imported, None, Some(true), Some(true)));
+        assert!(!hints_allowed("youtube", &imported, None, Some(true), Some(true)));
+        // A mark of another source does not fit: here the description differs.
+        assert!(!hints_allowed("youtube", &imported, Some(&mark), Some(true), Some(true)));
+        assert!(hints_allowed("youtube", &downloaded, Some(&mark), Some(true), Some(true)));
+        assert!(!hints_allowed("import", &downloaded, Some(&mark), Some(true), Some(true)));
+        assert!(!hints_allowed("audio_import", &downloaded, Some(&mark), Some(true), Some(true)));
+        // Y3r (L1): the current setting and the job's preference must both be on; missing is off.
+        for (setting, preference) in [(Some(false), Some(true)), (Some(true), Some(false)), (None, Some(true)), (Some(true), None)] {
+            assert!(!hints_allowed("youtube", &downloaded, Some(&mark), setting, preference), "{setting:?} {preference:?}");
+        }
     }
 
     #[test]

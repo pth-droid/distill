@@ -311,6 +311,11 @@ impl Worker {
                     checkpoint(pool, &job_id, &self.owner, "source", &source)
                         .await
                         .map_err(|_| Failure::cancelled())?;
+                    // Y3r (L2): the app's own downloader fetched this source; the mark lets a
+                    // later run send spelling hints from its description.
+                    checkpoint(pool, &job_id, &self.owner, crate::spelling_hints::DOWNLOAD_MARK, &crate::spelling_hints::download_mark(&source))
+                        .await
+                        .map_err(|_| Failure::cancelled())?;
                     crate::write_job_json(&self.state.storage(), &job_id, "source.json", &source);
                 }
                 Err(error) => {
@@ -381,7 +386,17 @@ impl Worker {
         if self.is_cancelled(pool, &job_id).await {
             return Err(Failure::cancelled());
         }
-        let preferences_value = Value::Object(preferences.clone());
+        let mut preferences_value = Value::Object(preferences.clone());
+        // Y3r (L1, L2): hints only for a source the app's own downloader fetched, with the
+        // current setting and the job's preference both on; a missing value is off.
+        let hints_allowed = crate::spelling_hints::hints_allowed(
+            input.get("kind").and_then(Value::as_str).unwrap_or_default(),
+            &source,
+            crate::load_checkpoint_value(pool, &job_id, crate::spelling_hints::DOWNLOAD_MARK).await.as_ref(),
+            crate::load_settings(Some(pool)).await.get("author_spelling_hints").and_then(Value::as_bool),
+            preferences.get("author_spelling_hints").and_then(Value::as_bool),
+        );
+        preferences_value["author_spelling_hints"] = json!(hints_allowed);
         let cancelled = self.cancel_check(pool, &job_id);
         let (provider, profile) = self.job_provider(&preferences_value, &cancelled)?;
         let progress = self.stage_progress(pool, &job_id);

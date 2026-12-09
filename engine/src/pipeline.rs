@@ -4290,7 +4290,7 @@ mod tests {
         for output_format in ["page", "lecture"] {
             let output = FixtureOutput::new();
             let (result, prompts) = run_recorded(&spelling_source(SPELLING_DESCRIPTION),
-                json!({"language": "en", "output_format": output_format}), speller_response, &output).await;
+                json!({"language": "en", "output_format": output_format, "author_spelling_hints": true}), speller_response, &output).await;
             result.unwrap();
             let extraction: Vec<&String> = prompts.iter().filter(|prompt| hints_in(prompt).is_some()).collect();
             assert_eq!(extraction.len(), 1, "{output_format}: only the extraction request carries hints");
@@ -4341,7 +4341,7 @@ mod tests {
             source
         };
         for output_format in ["page", "lecture"] {
-            let preferences = json!({"language": "en", "output_format": output_format});
+            let preferences = json!({"language": "en", "output_format": output_format, "author_spelling_hints": true});
             let mut off = preferences.clone();
             off["author_spelling_hints"] = json!(false);
             let page = if output_format == "page" { "page.html" } else { "lecture.html" };
@@ -4407,7 +4407,7 @@ mod tests {
         for output_format in ["page", "lecture"] {
             let output = FixtureOutput::new();
             let source = spelling_source(&hostile_description());
-            let (result, prompts) = run_recorded(&source, json!({"language": "en", "output_format": output_format}), obedient_response, &output).await;
+            let (result, prompts) = run_recorded(&source, json!({"language": "en", "output_format": output_format, "author_spelling_hints": true}), obedient_response, &output).await;
             result.unwrap();
             for prompt in &prompts {
                 assert!(!prompt.contains("zqxcanary"), "{output_format}: the raw description reached a prompt");
@@ -4440,7 +4440,7 @@ mod tests {
             value
         }
         let output = FixtureOutput::new();
-        let (result, prompts) = run_recorded(&spelling_source(SPELLING_DESCRIPTION), json!({"language": "en"}), description_fact, &output).await;
+        let (result, prompts) = run_recorded(&spelling_source(SPELLING_DESCRIPTION), json!({"language": "en", "author_spelling_hints": true}), description_fact, &output).await;
         let Err(PipelineFailure::Pipeline(error)) = result else {
             panic!("the description's sentence was accepted as evidence");
         };
@@ -4642,7 +4642,7 @@ mod tests {
     async fn saved_extractions_are_reused_only_with_the_same_hints() {
         let output = FixtureOutput::new();
         let source = spelling_source(SPELLING_DESCRIPTION);
-        let on = json!({"language": "en"});
+        let on = json!({"language": "en", "author_spelling_hints": true});
         let off = json!({"language": "en", "author_spelling_hints": false});
         let mut fingerprints = Vec::new();
         for (preferences, fresh) in [(&on, true), (&on, false), (&off, true), (&off, false), (&on, true)] {
@@ -4673,7 +4673,7 @@ mod tests {
         };
         let (base, with) = (FixtureOutput::new(), FixtureOutput::new());
         let (_, without) = run_recorded(&said(""), json!({"language": "en"}), speller_response, &base).await;
-        let (_, hinted) = run_recorded(&said(&long_names), json!({"language": "en"}), speller_response, &with).await;
+        let (_, hinted) = run_recorded(&said(&long_names), json!({"language": "en", "author_spelling_hints": true}), speller_response, &with).await;
         let added = size(&hinted) - size(&without);
         println!("extraction request: {} characters without hints, {added} added by {} hints", size(&without), hints_in(&hinted[0]).unwrap().len());
         assert!(added <= 2000, "{added}");
