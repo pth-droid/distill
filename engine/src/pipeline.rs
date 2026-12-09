@@ -2039,7 +2039,7 @@ impl Pipeline {
             .figures(&source, &knowledge, &normalized_preferences, work_dir)
             .await?;
         let dropped_charts = array(&figures, "dropped");
-        if let Some(line) = dropped_charts_limitation(dropped_charts.len()) {
+        for line in dropped_charts_limitation(&dropped_charts) {
             if let Some(items) = knowledge.get_mut("limitations").and_then(Value::as_array_mut) {
                 if !items.contains(&json!(line)) {
                     items.push(json!(line));
@@ -2589,14 +2589,26 @@ fn truncate(text: &str, limit: usize) -> String {
     text.chars().take(limit).collect()
 }
 
-/// The reader's note when the app left charts out (D12). App-written
-/// limitation lines are English.
-fn dropped_charts_limitation(count: usize) -> Option<String> {
-    match count {
-        0 => None,
-        1 => Some("1 chart was left out because its numbers could not be matched to the source.".into()),
-        count => Some(format!("{count} charts were left out because their numbers could not be matched to the source.")),
+/// The reader's notes when the app left charts out (D12), one line per
+/// cause (C5e): numbers that the source does not state, and every other
+/// drop. App-written limitation lines are English.
+fn dropped_charts_limitation(dropped: &[Value]) -> Vec<String> {
+    let numbers = dropped.iter()
+        .filter(|record| matches!(record["reason"].as_str(), Some("value_not_in_source" | "value_text")))
+        .count();
+    let description = dropped.len() - numbers;
+    let mut lines = Vec::new();
+    match numbers {
+        0 => {}
+        1 => lines.push("1 chart was left out because its numbers could not be matched to the source.".into()),
+        count => lines.push(format!("{count} charts were left out because their numbers could not be matched to the source.")),
     }
+    match description {
+        0 => {}
+        1 => lines.push("1 chart was left out because its description did not fit the chart rules.".into()),
+        count => lines.push(format!("{count} charts were left out because their description did not fit the chart rules.")),
+    }
+    lines
 }
 
 fn safe_reason(message: &str) -> String {
@@ -3103,7 +3115,7 @@ mod tests {
         let generated = pipeline.run(&chart_fixture_source(), &json!({"language": "vi"})).await.unwrap();
         assert_eq!(output.read("figures.json")["figures"], json!([]));
         assert_eq!(output.read("figures.json")["dropped"],
-            json!([{"figure_id": "counter-rates", "form": "ranked_bar", "reason": "form"}]));
+            json!([{"figure_id": "counter-rates", "form": "ranked_bar", "reason": "form", "rule": "value_origin"}]));
         let html = std::fs::read_to_string(generated.page_path).unwrap();
         assert!(html.contains("learning-data"));
         assert!(!html.contains("distill-chart-library"));
@@ -3289,6 +3301,79 @@ mod tests {
             }
             println!("chart fixture {output_format}: {} bytes, SHA256 {:x}", saved.len(), Sha256::digest(&saved));
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_harmless_series_unit_gives_the_same_page_bytes_as_no_series_unit() {
+        for output_format in ["page", "lecture"] {
+            let mut pages = Vec::new();
+            for series_unit in [None, Some(""), Some("chart")] {
+                let output = FixtureOutput::new();
+                let provider = Provider::fixture(move |prompt: &str, schema: &Value| {
+                    let mut response = fixture_response(prompt, schema);
+                    if schema["title"] == "FigureSet" {
+                        let chart = &mut response["figures"][0]["chart"];
+                        let unit = chart["unit"].clone();
+                        match series_unit {
+                            Some("chart") => chart["series"][0]["unit"] = unit,
+                            Some(text) => chart["series"][0]["unit"] = json!(text),
+                            None => assert!(chart["series"][0].get("unit").is_none()),
+                        }
+                    }
+                    response
+                });
+                let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+                let mut source = chart_fixture_source();
+                source["retrieved_at"] = json!("2026-01-01T00:00:00+00:00");
+                let generated = pipeline.run(&source, &json!({"language": "vi", "output_format": output_format}))
+                    .await.unwrap();
+                let plan = output.read("figures.json");
+                assert_eq!(array(&plan, "figures").len(), 1, "{series_unit:?}");
+                assert!(plan.get("dropped").is_none());
+                assert!(plan["figures"][0]["chart"]["series"][0].get("unit").is_none());
+                pages.push(std::fs::read(&generated.page_path).unwrap());
+            }
+            assert_eq!(pages[1], pages[0], "{output_format}: empty series unit");
+            assert_eq!(pages[2], pages[0], "{output_format}: series unit equal to the chart unit");
+        }
+    }
+
+    #[test]
+    fn the_limitation_lines_name_the_cause_of_each_drop() {
+        let drop = |reason: &str| json!({"figure_id": "x", "reason": reason});
+        assert!(dropped_charts_limitation(&[]).is_empty());
+        assert_eq!(dropped_charts_limitation(&[drop("value_not_in_source")]),
+            ["1 chart was left out because its numbers could not be matched to the source."]);
+        assert_eq!(dropped_charts_limitation(&[drop("form"), drop("form"), drop("form"), drop("form")]),
+            ["4 charts were left out because their description did not fit the chart rules."]);
+        assert_eq!(dropped_charts_limitation(&[drop("unit_ids")]),
+            ["1 chart was left out because its description did not fit the chart rules."]);
+        assert_eq!(
+            dropped_charts_limitation(&[drop("value_text"), drop("form"), drop("value_not_in_source"),
+                drop("duplicate_id"), drop("other"), json!({"figure_id": "old"})]),
+            ["2 charts were left out because their numbers could not be matched to the source.",
+             "4 charts were left out because their description did not fit the chart rules."]);
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_shape_drop_tells_the_reader_the_description_did_not_fit() {
+        let output = FixtureOutput::new();
+        let provider = Provider::fixture(|prompt: &str, schema: &Value| {
+            let mut response = fixture_response(prompt, schema);
+            if schema["title"] == "FigureSet" {
+                response["figures"][0]["chart"]["series"][0]["unit"] = json!("kg");
+            }
+            response
+        });
+        let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+        let generated = pipeline.run(&chart_fixture_source(), &json!({"language": "vi"})).await.unwrap();
+        assert_eq!(output.read("figures.json")["dropped"],
+            json!([{"figure_id": "counter-rates", "form": "ranked_bar", "reason": "form", "rule": "series_unit_differs"}]));
+        let line = "1 chart was left out because its description did not fit the chart rules.";
+        assert!(array(&output.read("knowledge.json"), "limitations").contains(&json!(line)));
+        assert!(!array(&output.read("knowledge.json"), "limitations").iter()
+            .any(|item| item.as_str().is_some_and(|item| item.contains("numbers could not be matched"))));
+        assert!(generated.warnings.iter().any(|item| item == line));
     }
 
     fn gate_fixture() -> Value {
