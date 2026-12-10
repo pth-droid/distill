@@ -283,6 +283,8 @@ async fn a_claude_call_that_reports_a_tool_or_a_server_at_init_is_refused_and_it
         "tools:['Read'], mcp_servers:[]",
         "tools:['StructuredOutput'], mcp_servers:[{name:'files', status:'connected'}]",
         "tools:['StructuredOutput'], mcp_servers:'yes'",
+        "tools:['StructuredOutput']",
+        "tools:['StructuredOutput'], mcp_servers:null",
         "mcp_servers:[]",
         "tools:[{name:'StructuredOutput'},{name:'WebSearch'}]",
     ] {
@@ -405,7 +407,7 @@ async fn an_answer_or_an_output_over_the_limit_is_refused_and_the_tool_is_stoppe
     assert_eq!(code(&read(&provider, &small).await.0), "answer_too_large");
     // A flood of lines, and one line without an end.
     for flood in [
-        "for (let n = 0; n < 4000; n++) process.stdout.write('x'.repeat(1000) + '\\n');",
+        "for (let n = 0; n < 4000; n++) process.stdout.write(JSON.stringify({type: 'stream_event', pad: 'x'.repeat(1000)}) + '\\n');",
         "process.stdout.write('x'.repeat(3000000));",
     ] {
         let rig = Rig::new();
@@ -691,7 +693,7 @@ async fn codex_errors_are_typed_and_carry_no_tool_text() {
 #[tokio::test]
 async fn a_codex_flood_of_output_is_refused_and_the_tool_is_stopped() {
     let rig = Rig::new();
-    let body = "async function main(info) { mark('pid.txt'); for (let n = 0; n < 4000; n++) process.stdout.write('x'.repeat(1000) + '\\n'); await sleep(6000); mark('finished.txt'); }";
+    let body = "async function main(info) { mark('pid.txt'); for (let n = 0; n < 4000; n++) process.stdout.write(JSON.stringify({type: 'item.updated', item: {type: 'reasoning', text: 'x'.repeat(1000)}}) + '\\n'); await sleep(6000); mark('finished.txt'); }";
     let (provider, _tool) = rig.codex(body);
     let (result, _) = read(&provider, &limits()).await;
     assert_eq!(code(&result), "answer_too_large");
@@ -728,12 +730,12 @@ async fn a_hostile_sentence_in_the_answer_is_data_and_changes_nothing() {
 fn old_call_folders_are_removed_and_new_ones_are_not() {
     let parent = std::env::temp_dir().join(format!("distill-stale-test-{}", crate::random_hex(6)));
     std::fs::create_dir_all(&parent).unwrap();
-    let old = parent.join(format!("{TEMP_PREFIX}old"));
+    let old = parent.join(format!("{TEMP_PREFIX}{}", "0a".repeat(12)));
     let other = parent.join("other-folder");
     std::fs::create_dir_all(&old).unwrap();
     std::fs::create_dir_all(&other).unwrap();
     std::thread::sleep(Duration::from_millis(1500));
-    let fresh = parent.join(format!("{TEMP_PREFIX}fresh"));
+    let fresh = parent.join(format!("{TEMP_PREFIX}{}", "1b".repeat(12)));
     std::fs::create_dir_all(&fresh).unwrap();
     remove_stale(&parent, Duration::from_millis(700));
     assert!(!old.exists(), "a folder of this kind that is old is removed");
@@ -742,6 +744,373 @@ fn old_call_folders_are_removed_and_new_ones_are_not() {
     let _ = std::fs::remove_dir_all(&parent);
 }
 
+// ---- Repairs of the review (change `subscription-pictures`, round 2) ----
+
+/// A stand-in of Claude Code that prints `lines` (JavaScript, one statement each) after its init event, then a
+/// good result, then keeps running: so a call that is not ended by the line itself is seen to run on.
+fn claude_with_lines(lines: &str) -> String {
+    with_answer(&format!(
+        r#"async function main(info) {{
+          mark('pid.txt');
+          {CLAUDE_INIT}
+          {lines}
+          emit({{type:'result', subtype:'success', is_error:false, structured_output: ANSWER}});
+          await sleep(6000);
+          mark('finished.txt');
+        }}"#
+    ))
+}
+
+fn codex_with_lines(lines: &str) -> String {
+    with_answer(&format!(
+        r#"async function main(info) {{
+          mark('pid.txt');
+          emit({{type:'thread.started'}});
+          {lines}
+          fs.writeFileSync(arg('--output-last-message'), JSON.stringify(ANSWER));
+          emit({{type:'turn.completed', usage:{{}}}});
+          await sleep(6000);
+          mark('finished.txt');
+        }}"#
+    ))
+}
+
+#[tokio::test]
+async fn a_stdout_line_that_is_not_json_ends_the_call_and_a_blank_line_does_not() {
+    for tool in ["claude", "codex"] {
+        for line in [
+            "process.stdout.write('this is not json\\n');",
+            "process.stdout.write('{\"type\": \"system\", \"subtype\": \"init\"\\n');",
+            "process.stdout.write('42\\n');",
+            "process.stdout.write('[1,2]\\n');",
+            "process.stdout.write('\"a string\"\\n');",
+        ] {
+            let rig = Rig::new();
+            let (provider, _tool) = if tool == "claude" { rig.claude(&claude_with_lines(line)) } else { rig.codex(&codex_with_lines(line)) };
+            let started = Instant::now();
+            let (result, sent) = read(&provider, &limits()).await;
+            assert_eq!(code(&result), "lockdown_failed", "{tool}: {line}");
+            assert!(sent);
+            assert!(started.elapsed() < Duration::from_secs(5), "{tool}: {line}: the tool was stopped at once");
+            assert!(!running(rig.pid("pid.txt").unwrap()), "{tool}: {line}: the tool is stopped");
+            assert!(!rig.exists("finished.txt"));
+            assert_call_folder_gone(&rig);
+        }
+        // Blank lines (an empty line, spaces, a line that ends in a carriage return) are not data and not a breach.
+        let rig = Rig::new();
+        let blank = "process.stdout.write('\\n   \\n\\r\\n');";
+        let body = if tool == "claude" { with_answer(&format!("async function main(info) {{ {CLAUDE_INIT} {blank} emit({{type:'result', subtype:'success', is_error:false, structured_output: ANSWER}}); }}")) } else { with_answer(&format!("async function main(info) {{ {blank} fs.writeFileSync(arg('--output-last-message'), JSON.stringify(ANSWER)); emit({{type:'turn.completed', usage:{{}}}}); }}")) };
+        let (provider, _tool) = if tool == "claude" { rig.claude(&body) } else { rig.codex(&body) };
+        assert_eq!(read(&provider, &limits()).await.0.unwrap().data, answer(), "{tool}");
+    }
+}
+
+#[tokio::test]
+async fn a_codex_event_of_a_type_the_app_does_not_know_is_refused_and_the_known_ones_are_allowed() {
+    for event in [
+        "{type:'thread.migrated'}",
+        "{type:'turn.interrupted'}",
+        "{type:'item.deleted', item:{id:'i', type:'agent_message'}}",
+        "{type:'response.output_item.added'}",
+        "{notype:true}",
+        "{type:5}",
+        "{type:'item.completed', item:{id:'i', type:'new_kind_of_item'}}",
+        "{type:'item.updated', item:{id:'i', type:'collab_tool_call'}}",
+        "{type:'turn.started', item:{id:'i', type:'command_execution'}}",
+    ] {
+        let rig = Rig::new();
+        let (provider, _tool) = rig.codex(&codex_with_lines(&format!("emit({event});")));
+        let started = Instant::now();
+        let (result, _) = read(&provider, &limits()).await;
+        assert_eq!(code(&result), "lockdown_failed", "{event}");
+        assert!(started.elapsed() < Duration::from_secs(5), "{event}");
+        assert!(!running(rig.pid("pid.txt").unwrap()), "{event}: the tool is stopped");
+    }
+    // Every type and item the app expects from a quiet run goes through.
+    let rig = Rig::new();
+    let lines = "emit({type:'turn.started'});
+        emit({type:'item.started', item:{id:'a', type:'reasoning', text:''}});
+        emit({type:'item.updated', item:{id:'a', type:'reasoning', text:'x'}});
+        emit({type:'item.completed', item:{id:'a', type:'reasoning', text:'x'}});
+        emit({type:'item.started', item:{id:'b', type:'agent_message', text:''}});
+        emit({type:'item.completed', item:{id:'b', type:'agent_message', text:'y'}});
+        emit({type:'error', message:'a warning'});
+        emit({type:'item.completed', item:{id:'c', type:'error', message:'a warning'}});";
+    let body = with_answer(&format!("async function main(info) {{ emit({{type:'thread.started'}}); {lines} fs.writeFileSync(arg('--output-last-message'), JSON.stringify(ANSWER)); emit({{type:'turn.completed', usage:{{}}}}); }}"));
+    let (provider, _tool) = rig.codex(&body);
+    assert_eq!(read(&provider, &limits()).await.0.unwrap().data, answer());
+}
+
+/// Kills the processes that a test's stand-in recorded in `grand.txt` (a process that the test expects the call to
+/// have stopped, and that must not outlive the test when the call did not).
+struct Reaper(PathBuf);
+
+impl Drop for Reaper {
+    fn drop(&mut self) {
+        if let Some(pid) = std::fs::read_to_string(&self.0).ok().and_then(|text| text.trim().parse::<u32>().ok()) {
+            #[cfg(windows)]
+            let _ = Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            #[cfg(not(windows))]
+            let _ = Command::new("kill").args(["-9", &pid.to_string()]).status();
+        }
+    }
+}
+
+/// The lines of a stand-in that starts a process of its own, records its number in `grand.txt`, and leaves it running.
+const START_A_GRANDCHILD: &str = r#"
+  const grand = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio: 'ignore', detached: true});
+  fs.writeFileSync(path.join(here, 'grand.txt'), String(grand.pid));
+  grand.unref();
+  await sleep(400);
+"#;
+
+fn gone_within(pid: u32, seconds: u64) -> bool {
+    for _ in 0..seconds * 20 {
+        if !running(pid) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    !running(pid)
+}
+
+#[tokio::test]
+async fn a_process_that_the_tool_left_running_is_stopped_with_the_call_also_when_the_tool_has_ended_itself() {
+    // The tool starts a process of its own, answers well and exits: nothing is left to stop in the tool itself.
+    let rig = Rig::new();
+    let _reaper = Reaper(rig.dir.join("grand.txt"));
+    let body = with_answer(&format!("async function main(info) {{ {START_A_GRANDCHILD} {CLAUDE_INIT} emit({{type:'result', subtype:'success', is_error:false, structured_output: ANSWER}}); }}"));
+    let (provider, _tool) = rig.claude(&body);
+    assert_eq!(read(&provider, &limits()).await.0.unwrap().data, answer());
+    let grand = rig.pid("grand.txt").expect("the stand-in started a process");
+    assert!(gone_within(grand, 5), "the process that the tool left behind is still running");
+}
+
+#[tokio::test]
+async fn what_a_tool_started_is_stopped_with_it_at_the_time_limit_and_at_a_cancel() {
+    for how in ["timeout", "cancel", "breach"] {
+        let rig = Rig::new();
+        let _reaper = Reaper(rig.dir.join("grand.txt"));
+        let tail = if how == "breach" { "emit({type:'system', subtype:'init', tools:['Bash'], mcp_servers:[]});" } else { CLAUDE_INIT };
+        let body = format!("async function main(info) {{ mark('pid.txt'); {START_A_GRANDCHILD} {tail} await sleep(8000); mark('finished.txt'); }}");
+        let (provider, _tool) = rig.claude(&body);
+        let stop = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let provider = provider.with_cancelled(Some({
+            let stop = stop.clone();
+            Arc::new(move || stop.load(Ordering::SeqCst))
+        }));
+        let pid_file = rig.dir.join("grand.txt");
+        let flag = stop.clone();
+        let cancel = how == "cancel";
+        let watcher = std::thread::spawn(move || {
+            for _ in 0..200 {
+                if pid_file.exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            if cancel {
+                std::thread::sleep(Duration::from_millis(300));
+                flag.store(true, Ordering::SeqCst);
+            }
+        });
+        let short = PictureLimits { timeout: Duration::from_millis(2500), max_answer_bytes: 8192 };
+        let (result, _) = read(&provider, &short).await;
+        watcher.join().unwrap();
+        assert_eq!(code(&result), match how { "timeout" => "timeout", "cancel" => "cancelled", _ => "lockdown_failed" }, "{how}");
+        assert!(!running(rig.pid("pid.txt").unwrap()), "{how}: the tool is stopped");
+        assert!(gone_within(rig.pid("grand.txt").unwrap(), 5), "{how}: what the tool started is still running");
+        assert_call_folder_gone(&rig);
+    }
+}
+
+#[tokio::test]
+async fn a_launcher_that_runs_through_the_command_interpreter_is_refused_and_nothing_starts() {
+    for name in ["claude.cmd", "claude.bat", "CLAUDE.CMD"] {
+        let rig = Rig::new();
+        // A launcher that would leave a mark if it ran.
+        let launcher = rig.dir.join(name);
+        std::fs::write(&launcher, "@echo off\r\necho ran> ran.txt\r\n").unwrap();
+        let _tool = tool_seam::place("claude", launcher, vec![]);
+        let provider = make_provider(&json!({"provider": "claude_code"}), None).unwrap();
+        let (result, sent) = read(&provider, &limits()).await;
+        assert_eq!(code(&result), "missing_dependency", "{name}");
+        assert!(!sent, "{name}");
+        assert!(!rig.exists("ran.txt") && !std::env::temp_dir().join("ran.txt").exists(), "{name}: the launcher ran");
+        // Settings does not offer what cannot run.
+        assert_eq!(provider.picture_capability(), PictureCapability::No("launcher_not_supported"), "{name}");
+        assert!(!subscription_tool_ready("claude_code"), "{name}");
+    }
+    // A program that is not a launcher is not refused for its name.
+    let rig = Rig::new();
+    let (provider, _tool) = rig.claude(&with_answer(CLAUDE_GOOD));
+    assert_eq!(read(&provider, &limits()).await.0.unwrap().data, answer());
+}
+
+#[tokio::test]
+async fn a_model_name_that_could_be_taken_for_something_else_is_refused_before_anything_starts() {
+    for model in [
+        "--dangerously-skip-permissions", "-x", "-", "a b", "x;y", "a&b", "a|b", "a\"b", "a'b", "$(x)", "`x`", "%PATH%", "a\nb", "a\\b",
+        "..\\x", "", "é", "model>out", "a=b", "--model", "a,b",
+    ] {
+        if model.is_empty() {
+            continue;
+        }
+        let rig = Rig::new();
+        let (provider, _tool) = rig.claude(&with_answer(CLAUDE_GOOD));
+        let provider = make_provider(&json!({"provider": "claude_code", "claude_code_model": model}), None).unwrap().with_cancelled(None);
+        let _ = &provider;
+        let (result, sent) = read(&provider, &limits()).await;
+        assert_eq!(code(&result), "configuration", "{model:?}");
+        assert!(!sent, "{model:?}");
+        assert!(rig.calls().is_empty(), "{model:?}: the tool was started");
+        assert_eq!(provider.picture_capability(), PictureCapability::No("model_name_invalid"), "{model:?}");
+        let error = result.unwrap_err();
+        assert!(!format!("{error:?}").contains(model.trim()) || model.trim().is_empty() || model.len() < 3, "the name is not echoed: {model:?}");
+    }
+    // The names that models have are accepted, and the sentinel of "no model chosen" too.
+    for model in ["haiku", "claude-haiku-5-5", "gpt-5.5", "anthropic/claude:v1", "claude-opus-4-5[1m]", "my_model.v2", "CLI default"] {
+        let rig = Rig::new();
+        let _tool = rig.claude(&with_answer(CLAUDE_GOOD));
+        let provider = make_provider(&json!({"provider": "claude_code", "claude_code_model": model}), None).unwrap();
+        assert_eq!(read(&provider, &limits()).await.0.unwrap().data, answer(), "{model}");
+    }
+}
+
+#[test]
+fn only_a_call_folder_of_the_exact_shape_is_swept() {
+    let parent = std::env::temp_dir().join(format!("distill-stale-test-{}", crate::random_hex(6)));
+    std::fs::create_dir_all(&parent).unwrap();
+    let hex = "0123456789abcdef01234567";
+    assert_eq!(hex.len(), 24);
+    let ours = format!("{TEMP_PREFIX}{hex}");
+    let others = [
+        format!("{TEMP_PREFIX}old"),
+        format!("{TEMP_PREFIX}"),
+        format!("{TEMP_PREFIX}{}", &hex[..23]),
+        format!("{TEMP_PREFIX}{hex}0"),
+        format!("{TEMP_PREFIX}{}g", &hex[..23]),
+        format!("{TEMP_PREFIX}{hex}.keep"),
+        format!("x{TEMP_PREFIX}{hex}"),
+        format!("{}{hex}", TEMP_PREFIX.trim_end_matches('-')),
+    ];
+    std::fs::create_dir_all(parent.join(&ours)).unwrap();
+    for name in &others {
+        std::fs::create_dir_all(parent.join(name)).unwrap();
+    }
+    // A file with the right name is not a folder of a call.
+    let file_name = format!("{TEMP_PREFIX}{}", "ab".repeat(12));
+    std::fs::write(parent.join(&file_name), "x").unwrap();
+    std::thread::sleep(Duration::from_millis(1200));
+    remove_stale(&parent, Duration::from_millis(500));
+    assert!(!parent.join(&ours).exists(), "a folder of the exact shape that is old is removed");
+    for name in &others {
+        assert!(parent.join(name).exists(), "{name} is not ours and must stay");
+    }
+    assert!(parent.join(&file_name).is_file(), "a file is never removed");
+    let _ = std::fs::remove_dir_all(&parent);
+}
+
+/// The names that the app makes for a call folder are exactly what the sweep takes for its own.
+#[test]
+fn the_name_of_a_call_folder_is_what_the_sweep_takes_for_its_own() {
+    let call = TempCall::create().unwrap();
+    let name = call.root.file_name().unwrap().to_string_lossy().to_string();
+    assert!(is_call_folder_name(&name), "{name}");
+    assert!(!is_call_folder_name("distill-picture-"), "no digits");
+    assert!(!is_call_folder_name(&name.to_uppercase()), "upper case");
+}
+
+#[test]
+#[cfg(windows)]
+fn the_frame_file_and_its_folder_go_first_and_on_their_own_when_the_rest_cannot_be_removed() {
+    // A process that works in the folder `call` holds it on Windows, so the folder of the call cannot be removed
+    // while it runs. The picture of the frame must not be left behind with it.
+    let call = TempCall::create().unwrap();
+    let work = call.folder("call").unwrap();
+    let files = call.folder("files").unwrap();
+    std::fs::write(files.join("frame.jpg"), FRAME).unwrap();
+    std::fs::write(files.join("schema.json"), "{}").unwrap();
+    let root = call.root.clone();
+    let mut holder = Command::new(node()).args(["-e", "setInterval(() => {}, 1000)"]).current_dir(&work).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    drop(call);
+    let frame_left = files.join("frame.jpg").exists();
+    let folder_left = files.exists();
+    let _ = holder.kill();
+    let _ = holder.wait();
+    for _ in 0..40 {
+        if std::fs::remove_dir_all(&root).is_ok() || !root.exists() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!frame_left, "the frame file was left behind");
+    assert!(!folder_left, "the folder of the frame was left behind");
+}
+#[test]
+fn what_is_still_queued_when_the_tool_has_ended_goes_through_the_same_handling() {
+    let (sender, receiver) = mpsc::channel::<Message>();
+    for text in ["first", "second", "breach", "never reached"] {
+        sender.send(Message::Line { stderr: false, text: text.into() }).unwrap();
+    }
+    sender.send(Message::Line { stderr: true, text: "a warning".into() }).unwrap();
+    let mut seen: Vec<String> = Vec::new();
+    {
+        let mut on_line = |line: &str| {
+            seen.push(line.to_string());
+            if line == "breach" {
+                Err(ProviderError::new("lockdown_failed", "x"))
+            } else {
+                Ok(())
+            }
+        };
+        let mut intake = Intake::new(1000, &mut on_line);
+        // The lines that were queued are read, in order, by the same handling as the lines of the loop: the breach in
+        // the queue is found, and what comes after it is not read.
+        assert_eq!(intake.drain(&receiver).unwrap_err().code, "lockdown_failed");
+    }
+    assert_eq!(seen, ["first", "second", "breach"]);
+    // The caps hold for a queued line too, and the lines of standard error are kept.
+    let (sender, receiver) = mpsc::channel::<Message>();
+    sender.send(Message::Line { stderr: true, text: "kept".into() }).unwrap();
+    sender.send(Message::Line { stderr: false, text: "x".repeat(50) }).unwrap();
+    let mut on_line = |_: &str| Ok(());
+    let mut intake = Intake::new(20, &mut on_line);
+    assert_eq!(intake.drain(&receiver).unwrap_err().code, "answer_too_large");
+    assert_eq!(intake.stderr_text, "kept\n");
+    // Everything that was queued is taken when the queue holds only good lines.
+    let (sender, receiver) = mpsc::channel::<Message>();
+    for _ in 0..5 {
+        sender.send(Message::Line { stderr: false, text: "ok".into() }).unwrap();
+    }
+    let mut count = 0;
+    let mut on_line = |_: &str| {
+        count += 1;
+        Ok(())
+    };
+    Intake::new(1000, &mut on_line).drain(&receiver).unwrap();
+    assert_eq!(count, 5);
+}
+
+#[tokio::test]
+async fn a_process_that_keeps_the_output_open_after_the_tool_ended_does_not_hold_the_call() {
+    // The tool answers and ends, but a process that it started still holds the output of the tool open.
+    let rig = Rig::new();
+    let _reaper = Reaper(rig.dir.join("grand.txt"));
+    let holder = r#"
+      const grand = require('child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], {stdio: ['ignore', 'inherit', 'inherit'], detached: true});
+      fs.writeFileSync(path.join(here, 'grand.txt'), String(grand.pid));
+      grand.unref();
+      await sleep(400);
+    "#;
+    let body = with_answer(&format!("async function main(info) {{ {holder} {CLAUDE_INIT} emit({{type:'result', subtype:'success', is_error:false, structured_output: ANSWER}}); }}"));
+    let (provider, _tool) = rig.claude(&body);
+    let started = Instant::now();
+    assert_eq!(read(&provider, &limits()).await.0.unwrap().data, answer());
+    assert!(started.elapsed() < Duration::from_secs(10), "the call waited for the process that was left: {:?}", started.elapsed());
+    assert!(gone_within(rig.pid("grand.txt").unwrap(), 5), "the process that the tool left behind is still running");
+}
 // ---- The real check, run by hand ----
 
 /// One real call of a real tool through the built function, with a picture drawn by code. It starts the real tool

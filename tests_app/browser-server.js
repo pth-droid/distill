@@ -78,6 +78,11 @@ function writeCliStubs(workspace) {
   const launcher = text => ['@echo off', `echo ${text} 1>&2`, 'exit /b 1'].join('\r\n') + '\r\n';
   fs.writeFileSync(path.join(folder, 'codex.cmd'), launcher('The Codex stand-in of the browser tests does nothing.'));
   fs.writeFileSync(path.join(folder, 'claude.cmd'), launcher('The Claude Code stand-in of the browser tests does nothing.'));
+  // The picture path never runs a .cmd launcher itself: like the real npm install it needs the script behind it
+  // (the engine then runs `node cli.js`). This one only fails at once, as the launcher does.
+  const claudeScript = path.join(folder, 'node_modules', '@anthropic-ai', 'claude-code');
+  fs.mkdirSync(claudeScript, {recursive: true});
+  fs.writeFileSync(path.join(claudeScript, 'cli.js'), "process.stderr.write('The Claude Code stand-in of the browser tests does nothing.\\n');\nprocess.exit(1);\n");
   return folder;
 }
 

@@ -10,22 +10,29 @@
 //! - The flags that lock the tool down are the ones of the text call, from one list shared with it
 //!   (`CLAUDE_LOCKDOWN`, `codex_exec_args`). Nothing is loosened; the picture adds only what it needs.
 //! - The time limit, a cancel and the size of the output are kept inside the call. On every ending (an answer,
-//!   an error, a time limit, a cancel, a panic) the process tree is stopped first and then the files of the call
-//!   are removed. The call gives the process a folder of its own that is empty when the process starts.
+//!   an error, a time limit, a cancel, a panic) the process is stopped first, together with every process it
+//!   started (on Windows a job object holds the tree, also when the first process has already ended), and then
+//!   the files of the call are removed: the frame and its folder first and on their own, then the rest. The call
+//!   gives the process a folder of its own that is empty when the process starts. A folder that an engine left
+//!   behind when it was killed in a call is swept at the start of the engine and at the start of a call.
 //! - Nothing of a tool's own text goes into an error, a diagnostic or a log: messages are written by the app.
+//! - The picture path never runs a `.cmd` or `.bat` launcher (Windows would give its arguments to `cmd.exe`),
+//!   and never passes a model name that is not made of letters, digits and `._:/[]-` or that starts with `-`.
 //!
 //! Claude Code: the picture goes in on standard input as one base64 image block, in one user message. No file
-//! path of the frame is given to the model, and the model has no tool at all (`--tools ""`). The call checks this
-//! on every call instead of trusting the flags: the `init` event of the stream must list no tool except the
-//! structured-output tool and no MCP server, and the stream must hold no tool use except the structured-output
-//! one. Anything else ends the call with `lockdown_failed` and no part of the answer is used.
+//! path of the frame is given to the model, and the tool is started with no tools (`--tools ""`). The app does
+//! not trust the flags: it reads what the tool reports. Every call must show an `init` event that reports no tool
+//! except the structured-output tool and an empty list of MCP servers, and no event may report the use of any
+//! other tool. A line of standard output that is not a JSON object is a breach as well. Anything else ends the
+//! call with `lockdown_failed` and no part of the answer is used.
 //!
 //! Codex: the picture goes in with `-i` from a private temp file that only this call uses, and the folder the
-//! tool works in (`--cd`) is a fresh empty folder. The Codex tool keeps a shell inside a read-only sandbox, so
-//! that shell CAN read files; Claude Code has no tool at all. The Codex tool is therefore watched instead of
-//! trusted: the call is ended with `lockdown_failed` as soon as the event stream shows anything the model
-//! did besides thinking and answering: a command, a file read or change, a tool or MCP call, a web search. The
-//! answer of such a call is not used, and the process is stopped at once.
+//! tool works in (`--cd`) is a fresh empty folder. The Codex tool keeps a shell inside a read-only sandbox. It is
+//! watched, not proven closed: the call is ended with `lockdown_failed` as soon as the event stream reports
+//! anything outside a short list of event types and item kinds (thinking, answering, errors, and the turn
+//! events), or a line that is not JSON. What the stream does not report, the app cannot see. For that reason
+//! Codex is not offered for pictures in this release (`Provider::picture_capability`); this code is built and
+//! tested against stand-in tools only.
 //!
 //! A `lockdown_failed` ends the whole reading of the run (`screen_read::stops_the_batch`): either the tool was
 //! changed so that its lock-down no longer holds, which would fail every frame, or a frame made the model try
@@ -41,10 +48,19 @@ const PICTURE_SYSTEM_PROMPT: &str = "Produce only the requested JSON. Do not use
 /// The prefix of the folder that holds the files of one call. A folder with this prefix that is older than
 /// `STALE_AFTER` was left by an engine that was killed in a call, and is removed when the next call starts.
 const TEMP_PREFIX: &str = "distill-picture-";
-const STALE_AFTER: Duration = Duration::from_secs(3 * 3600);
+/// The folder of a call is the prefix and this many random bytes as lower-case hex digits (two digits each).
+const CALL_ID_BYTES: usize = 12;
+/// One call lasts at most its time limit (two minutes) and a few seconds to clean up, so a folder this old belongs
+/// to no live call, whichever engine made it.
+const STALE_AFTER: Duration = Duration::from_secs(15 * 60);
+/// The folder of the call that holds the frame (and, for Codex, the schema and the answer file), and the frame.
+const FILES_FOLDER: &str = "files";
+const FRAME_FILE: &str = "frame.jpg";
 /// What the tool may say on standard error that is kept to read a failure from.
 const STDERR_KEPT: usize = 32 * 1024;
 const POLL: Duration = Duration::from_millis(40);
+/// How long a process that has ended may leave its output open before what it started is stopped.
+const OUTPUT_GRACE: Duration = Duration::from_millis(1500);
 
 /// The most the standard output of one call may hold: the answer text can appear more than once in a stream
 /// (the message and the result), and the first event of Claude Code lists its tools and commands.
@@ -76,8 +92,8 @@ struct TempCall {
 
 impl TempCall {
     fn create() -> Result<Self, ProviderError> {
-        remove_stale(&std::env::temp_dir(), STALE_AFTER);
-        let root = std::env::temp_dir().join(format!("{TEMP_PREFIX}{}", crate::random_hex(12)));
+        sweep_left_over_calls();
+        let root = std::env::temp_dir().join(format!("{TEMP_PREFIX}{}", crate::random_hex(CALL_ID_BYTES)));
         std::fs::create_dir(&root).map_err(|_| ProviderError::new("provider_failed", "Could not create a work folder."))?;
         Ok(Self { root })
     }
@@ -92,22 +108,41 @@ impl TempCall {
 
 impl Drop for TempCall {
     fn drop(&mut self) {
-        // A process that was just stopped may hold a file for a moment (Windows): try again for a while.
-        for _ in 0..60 {
-            if std::fs::remove_dir_all(&self.root).is_ok() || !self.root.exists() {
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        // The picture goes first and on its own: the frame file, then the folder that held it, then the rest. A
+        // folder that cannot be removed yet (Windows keeps the folder that a process works in) never keeps the frame.
+        let files = self.root.join(FILES_FOLDER);
+        remove_with_tries(&files.join(FRAME_FILE));
+        remove_with_tries(&files);
+        remove_with_tries(&self.root);
     }
 }
 
-/// Removes the call folders, older than older_than, that an engine left behind when it was killed in the middle of a call.
+/// Removes a file or a folder with what is in it. A process that was just stopped may hold a file for a moment
+/// (Windows): try again for a while.
+fn remove_with_tries(path: &Path) {
+    for _ in 0..60 {
+        let done = if path.is_dir() { std::fs::remove_dir_all(path).is_ok() } else { std::fs::remove_file(path).is_ok() };
+        if done || !path.exists() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Whether a name is exactly the name that `TempCall::create` makes for the folder of a call: the prefix and 24
+/// lower-case hex digits. A folder of another name is never the app's to remove.
+fn is_call_folder_name(name: &str) -> bool {
+    name.strip_prefix(TEMP_PREFIX)
+        .is_some_and(|rest| rest.len() == CALL_ID_BYTES * 2 && rest.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')))
+}
+
+/// Removes the call folders, older than older_than, that an engine left behind when it was killed in the middle of
+/// a call. Only a real folder of the exact name of a call (not a file, not a link) is removed.
 fn remove_stale(parent: &Path, older_than: Duration) {
     let Ok(entries) = std::fs::read_dir(parent) else { return };
     for entry in entries.flatten() {
         let name = entry.file_name();
-        if !name.to_string_lossy().starts_with(TEMP_PREFIX) {
+        if !is_call_folder_name(&name.to_string_lossy()) || !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
             continue;
         }
         let old = entry
@@ -122,14 +157,106 @@ fn remove_stale(parent: &Path, older_than: Duration) {
     }
 }
 
+/// Removes the folders that an engine left in the temporary folder when it was killed in the middle of a call.
+/// Called when the engine starts and before each call.
+pub(crate) fn sweep_left_over_calls() {
+    remove_stale(&std::env::temp_dir(), STALE_AFTER);
+}
+
 // ---- The process of one call ----
 
-/// The process of a call. Dropping it stops the process and everything it started.
-struct Running(Child);
+/// The process of a call. Dropping it stops the process and everything it started, also when the process itself
+/// has already ended and left others running: on Windows a job object holds the whole tree from the start.
+struct Running {
+    child: Child,
+    #[cfg(windows)]
+    job: Option<job::Job>,
+}
+
+impl Running {
+    fn new(child: Child) -> Self {
+        #[cfg(windows)]
+        let job = job::Job::holding(&child);
+        Self {
+            child,
+            #[cfg(windows)]
+            job,
+        }
+    }
+
+    /// Stops the process and every process it started, then waits for the process (bounded; `stop_process`).
+    fn end_tree(&mut self) {
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.end_all();
+        }
+        stop_process(&mut self.child);
+    }
+}
 
 impl Drop for Running {
     fn drop(&mut self) {
-        stop_process(&mut self.0);
+        self.end_tree();
+    }
+}
+
+/// A job object that holds the process of a call and, from then on, everything that process starts. Ending the
+/// job ends them all, also those that outlive the process, which `taskkill /T` (it follows the tree from a running
+/// process) cannot reach. The job also ends them when its handle closes. If the process cannot be put in a job
+/// (`None`), the call falls back to `taskkill /T` while the process runs.
+#[cfg(windows)]
+mod job {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    pub struct Job(HANDLE);
+
+    impl Job {
+        pub fn holding(child: &std::process::Child) -> Option<Job> {
+            // SAFETY: plain Win32 calls on a handle this function creates and owns, and on the handle of a child
+            // that is alive and not yet waited for.
+            unsafe {
+                let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if job.is_null() {
+                    return None;
+                }
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let ready = SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const _ as _,
+                    std::mem::size_of_val(&info) as u32,
+                ) != 0
+                    && AssignProcessToJobObject(job, child.as_raw_handle() as HANDLE) != 0;
+                if !ready {
+                    CloseHandle(job);
+                    return None;
+                }
+                Some(Job(job))
+            }
+        }
+
+        /// Ends every process of the job.
+        pub fn end_all(&self) {
+            // SAFETY: the handle is the job this value owns.
+            unsafe {
+                TerminateJobObject(self.0, 1);
+            }
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: the handle is owned by this value and closed once.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
     }
 }
 
@@ -140,7 +267,7 @@ enum Message {
 
 /// Reads a stream in pieces and sends it line by line. A line of standard output longer than `max_line` is
 /// reported (`TooLong`) and the reading stops; a longer line of standard error is cut.
-fn spawn_line_reader(stream: Box<dyn Read + Send>, stderr: bool, max_line: usize, sender: mpsc::Sender<Message>, alive: Arc<AtomicUsize>) {
+fn spawn_line_reader(stream: Box<dyn Read + Send>, stderr: bool, max_line: usize, sender: mpsc::Sender<Message>) {
     std::thread::spawn(move || {
         let mut stream = stream;
         let mut chunk = vec![0u8; 16 * 1024];
@@ -168,8 +295,53 @@ fn spawn_line_reader(stream: Box<dyn Read + Send>, stderr: bool, max_line: usize
         if !line.is_empty() {
             let _ = sender.send(Message::Line { stderr, text: text(&line) });
         }
-        alive.fetch_sub(1, Ordering::SeqCst);
+        // The sender is dropped here: the receiver sees `Disconnected` once both readers are done, and by then
+        // everything they sent is in the queue.
     });
+}
+
+/// What the loop of `run_tool` takes in from the two readers. A line of standard output goes to `on_line` under the
+/// caps; a line of standard error is kept, bounded, to read a failure from. The loop and the drain after it use this
+/// one handling, so a line that was queued when the process ended is read exactly as any other.
+struct Intake<'a> {
+    cap: usize,
+    total: usize,
+    stderr_text: String,
+    on_line: &'a mut dyn FnMut(&str) -> Result<(), ProviderError>,
+}
+
+impl<'a> Intake<'a> {
+    fn new(cap: usize, on_line: &'a mut dyn FnMut(&str) -> Result<(), ProviderError>) -> Self {
+        Self { cap, total: 0, stderr_text: String::new(), on_line }
+    }
+
+    fn take(&mut self, message: Message) -> Result<(), ProviderError> {
+        match message {
+            Message::Line { stderr: true, text } => {
+                if self.stderr_text.len() < STDERR_KEPT {
+                    self.stderr_text.push_str(&text);
+                    self.stderr_text.push('\n');
+                }
+            }
+            Message::Line { stderr: false, text } => {
+                self.total = self.total.saturating_add(text.len() + 1);
+                if self.total > self.cap {
+                    return Err(too_large());
+                }
+                (self.on_line)(&text)?;
+            }
+            Message::TooLong => return Err(too_large()),
+        }
+        Ok(())
+    }
+
+    /// Takes in what is still queued. Nothing may be left unread when the process has ended.
+    fn drain(&mut self, receiver: &mpsc::Receiver<Message>) -> Result<(), ProviderError> {
+        while let Ok(message) = receiver.try_recv() {
+            self.take(message)?;
+        }
+        Ok(())
+    }
 }
 
 /// How a process ended, when nothing stopped it.
@@ -200,23 +372,22 @@ fn run_tool(
     let stdin = child.stdin.take();
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
-    let mut running = Running(child);
+    let mut running = Running::new(child);
     let deadline = Instant::now() + limits.timeout;
     let cap = stdout_cap(limits);
     let (sender, receiver) = mpsc::channel::<Message>();
-    let alive = Arc::new(AtomicUsize::new(0));
     if let Some(stream) = stdout {
-        alive.fetch_add(1, Ordering::SeqCst);
-        spawn_line_reader(Box::new(stream), false, cap, sender.clone(), alive.clone());
+        spawn_line_reader(Box::new(stream), false, cap, sender.clone());
     }
     if let Some(stream) = stderr {
-        alive.fetch_add(1, Ordering::SeqCst);
-        spawn_line_reader(Box::new(stream), true, 4096, sender.clone(), alive.clone());
+        spawn_line_reader(Box::new(stream), true, 4096, sender.clone());
     }
     drop(sender);
     spawn_writer(stdin, stdin_text);
-    let mut total = 0usize;
-    let mut stderr_text = String::new();
+    let mut intake = Intake::new(cap, on_line);
+    // When the process has ended but a process that it started still holds its output open, the readers never
+    // end: after a short wait the tree is stopped, which closes the output and lets them end.
+    let mut ended_at: Option<Instant> = None;
     loop {
         if cancelled.is_some_and(|check| check()) {
             return Err(ProviderError::new("cancelled", "Generation was cancelled."));
@@ -225,35 +396,28 @@ fn run_tool(
             return Err(ProviderError::new("timeout", "The picture request took too long."));
         }
         match receiver.recv_timeout(POLL) {
-            Ok(Message::Line { stderr: true, text }) => {
-                if stderr_text.len() < STDERR_KEPT {
-                    stderr_text.push_str(&text);
-                    stderr_text.push('\n');
-                }
-            }
-            Ok(Message::Line { stderr: false, text }) => {
-                total = total.saturating_add(text.len() + 1);
-                if total > cap {
-                    return Err(too_large());
-                }
-                on_line(&text)?;
-            }
-            Ok(Message::TooLong) => return Err(too_large()),
+            Ok(message) => intake.take(message)?,
             Err(RecvTimeoutError::Timeout) => {
-                if alive.load(Ordering::SeqCst) == 0 && running.0.try_wait().ok().flatten().is_some() {
-                    break;
+                if running.child.try_wait().ok().flatten().is_some() {
+                    let since = *ended_at.get_or_insert_with(Instant::now);
+                    if since.elapsed() > OUTPUT_GRACE {
+                        running.end_tree();
+                    }
                 }
             }
+            // Both readers have ended, so everything that was sent is in the queue or was taken: the output is
+            // complete. The call ends only here, never on a quiet moment of the queue.
             Err(RecvTimeoutError::Disconnected) => {
-                if running.0.try_wait().ok().flatten().is_some() {
+                if running.child.try_wait().ok().flatten().is_some() {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(20));
             }
         }
     }
-    let exit_code = running.0.wait().map(|status| status.code().unwrap_or(-1) as i64).unwrap_or(-1);
-    Ok(Ended { exit_code, stderr: stderr_text })
+    intake.drain(&receiver)?;
+    let exit_code = running.child.wait().map(|status| status.code().unwrap_or(-1) as i64).unwrap_or(-1);
+    Ok(Ended { exit_code, stderr: intake.stderr_text })
 }
 
 /// A frame that is not a JPEG, is empty or is larger than the limit of a frame is never given to a tool. The
@@ -284,6 +448,10 @@ impl Provider {
             return Err(ProviderError::new("cannot_read_pictures", "This provider or model cannot read pictures.")
                 .with_diagnostics(json!({"reason": CODEX_PICTURES_REASON, "provider": self.name, "model": self.model})));
         }
+        if !cli_model_is_valid(&self.model) {
+            // The name is not echoed: it is a setting that a person typed, and it never goes on a command line.
+            return Err(ProviderError::new("configuration", "The model name chosen for this tool is not a valid model name."));
+        }
         check_jpeg(jpeg)?;
         let program = match self.kind {
             Kind::Codex => codex_command()?,
@@ -295,6 +463,12 @@ impl Provider {
                 ))
             }
         };
+        if runs_through_cmd(&program.0) {
+            return Err(ProviderError::new(
+                "missing_dependency",
+                "The launcher of this tool is a command script, which the picture call does not run. Install the tool so that it starts as a program.",
+            ));
+        }
         let started = Arc::new(AtomicBool::new(false));
         let call = {
             let (provider, instruction, schema, jpeg, limits, started) =
@@ -407,8 +581,8 @@ impl Provider {
         // The folder the tool works in holds nothing. The picture, the schema and the answer are in another folder
         // of the same call; all of it goes when the call ends.
         let call_dir = temp.folder("call")?;
-        let files = temp.folder("files")?;
-        let (image_path, schema_path, output_path) = (files.join("frame.jpg"), files.join("schema.json"), files.join("answer.txt"));
+        let files = temp.folder(FILES_FOLDER)?;
+        let (image_path, schema_path, output_path) = (files.join(FRAME_FILE), files.join("schema.json"), files.join("answer.txt"));
         write_new(&image_path, jpeg)?;
         write_new(&schema_path, serde_json::to_string(&strict_schema(schema)).unwrap_or_default().as_bytes())?;
         let prompt = format!("{PICTURE_SYSTEM_PROMPT}\n\n{instruction}");
@@ -466,10 +640,24 @@ struct ClaudeStream {
     result: Option<Value>,
 }
 
+/// One line of standard output of a tool as an event. A line with nothing but white space is not data. Any other
+/// line must be one JSON object: a line of another kind is output that the app does not know, and a call whose
+/// output it does not know is not trusted (`lockdown_failed`).
+fn event_of(text: &str, provider: &Provider) -> Result<Option<Value>, ProviderError> {
+    if text.trim().is_empty() {
+        return Ok(None);
+    }
+    match serde_json::from_str::<Value>(text) {
+        Ok(event) if event.is_object() => Ok(Some(event)),
+        Ok(_) => Err(lockdown_failed(provider, "line_is_not_an_event")),
+        Err(_) => Err(lockdown_failed(provider, "line_is_not_json")),
+    }
+}
+
 impl ClaudeStream {
     /// One line of the stream. An error stops the call and nothing of the stream is used.
     fn line(&mut self, text: &str, provider: &Provider) -> Result<(), ProviderError> {
-        let Ok(event) = serde_json::from_str::<Value>(text) else { return Ok(()) };
+        let Some(event) = event_of(text, provider)? else { return Ok(()) };
         match event.get("type").and_then(Value::as_str) {
             Some("system") if event.get("subtype").and_then(Value::as_str) == Some("init") => {
                 if !init_is_locked_down(&event) {
@@ -523,19 +711,16 @@ impl ClaudeStream {
     }
 }
 
-/// Whether the `init` event of Claude Code lists no tool except the structured-output tool and no MCP server. The
-/// list of tools must be there: an event that does not say what the tools are is not trusted.
+/// Whether the `init` event of Claude Code reports no tool except the structured-output tool and no MCP server.
+/// Both lists must be there: an event that does not say what the tools and the servers are is not trusted, so a
+/// missing or null `mcp_servers` fails like a server in it.
 fn init_is_locked_down(event: &Value) -> bool {
     let Some(tools) = event.get("tools").and_then(Value::as_array) else { return false };
     let tools_ok = tools.iter().all(|tool| {
         let name = tool.as_str().or_else(|| tool.get("name").and_then(Value::as_str));
         name == Some(STRUCTURED_OUTPUT_TOOL)
     });
-    let servers_ok = match event.get("mcp_servers") {
-        None | Some(Value::Null) => true,
-        Some(Value::Array(servers)) => servers.is_empty(),
-        Some(_) => false,
-    };
+    let servers_ok = matches!(event.get("mcp_servers"), Some(Value::Array(servers)) if servers.is_empty());
     tools_ok && servers_ok
 }
 
@@ -565,10 +750,13 @@ fn claude_usage(result: &Value) -> Value {
     Value::Object(usage)
 }
 
-/// The item kinds of a Codex event stream that are not an action of the model: its words, and its thoughts.
+/// The event types that a quiet Codex run reports, and no other: the turn, the thread, an error, and the items
+/// that the thread is made of. Any other type (also one that is new) is output that the app does not know.
+const CODEX_EVENTS: [&str; 8] =
+    ["thread.started", "turn.started", "turn.completed", "turn.failed", "error", "item.started", "item.updated", "item.completed"];
+/// The item kinds that are not an action of the model: its words, its thoughts, and an error. An event of an item
+/// type needs one of these; any other kind of item, or an item with no kind, is refused.
 const CODEX_ALLOWED_ITEMS: [&str; 3] = ["agent_message", "reasoning", "error"];
-/// Words of an event type that name an action, whatever the item looks like (a stream of another shape).
-const CODEX_ACTION_WORDS: [&str; 8] = ["exec", "command", "tool_call", "mcp", "patch", "web_search", "file_change", "function_call"];
 
 /// What the stream of a Codex call has shown so far.
 #[derive(Default)]
@@ -583,18 +771,17 @@ struct CodexStream {
 impl CodexStream {
     /// One line of the stream. An error stops the call and nothing of the stream is used.
     fn line(&mut self, text: &str, provider: &Provider) -> Result<(), ProviderError> {
-        let Ok(event) = serde_json::from_str::<Value>(text) else { return Ok(()) };
+        let Some(event) = event_of(text, provider)? else { return Ok(()) };
         let kind = event.get("type").and_then(Value::as_str).unwrap_or_default();
-        if !kind.is_empty() {
-            self.last_event_type = kind.chars().take(60).collect();
+        if !CODEX_EVENTS.contains(&kind) {
+            return Err(lockdown_failed(provider, "unknown_event"));
         }
-        if CODEX_ACTION_WORDS.iter().any(|word| kind.contains(word)) {
-            return Err(lockdown_failed(provider, "action_event"));
-        }
-        if let Some(item) = event.get("item") {
-            let item_kind = item.get("type").and_then(Value::as_str).unwrap_or_default();
+        self.last_event_type = kind.to_string();
+        // An item event must carry an item of an allowed kind; any other event that carries an item must as well.
+        if kind.starts_with("item.") || event.get("item").is_some() {
+            let item_kind = event.get("item").and_then(|item| item.get("type")).and_then(Value::as_str).unwrap_or_default();
             if !CODEX_ALLOWED_ITEMS.contains(&item_kind) {
-                return Err(lockdown_failed(provider, "action_item"));
+                return Err(lockdown_failed(provider, "unknown_item"));
             }
         }
         match kind {

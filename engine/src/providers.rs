@@ -14,6 +14,7 @@ use crate::provider_config::{is_api_provider, validate_endpoint};
 use crate::pyjson;
 
 mod cli_picture;
+pub(crate) use cli_picture::sweep_left_over_calls;
 
 pub type Cancelled = Arc<dyn Fn() -> bool + Send + Sync>;
 pub type Progress = Arc<dyn Fn(&str) + Send + Sync>;
@@ -245,7 +246,7 @@ impl Provider {
     pub fn picture_capability(&self) -> PictureCapability {
         match &self.kind {
             Kind::Codex => codex_picture_capability(),
-            Kind::ClaudeCode => cli_capability(claude_command().is_ok()),
+            Kind::ClaudeCode => claude_picture_capability(&self.model),
             Kind::DeepSeek { .. } => deepseek_picture_model(&self.model),
             Kind::Api { connection, .. } => {
                 let protocol = connection.get("protocol").and_then(Value::as_str).unwrap_or("openai");
@@ -1655,11 +1656,39 @@ fn which(name: &str) -> Option<PathBuf> {
 /// again" and the card are bound to the provider, the model and this marker.
 pub(crate) const CLI_ENDPOINT: &str = "subscription-cli";
 
-fn cli_capability(found: bool) -> PictureCapability {
-    if found {
-        PictureCapability::Yes
-    } else {
-        PictureCapability::No("tool_missing")
+/// The picture path runs a tool only as a program. A `.cmd` or `.bat` file is run by Windows through `cmd.exe`, which
+/// reads the arguments of the call (the system prompt and the schema hold quotes and other characters that it treats
+/// as its own syntax) as a command line.
+pub(crate) fn runs_through_cmd(program: &Path) -> bool {
+    program
+        .extension()
+        .and_then(|value| value.to_str())
+        .is_some_and(|value| value.eq_ignore_ascii_case("cmd") || value.eq_ignore_ascii_case("bat"))
+}
+
+/// Whether a model name may be given to a subscription tool on its command line: letters, digits and `._:/[]-`, and
+/// not a name that starts with `-` (the tool would read it as a flag). "CLI default" is the name that stands for no
+/// model, and then no model flag is given.
+pub(crate) fn cli_model_is_valid(model: &str) -> bool {
+    model == "CLI default"
+        || (!model.is_empty()
+            && !model.starts_with('-')
+            && model.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '[' | ']' | '-')))
+}
+
+/// What the picture path says of a tool: found, and a program it can run (not a `.cmd` or `.bat` launcher).
+fn cli_capability(program: Result<(PathBuf, Vec<String>), ProviderError>) -> PictureCapability {
+    match program {
+        Err(_) => PictureCapability::No("tool_missing"),
+        Ok((executable, _)) if runs_through_cmd(&executable) => PictureCapability::No("launcher_not_supported"),
+        Ok(_) => PictureCapability::Yes,
+    }
+}
+
+fn claude_picture_capability(model: &str) -> PictureCapability {
+    match cli_capability(claude_command()) {
+        PictureCapability::Yes if !cli_model_is_valid(model) => PictureCapability::No("model_name_invalid"),
+        other => other,
     }
 }
 
@@ -1681,7 +1710,7 @@ fn codex_picture_capability() -> PictureCapability {
 #[cfg(test)]
 fn codex_picture_capability() -> PictureCapability {
     if tool_seam::codex_pictures_open() {
-        cli_capability(codex_command().is_ok())
+        cli_capability(codex_command())
     } else {
         PictureCapability::No(CODEX_PICTURES_REASON)
     }
@@ -1693,7 +1722,7 @@ fn codex_picture_capability() -> PictureCapability {
 pub fn subscription_tool_ready(provider_id: &str) -> bool {
     match provider_id {
         "codex" => codex_picture_capability() == PictureCapability::Yes,
-        "claude_code" => claude_command().is_ok(),
+        "claude_code" => cli_capability(claude_command()) == PictureCapability::Yes,
         _ => false,
     }
 }
@@ -1922,23 +1951,55 @@ fn configure_claude_child(command: &mut Command) {
     }
 }
 
+/// How long a stopped process may take to be gone before it is killed once more (see `stop_process`).
+const STOP_WAIT: Duration = Duration::from_secs(5);
+
+/// Waits for a process to end, at most `limit`. True when it has ended.
+fn wait_bounded(child: &mut Child, limit: Duration) -> bool {
+    let end = Instant::now() + limit;
+    loop {
+        match child.try_wait() {
+            Ok(Some(_)) => return true,
+            Ok(None) => {}
+            Err(_) => return false,
+        }
+        if Instant::now() >= end {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// Stops a process and, where it can, the processes it started. The wait for the end is bounded: if the process
+/// is still there after `STOP_WAIT` it is killed once more with `Child::kill`, and the wait after that is bounded
+/// too, so that a process that cannot be stopped never holds a call for ever.
 fn stop_process(child: &mut Child) {
     if child.try_wait().ok().flatten().is_some() {
         return;
     }
     #[cfg(windows)]
     {
-        let _ = Command::new("taskkill")
+        // The stop tool is bounded as well: it should end at once, but it is a process like any other.
+        if let Ok(mut stopper) = Command::new("taskkill")
             .args(["/PID", &child.id().to_string(), "/T", "/F"])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
-            .status();
+            .spawn()
+        {
+            if !wait_bounded(&mut stopper, STOP_WAIT) {
+                let _ = stopper.kill();
+                let _ = stopper.wait();
+            }
+        }
     }
     #[cfg(not(windows))]
     {
         let _ = child.kill();
     }
-    let _ = child.wait();
+    if !wait_bounded(child, STOP_WAIT) {
+        let _ = child.kill();
+        let _ = wait_bounded(child, STOP_WAIT);
+    }
 }
 
 fn spawn_reader(
@@ -2638,6 +2699,50 @@ mod tests {
         assert_eq!(Provider::fixture(|_, _| json!({})).picture_capability(), no("text_only_fixture"));
         assert_eq!(Provider::picture_fixture("t", "m", true, |_| PictureAnswer::Text("{}".into())).picture_capability(), PictureCapability::Yes);
         assert_eq!(Provider::picture_fixture("t", "m", false, |_| PictureAnswer::Text("{}".into())).picture_capability(), no("fixture_cannot_read"));
+    }
+
+    fn a_process_that_runs_on() -> Child {
+        let node = which("node").expect("Node is needed to run the stand-in processes of these tests");
+        Command::new(node)
+            .args(["-e", "setInterval(() => {}, 1000)"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap()
+    }
+
+    #[test]
+    fn the_wait_for_a_process_is_bounded_and_a_stopped_process_is_gone() {
+        let mut child = a_process_that_runs_on();
+        let started = Instant::now();
+        assert!(!wait_bounded(&mut child, Duration::from_millis(300)), "a running process is not ended");
+        assert!(started.elapsed() >= Duration::from_millis(300) && started.elapsed() < Duration::from_secs(3));
+        let started = Instant::now();
+        stop_process(&mut child);
+        assert!(started.elapsed() < Duration::from_secs(8), "{:?}", started.elapsed());
+        assert!(child.try_wait().unwrap().is_some(), "the process is gone");
+        // A process that has ended is not an error, and not a wait.
+        let started = Instant::now();
+        stop_process(&mut child);
+        assert!(wait_bounded(&mut child, Duration::from_secs(5)));
+        assert!(started.elapsed() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn a_model_name_and_a_launcher_are_judged_for_the_command_line_of_a_subscription_tool() {
+        for good in ["haiku", "claude-haiku-5-5", "gpt-5.5", "anthropic/claude:v1", "claude-opus-4-5[1m]", "my_model.v2", "CLI default"] {
+            assert!(cli_model_is_valid(good), "{good}");
+        }
+        for bad in ["", "-x", "--model", "a b", "x;y", "a&b", "a|b", "a\"b", "a'b", "$(x)", "%PATH%", "a\\b", "é", "a=b", "a,b", "a\nb", "CLI  default"] {
+            assert!(!cli_model_is_valid(bad), "{bad:?}");
+        }
+        for launcher in ["claude.cmd", "C:\\x\\Claude.CMD", "codex.bat", "/usr/bin/tool.Bat"] {
+            assert!(runs_through_cmd(Path::new(launcher)), "{launcher}");
+        }
+        for program in ["claude.exe", "node", "C:\\Program Files\\nodejs\\node.exe", "claude", "tool.cmd.exe", "cmd"] {
+            assert!(!runs_through_cmd(Path::new(program)), "{program}");
+        }
     }
 
     /// OpenAI-compatible chat: one `image_url` part with a base64 data URL, beside one text part. DeepSeek's
