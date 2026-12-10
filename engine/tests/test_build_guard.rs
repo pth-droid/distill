@@ -4,10 +4,15 @@
 //! `DISTILL_CONFIG_DIR` both name existing folders. These tests start that very binary (Cargo builds it with the
 //! feature for this test, see `required-features` in `Cargo.toml`).
 //!
-//! Safety of the check itself: every start gets `DISTILL_TEST_FIXTURES=1` (credentials in memory, no AI call, no
-//! network) and a `LOCALAPPDATA` that points into a fresh scratch folder. If the guard were broken, the engine would
-//! fall back to a library inside that scratch folder, never to the owner's library, and the test would end it.
-//! The worker is off, so no job runs.
+//! It must also refuse to start without `DISTILL_TEST_FIXTURES=1`, the switch of the test hooks (credentials in
+//! memory, no AI call, no network): without it the engine would use the real credential store.
+//!
+//! Safety of the check itself: every start except the one that tests the missing switch gets
+//! `DISTILL_TEST_FIXTURES=1`, and every start gets a `LOCALAPPDATA` that points into a fresh scratch folder. If the
+//! guard were broken, the engine would fall back to a library inside that scratch folder, never to the owner's
+//! library, and the test would end it. The start without the switch has both folder variables set to scratch
+//! folders, so even a broken guard would write only there, and the worker is off, so no job runs and no
+//! credential is read or written (a start only opens the library).
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -62,20 +67,28 @@ impl Drop for Started {
     }
 }
 
-/// The engine with the safe environment and the given values of the two folder variables.
+/// The engine with the safe environment, the test switch on, and the given values of the two folder variables.
 fn engine(scratch: &Scratch, data: Option<&Path>, config: Option<&Path>) -> Started {
+    engine_with_switch(scratch, Some("1"), data, config)
+}
+
+/// The same with the given value of `DISTILL_TEST_FIXTURES` (`None` removes it).
+fn engine_with_switch(scratch: &Scratch, switch: Option<&str>, data: Option<&Path>, config: Option<&Path>) -> Started {
     let mut command = Command::new(env!("CARGO_BIN_EXE_distill-engine"));
     command
         .args(["--port", "0", "--ui"])
         .arg(scratch.path("ui"))
-        .env("DISTILL_TEST_FIXTURES", "1")
         .env("LOCALAPPDATA", scratch.path("localappdata"))
+        .env_remove("DISTILL_TEST_FIXTURES")
         .env_remove("DISTILL_WORKER")
         .env_remove("DISTILL_DATA_DIR")
         .env_remove("DISTILL_CONFIG_DIR")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(switch) = switch {
+        command.env("DISTILL_TEST_FIXTURES", switch);
+    }
     if let Some(data) = data {
         command.env("DISTILL_DATA_DIR", data);
     }
@@ -162,7 +175,21 @@ fn a_folder_that_does_not_exist_is_not_made_for_the_test_build() {
 }
 
 #[test]
-fn with_both_folders_the_test_build_starts_on_them() {
+fn without_the_test_switch_a_test_build_does_not_start_even_with_both_folders() {
+    let scratch = Scratch::new("switch");
+    std::fs::create_dir_all(scratch.path("library")).unwrap();
+    std::fs::create_dir_all(scratch.path("config")).unwrap();
+    for switch in [None, Some("0"), Some("")] {
+        let mut started = engine_with_switch(&scratch, switch, Some(&scratch.path("library")), Some(&scratch.path("config")));
+        assert_refused(&mut started, &["DISTILL_TEST_FIXTURES is not 1"], &["DISTILL_DATA_DIR is not", "DISTILL_CONFIG_DIR is not"]);
+    }
+    assert_eq!(scratch.entries_of("library"), Vec::<String>::new(), "the library folder was not touched");
+    assert_eq!(scratch.entries_of("config"), Vec::<String>::new(), "the config folder was not touched");
+    assert_eq!(scratch.entries_of("localappdata"), Vec::<String>::new());
+}
+
+#[test]
+fn with_the_switch_and_both_folders_the_test_build_starts_on_them() {
     let scratch = Scratch::new("both");
     std::fs::create_dir_all(scratch.path("library")).unwrap();
     std::fs::create_dir_all(scratch.path("config")).unwrap();
