@@ -28,6 +28,11 @@ const REVIEW_PREFIX: &str = "Source review: ";
 const REVIEW_PREFIX_VI: &str = "Kiểm tra nguồn: ";
 /// The lists of notes that stand directly in the knowledge model; the ideas and relationships have a `caveats` list.
 const NOTE_LISTS: [&str; 2] = ["main_conclusion_caveats", "limitations"];
+/// The words that may lead an id: `Trong s00g0000_p1, nhận định này...`. When the id names nothing and goes, the
+/// word that opened the note or the clause goes with the id and its comma, or the sentence would say something else
+/// (`Trong nhận định này...`). Only these words, by the language of the piece, and only in that place.
+const LEADING_WORDS_VI: [&str; 5] = ["Trong", "Ở", "Tại", "Theo", "Với"];
+const LEADING_WORDS_EN: [&str; 5] = ["In", "At", "Per", "According to", "For"];
 
 /// What an id can be turned into.
 #[derive(Default)]
@@ -108,7 +113,8 @@ fn text_of<'a>(value: &'a Value, key: &str) -> Option<&'a str> {
 /// A title or label as it goes inside a note: one line, with no id of its own, or nothing.
 fn clean_label(text: &str) -> Option<String> {
     let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let clean = assemble(pieces(&flat, None));
+    // A title is not a sentence: no leading word is taken out of it.
+    let clean = assemble(pieces(&flat, None), &[]);
     let clean = clean.trim();
     (!clean.is_empty() && clean.chars().any(char::is_alphanumeric)).then(|| clean.to_string())
 }
@@ -219,15 +225,16 @@ fn opens_a_group(out: &str) -> bool {
 }
 
 /// The words and labels joined, where an id that goes takes with it the punctuation that would hang:
-/// `(id)`, a list `(id, id)`, `Trong id, nhận` (the comma that set the id off), `ở id.` (the space before the stop).
-fn assemble(mut parts: Vec<Piece>) -> String {
+/// `(id)`, a list `(id, id)`, `Trong id, nhận` (the comma that set the id off, and the word that led it when it is one
+/// of `leading`), `ở id.` (the space before the stop).
+fn assemble(mut parts: Vec<Piece>, leading: &[&str]) -> String {
     let mut out = String::new();
     for index in 0..parts.len() {
         match std::mem::replace(&mut parts[index], Piece::Text(String::new())) {
             Piece::Text(text) => out.push_str(&text),
             Piece::Label(label) => out.push_str(&label),
             Piece::Gone => match parts.get_mut(index + 1) {
-                Some(Piece::Text(next)) => tidy(&mut out, next),
+                Some(Piece::Text(next)) => tidy(&mut out, next, leading),
                 Some(_) => {}
                 // The note ends here: only the space before the id can hang.
                 None => out.truncate(out.trim_end().len()),
@@ -237,9 +244,40 @@ fn assemble(mut parts: Vec<Piece>) -> String {
     out
 }
 
+/// Where the last word of `out` starts, when it is one of `leading` standing at the start of a note or of a clause
+/// (nothing before it, or a space after a `.`, `!`, `?`, `…`, `;`, `:` or `,`), whole (a space before it), with a space
+/// between it and the end of `out` where the id stood. Letters are compared without regard to case.
+fn leading_word_start(out: &str, leading: &[&str]) -> Option<usize> {
+    let before_id = out.trim_end();
+    if before_id.len() == out.len() {
+        return None;
+    }
+    for word in leading {
+        let Some((start, _)) = before_id.char_indices().rev().nth(word.chars().count().saturating_sub(1)) else { continue };
+        let same = before_id[start..].chars().flat_map(char::to_lowercase).eq(word.chars().flat_map(char::to_lowercase));
+        let head = &before_id[..start];
+        let head_text = head.trim_end();
+        let whole = head.is_empty() || head.ends_with(char::is_whitespace);
+        let clause_start = head_text.is_empty() || head_text.ends_with(['.', '!', '?', '…', ';', ':', ',']);
+        if same && whole && clause_start {
+            return Some(start);
+        }
+    }
+    None
+}
+
 /// An id has gone between `out` (what is written so far) and `next` (the words after it): fix what it leaves.
-fn tidy(out: &mut String, next: &mut String) {
+fn tidy(out: &mut String, next: &mut String, leading: &[&str]) {
     let lead = next.trim_start();
+    // `Trong id, nhận định...`: the word that led the id and the comma that set it off go with it, and the word after
+    // them opens the sentence if the word that went opened one.
+    let mut capital = false;
+    if lead.starts_with(',') {
+        if let Some(start) = leading_word_start(out, leading) {
+            capital = out[start..].chars().next().is_some_and(char::is_uppercase);
+            out.truncate(start);
+        }
+    }
     let rest = if out.ends_with('(') && lead.starts_with(')') {
         // `(id)`: the whole bracket goes, and the space before it.
         out.pop();
@@ -261,6 +299,11 @@ fn tidy(out: &mut String, next: &mut String) {
         next.clone()
     };
     *next = if out.is_empty() { rest.trim_start().to_string() } else { rest };
+    if capital {
+        if let Some(first) = next.chars().next().filter(|first| first.is_lowercase()) {
+            *next = format!("{}{}", first.to_uppercase(), &next[first.len_utf8()..]);
+        }
+    }
 }
 
 /// One note as it is shown, or `None` when nothing readable is left of it.
@@ -269,7 +312,8 @@ fn relabel(note: &str, names: &Names, vi: bool) -> Option<String> {
         Some(rest) => (if vi { REVIEW_PREFIX_VI } else { REVIEW_PREFIX }, rest),
         None => ("", note),
     };
-    let body = assemble(pieces(body, Some(names)));
+    let leading: &[&str] = if vi { &LEADING_WORDS_VI } else { &LEADING_WORDS_EN };
+    let body = assemble(pieces(body, Some(names)), leading);
     let body = body.trim();
     if body.is_empty() || !body.chars().any(char::is_alphanumeric) {
         return None;
@@ -470,7 +514,7 @@ mod tests {
     fn an_id_that_names_nothing_goes_with_its_punctuation_and_nothing_is_invented() {
         for (note, clean) in [
             ("nguồn (s000999) chỉ so sánh", "nguồn chỉ so sánh"),
-            ("Trong extraction_0000_u9, nhận định này chỉ là suy luận", "Trong nhận định này chỉ là suy luận"),
+            ("Trong extraction_0000_u9, nhận định này chỉ là suy luận", "Nhận định này chỉ là suy luận"),
             ("caveat này mới chỉ được ghi ở extraction_0000_u9.", "caveat này mới chỉ được ghi ở."),
             ("(s000999, s000003)", "(1:03)"),
             ("(s000003, s000999)", "(1:03)"),
@@ -488,6 +532,99 @@ mod tests {
         // A note that was only an id is not shown.
         assert_eq!(shown("extraction_0000_u9", "vi"), None);
         assert_eq!(shown("(s000999).", "vi"), None);
+    }
+
+    /// `Trong s00g0000_p1, nhận định này...` with an id that names nothing must not read `Trong nhận định này...`,
+    /// which says something else. The listed preposition that opened the note or the clause goes with the id and
+    /// the comma; the word after them opens the sentence. Nothing else goes and no word is added.
+    #[test]
+    fn a_listed_preposition_that_led_a_removed_id_and_its_comma_goes_with_them() {
+        // Vietnamese: every listed word, as a capital and as a small letter, with an id of each shape that names nothing.
+        for (note, clean) in [
+            ("Trong s01g0000_p9, nhận định này chỉ là lời người nói.", "Nhận định này chỉ là lời người nói."),
+            ("Trong extraction_0000_u9, nhận định này chỉ là lời người nói.", "Nhận định này chỉ là lời người nói."),
+            ("Ở s000099, người nói chỉ suy đoán.", "Người nói chỉ suy đoán."),
+            ("Tại s000099, người nói chỉ suy đoán.", "Người nói chỉ suy đoán."),
+            ("Theo s000099, người nói chỉ suy đoán.", "Người nói chỉ suy đoán."),
+            ("Với s000099, người nói chỉ suy đoán.", "Người nói chỉ suy đoán."),
+            ("trong s000099, người nói chỉ suy đoán.", "Người nói chỉ suy đoán."),
+            ("ở s000099, người nói chỉ suy đoán.", "Người nói chỉ suy đoán."),
+            ("tại s000099, người nói chỉ suy đoán.", "Người nói chỉ suy đoán."),
+            ("theo s000099, người nói chỉ suy đoán.", "Người nói chỉ suy đoán."),
+            ("với s000099, người nói chỉ suy đoán.", "Người nói chỉ suy đoán."),
+            // A passage that has no time names nothing either.
+            ("Theo s000009, người nói chỉ suy đoán.", "Người nói chỉ suy đoán."),
+            // A clause inside a note: after a stop, a semicolon or a comma.
+            ("Số liệu chưa rõ. Theo s000099, người nói chỉ suy đoán.", "Số liệu chưa rõ. Người nói chỉ suy đoán."),
+            ("Số liệu chưa rõ; trong s000099, người nói chỉ suy đoán.", "Số liệu chưa rõ; người nói chỉ suy đoán."),
+            ("Số liệu chưa rõ, theo s000099, người nói chỉ suy đoán.", "Số liệu chưa rõ, người nói chỉ suy đoán."),
+            // Two ids that name nothing, set off by commas.
+            ("Trong s000099, s000098, nhận định này chỉ là lời người nói.", "Nhận định này chỉ là lời người nói."),
+            // After the app's own prefix.
+            ("Source review: Theo s000099, người nói chỉ suy đoán.", "Kiểm tra nguồn: Người nói chỉ suy đoán."),
+        ] {
+            assert_eq!(vi(note), clean, "{note}");
+        }
+        // English: every listed word, and the two-word one.
+        for (note, clean) in [
+            ("In s000099, the speaker only claims this.", "The speaker only claims this."),
+            ("At s000099, the speaker only claims this.", "The speaker only claims this."),
+            ("Per s000099, the speaker only claims this.", "The speaker only claims this."),
+            ("According to s000099, the speaker only claims this.", "The speaker only claims this."),
+            ("For s000099, the speaker only claims this.", "The speaker only claims this."),
+            ("in extraction_0000_u9, the speaker only claims this.", "The speaker only claims this."),
+            ("according to s000099, the speaker only claims this.", "The speaker only claims this."),
+            ("The figure is unclear. According to s000099, the speaker guessed.", "The figure is unclear. The speaker guessed."),
+            ("The figure is unclear, according to s000099, the speaker guessed.", "The figure is unclear, the speaker guessed."),
+            ("Source review: In s000099, the speaker guessed.", "Source review: The speaker guessed."),
+        ] {
+            assert_eq!(shown(note, "en").unwrap(), clean, "{note}");
+        }
+    }
+
+    /// The rule is narrow: the words are the listed ones of the language of the piece, a whole word that opens a note
+    /// or a clause, with the removed id and a comma straight after it. Nothing else changes.
+    #[test]
+    fn a_preposition_that_is_part_of_a_real_phrase_or_not_followed_by_a_removed_id_and_a_comma_stays() {
+        for (note, clean) in [
+            // No id at all: a real phrase that opens with a listed word stays whole.
+            ("Theo dõi quý bốn, người nói chỉ suy đoán.", "Theo dõi quý bốn, người nói chỉ suy đoán."),
+            ("Trong khi đó, người nói chỉ suy đoán.", "Trong khi đó, người nói chỉ suy đoán."),
+            ("Với số liệu này, người nói chỉ suy đoán.", "Với số liệu này, người nói chỉ suy đoán."),
+            // An id that names something: the preposition stays and the id becomes its words.
+            ("Trong extraction_0000_u1, nhận định này chưa có số liệu.", "Trong “Lưu lượng gió”, nhận định này chưa có số liệu."),
+            ("Theo s000003, người nói chỉ suy đoán.", "Theo 1:03, người nói chỉ suy đoán."),
+            // A real phrase right before the removed id: the word before the id is not a listed one.
+            ("Theo dõi s000099, người nói chỉ suy đoán.", "Theo dõi người nói chỉ suy đoán."),
+            ("Trong khi s000099, người nói chỉ suy đoán.", "Trong khi người nói chỉ suy đoán."),
+            // No comma after the removed id: the rule does not apply.
+            ("Trong s000099 nhận định này chỉ là lời người nói.", "Trong nhận định này chỉ là lời người nói."),
+            ("Theo s000099.", "Theo."),
+            // Not a word of its own, or not at the start of a note or a clause.
+            ("04Trong s000099, nhận định này chỉ là lời người nói.", "04Trong nhận định này chỉ là lời người nói."),
+            ("Số liệu nằm trong s000099, theo người nói.", "Số liệu nằm trong theo người nói."),
+            // The words of the other language are not read.
+            ("In s000099, nhận định này chỉ là lời người nói.", "In nhận định này chỉ là lời người nói."),
+        ] {
+            assert_eq!(vi(note), clean, "{note}");
+        }
+        for (note, clean) in [
+            ("In addition, the speaker only claims this.", "In addition, the speaker only claims this."),
+            ("According to the speaker, the figure is a guess.", "According to the speaker, the figure is a guess."),
+            ("For example, the figure is a guess.", "For example, the figure is a guess."),
+            ("In extraction_0000_u1, the claim has no figure.", "In “Lưu lượng gió”, the claim has no figure."),
+            ("Within s000099, the speaker only claims this.", "Within the speaker only claims this."),
+            ("The note is not according to s000099, the speaker said.", "The note is not according to the speaker said."),
+            ("In s000099 the speaker only claims this.", "In the speaker only claims this."),
+            ("Trong s000099, the speaker only claims this.", "Trong the speaker only claims this."),
+        ] {
+            assert_eq!(shown(note, "en").unwrap(), clean, "{note}");
+        }
+        // A note is shown once: what was shown goes through again as it is.
+        for note in ["Trong s000099, nhận định này chỉ là lời người nói.", "Theo s000099, người nói chỉ suy đoán."] {
+            let first = vi(note);
+            assert_eq!(vi(&first), first, "{note}");
+        }
     }
 
     #[test]

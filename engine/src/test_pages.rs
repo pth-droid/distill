@@ -744,7 +744,11 @@ mod tests {
         let flat = |file: &str| visible_text(&out.read(file)).split_whitespace().collect::<Vec<_>>().join(" ");
         let deck = flat("overflow-fixtures/recap-run3.html");
         assert!(deck.contains("nguồn chỉ so sánh lượt khách trong quý bốn (18.900 lượt)."), "the note keeps its sentence");
-        assert!(deck.contains("Trong nhận định thời gian chờ giảm kéo theo"), "{deck}");
+        // The note whose id names nothing loses the preposition that led it with the id and the comma; the same words
+        // glued to a number ("04Trong") are not that preposition and stay.
+        assert!(deck.contains("Nhận định thời gian chờ giảm kéo theo"), "{deck}");
+        assert!(!deck.contains(" Trong nhận định thời gian chờ giảm kéo theo"), "{deck}");
+        assert!(deck.contains("04Trong nhận định thời gian chờ giảm kéo theo"), "{deck}");
         let notes = flat("review-notes/deck.html");
         for note in crate::test_notes::LIMITATIONS_SHOWN.iter().chain(crate::test_notes::CONCLUSION_NOTES_SHOWN.iter()) {
             assert!(notes.contains(note), "{note}");

@@ -51,7 +51,7 @@ pub const LIMITATIONS_SHOWN: [&str; 5] = [
     "“Truyền nhiệt đối lưu → làm RoR tăng → Tốc độ tăng nhiệt (RoR)”: nguồn không nói rõ chiều nhân quả.",
     "Mọi con số là số liệu minh họa để kiểm thử.",
     "Một ý không còn trong bài.",
-    "Trong nhận định này chỉ là lời người nói.",
+    "Nhận định này chỉ là lời người nói.",
 ];
 
 /// Every string value that is exactly a key becomes its value (keys of objects are never changed).
