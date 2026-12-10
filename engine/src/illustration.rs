@@ -207,6 +207,9 @@ pub struct Request {
 pub enum RequestFault {
     NoText,
     NoColours,
+    /// A colour whose name is not a token of a look or whose value is not `#rgb` or `#rrggbb`. The caller builds
+    /// the colours, and the tool does not trust that they came from `look_colours`: they go into the message.
+    BadColour,
     InstructionTooLong,
 }
 
@@ -215,6 +218,7 @@ impl RequestFault {
         match self {
             RequestFault::NoText => "no_text",
             RequestFault::NoColours => "no_colours",
+            RequestFault::BadColour => "bad_colour",
             RequestFault::InstructionTooLong => "instruction_too_long",
         }
     }
@@ -223,6 +227,7 @@ impl RequestFault {
         match self {
             RequestFault::NoText => "There is no text to draw a picture for.",
             RequestFault::NoColours => "The colours of the look are not known, so no picture can be drawn in them.",
+            RequestFault::BadColour => "A colour of the look is not a colour, so no picture was drawn.",
             RequestFault::InstructionTooLong => "The wish for the picture is too long. Shorten it.",
         }
     }
@@ -235,6 +240,9 @@ impl Request {
         }
         if self.colours.is_empty() {
             return Err(RequestFault::NoColours);
+        }
+        if self.colours.iter().any(|(name, value)| !LOOK_TOKENS.contains(&name.as_str()) || !is_colour(value)) {
+            return Err(RequestFault::BadColour);
         }
         if self.instruction.as_deref().is_some_and(|wish| wish.trim().chars().count() > MAX_INSTRUCTION_CHARS) {
             return Err(RequestFault::InstructionTooLong);
