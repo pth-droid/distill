@@ -82,6 +82,54 @@ async fn settings_are_validated_like_the_python_preferences_model() {
     assert_eq!(value["preferences"]["transcription_providers"], json!({"meeting": "local"}));
 }
 
+/// Task I2: the two illustration settings are checked like the picture settings. The shape is checked first (422,
+/// nothing saved); then a choice that cannot work is refused (409): the style "realistic" while no image service
+/// exists, and any provider but Claude Code (Codex is closed). The choice "illustration" and "claude_code" or
+/// "off" is saved, and a save that does not name them leaves them alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_illustration_settings_are_validated_and_only_a_usable_choice_is_saved() {
+    let library = library().await;
+    let before = saved_settings(&library).await;
+    for (body, field) in [
+        (json!({"illustration_style": "photo"}), "body.illustration_style"),
+        (json!({"illustration_style": 3}), "body.illustration_style"),
+        (json!({"illustration_style": ["illustration"]}), "body.illustration_style"),
+        (json!({"illustration_provider": 3}), "body.illustration_provider"),
+        (json!({"illustration_provider": "Not An Id"}), "body.illustration_provider"),
+        (json!({"illustration_provider": ""}), "body.illustration_provider"),
+    ] {
+        let (status, value) = put_settings(&library, body.clone()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert!(value["fields"].as_array().unwrap().iter().any(|item| item == field), "{body}: {value}");
+    }
+    for (body, why) in [
+        (json!({"illustration_style": "realistic"}), "no image service"),
+        (json!({"illustration_provider": "codex"}), "Codex is closed"),
+        (json!({"illustration_provider": "deepseek"}), "only Claude Code makes illustrations"),
+        (json!({"illustration_provider": "openai_compatible"}), "only Claude Code makes illustrations"),
+    ] {
+        let (status, value) = put_settings(&library, body.clone()).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body} ({why})");
+        assert!(value["detail"].as_str().unwrap().contains("illustration"), "{value}");
+    }
+    assert_eq!(saved_settings(&library).await, before, "a refused change saved something");
+
+    let (status, value) = put_settings(&library, json!({"illustration_style": "illustration", "illustration_provider": "claude_code"})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["preferences"]["illustration_style"], "illustration");
+    assert_eq!(value["preferences"]["illustration_provider"], "claude_code");
+    // A save of something else keeps them, and a saved choice that is not changed is not checked again.
+    let (status, value) = put_settings(&library, json!({"language": "en"})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(value["preferences"]["illustration_provider"], "claude_code");
+    let (status, value) = put_settings(&library, json!({"illustration_provider": "off"})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(value["preferences"]["illustration_provider"], "off");
+    // `null` is accepted for a listed key and drops it, like every other optional setting.
+    let (status, _) = put_settings(&library, json!({"illustration_style": null})).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
 fn python_stamp(value: &str) -> bool {
     // datetime.now(timezone.utc).isoformat(): microseconds and the +00:00 offset.
     let bytes = value.as_bytes();

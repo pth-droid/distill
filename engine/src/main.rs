@@ -26,6 +26,7 @@ mod ffmpeg;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod fixture_provider;
 mod figures;
+mod illustration;
 mod metrics;
 mod model_profiles;
 mod models;
@@ -1546,12 +1547,13 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
     let mut fields: Vec<String> = Vec::new();
     let mut preferences = Map::new();
     let mut reserved = false;
-    const PREF_KEYS: [&str; 22] = [
+    const PREF_KEYS: [&str; 24] = [
         "provider", "language", "output_language", "source_language", "knowledge_level",
         "learning_goal", "codex_model", "claude_code_model", "deepseek_model", "api_connections",
         "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
         "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
         "picture_provider", "picture_ask_before_send", "picture_price",
+        "illustration_style", "illustration_provider",
     ];
     for (key, item) in object {
         // Pydantic accepts null for every optional field; exclude_none then drops it.
@@ -1705,6 +1707,21 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
                     preferences.insert(key.clone(), price);
                 }
                 None => fields.push(field),
+            },
+            // Task I2: the style of the pictures that the illustration tool makes ("illustration" or
+            // "realistic"; the second is refused later while no image service exists) and the provider that
+            // makes them ("off" or an id).
+            "illustration_style" => match item {
+                Value::String(text) if pictures::Style::parse(text).is_some() => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "illustration_provider" => match item {
+                Value::String(text) if text == "off" || provider_id(text) => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
             },
             "groq_free_only" | "allow_paid_llm" | "retain_audio" => match as_bool(item) {
                 Some(value) => {
@@ -3490,6 +3507,9 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
         "storage": info,
         "looks": looks_value(state.pool().as_ref()).await,
         "picture_providers": picture_providers,
+        // Task I2: what Settings offers for the illustration tool (styles with their availability, providers).
+        "illustration_styles": illustration::style_options(),
+        "illustration_providers": illustration::provider_options(&preferences),
     }))
 }
 
@@ -3563,6 +3583,23 @@ async fn settings_put(State(state): State<AppState>, Json(body): Json<Value>) ->
                 "This provider or model cannot read pictures. Choose another provider or turn picture reading off.",
             );
         }
+    }
+    // Task I2: the same rule for the illustration tool. A style that has no service ("realistic") and a provider
+    // that cannot make illustrations (anything but Claude Code) cannot be chosen. The check runs when the choice
+    // changes, so a saved choice that later becomes unusable never blocks an unrelated save (the tool checks
+    // again at call time, and a "realistic" choice can never cause a call).
+    let (before, after) = (illustration::settings(&previous), illustration::settings(&merged));
+    if after.style != before.style && illustration::style_available(after.style).is_err() {
+        return detail_error(
+            StatusCode::CONFLICT,
+            "This illustration style needs an image service, which is not set up yet. Choose Illustration.",
+        );
+    }
+    if after.provider != before.provider && after.provider.as_deref().is_some_and(|id| !illustration::can_be_chosen(id)) {
+        return detail_error(
+            StatusCode::CONFLICT,
+            "This provider cannot make illustration pictures. Choose Claude Code or turn illustration pictures off.",
+        );
     }
     // "Do not ask again" is given for one provider, one model and one address: a save that changes any of
     // them puts the question back on, and a tick given now is recorded for the target it is given for.
