@@ -11,6 +11,7 @@ use sha2::{Digest, Sha256};
 
 use crate::deck;
 use crate::models;
+use crate::picture_slides;
 use crate::pyjson;
 
 const READER_CSS: &str = include_str!("../assets/reader/reader.css");
@@ -37,6 +38,7 @@ const REPLAYED_JS: &str = include_str!("../assets/reader/replayed.js");
 const SCREEN_CSS: &str = include_str!("../assets/reader/screen.css");
 const SCREEN_JS: &str = include_str!("../assets/reader/screen.js");
 const SCREEN_SLIDE_CSS: &str = include_str!("../assets/reader/screen-slide.css");
+const PICTURE_SLIDE_CSS: &str = include_str!("../assets/reader/picture-slide.css");
 const LOOK_DETAILS: &str = include_str!("look_details.json");
 const BRICOLAGE: &[u8] = include_bytes!("../../ui/fonts/bricolage-grotesque.woff2");
 
@@ -72,6 +74,8 @@ fn learning_data_json(
         // additions (task F5) travel in the `screen` part of the page data, once each, and not in the source.
         map.shift_remove(crate::screen::SCREEN_TRACK);
         frames = map.shift_remove(crate::screen_frames::FRAMES_KEY).unwrap_or(Value::Null);
+        // The pictures of the slides of a deck belong to the deck, which shows them as the source of an `img`.
+        map.shift_remove(crate::pictures::PICTURES_KEY);
     }
     let mut knowledge = knowledge.clone();
     let mut additions = Value::Null;
@@ -1452,11 +1456,23 @@ pub fn lecture_page(
             ));
         }
         for (position, part_slide) in array(part, "slides").iter().enumerate() {
-            let layout = part_slide
+            let mut layout = part_slide
                 .get("layout")
                 .and_then(Value::as_str)
                 .unwrap_or("points")
                 .to_string();
+            // A picture slide with no usable picture (the file is gone or fails its check) is a points slide.
+            let picture = if layout == crate::models::PICTURE_LAYOUT {
+                part_slide
+                    .get("picture")
+                    .and_then(Value::as_str)
+                    .and_then(|id| picture_slides::uri(source, id))
+            } else {
+                None
+            };
+            if layout == crate::models::PICTURE_LAYOUT && picture.is_none() {
+                layout = "points".to_string();
+            }
             let at = format!("parts.{}.slides.{position}", number - 1);
             let slide_title = part_slide
                 .get("title")
@@ -1491,6 +1507,11 @@ pub fn lecture_page(
                 "table" => deck::table_choices(&slide_columns),
                 "pyramid" | "funnel" => deck::level_choices(&layout, &slide_entries),
                 "stats" => deck::stat_choices(&slide_entries),
+                "picture" => vec![choice(
+                    "picture",
+                    &[1, 2],
+                    picture_slides::markup(&slide_points, picture.unwrap_or_default(), vi),
+                )],
                 _ => {
                     // quote: the original passage, its speaker and time, then why it matters
                     let evidence = cited(&unit_ids, &units);
@@ -1877,6 +1898,10 @@ pub fn lecture_page(
     if slides.iter().any(|slide| slide.kind == "screen") {
         css.push('\n');
         css.push_str(SCREEN_SLIDE_CSS);
+    }
+    if slides.iter().any(|slide| slide.kind == crate::models::PICTURE_LAYOUT) {
+        css.push('\n');
+        css.push_str(PICTURE_SLIDE_CSS);
     }
     let mut scripts = format!("<script>{LECTURE_JS}</script>");
     if has_figures {

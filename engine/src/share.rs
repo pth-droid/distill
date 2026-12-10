@@ -33,8 +33,9 @@ fn read_json(path: &Path) -> Result<Value, String> {
 }
 
 /// The records a deck is rendered from, saved beside it. The source record also carries, in memory only, the
-/// frames of the piece's screen additions (task F5), so every drawing of the piece from its folder (the phone
-/// copy, a deck edit, a look change) shows them as the first drawing did. No caller saves this source.
+/// frames of the piece's screen additions (task F5) and the pictures that its slides name (task I1), so every
+/// drawing of the piece from its folder (the phone copy, a deck edit, a look change) shows them as the first
+/// drawing did. No caller saves this source.
 pub fn deck_records(folder: &Path) -> Result<(Value, Value, Value, Option<Value>), String> {
     let mut source = read_json(&folder.join("source.json"))?;
     models::normalize_transcript(&mut source)?;
@@ -46,6 +47,9 @@ pub fn deck_records(folder: &Path) -> Result<(Value, Value, Value, Option<Value>
         map.shift_remove("questions"); // decks saved while they still ended in a quiz
     }
     models::normalize_lecture_plan(&mut lecture)?;
+    // The pictures that slides of the saved deck name, as checked data for an `img` (change `ai-illustrations`).
+    // A deck that names none gets nothing, so its drawing is the same as before pictures existed.
+    crate::pictures::attach(&mut source, folder, &lecture);
     let figures_path = folder.join("figures.json");
     let figures = if figures_path.is_file() {
         let mut figures = read_json(&figures_path)?;

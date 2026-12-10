@@ -1,0 +1,16 @@
+/* Task I1 of change ai-illustrations: the slide of a picture beside text (layout picture). The renderer adds this
+   file only to a deck that has one. The points stand on one side and the 16:9 picture, with its label, on the other;
+   variant 2 puts the picture on the left. No colour of its own: every colour is a token of the deck's look, so the
+   slide follows all seven looks, light and dark. A stored text can hold a very long word: every point wraps anywhere. */
+.slide.kind-picture .slide-content{display:flex;align-items:center;container-type:inline-size}
+.picture-slide{width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:36px;align-items:center}
+.layout-picture.variant-2 .picture-slide{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}
+.layout-picture.variant-2 .picture-slide-frame{order:-1}
+.picture-slide-text{min-width:0;overflow-wrap:anywhere}
+.picture-points{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+.picture-points li{position:relative;padding-left:26px;overflow-wrap:anywhere;unicode-bidi:isolate}
+.picture-points li::before{content:"";position:absolute;left:0;top:.6em;width:10px;height:10px;border-radius:3px;background:var(--accent)}
+.picture-slide-frame{margin:0;min-width:0}
+.picture-slide-frame img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;background:var(--surface);border:2px solid var(--line);border-radius:8px}
+.picture-label{margin-top:8px;font-size:var(--small);color:var(--muted);text-align:center}
+@container (max-width:640px){.picture-slide{grid-template-columns:minmax(0,1fr)}.layout-picture.variant-2 .picture-slide{grid-template-columns:minmax(0,1fr)}}
