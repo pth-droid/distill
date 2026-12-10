@@ -704,3 +704,55 @@ fn old_call_folders_are_removed_and_new_ones_are_not() {
     assert!(other.exists(), "a folder of another kind is never touched");
     let _ = std::fs::remove_dir_all(&parent);
 }
+
+// ---- The real check, run by hand ----
+
+/// One real call of a real tool through the built function, with a picture drawn by code. It starts the real tool
+/// and uses the subscription, so it is ignored: run it by hand with `-- --ignored` and the variable
+/// `DISTILL_REAL_CHECK_PICTURE` set to the path of a picture drawn by code (never a picture of a third party).
+/// It prints what came back: the outcome, the time, the reading of the picture; never the picture itself.
+async fn real_check(tool: &str) {
+    let picture = std::env::var("DISTILL_REAL_CHECK_PICTURE").expect("DISTILL_REAL_CHECK_PICTURE names a picture drawn by code");
+    let jpeg = std::fs::read(&picture).expect("the picture can be read");
+    let (program, id) = match tool {
+        "claude" => (real_claude_command().expect("Claude Code is installed"), "claude_code"),
+        _ => (real_codex_command().expect("Codex is installed"), "codex"),
+    };
+    let _tool = tool_seam::place(if tool == "claude" { "claude" } else { "codex" }, program.0, program.1);
+    let provider = make_provider(&json!({"provider": id}), None).unwrap();
+    assert_eq!(provider.picture_capability(), PictureCapability::Yes);
+    let sent = AtomicBool::new(false);
+    let started = Instant::now();
+    let result = provider
+        .cli_picture_call(crate::screen_read::INSTRUCTION, &crate::screen_read::reading_schema(), &jpeg, &PictureLimits::default(), &sent)
+        .await;
+    println!("REAL-CHECK tool={tool} picture={} bytes={} sent={} seconds={:.1}", picture, jpeg.len(), sent.load(Ordering::SeqCst), started.elapsed().as_secs_f64());
+    match result {
+        Ok(result) => {
+            println!("REAL-CHECK outcome=ok model={} usage={}", result.model, result.usage);
+            println!("REAL-CHECK answer={}", result.data);
+            let accepted = crate::screen::accept_reading(&result.data, "screen-000001", 12.0);
+            println!("REAL-CHECK accept_reading={}", accepted.as_ref().map(|_| "accepted".to_string()).unwrap_or_else(|message| format!("rejected: {message}")));
+        }
+        Err(error) => println!("REAL-CHECK outcome=error code={} message={} diagnostics={}", error.code, error.message, error.diagnostics),
+    }
+    let left: Vec<String> = std::fs::read_dir(std::env::temp_dir())
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.file_name().to_string_lossy().to_string())
+        .filter(|name| name.starts_with(TEMP_PREFIX))
+        .collect();
+    println!("REAL-CHECK left_in_temp={left:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts the real Claude Code tool and uses the subscription; run by hand"]
+async fn real_claude_code_reads_a_picture_drawn_by_code() {
+    real_check("claude").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "starts the real Codex tool and uses the subscription; run by hand"]
+async fn real_codex_reads_a_picture_drawn_by_code() {
+    real_check("codex").await;
+}

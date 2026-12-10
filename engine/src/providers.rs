@@ -1607,7 +1607,6 @@ fn strict_schema(schema: &Value) -> Value {
     schema
 }
 
-#[cfg_attr(test, allow(dead_code))] // the tests put their own stand-ins in place of the real lookup
 fn which(name: &str) -> Option<PathBuf> {
     if name.contains('/') || name.contains('\\') {
         let path = PathBuf::from(name);
@@ -1725,6 +1724,16 @@ fn claude_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
 
 #[cfg(not(test))]
 fn codex_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
+    real_codex_command()
+}
+
+#[cfg(not(test))]
+fn claude_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
+    real_claude_command()
+}
+
+/// The lookup of the real tool. A test never calls it except the real check that is run by hand (`#[ignore]`).
+fn real_codex_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
     let executable = which("codex").ok_or_else(|| {
         ProviderError::new(
             "missing_dependency",
@@ -1758,8 +1767,7 @@ fn codex_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
     Ok((executable, Vec::new()))
 }
 
-#[cfg(not(test))]
-fn claude_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
+fn real_claude_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
     let executable = if cfg!(windows) {
         which("claude.exe").or_else(|| which("claude"))
     } else {
