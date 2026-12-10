@@ -64,16 +64,23 @@
   }
 
   // ---- one addition ----
+  // The number and unit of an item, as the column "Số" writes them.
+  const figure = r => r.number ? r.number + (r.unit ? ' ' + r.unit : '') : (r.unit || '');
+  // The figure adds something only when it is not the printed text again: an item that is only a number and its
+  // unit ("210°C") would repeat itself ("210 °C"). Spaces and case do not count.
+  const squeezed = value => String(value || '').replace(/\s+/g, '').toLowerCase();
+  const adds = r => squeezed(figure(r)) !== '' && squeezed(figure(r)) !== squeezed(r.text);
   function printed(a) {
     const rows = a.items || [];
-    const labels = rows.some(r => r.label), numbers = rows.some(r => r.number);
+    const labels = rows.some(r => r.label), numbers = rows.some(adds);
     const table = el('table', 'screen-items');
     table.append(el('caption', 'sr-only', t('Printed on the slide', 'In trên slide')));
     const head = el('tr');
     const columns = [];
     if (labels) columns.push({name: t('Label', 'Nhãn'), read: r => r.label});
+    // The printed text always stays: it is the verbatim quote. The number column shows only when it adds something.
     columns.push({name: t('Printed text', 'Chữ in trên slide'), read: r => r.text, notes: true});
-    if (numbers) columns.push({name: t('Number', 'Số'), read: r => r.number ? r.number + (r.unit ? ' ' + r.unit : '') : (r.unit || '')});
+    if (numbers) columns.push({name: t('Number', 'Số'), read: figure});
     columns.forEach(c => { const th = el('th', '', c.name); th.scope = 'col'; head.append(th); });
     const thead = el('thead'); thead.append(head); table.append(thead);
     const body = el('tbody');
