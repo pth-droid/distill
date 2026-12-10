@@ -191,3 +191,37 @@ Task I2 is built on branch `claude/ai-illustrations`, after the lead merged `ori
 - `GET /api/settings` was not read over HTTP; the lists are tested as functions and the saving as `PUT`.
 - A Windows `.cmd` launcher of Claude Code is refused (same as the picture call); not tried with a real launcher.
 - The two `slide-rail-move` failures of run 1 were not run on master.
+
+## Record of I3 (2026-12-11, builder Claude Sonnet 5.5)
+Task I3 is built on branch `claude/ai-illustrations`: the Settings section, the routes and the slide editor for a picture on one slide. Style "Ảnh minh họa" only, provider Claude Code only. Every engine start used `DISTILL_TEST_FIXTURES=1` and fresh temporary `DISTILL_DATA_DIR` and `DISTILL_CONFIG_DIR`. Nothing third-party and no real drawing is committed. **Not in scope:** pictures at creation time (I5), pictures of one object (I4), the realistic style (no image service exists).
+
+**What was built**
+- Routes (`slide_picture.rs`, `main.rs`): `GET /api/generations/{id}/slides/picture` (the make that runs or the last one that ended, pictures made, the cap, whether Settings allow it), `POST` the same path (make one picture for slide `[part, place]`, with an optional wish of at most 300 characters, the answer to a card, the session tick, and the text changes not saved yet) and `POST .../picture/cancel`. Answers: 200 `ask` with the card; 200 `declined`; 202 `running`; 409 `busy`, `stale`, `gone`, `card_changed` (with the new card) and the refusals of the gate; 422 `does_not_fit` (more than 4 points, or a layout that takes no picture, refused before any call, no point cut). One make at a time for a deck. A make runs on its own task. When it ends well, the slide becomes the picture layout through the existing `picture_set` operation at the version the make started from, so Undo is the existing undo; if the deck changed meanwhile the make ends as `deck_changed` and changes nothing. Cancel stops the tool and removes its folder.
+- The gate is still the only door (`illustration.rs`): `prepare` is the gate without the call and `Ready::run` is the call; `illustrate` is `prepare` and `run`. Text changes not saved yet are saved with the request only after the gate said send.
+- Editor page (`deck_structure.rs`, `deck_edits.rs`): `picture_offers` lists the slides that take a picture (points, steps, quote, picture) in the new block `distill-picture`; `picture_fit` and `picture_text` are the same checks and text that the route uses.
+- Settings (`ui/index.html`, `ui/app.js`): section "Ảnh minh họa do AI tạo" / "AI illustrations" in the language of the Settings: the style (Illustration; Realistic picture shown but off, with its reason), the service (Off, or Claude Code when found; Codex not listed), and one sentence that the slide text goes to the service. No file-format word in the screens.
+- Editor (`engine/assets/reader/lecture-edit.js`, `ui/app.js`, `ui/index.html`): the tools "Thêm ảnh minh họa" / "Add illustration" (or "Tạo lại ảnh" / "Make the picture again") and "Xóa ảnh" / "Remove picture" on a slide that takes a picture, and none on any other slide. The dialog has the wish (empty, with an example), the card (service and model, usage limits of the subscription, no money figure, pictures made of 20), the progress with Stop, and plain errors. At the cap the card asks again and offers no tick. A make that is already running is followed when the dialog opens.
+- Tests: `api_tests/picture_make.rs` (12), `tests_app/fixtures/fake-claude.js` (a stand-in for Claude Code that draws by code), `illustration-settings.spec.js` (3), `illustration-editor.spec.js` (17, vi and en). In a test build with fixtures the engine takes the stand-in from `DISTILL_TEST_CLAUDE_TOOL` only when `DISTILL_TEST_FIXTURES=1`; a release build has no such door.
+
+**Evidence (exact lines)**
+- `cargo test`: `test result: ok. 684 passed; 0 failed; 16 ignored; 0 measured; 0 filtered out; finished in 60.85s` (I2: 672; 12 new).
+- `cargo test --features test-fixtures`: `test result: ok. 715 passed; 0 failed; 20 ignored; 0 measured; 0 filtered out; finished in 73.64s` and `test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s`.
+- Whole Playwright suite on the final code: `1 skipped`, `365 passed (10.6m)`. The first whole run had 2 failures that the new screens caused (the picture card had the class of the audio card; `looks.spec.js` lists the links of the Settings); both are fixed in `9485a05`.
+- RED first: the route tests failed against a stub (`11 failed, 1 passed`); the settings spec failed against the old `ui/` (the section was not there); the editor spec failed against the old `ui/` and editor script (`4 failed` before it stopped).
+- Real check: one make through the built route (fixture build, no stand-in, the real Claude Code tool, fresh data and config folders, invented Vietnamese slide text of the test piece, slide "Từ lúc nạp hạt đến điểm chuyển", no wish): card, yes, done after 22 s, 4192 bytes, `made` 1. The drawing was rendered and viewed: a roasting drum with beans and flames, and a curve with a low point and a rise; no text, no numbers. It is model output and is not committed. The route does not report how many calls a make took, so the count is one, or two if the first drawing was refused.
+- Two old tests were changed on purpose: `renderer_golden.rs` (`figures`, `variants` and `screen` hold edit pages and changed because the editing script changed; `overflow` holds none and is the same) and `looks.spec.js` (six links in the Settings).
+
+**Decisions taken by the builder**
+- The tick "do not ask again in this editing session" is held in the memory of the page only (`state.illustrationTick`, sent as `session_tick` with each request). Leaving the editor or reloading the page forgets it; nothing is in storage, a cookie or the engine. The engine accepts it only for the same piece and the same service, and below the cap of 20.
+- The state of a make is in memory in the engine, one per deck. A restart of the engine ends it, and the page says the result is not known. The page asks for the status every 0.8 s.
+- Text changes not saved yet are saved with the request that the gate lets through, as one step, and the editor opens again after the make, whatever its end. A No on the card saves nothing.
+- Escape does not close the dialog while a picture is made; Stop does, so the tool is really stopped.
+- The two picture tools take the language of the deck (the other tools of the bar are English only).
+- The make again counts as a make for the cap, as the spec says; the second try of one make does not.
+
+**Not verified**
+- Only headless Chromium, and only a window of 1280 px; the dialog was not looked at on a phone.
+- The cap card and the "tool missing" error are shown by the page from an answer given to it (the engine's own cap and its own missing-tool error are tested in Rust, not through the page).
+- Only one real drawing, with Claude Sonnet; no other look, and no real run of the errors (spent limit, no sign-in).
+- A page that is reloaded during a make shows the progress only when the editor form is opened again.
+- Open for the owner: Q2 (picture slides show all points at once).
