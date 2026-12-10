@@ -99,7 +99,7 @@ const PICTURE_TEXT={
     settingsHint:'Chỉ liệt kê nhà cung cấp đọc được ảnh. Khi tắt, ứng dụng không gửi ảnh nào.',settingsAsk:'Hỏi trước khi gửi ảnh cho mỗi công việc',
     settingsAskHint:'Bỏ chọn nghĩa là gửi ảnh mà không hỏi (vẫn trong giới hạn số khung hình).',
     usage:'Giới hạn sử dụng',usageText:(label)=>`Mỗi ảnh là một lần gọi. Các lần gọi tính vào giới hạn sử dụng của gói đăng ký ${label} của bạn.`,
-    settingsClaude:'Ảnh chụp rời khỏi máy tính này và được gửi tới gói đăng ký Claude của bạn, qua công cụ Claude Code. Mỗi ảnh là một lần gọi và tính vào giới hạn sử dụng của gói. Claude Code chạy không có công cụ nào và không có shell.'},
+    settingsClaude:'Ảnh chụp rời khỏi máy tính này và được gửi tới gói đăng ký Claude của bạn, qua công cụ Claude Code. Mỗi ảnh là một lần gọi và tính vào giới hạn sử dụng của gói. Claude Code được khởi chạy không có công cụ nào; ứng dụng dừng lượt gọi và bỏ câu trả lời nếu các sự kiện mà công cụ báo cáo cho thấy có công cụ hoặc điều bất thường.'},
   en:{cardTitle:'Send pictures of the video to an AI service?',frames:'Frames',provider:'Provider',cost:'Estimated cost',costUnknown:'The cost cannot be estimated',
     costKnown:(amount)=>`About ${amount} USD (estimate; tokens per frame were measured with Claude Haiku)`,leave:(label)=>`Pictures of this video leave this computer and go to ${label}.`,
     tick:'Do not ask again',changed:'The question changed since you saw it. Check the new one and answer it again.',yes:'Send the pictures',no:'Do not send',declineHint:'If you do not send, the job still finishes, without screen content.',
@@ -107,7 +107,7 @@ const PICTURE_TEXT={
     settingsHint:'Only providers that can read pictures are listed. When off, the app sends no pictures.',settingsAsk:'Ask before pictures are sent for each job',
     settingsAskHint:'Unchecked means pictures are sent without asking (still within the frame limits).',
     usage:'Usage limits',usageText:(label)=>`Each picture is one call. The calls count against the usage limits of your ${label} subscription.`,
-    settingsClaude:'Pictures leave this computer and go to your Claude subscription, through the Claude Code tool. Each picture is one call and counts against the usage limits of the subscription. Claude Code runs with no tools at all and no shell.'}
+    settingsClaude:'Pictures leave this computer and go to your Claude subscription, through the Claude Code tool. Each picture is one call and counts against the usage limits of the subscription. Claude Code is started with no tools, and the app stops the call and drops its answer if the events the tool reports show a tool or anything unexpected.'}
 };
 const pictureText=key=>(PICTURE_TEXT[state.settings?.preferences?.language]||PICTURE_TEXT.vi)[key];
 function pictureCard(approval){

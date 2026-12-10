@@ -248,7 +248,7 @@ test('changing the choice asks again, and removing the chosen connection turns p
 // Change subscription-pictures: Claude Code as the picture provider (Codex is not offered in this release). The picture calls here are answered
 // by the test engine; no subscription tool is started.
 for (const [language, words] of [
-  ['en', {title: 'Send pictures of the video to an AI service?', usage: 'Usage limits', leave: 'Pictures of this video leave this computer and go to Claude.', limits: 'usage limits', codex: 'Codex', claudeNone: 'no tools at all'}],
+  ['en', {title: 'Send pictures of the video to an AI service?', usage: 'Usage limits', leave: 'Pictures of this video leave this computer and go to Claude.', limits: 'usage limits', codex: 'Codex', claudeNone: 'started with no tools'}],
   ['vi', {title: 'Gửi ảnh chụp của video tới dịch vụ AI?', usage: 'Giới hạn sử dụng', leave: 'Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới Claude.', limits: 'giới hạn sử dụng', codex: 'Codex', claudeNone: 'không có công cụ nào'}],
 ]) {
   test(`a subscription provider is listed for pictures, and Settings and the card say what it means (${language})`, async ({page, lab}) => {
@@ -260,7 +260,7 @@ for (const [language, words] of [
     await expect(select).toContainText('Claude · CLI default');
     const hint = page.locator('#settings-picture-subscription-hint');
     await expect(hint).toBeHidden();
-    // Claude Code: pictures leave, calls count against the usage limits, and the tool has no tools at all.
+    // Claude Code: pictures leave, calls count against the usage limits, and the tool is started with no tools (the app checks what it reports).
     await select.selectOption('claude_code');
     await expect(hint).toBeVisible();
     await expect(hint).toContainText(words.limits);
