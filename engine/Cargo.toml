@@ -8,6 +8,13 @@ edition = "2021"
 # credentials). Release builds never enable this; see docs/changes/rust-port.md D-02.
 test-fixtures = []
 
+# Starts the engine binary built with `test-fixtures` and checks that it refuses to start without its two
+# isolated folders (change small-fixes, item D). Without the feature there is no such binary, so it is not built.
+[[test]]
+name = "test_build_guard"
+path = "tests/test_build_guard.rs"
+required-features = ["test-fixtures"]
+
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "time", "fs", "io-util", "sync"] }

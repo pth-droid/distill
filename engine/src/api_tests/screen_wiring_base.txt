@@ -2,6 +2,9 @@
 # a_job_without_the_screen_step_leaves_what_it_left_before_the_wiring.
 # One line was added later, in [import]: the settings route now records what the tick "do not ask again" was
 # given for (`setting picture_ask_given_for`, review finding S1). Nothing else of the path changed.
+# The `page.html` line of both sections was measured again once, in change `small-fixes` (item A): the no-script text
+# of a study page now prints the time of each passage in bold, where it printed the passage id (it was
+# a668de71583726811459423a9ec2fcc2fd87bdb52010d093bb47a4fb1a2ee18d). Nothing else of the path changed.
 [youtube]
 file checkpoints/extraction_0000.json 1a0c8040f40e699b7299a7e3c5769a71024d5d25597bd7a8582c37a84f2bfb95
 file checkpoints/headline_review.json b89c8a36a41e1ab306669edb318e8885d778b64ad3476bd18ecd56240f5c2645
@@ -19,7 +22,7 @@ generation cached_stages []
 generation source_snippets 4
 generation covered_snippets 4
 file knowledge.json 7fdadcf46e1b0aa75b2964028122c6d1c23e47de24ba9336a090cb833862784e
-file page.html a668de71583726811459423a9ec2fcc2fd87bdb52010d093bb47a4fb1a2ee18d
+file page.html e31ca5e54acf354af5139f703fb3fea5da37e91b4d8a7c89716119dcf3b56cc2
 file presentation.json f558bf1226769cf7be86d2298e42227784efe436dec2b71b1788aee0c19b0d83
 file source.json d93bf0dfcdc26894215587c47690000b7ab286aff2d2361134b9cc73811220de
 job state "complete"
@@ -68,7 +71,7 @@ generation cached_stages []
 generation source_snippets 4
 generation covered_snippets 4
 file knowledge.json 7fdadcf46e1b0aa75b2964028122c6d1c23e47de24ba9336a090cb833862784e
-file page.html a668de71583726811459423a9ec2fcc2fd87bdb52010d093bb47a4fb1a2ee18d
+file page.html e31ca5e54acf354af5139f703fb3fea5da37e91b4d8a7c89716119dcf3b56cc2
 file presentation.json f558bf1226769cf7be86d2298e42227784efe436dec2b71b1788aee0c19b0d83
 file source.json d93bf0dfcdc26894215587c47690000b7ab286aff2d2361134b9cc73811220de
 job state "complete"

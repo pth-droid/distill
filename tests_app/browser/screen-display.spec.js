@@ -42,11 +42,13 @@ test('vi page: an addition sits under its idea with the label, the printed items
   await expect(link).toHaveAttribute('href', 'https://www.youtube.com/watch?v=L_Guz73e6fw&t=164s');
   await expect(link).toHaveAttribute('target', '_blank');
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-  // The printed items, as stored: label, printed text, number and unit.
+  // The printed items, as stored: label and printed text. Both items are only a number and a unit, so a column
+  // "Số" would repeat the printed text: it is left out.
   const rows = block.locator('.screen-items tbody tr');
   await expect(rows).toHaveCount(2);
-  await expect(rows.nth(0).locator('td')).toHaveText(['Nhiệt độ ra lò', '210°C', '210 °C']);
-  await expect(rows.nth(1).locator('td')).toHaveText(['Thời gian ra lò', '11 phút', '11 phút']);
+  await expect(block.locator('.screen-items thead th')).toHaveText(['Nhãn', 'Chữ in trên slide']);
+  await expect(rows.nth(0).locator('td')).toHaveText(['Nhiệt độ ra lò', '210°C']);
+  await expect(rows.nth(1).locator('td')).toHaveText(['Thời gian ra lò', '11 phút']);
   // The whole frame is there (a decoded picture), scaled down, with the reason to look at it.
   const picture = block.locator('.screen-frame img');
   await expect(picture).toBeVisible();
@@ -79,6 +81,70 @@ test('vi page: an addition sits under its idea with the label, the printed items
   expect(problems).toEqual([]);
 });
 
+// The column "Số" (number and unit) shows only when a number or unit adds something beyond the printed text of its
+// item. The printed text always stays: it is the verbatim quote.
+test('the number column is left out when every number only repeats its printed text', async ({page, context}) => {
+  const problems = await watch(page, context);
+  await page.goto(fixture('page-vi'));
+  // Five of the six blocks hold only items that are a number and its unit (or no number at all).
+  await expect(page.locator('.screen-add')).toHaveCount(6);
+  await expect(page.locator('.screen-add:not(.screen-evidence) .screen-items thead th', {hasText: /^Số$/})).toHaveCount(0);
+  await expect(page.locator('.screen-add:not(.screen-evidence) .screen-items thead th', {hasText: 'Chữ in trên slide'})).toHaveCount(5);
+  // The sixth prints a sentence that holds a number ("Điểm chuyển gần 90°C"): its number stands apart, so the column stays.
+  const evidence = page.locator('.screen-add.screen-evidence');
+  await expect(evidence.locator('.screen-items thead th')).toHaveText(['Chữ in trên slide', 'Số']);
+  await expect(evidence.locator('.screen-items tbody tr td')).toHaveText(['Điểm chuyển gần 90°C', '90 °C']);
+  await shoot(evidence, 'page-vi-number-column');
+  // The same on the English page.
+  await page.goto(fixture('page-en'));
+  await expect(page.locator('.screen-add.screen-evidence .screen-items thead th')).toHaveText(['Printed text', 'Number']);
+  await expect(page.locator('.screen-add:not(.screen-evidence) .screen-items thead th', {hasText: /^Number$/})).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+// The rule itself, on the stored items of one addition at a time. Spaces and case are ignored when the number and
+// unit are compared with the text. The page is the same page with other items in its first addition.
+test('the number column rule: a number that adds nothing beyond its text leaves the column out', async ({page, context}) => {
+  const problems = await watch(page, context);
+  const source = fs.readFileSync(path.resolve('.feasibility/screen-display/page-vi.html'), 'utf8');
+  const head = '<script type="application/json" id="learning-data">';
+  const start = source.indexOf(head) + head.length, end = source.indexOf('</script>', start);
+  const data = JSON.parse(source.slice(start, end));
+  const target = data.screen.additions[0];
+  const show = async items => {
+    target.items = items.map((item, index) => ({qualifiers: [], index, ...item}));
+    target.differences = [];
+    const patched = source.slice(0, start) + JSON.stringify(data).replace(/</g, '\\u003c') + source.slice(end);
+    await page.setContent(patched);
+    const block = page.locator(`.screen-add[data-addition="${target.id}"]`).first();
+    await expect(block).toHaveCount(1);
+    return {
+      head: await block.locator('.screen-items thead th').allInnerTexts(),
+      rows: await block.locator('.screen-items tbody tr').evaluateAll(list => list.map(row => [...row.children].map(cell => cell.textContent))),
+    };
+  };
+  // Only numbers and units, written as printed: nothing to add.
+  expect(await show([{text: '210°C', number: '210', unit: '°C'}, {text: '11 phút', number: '11', unit: 'phút'}]))
+    .toEqual({head: ['Chữ in trên slide'], rows: [['210°C'], ['11 phút']]});
+  // Spaces and case do not count: "210 °c" and "210 °C" are the same figure.
+  expect((await show([{text: '210 °c', number: '210', unit: '°C'}, {text: '12 PHÚT', number: '12', unit: 'phút'}])).head).toEqual(['Chữ in trên slide']);
+  // A number without a unit, alone in its text.
+  expect((await show([{text: '8', number: '8'}])).head).toEqual(['Chữ in trên slide']);
+  // A label does not change it: the label column stays, the number column stays out.
+  expect(await show([{label: 'Nhiệt độ', text: '93°C', number: '93', unit: '°C'}]))
+    .toEqual({head: ['Nhãn', 'Chữ in trên slide'], rows: [['Nhiệt độ', '93°C']]});
+  // No number at all: no column either.
+  expect((await show([{label: 'Tỉ lệ', text: '1:2', qualifiers: ['±5%']}])).head).toEqual(['Nhãn', 'Chữ in trên slide']);
+  // One item whose number stands apart from a longer text: the column shows, and every row keeps what is stored.
+  expect(await show([{text: '11 phút', number: '11', unit: 'phút'}, {text: 'Điểm chuyển gần 90°C', number: '90', unit: '°C'}]))
+    .toEqual({head: ['Chữ in trên slide', 'Số'], rows: [['11 phút', '11 phút'], ['Điểm chuyển gần 90°C', '90 °C']]});
+  expect((await show([{text: 'Khoảng 8', number: '8'}])).head).toEqual(['Chữ in trên slide', 'Số']);
+  // The printed text keeps its qualifiers, with or without the number column.
+  const qualified = await show([{text: '2%', number: '2', unit: '%', qualifiers: ['theo mẻ thử']}]);
+  expect(qualified).toEqual({head: ['Chữ in trên slide'], rows: [['2%theo mẻ thử']]});
+  expect(problems).toEqual([]);
+});
+
 test('struck-out text: the line "Bù lỗ" and the doubtful line are nowhere on the page', async ({page, context}) => {
   const problems = await watch(page, context);
   await page.goto(fixture('page-vi'));
@@ -97,7 +163,7 @@ test('en page: the label, the summary line and a difference in neutral words wit
   await page.goto(fixture('page-en'));
   const block = idea(page, 'Áp suất trong hạt').locator(':scope > .screen-add');
   await expect(block.locator('.screen-label')).toHaveText('From the screen, 2:44');
-  await expect(block.locator('.screen-items thead th')).toHaveText(['Label', 'Printed text', 'Number']);
+  await expect(block.locator('.screen-items thead th')).toHaveText(['Label', 'Printed text']);
   const difference = block.locator('.screen-diff');
   await expect(difference).toHaveCount(1);
   await expect(difference).toHaveText('Nhiệt độ ra lò: The speaker says 196 °C at 2:30; the slide prints 210 °C at 2:44.');

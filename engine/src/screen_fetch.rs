@@ -634,6 +634,20 @@ mod tests {
         folder
     }
 
+    /// Deletes a test folder. A tool that was just stopped (killed with its launcher, while PowerShell may still be
+    /// ending) can hold a file of it for a moment on Windows (OS error 32): the delete is tried again for a few
+    /// seconds, and a folder that stays is left to the system's temporary folder, not made a failure of the test.
+    fn remove_folder(folder: &Path) {
+        for attempt in 0..50 {
+            match std::fs::remove_dir_all(folder) {
+                Ok(()) => return,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+                Err(_) if attempt < 49 => std::thread::sleep(Duration::from_millis(100)),
+                Err(_) => {}
+            }
+        }
+    }
+
     fn names(folder: &Path) -> Vec<String> {
         let mut names: Vec<String> = std::fs::read_dir(folder)
             .unwrap()
@@ -855,6 +869,7 @@ exit 1
 
     #[tokio::test]
     async fn the_listing_comes_from_ytdlp_without_a_download() {
+        let _path = crate::api_tests::env_as_it_is();
         let folder = test_folder("list");
         std::fs::write(folder.join("info.json"), info(level(14, "i.ytimg.com"), 1171.0).to_string()).unwrap();
         let script = "[Console]::Out.Write([IO.File]::ReadAllText(\"$PSScriptRoot\\info.json\"))\nexit 0\n";
@@ -865,11 +880,12 @@ exit 1
         assert!(call.contains("--no-playlist"), "{call}");
         assert!(call.contains("-J --skip-download --no-warnings -- "), "{call}");
         assert!(call.trim_end().ends_with("https://www.youtube.com/watch?v=TestVideo01\"") || call.trim_end().ends_with("https://www.youtube.com/watch?v=TestVideo01"), "{call}");
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     #[tokio::test]
     async fn a_listing_that_fails_names_the_cause() {
+        let _path = crate::api_tests::env_as_it_is();
         let folder = test_folder("list-fail");
         let script = "[Console]::Error.WriteLine('ERROR: [youtube] abc: Private video. Sign in if you have access')\nexit 1\n";
         let tools = fake_tools(&folder, script, FFMPEG_WORKS);
@@ -882,11 +898,12 @@ exit 1
         // Not JSON.
         let tools = fake_tools(&folder, "[Console]::Out.Write('<html>')\nexit 0\n", FFMPEG_WORKS);
         assert!(matches!(list_storyboard(&tools, "TestVideo01", &running()).await, Err(FetchError::Listing { .. })));
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     #[tokio::test]
     async fn an_invalid_video_id_starts_no_tool() {
+        let _path = crate::api_tests::env_as_it_is();
         let folder = test_folder("id");
         let tools = fake_tools(&folder, YTDLP_WRITES_CLIP, FFMPEG_WORKS);
         let temp = ScreenTemp::create(&folder).unwrap();
@@ -901,7 +918,7 @@ exit 1
         assert_eq!(calls(&folder, "yt-dlp"), "");
         assert_eq!(calls(&folder, "ffmpeg"), "");
         drop(temp);
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     #[tokio::test]
@@ -915,7 +932,7 @@ exit 1
         assert_eq!(std::fs::read(&paths[0]).unwrap(), webp());
         assert_eq!(std::fs::read(&paths[1]).unwrap(), b"second");
         drop(temp);
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     #[tokio::test]
@@ -940,11 +957,12 @@ exit 1
         assert!(matches!(download_sheets(&storyboard, &temp, &running()).await, Err(FetchError::StoryboardUnsupported(_))));
         assert_eq!(names(temp.path()), Vec::<String>::new());
         drop(temp);
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     #[tokio::test]
     async fn a_sheet_is_decoded_through_ffmpeg_and_measured() {
+        let _path = crate::api_tests::env_as_it_is();
         // The fake FFmpeg writes the YUV form of the drawn sheet (9 tiles).
         let folder = test_folder("decode");
         std::fs::write(folder.join("sheet.y4m"), crate::storyboard::tests::sample("sheet.y4m")).unwrap();
@@ -966,7 +984,7 @@ exit 1
         assert!(call.contains("-protocol_whitelist file -f webp_pipe -i "), "{call}");
         assert!(call.trim_end().ends_with("-frames:v 1 -f yuv4mpegpipe -pix_fmt yuv420p pipe:1"), "{call}");
         drop(temp);
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     /// FFmpeg that notes how many sheet files are in the folder when it decodes one, then writes `sheet.y4m`.
@@ -994,6 +1012,7 @@ exit 0
     /// more than the sheet that is being read.
     #[tokio::test]
     async fn a_sheet_is_deleted_as_soon_as_its_tiles_are_measured() {
+        let _path = crate::api_tests::env_as_it_is();
         let folder = test_folder("sheet-by-sheet");
         std::fs::write(folder.join("sheet.y4m"), crate::storyboard::tests::sample("sheet.y4m")).unwrap();
         let tools = fake_tools(&folder, YTDLP_WRITES_CLIP, FFMPEG_COUNTS_SHEETS);
@@ -1011,13 +1030,14 @@ exit 0
         assert_eq!(sheets_present(&folder), vec![3, 2, 1], "each sheet is gone before the next is decoded");
         assert_eq!(names(temp.path()), Vec::<String>::new());
         drop(temp);
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
     /// The look takes one sheet at a time through all of its steps: download, decode, measure, delete. The
     /// folder holds one sheet at the most, a video of 12 hours is never held as its 170 sheets, and a sheet that
     /// fails leaves nothing behind.
     #[tokio::test]
     async fn the_look_downloads_decodes_and_deletes_one_sheet_before_the_next() {
+        let _path = crate::api_tests::env_as_it_is();
         let folder = test_folder("look-by-sheets");
         std::fs::write(folder.join("sheet.y4m"), crate::storyboard::tests::sample("sheet.y4m")).unwrap();
         let tools = fake_tools(&folder, YTDLP_WRITES_CLIP, FFMPEG_COUNTS_SHEETS);
@@ -1047,7 +1067,7 @@ exit 0
         assert_eq!(error, FetchError::Cancelled);
         assert_eq!(names(temp.path()), Vec::<String>::new());
         drop(temp);
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     /// A listing that names more tiles than the longest video whose moments can be fetched is refused: what the
@@ -1076,6 +1096,7 @@ exit 0
     }
     #[tokio::test]
     async fn a_sheet_that_cannot_be_decoded_is_a_typed_error_and_is_deleted() {
+        let _path = crate::api_tests::env_as_it_is();
         let folder = test_folder("decode-fail");
         let tools = fake_tools(&folder, YTDLP_WRITES_CLIP, FFMPEG_FAILS);
         let temp = ScreenTemp::create(&folder).unwrap();
@@ -1097,11 +1118,12 @@ exit 0
         let error = look_at(&empty, storyboard, &[sheet], &temp, &running()).await.unwrap_err();
         assert_eq!(error, FetchError::SheetDecode { sheet: 0, lines: vec![crate::storyboard::Y4M_HEADER.to_string()] });
         drop(temp);
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     #[tokio::test]
     async fn a_moment_is_fetched_as_a_section_and_cut_to_one_frame() {
+        let _path = crate::api_tests::env_as_it_is();
         let folder = test_folder("frame");
         let tools = fake_tools(&folder, YTDLP_WRITES_CLIP, FFMPEG_WORKS);
         let temp = ScreenTemp::create(&folder).unwrap();
@@ -1131,11 +1153,12 @@ exit 0
         let path = temp.path().to_path_buf();
         drop(temp);
         assert!(!path.exists());
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     #[tokio::test]
     async fn a_section_that_fails_is_a_typed_error_and_leaves_nothing() {
+        let _path = crate::api_tests::env_as_it_is();
         let folder = test_folder("section-fail");
         let tools = fake_tools(&folder, YTDLP_FAILS, FFMPEG_WORKS);
         let temp = ScreenTemp::create(&folder).unwrap();
@@ -1152,11 +1175,12 @@ exit 0
         let error = fetch_frame(&silent, "TestVideo01", 340.0, 1, &temp, &running()).await.unwrap_err();
         assert!(matches!(&error, FetchError::Section { code, .. } if code == "no_clip"), "{error:?}");
         drop(temp);
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     #[tokio::test]
     async fn a_frame_that_cannot_be_cut_is_a_typed_error_and_leaves_nothing() {
+        let _path = crate::api_tests::env_as_it_is();
         let folder = test_folder("cut-fail");
         let tools = fake_tools(&folder, YTDLP_WRITES_CLIP, FFMPEG_FAILS);
         let temp = ScreenTemp::create(&folder).unwrap();
@@ -1165,11 +1189,12 @@ exit 0
         // Neither the clip nor the half-written frame stays.
         assert_eq!(names(temp.path()), Vec::<String>::new());
         drop(temp);
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     #[tokio::test]
     async fn a_tool_that_does_not_start_is_reported_as_missing() {
+        let _path = crate::api_tests::env_as_it_is();
         let folder = test_folder("missing");
         let temp = ScreenTemp::create(&folder).unwrap();
         let gone = Tools::of(Some(folder.join("no-yt-dlp.exe")), Some(folder.join("no-ffmpeg.exe"))).unwrap();
@@ -1183,11 +1208,12 @@ exit 0
         std::fs::remove_file(&sheet).unwrap();
         assert_eq!(names(temp.path()), Vec::<String>::new());
         drop(temp);
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     #[tokio::test]
     async fn one_failed_moment_does_not_stop_the_others() {
+        let _path = crate::api_tests::env_as_it_is();
         let folder = test_folder("frames");
         let tools = fake_tools(&folder, YTDLP_FAILS_ONE, FFMPEG_WORKS);
         let temp = ScreenTemp::create(&folder).unwrap();
@@ -1200,11 +1226,12 @@ exit 0
         let path = temp.path().to_path_buf();
         drop(temp);
         assert!(!path.exists());
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     #[tokio::test]
     async fn a_cancelled_job_stops_the_tool_and_leaves_nothing() {
+        let _path = crate::api_tests::env_as_it_is();
         let folder = test_folder("cancel");
         let tools = fake_tools(&folder, SLEEPS, FFMPEG_WORKS);
         let temp = ScreenTemp::create(&folder).unwrap();
@@ -1225,11 +1252,38 @@ exit 0
         assert!(started.elapsed() < Duration::from_secs(8), "{:?}", started.elapsed());
         assert_eq!(names(temp.path()), Vec::<String>::new());
         drop(temp);
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
+    }
+
+    /// The fake tools start `powershell` by name, so they need PATH as it is. A test that changes PATH (the
+    /// Tailscale test in `api_tests`) holds the environment lock while it does; a test that starts a tool must not
+    /// run meanwhile. Here a stand-in for that test keeps PATH empty for a second and the tool starts inside it.
+    #[tokio::test]
+    async fn a_tool_started_while_another_test_changes_path_still_runs() {
+        let folder = test_folder("path-race");
+        let tool = fake_tool(&folder, "yt-dlp", "exit 0\n");
+        let (inside, inside_signal) = std::sync::mpsc::channel();
+        let empty = folder.join("empty");
+        std::fs::create_dir_all(&empty).unwrap();
+        let changer = std::thread::spawn(move || {
+            let _lock = crate::api_tests::env_changes();
+            let mut env = crate::api_tests::EnvChange::new();
+            env.set("PATH", Some(empty.as_os_str()));
+            inside.send(()).unwrap();
+            std::thread::sleep(Duration::from_millis(1000));
+        });
+        inside_signal.recv().unwrap();
+        // The same line as every test that starts a tool: it waits until PATH is back.
+        let _path = crate::api_tests::env_as_it_is();
+        let ran = run(tokio::process::Command::new(&tool), "yt-dlp", FetchError::YtdlpMissing, &running(), Duration::from_secs(30), 1024).await.unwrap();
+        changer.join().unwrap();
+        assert!(ran.success, "{}", ran.stderr);
+        remove_folder(&folder);
     }
 
     #[tokio::test]
     async fn a_tool_that_runs_too_long_or_writes_too_much_is_stopped() {
+        let _path = crate::api_tests::env_as_it_is();
         let folder = test_folder("limits");
         let slow = fake_tool(&folder, "slow", SLEEPS);
         let started = Instant::now();
@@ -1253,7 +1307,7 @@ exit 0
         assert!(!ran.success);
         assert_eq!(ran.stdout, b"ok");
         assert_eq!(ran.stderr.len(), MAX_ERROR_BYTES);
-        let _ = std::fs::remove_dir_all(&folder);
+        remove_folder(&folder);
     }
 
     /// Manual check with the real FFmpeg: `cargo test real_ffmpeg -- --ignored --nocapture`.
@@ -1270,7 +1324,7 @@ exit 0
         assert_eq!(crate::storyboard::tests::sha256(&picture.rgb), expected["rgb_sha256"].as_str().unwrap());
         // The stored YUV form is what this FFmpeg writes.
         assert_eq!(picture, crate::storyboard::decode_y4m(&crate::storyboard::tests::sample("sheet.y4m")).unwrap());
-        std::fs::remove_dir_all(&folder).unwrap();
+        remove_folder(&folder);
     }
 
     /// Manual network check with the real yt-dlp and FFmpeg (no model call): the storyboard look of
