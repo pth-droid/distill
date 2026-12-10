@@ -562,9 +562,12 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .add-dialog textarea{margin-top:6px;resize:vertical}
 .add-dialog .check{margin-top:12px}
 /* A picture for one slide: the card of the gate sits under the wish; the progress is one line with a slow pulse. */
-.picture-card{margin:18px 0 0;padding:16px 18px}
+.picture-card{margin:18px 0 0;padding:16px 18px;border-radius:24px;background:var(--amber-soft);border:1px solid var(--amber-line)}
 .picture-card:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
-.picture-card h3{font-size:1rem}
+.picture-card h3{margin:0 0 8px;font-size:1rem}
+.picture-card dl{display:grid;grid-template-columns:110px minmax(0,1fr);gap:8px 14px;margin:14px 0;padding:14px 0;border-top:1px solid var(--amber-line);border-bottom:1px solid var(--amber-line);font-size:.8125rem}
+.picture-card dt{color:var(--muted)}
+.picture-card dd{margin:0;overflow-wrap:anywhere}
 .picture-card .check{margin:12px 0 0}
 .picture-wait{display:flex;align-items:center;gap:12px;margin-top:18px;padding:14px 16px;border-radius:var(--r-field);background:var(--sheet-2);border:1px solid var(--line)}
 .picture-wait p{margin:0}
