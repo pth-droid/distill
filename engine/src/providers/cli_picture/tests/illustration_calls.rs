@@ -511,9 +511,29 @@ async fn hostile_slide_text_and_a_hostile_wish_reach_the_tool_only_as_data() {
 async fn real_claude_code_draws_two_illustrations_through_the_built_function() {
     let out = PathBuf::from(std::env::var("DISTILL_REAL_CHECK_OUT").expect("DISTILL_REAL_CHECK_OUT names a folder"));
     let program = real_claude_command().expect("Claude Code is installed");
-    let _tool = tool_seam::place("claude", program.0, program.1);
     let piece = std::env::temp_dir().join(format!("distill-real-illustration-{}", crate::random_hex(6)));
     std::fs::create_dir_all(&piece).unwrap();
+    // The real tool is started through a small wrapper that counts the starts and refuses the third: the check
+    // may use the subscription twice, whatever the make does (a second try is a second start).
+    let wrapper = std::env::temp_dir().join(format!("distill-real-illustration-wrapper-{}", crate::random_hex(6)));
+    std::fs::create_dir_all(&wrapper).unwrap();
+    let wrapper_script = wrapper.join("two-calls.js");
+    std::fs::write(
+        &wrapper_script,
+        "const fs = require('fs'), path = require('path'), { spawn } = require('child_process');\n\
+         const counter = path.join(__dirname, 'starts.txt');\n\
+         const used = (fs.existsSync(counter) ? Number(fs.readFileSync(counter, 'utf8')) : 0) + 1;\n\
+         fs.writeFileSync(counter, String(used));\n\
+         if (used > 2) { console.error('the real check allows two starts'); process.exit(3); }\n\
+         const [real, ...rest] = process.argv.slice(2);\n\
+         const child = spawn(real, rest, { stdio: 'inherit' });\n\
+         child.on('exit', code => process.exit(code ?? 1));\n\
+         child.on('error', () => process.exit(1));\n",
+    )
+    .unwrap();
+    let mut wrapped = vec![wrapper_script.display().to_string(), program.0.display().to_string()];
+    wrapped.extend(program.1);
+    let _tool = tool_seam::place("claude", node(), wrapped);
     let settings = json!({"illustration_provider": "claude_code", "claude_code_model": "sonnet"}).as_object().cloned().unwrap();
     let jobs = [
         ("forest-cover", "forest", Purpose::Cover, "How pressure builds inside a coffee bean during roasting", Some("warm beans, steam, a small drum")),
@@ -546,6 +566,8 @@ async fn real_claude_code_draws_two_illustrations_through_the_built_function() {
         .map(|entry| entry.file_name().to_string_lossy().to_string())
         .filter(|name| name.starts_with(TEMP_PREFIX))
         .collect();
-    println!("REAL-CHECK left_in_temp={left:?} count={}", illustration::made_count(&piece));
+    let starts = std::fs::read_to_string(wrapper.join("starts.txt")).unwrap_or_default();
+    println!("REAL-CHECK left_in_temp={left:?} made_count={} real_starts={}", illustration::made_count(&piece), starts.trim());
     let _ = std::fs::remove_dir_all(&piece);
+    let _ = std::fs::remove_dir_all(&wrapper);
 }
