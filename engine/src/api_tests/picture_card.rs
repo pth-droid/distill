@@ -234,6 +234,137 @@ async fn the_tick_is_recorded_for_its_target_and_a_change_of_that_target_asks_ag
     assert!(value["fields"].as_array().unwrap().iter().any(|item| item == "body.picture_ask_given_for"), "{value}");
 }
 
+/// What `GET /api/settings` sends as `preferences`: `settings_get` returns `load_settings` as it is. The test
+/// reads that function and not the route, because the route also asks the credential store.
+async fn the_preferences_the_app_gets(library: &Library) -> Value {
+    Value::Object(saved_settings(library).await)
+}
+
+fn refused_for_the_tick(status: StatusCode, value: &Value) -> bool {
+    status == StatusCode::UNPROCESSABLE_ENTITY
+        && value["fields"].as_array().map_or(false, |fields| fields.iter().any(|item| item == "body.picture_ask_given_for"))
+}
+
+/// The round trip holds for the null tick only. A library whose tick was cleared stores `null` under the key;
+/// the app's own GET returns it, and the same body sent back by PUT must be accepted and change nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn get_then_put_of_the_same_body_succeeds_when_the_stored_tick_is_null_the_round_trip_is_for_null_only() {
+    let library = library().await;
+    // Turning the question on is what stores the null (the same write as the reset path).
+    let (status, _) = put_settings(&library, json!({"picture_ask_before_send": true})).await;
+    assert_eq!(status, StatusCode::OK);
+    let got = the_preferences_the_app_gets(&library).await;
+    assert_eq!(got["picture_ask_given_for"], Value::Null, "the library must hold a stored null: {got}");
+    assert!(got.as_object().unwrap().contains_key("picture_ask_given_for"));
+    let (status, value) = put_settings(&library, got.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(the_preferences_the_app_gets(&library).await, got, "the round trip changed the settings");
+
+    // The same with a provider chosen and the question on.
+    put_settings(&library, claude_and_gateway_connections()).await;
+    put_settings(&library, json!({"picture_provider": "my_claude"})).await;
+    let got = the_preferences_the_app_gets(&library).await;
+    assert_eq!((got["picture_ask_before_send"].clone(), got["picture_ask_given_for"].clone()), (json!(true), Value::Null));
+    let (status, value) = put_settings(&library, got.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(the_preferences_the_app_gets(&library).await, got, "the round trip changed the settings");
+
+    // And when no tick was ever stored: the key is not in the body at all.
+    let fresh = super::library().await;
+    let got = the_preferences_the_app_gets(&fresh).await;
+    let (status, value) = put_settings(&fresh, got).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+}
+
+/// A tick that IS stored is an object. The GET returns it, but a client cannot set it: the PUT of that same
+/// body is refused with the field error, and nothing is saved. So the round trip is for the null tick only.
+#[tokio::test(flavor = "multi_thread")]
+async fn get_then_put_of_the_same_body_is_refused_when_a_tick_is_stored_the_round_trip_is_for_null_only() {
+    let library = library().await;
+    put_settings(&library, claude_and_gateway_connections()).await;
+    put_settings(&library, json!({"picture_provider": "my_claude"})).await;
+    let (status, _) = put_settings(&library, json!({"picture_ask_before_send": false})).await;
+    assert_eq!(status, StatusCode::OK);
+    let got = the_preferences_the_app_gets(&library).await;
+    assert_eq!(got["picture_ask_given_for"], claude_target(), "a tick must be stored for this test");
+    let (status, value) = put_settings(&library, got.clone()).await;
+    assert!(refused_for_the_tick(status, &value), "{status} {value}");
+    assert_eq!(the_preferences_the_app_gets(&library).await, got, "a refused body saved something");
+}
+
+/// Only `null` is accepted for the tick: every other kind of value is refused with the field error, and a
+/// refused body saves nothing, also not the clearing of the tick that its other values might have asked for.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tick_key_takes_null_only_every_other_value_is_refused_and_saves_nothing() {
+    let library = library().await;
+    put_settings(&library, claude_and_gateway_connections()).await;
+    put_settings(&library, json!({"picture_provider": "my_claude"})).await;
+    put_settings(&library, json!({"picture_ask_before_send": false})).await;
+    let before = the_preferences_the_app_gets(&library).await;
+    for refused in [json!({}), json!({"provider": "my_claude"}), json!("my_claude"), json!(""), json!(0), json!(1), json!(true), json!(false), json!([]), json!([null])] {
+        let body = json!({"picture_ask_given_for": refused.clone()});
+        let (status, value) = put_settings(&library, body).await;
+        assert!(refused_for_the_tick(status, &value), "{refused}: {status} {value}");
+    }
+    // A null next to a refused field: the refusal wins and the tick stays.
+    let (status, value) = put_settings(&library, json!({"picture_ask_given_for": null, "knowledge_level": "expert"})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{value}");
+    assert!(!refused_for_the_tick(status, &value), "the null itself is not refused: {value}");
+    assert_eq!(the_preferences_the_app_gets(&library).await, before, "a refused body saved something");
+}
+
+/// `null` means "clear the tick": the app asks again, exactly as the reset path writes it (the question on,
+/// no record). It does so alone, and also next to the "do not ask again" switch of the same body, so that no
+/// body can leave a tick standing by naming the key.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_null_tick_clears_the_tick_and_the_app_asks_again() {
+    let library = library().await;
+    put_settings(&library, claude_and_gateway_connections()).await;
+    put_settings(&library, json!({"picture_provider": "my_claude"})).await;
+    put_settings(&library, json!({"picture_ask_before_send": false})).await;
+    assert_eq!(the_preferences_the_app_gets(&library).await["picture_ask_given_for"], claude_target());
+
+    let (status, value) = put_settings(&library, json!({"picture_ask_given_for": null})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let saved = saved_settings(&library).await;
+    assert_eq!((saved["picture_ask_before_send"].clone(), saved["picture_ask_given_for"].clone()), (json!(true), Value::Null));
+    assert_eq!(saved["picture_provider"], "my_claude", "only the tick is cleared");
+    assert_eq!(value["preferences"]["picture_ask_before_send"], true);
+
+    // The switch and the null in one body: the null wins.
+    put_settings(&library, json!({"picture_ask_before_send": false})).await;
+    assert_eq!(saved_settings(&library).await["picture_ask_given_for"], claude_target());
+    let (status, value) = put_settings(&library, json!({"picture_ask_before_send": false, "picture_ask_given_for": null})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let saved = saved_settings(&library).await;
+    assert_eq!((saved["picture_ask_before_send"].clone(), saved["picture_ask_given_for"].clone()), (json!(true), Value::Null));
+
+    // The switch turned off while no provider is chosen stores a null tick next to `false`. The round trip of
+    // that body is accepted and asks again (the null clears the tick): the safe direction, and the question
+    // would come back anyway at the next choice of a provider.
+    put_settings(&library, json!({"picture_provider": "off"})).await;
+    put_settings(&library, json!({"picture_ask_before_send": false})).await;
+    let got = the_preferences_the_app_gets(&library).await;
+    assert_eq!((got["picture_ask_before_send"].clone(), got["picture_ask_given_for"].clone()), (json!(false), Value::Null));
+    let (status, value) = put_settings(&library, got).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(saved_settings(&library).await["picture_ask_before_send"], true);
+
+    // A null for the tick next to another value saves that value too.
+    let (status, _) = put_settings(&library, json!({"picture_ask_given_for": null, "knowledge_level": "advanced"})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(saved_settings(&library).await["knowledge_level"], "advanced");
+}
+
+/// The key stays out of the preferences of a job: there it is an unknown field, as before, also as `null`.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tick_key_is_still_not_a_preference_of_a_job() {
+    for body in [json!({"picture_ask_given_for": null}), json!({"picture_ask_given_for": claude_target()})] {
+        let refused = preferences_value(&body);
+        assert!(refused.is_err(), "{body}");
+    }
+}
+
 /// What the gate does with what the routes store: the whole way from the switch to the card.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_tick_saved_in_settings_stops_standing_when_the_model_is_changed() {

@@ -3486,12 +3486,37 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
     }))
 }
 
+/// Takes the tick record out of a settings body when it is `null`, and says that it was there. Any other
+/// value stays in the body, where `preference_fields` refuses it as an unknown field.
+fn take_the_null_tick(mut body: Value) -> (Value, bool) {
+    let null_tick = body
+        .as_object()
+        .and_then(|object| object.get(screen_read::TICK_GIVEN_FOR))
+        .map_or(false, Value::is_null);
+    if null_tick {
+        if let Some(object) = body.as_object_mut() {
+            object.remove(screen_read::TICK_GIVEN_FOR);
+        }
+    }
+    (body, null_tick)
+}
+
 async fn settings_put(State(state): State<AppState>, Json(body): Json<Value>) -> impl IntoResponse {
     // Python: `update_settings(value: Preferences)`, then `check_provider` on the settings as they would be.
+    //
+    // The app's own `GET /api/settings` returns the record of the "do not ask again" tick under
+    // `picture_ask_given_for`, and `null` when it holds none. That `null` must be accepted when it comes back
+    // in a PUT, and it is the only value accepted: it means "clear the tick", so the app asks again. A
+    // client cannot write the record itself, so any other value stays refused by `preference_fields`.
+    let (body, clear_tick) = take_the_null_tick(body);
     let mut values = match preference_fields(&body, "body") {
         Ok(values) => values,
         Err(response) => return response,
     };
+    if clear_tick {
+        // Exactly what the reset path writes: the question on, and no record (`settle_tick` drops it).
+        values.insert("picture_ask_before_send".into(), Value::Bool(true));
+    }
     let pool_handle = state.pool();
     let Some(pool) = pool_handle.as_ref() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "The library database is unavailable.").into_response();
