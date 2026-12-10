@@ -35,13 +35,17 @@ pub const LIMITATIONS: [&str; 5] = [
     "Trong s00g0000_p1, nhận định này chỉ là lời người nói.",
 ];
 
-/// The same notes as a learner should read them.
+/// The same notes as a learner should read them (only the unit tests read them).
+#[cfg(test)]
 pub const UNIT_NOTE_SHOWN: &str = "Kiểm tra nguồn: Câu về “Truyền nhiệt đối lưu” không có trong 3:30 (xem 1:00).";
+#[cfg(test)]
 pub const RELATIONSHIP_NOTE_SHOWN: &str = "Kiểm tra nguồn: “Lưu lượng gió → tăng truyền nhiệt đối lưu → Truyền nhiệt đối lưu” chỉ là suy luận từ 3:30.";
+#[cfg(test)]
 pub const CONCLUSION_NOTES_SHOWN: [&str; 2] = [
     "Kết luận bỏ phạm vi so sánh: nguồn (6:30) chỉ nói về một đợt rang.",
     "Ngoài ra “Tốc độ tăng nhiệt (RoR)”, 1:00 chưa đủ.",
 ];
+#[cfg(test)]
 pub const LIMITATIONS_SHOWN: [&str; 5] = [
     "“Ba đường truyền nhiệt”: nguồn không nêu số liệu đo (3:30).",
     "“Truyền nhiệt đối lưu → làm RoR tăng → Tốc độ tăng nhiệt (RoR)”: nguồn không nói rõ chiều nhân quả.",
@@ -105,9 +109,11 @@ pub fn piece(spec: &Value) -> Result<Bundle, String> {
 }
 
 /// A title that is markup, for a label to carry: shown only as text, whatever draws it.
+#[cfg(feature = "test-fixtures")]
 pub const HOSTILE_TITLE: &str = "<img src=x onerror=\"window.__noteXss=1\"> & \"q\"";
 
-/// The idea `extraction_0000_u3` (named by the notes) gets the hostile title.
+/// The idea `extraction_0000_u3` (named by the notes) gets the hostile title (the browser-spec pages use it).
+#[cfg(feature = "test-fixtures")]
 pub fn with_hostile_title(bundle: &mut Bundle) {
     let units = bundle.knowledge["units"].as_array_mut().into_iter().flatten();
     for unit in units.filter(|unit| unit["id"] == "extraction_0000_u3") {
@@ -116,6 +122,7 @@ pub fn with_hostile_title(bundle: &mut Bundle) {
 }
 
 /// Ids of the app's own shapes still in a text, found without the code under test: a plain scan.
+#[cfg(test)]
 pub fn leftover_ids(text: &str) -> Vec<String> {
     let characters: Vec<char> = text.chars().collect();
     let mut found = Vec::new();
@@ -137,6 +144,7 @@ pub fn leftover_ids(text: &str) -> Vec<String> {
 }
 
 /// The text a reader sees in a page: no script, no style, no tag, with the five escapes undone.
+#[cfg(test)]
 pub fn visible_text(html: &str) -> String {
     let mut text = html.to_string();
     for (open, close) in [("<script", "</script>"), ("<style", "</style>")] {
