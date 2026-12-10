@@ -160,8 +160,10 @@ pub async fn edit_page(
     // placeholder: the server decides both, and checks them again when a slide is added or saved.
     let points = Value::Object(insert_points(&page, &lecture)).to_string();
     let placeholders = json!(placeholder_fields(&lecture)).to_string().replace('<', "\\u003c");
+    // The slides that offer a picture command, with whether each holds a picture (change `ai-illustrations`, I3).
+    let pictures = Value::Object(crate::deck_structure::picture_offers(&lecture)).to_string();
     let marks = format!(
-        "<meta name=\"distill-version\" content=\"{}\"><meta name=\"distill-history\" content=\"{undo},{redo}\"><script type=\"application/json\" id=\"distill-removable\">{rules}</script><script type=\"application/json\" id=\"distill-insert\">{points}</script><script type=\"application/json\" id=\"distill-placeholders\">{placeholders}</script>",
+        "<meta name=\"distill-version\" content=\"{}\"><meta name=\"distill-history\" content=\"{undo},{redo}\"><script type=\"application/json\" id=\"distill-removable\">{rules}</script><script type=\"application/json\" id=\"distill-insert\">{points}</script><script type=\"application/json\" id=\"distill-placeholders\">{placeholders}</script><script type=\"application/json\" id=\"distill-picture\">{pictures}</script>",
         records_version(folder).map_err(DeckFailure::Read)?
     );
     let page = page.replacen("</head>", &format!("{marks}</head>"), 1);

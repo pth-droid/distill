@@ -10,9 +10,14 @@ struct Library {
 
 impl Drop for Library {
     fn drop(&mut self) {
-        // The SQLite files stay open until the pool is closed; every Library test runs on a multi-thread runtime.
+        // The SQLite files stay open until the pool is closed. A Library test runs on a multi-thread runtime, which
+        // closes the pool here; a test on a current-thread runtime (the tests of the tool, whose stand-in is placed
+        // for one thread) closes it itself, with `close`, before the end.
         if let Some(pool) = self.state.pool() {
-            tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(pool.close()));
+            let multi = tokio::runtime::Handle::try_current().is_ok_and(|handle| handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread);
+            if multi {
+                tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(pool.close()));
+            }
         }
         self.state.set_library(None, self.root.clone());
         // Windows can hold a closed SQLite file for a moment.
@@ -25,6 +30,15 @@ impl Drop for Library {
     }
 }
 
+impl Library {
+    /// Closes the database. A test on a current-thread runtime calls it before it ends.
+    async fn close(&self) {
+        if let Some(pool) = self.state.pool() {
+            pool.close().await;
+        }
+    }
+}
+
 async fn library() -> Library {
     let root = std::env::temp_dir().join(format!("distill-api-test-{}", random_hex(8)));
     let pool = create_library(&root).await.expect("library");
@@ -33,6 +47,7 @@ async fn library() -> Library {
         token: "test-token".into(),
         ytdlp_updating: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         library_gate: Default::default(),
+        illustrations: Default::default(),
     };
     Library { state, root }
 }
@@ -783,5 +798,7 @@ async fn ai_slides_add_nothing_to_a_changed_deck_and_go_with_a_deleted_one() {
 mod picture_card;
 
 mod picture_deck;
+
+mod picture_make;
 
 mod screen_wiring;

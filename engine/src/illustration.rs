@@ -632,12 +632,57 @@ pub enum Outcome {
     Failed(Failure),
 }
 
+/// What the gate decided, before any call. An editor that runs a make in the background asks first (`prepare`),
+/// answers a card at once, and starts the long part (`Ready::run`) only when the gate said send.
+pub enum Prepared {
+    /// Nothing was made: the editor shows this card and asks again with the answer in `Context::approval`.
+    Ask(Value),
+    /// Nothing was made: the owner said no on the card.
+    Declined,
+    /// Nothing was made, and no card can change that: see the failure.
+    Refused(Failure),
+    /// The gate said send. The call has not started: `run` starts it.
+    Go(Ready),
+}
+
+/// A make that the gate let through. It can only be built by `prepare`, and it owns what the make needs, so that it
+/// can run on a task of its own while the editor shows its progress.
+pub struct Ready {
+    provider: Provider,
+    piece: std::path::PathBuf,
+    request: Request,
+    by: &'static str,
+}
+
+impl Ready {
+    /// How the consent was given: `card` (a yes on the card of this make) or `session` (the tick of the session).
+    pub fn consent(&self) -> &'static str {
+        self.by
+    }
+
+    /// The call, the check, the one automatic second try, and the store.
+    pub async fn run(self) -> Outcome {
+        make(&self.provider, &self.piece, &self.request).await
+    }
+}
+
 /// The one way to make a picture. It reads the settings, builds the provider, asks the gate and, only when the
 /// gate says send, makes the picture. The editor cannot start a call another way: the call itself is private to
 /// the app's providers and `make` is private to this file.
 pub async fn illustrate(context: &Context<'_>, request: &Request) -> Outcome {
+    match prepare(context, request) {
+        Prepared::Ask(card) => Outcome::Ask(card),
+        Prepared::Declined => Outcome::Declined,
+        Prepared::Refused(failure) => Outcome::Failed(failure),
+        Prepared::Go(ready) => ready.run().await,
+    }
+}
+
+/// The gate of `illustrate`, without the call: the checks of the request, the settings, the provider, the count of
+/// the piece and the gate itself. It starts no process. `Go` holds the make that the gate allowed.
+pub fn prepare(context: &Context<'_>, request: &Request) -> Prepared {
     if let Err(fault) = request.check() {
-        return Outcome::Failed(Failure::new(fault.code(), fault.message()));
+        return Prepared::Refused(Failure::new(fault.code(), fault.message()));
     }
     let chosen = settings(context.settings);
     // Only Claude Code is ever built. Any other setting leaves no provider, and the gate refuses it.
@@ -665,11 +710,13 @@ pub async fn illustrate(context: &Context<'_>, request: &Request) -> Outcome {
         session_tick: context.session_tick,
     });
     match (decision, provider) {
-        (Gate::Refused(code), _) => Outcome::Failed(Failure::new(code, refusal_message(code))),
-        (Gate::Ask(card), _) => Outcome::Ask(card),
-        (Gate::Declined, _) => Outcome::Declined,
-        (Gate::Send { .. }, Some(provider)) => make(&provider, context.piece_dir, request).await,
-        (Gate::Send { .. }, None) => Outcome::Failed(Failure::new("provider_not_available", refusal_message("provider_not_available"))),
+        (Gate::Refused(code), _) => Prepared::Refused(Failure::new(code, refusal_message(code))),
+        (Gate::Ask(card), _) => Prepared::Ask(card),
+        (Gate::Declined, _) => Prepared::Declined,
+        (Gate::Send { by }, Some(provider)) => {
+            Prepared::Go(Ready { provider, piece: context.piece_dir.to_path_buf(), request: request.clone(), by })
+        }
+        (Gate::Send { .. }, None) => Prepared::Refused(Failure::new("provider_not_available", refusal_message("provider_not_available"))),
     }
 }
 

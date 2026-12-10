@@ -52,6 +52,7 @@ mod screen_read;
 mod share;
 mod skills;
 mod slide_export;
+mod slide_picture;
 mod source_card;
 mod storyboard;
 // A build with the test-fixtures feature refuses to start without two isolated folders (small-fixes, item D).
@@ -87,6 +88,8 @@ struct AppState {
     library_gate: std::sync::Arc<tokio::sync::RwLock<()>>,
     token: String,
     ytdlp_updating: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The picture that the editor has made for each deck, running or last ended (change `ai-illustrations`, I3).
+    illustrations: slide_picture::Runs,
 }
 
 impl AppState {
@@ -6301,6 +6304,8 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}/slides", put(save_slides))
         .route("/api/generations/{id}/slides/structure", post(edit_structure))
         .route("/api/generations/{id}/slides/add", post(add_slides))
+        .route("/api/generations/{id}/slides/picture", get(slide_picture::picture_status).post(slide_picture::picture_make))
+        .route("/api/generations/{id}/slides/picture/cancel", post(slide_picture::picture_cancel))
         .route("/api/generations/{id}/look", get(deck_look_get).put(deck_look_put))
         .route("/api/generations/{id}/slides/layout-options", get(slide_layout_options))
         .route("/api/generations/{id}/slides/layout-preview", get(slide_layout_preview))
@@ -6427,6 +6432,7 @@ async fn main() {
         library_gate: Default::default(),
         token,
         ytdlp_updating: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        illustrations: Default::default(),
     };
     // The worker stays off until the analysis pipeline is ported; the desktop
     // shell turns it on when that ships.

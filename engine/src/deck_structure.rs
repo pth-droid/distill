@@ -124,7 +124,24 @@ fn picture_change(slide: &mut Map<String, Value>, set: Option<&str>) -> Result<(
         slide.insert("layout".into(), json!("points"));
         return Ok(());
     };
-    if !["points", "steps", "quote", crate::models::PICTURE_LAYOUT].contains(&layout.as_str()) {
+    picture_fit(slide)?;
+    slide.insert("layout".into(), json!(crate::models::PICTURE_LAYOUT));
+    slide.shift_remove("picture");
+    slide.insert("picture".into(), json!(picture));
+    Ok(())
+}
+
+/// The layouts of a slide that takes a picture: a slide of points in one of its forms, or a picture slide.
+fn takes_picture(layout: &str) -> bool {
+    ["points", "steps", "quote", crate::models::PICTURE_LAYOUT].contains(&layout)
+}
+
+/// Whether a slide of the plan can take a picture now, and why not when it cannot. The editor asks it before it
+/// calls the tool, so that a slide with more points than the picture slide holds is refused whole, with no call:
+/// no point is ever cut to make it fit.
+pub fn picture_fit(slide: &Map<String, Value>) -> Result<(), EditError> {
+    let layout = slide.get("layout").and_then(Value::as_str).unwrap_or("points");
+    if !takes_picture(layout) {
         return Err(EditError::new(
             "Only a slide of bullet points takes a picture. Change the layout of this slide to bullet points first.",
             422,
@@ -140,10 +157,36 @@ fn picture_change(slide: &mut Map<String, Value>, set: Option<&str>) -> Result<(
             422,
         ));
     }
-    slide.insert("layout".into(), json!(crate::models::PICTURE_LAYOUT));
-    slide.shift_remove("picture");
-    slide.insert("picture".into(), json!(picture));
     Ok(())
+}
+
+/// The text of a slide that a picture is drawn for: its title and its points, as lines.
+pub fn picture_text(slide: &Map<String, Value>) -> String {
+    let title = slide.get("title").and_then(Value::as_str).unwrap_or_default().trim();
+    let points = slide.get("points").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let mut lines = vec![title.to_string()];
+    lines.extend(points.iter().filter_map(Value::as_str).map(|point| format!("- {}", point.trim())));
+    lines.join("\n")
+}
+
+/// The slides of the plan where the editor offers a picture command, by place "P.S" (from 0): the slides of a
+/// layout that takes a picture, each with whether it holds a picture now. A slide of another layout has no entry,
+/// and neither has a figure, chart or screen slide, which is no slide of the plan.
+pub fn picture_offers(lecture: &Value) -> Map<String, Value> {
+    let mut offers = Map::new();
+    let Some(parts) = lecture.get("parts").and_then(Value::as_array) else {
+        return offers;
+    };
+    for (part, entry) in parts.iter().enumerate() {
+        let slides = entry.get("slides").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        for (place, slide) in slides.iter().enumerate() {
+            let layout = slide.get("layout").and_then(Value::as_str).unwrap_or("points");
+            if takes_picture(layout) {
+                offers.insert(format!("{part}.{place}"), json!({"has": layout == crate::models::PICTURE_LAYOUT}));
+            }
+        }
+    }
+    offers
 }
 
 /// Move several slides as one block (RM-D10). The gap is named in the deck as it is before the move,
