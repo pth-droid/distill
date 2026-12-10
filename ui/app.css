@@ -590,6 +590,10 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .segmented input:checked+span>svg{background:var(--amber);color:var(--on-amber)}
 .segmented input:checked+span::after{border-color:var(--amber);background:var(--on-amber);box-shadow:inset 0 0 0 5px var(--amber)}
 .segmented input:focus-visible+span,.look-pick input:focus-visible~.look-preview{outline:2px solid var(--amber);outline-offset:3px}
+/* A choice that cannot be made now stays on the page with its reason, dimmed and not clickable. */
+.segmented label:has(input:disabled){cursor:not-allowed}
+.segmented input:disabled+span{opacity:.62}
+.segmented label:has(input:disabled):hover span{border-color:var(--line)}
 /* Slide looks: a card per look; the card is the default choice, its link opens the look's editor. */
 .look-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(184px,1fr));gap:12px;margin-top:20px}
 .look-card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:var(--r-tile);background:var(--sheet-2);transition:border-color .18s,box-shadow .18s}

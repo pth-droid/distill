@@ -93,6 +93,9 @@ function engineEnvironment(workspace) {
     DISTILL_CONFIG_DIR: path.join(workspace, 'config'),
     DISTILL_WORKER: '1',
     DISTILL_TEST_FIXTURES: '1',
+    // The illustration tool of the editor: a stand-in for Claude Code that draws by code (change ai-illustrations, I3).
+    // The engine takes it in place of the real tool only in this build, and only with DISTILL_TEST_FIXTURES=1.
+    DISTILL_TEST_CLAUDE_TOOL: path.join(__dirname, 'fixtures', 'fake-claude.js'),
   };
   // An engine built with `test-fixtures` refuses to start unless both folders exist (engine/src/test_guard.rs),
   // so that it can never fall back to the owner's library. They are made here, inside the temporary folder.
