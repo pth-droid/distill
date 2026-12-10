@@ -95,7 +95,8 @@ test('slide editor: rail, hide, undo, duplicate, add, drag to reorder, change la
   await deck.locator('[data-tool="layout"]').click();
   const dialog = page.locator('#layout-dialog');
   await expect(dialog).toBeVisible();
-  await expect(dialog.locator('.layout-option')).toHaveCount(10);
+  // Ten layouts a slide can change into, and the picture layout (change ai-illustrations): no slide changes into it.
+  await expect(dialog.locator('.layout-option')).toHaveCount(11);
   await expect(dialog.locator('.layout-option:disabled').first()).toContainText(/\w/);
   await expect(page.locator('#layout-apply')).toBeDisabled();
   const choice = dialog.locator('.layout-option:not(:disabled)').filter({hasNotText: 'current'}).first();

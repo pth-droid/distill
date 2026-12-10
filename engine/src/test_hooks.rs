@@ -234,6 +234,25 @@ pub async fn create_screen_piece(State(state): State<crate::AppState>, Json(body
     }
 }
 
+/// `POST /api/_test/picture-piece {"language": "vi" | "en"}`: a finished lecture piece whose deck holds three
+/// picture slides (task I1 of change ai-illustrations): two illustrations and one realistic picture, all drawn by
+/// code or taken from the three probe drawings. The pictures are stored in the folder of the piece by the real
+/// store, so the app reader and the editor show what a real piece would show.
+pub async fn create_picture_piece(State(state): State<crate::AppState>, Json(body): Json<Value>) -> Response {
+    if !enabled() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let language = if body.get("language").and_then(Value::as_str) == Some("en") { "en" } else { "vi" };
+    match crate::test_picture_deck::publish_piece(pool, &state.storage(), language).await {
+        Ok((job_id, generation_id)) => Json(json!({"job_id": job_id, "generation_id": generation_id})).into_response(),
+        Err(message) => (StatusCode::INTERNAL_SERVER_ERROR, message).into_response(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

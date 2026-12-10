@@ -4,65 +4,19 @@
 use serde_json::{json, Value};
 
 use super::*;
-use crate::pictures::{self, Meta, Style, PICTURES_KEY};
-use crate::test_pictures::{slide_jpeg, Row};
+use crate::pictures::{PICTURES_KEY, Style};
+use crate::test_picture_deck::PictureDeck;
 
-const SPEC: &str = include_str!("../../../tests_app/fixtures/spec-pages.json");
-const COVER: &str = include_str!("../testdata/pictures/forest-cover.svg");
-const IDEA: &str = include_str!("../testdata/pictures/forest-idea.svg");
 const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "slate", "workshop"];
 
-struct Deck {
-    source: Value,
-    knowledge: Value,
-    lecture: Value,
-    piece: std::path::PathBuf,
+/// The variants deck of the fixture, in `language`, with the slides at `places` (part, slide) made picture slides
+/// that hold the pictures of `styles` (one each, in turn). The folder of the deck holds the pictures.
+fn deck(language: &str, places: &[(usize, usize)], styles: &[Style]) -> PictureDeck {
+    PictureDeck::variants(language, places, styles).expect("the fixture plan with pictures is a saved plan")
 }
 
-impl Drop for Deck {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.piece);
-    }
-}
-
-fn jpeg(seed: u64) -> Vec<u8> {
-    slide_jpeg(640, 360, seed, &[Row { figure: "42", struck_out: false }], b"")
-}
-
-fn meta() -> Meta {
-    Meta { provider: "test".into(), model: "drawn".into(), instruction: "x".into(), made_at: "2026-12-10T00:00:00Z".into(), cost: None }
-}
-
-/// The variants deck of the fixture, in `language`, with the slides at `places` ("P.S") made picture slides that hold
-/// the pictures of `styles` (one each, in turn). The piece's folder holds the pictures.
-fn deck(language: &str, places: &[(usize, usize)], styles: &[Style]) -> Deck {
-    let spec: Value = serde_json::from_str(SPEC).unwrap();
-    let variants = &spec["variants"];
-    let mut knowledge = variants["knowledge"].clone();
-    knowledge["language"] = json!(language);
-    let mut lecture = variants["decks"][0]["lecture"].clone();
-    let piece = std::env::temp_dir().join(format!("distill-picture-deck-{}", crate::random_hex(8)));
-    std::fs::create_dir_all(&piece).unwrap();
-    for (index, (part, slide)) in places.iter().enumerate() {
-        let style = styles[index % styles.len()];
-        let id = match style {
-            Style::Illustration => pictures::store(&piece, style, if index % 2 == 0 { COVER } else { IDEA }.as_bytes(), &meta()),
-            Style::Realistic => pictures::store(&piece, style, &jpeg(index as u64), &meta()),
-        }
-        .unwrap();
-        let target = &mut lecture["parts"][*part]["slides"][*slide];
-        assert!(target["points"].as_array().unwrap().len() <= 4, "the slide has room for a picture");
-        target["layout"] = json!("picture");
-        target["picture"] = json!(id);
-    }
-    crate::models::normalize_lecture_plan(&mut lecture).expect("the fixture plan with pictures is a saved plan");
-    let mut source = variants["source"].clone();
-    pictures::attach(&mut source, &piece, &lecture);
-    Deck { source, knowledge, lecture, piece }
-}
-
-fn page(deck: &Deck, look: &str, phone: bool, editable: bool) -> String {
-    crate::renderer::lecture_page(&deck.source, &deck.knowledge, &deck.lecture, None, look, phone, editable).unwrap()
+fn page(deck: &PictureDeck, look: &str, phone: bool, editable: bool) -> String {
+    deck.page(look, phone, editable).unwrap()
 }
 
 /// The text of the frame that holds the slide at `place` ("P.S").

@@ -57,6 +57,8 @@ mod test_hooks;
 #[cfg(feature = "test-fixtures")]
 mod test_pages;
 #[cfg(any(test, feature = "test-fixtures"))]
+mod test_picture_deck;
+#[cfg(any(test, feature = "test-fixtures"))]
 mod test_pictures;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod test_screen;
@@ -6242,7 +6244,9 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         // Task F4b: a YouTube job with its captions fixed, run through the real screen step with fake tools.
         .route("/api/_test/screen-job", post(test_hooks::create_screen_job))
         .route("/api/_test/screen-card", post(test_hooks::change_screen_card))
-        .route("/api/_test/screen-piece", post(test_hooks::create_screen_piece));
+        .route("/api/_test/screen-piece", post(test_hooks::create_screen_piece))
+        // Task I1 of change ai-illustrations: a lecture deck that holds picture slides, drawn by code.
+        .route("/api/_test/picture-piece", post(test_hooks::create_picture_piece));
     router
         .route(
             "/",
