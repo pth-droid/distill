@@ -362,8 +362,19 @@ async fn a_look_change_that_cannot_happen_says_why() {
     assert_eq!(generation_record(&pool, &id).await.unwrap()["metadata"]["slide_theme"], "forest", "nothing was saved");
 }
 
-/// Tests that change process-wide environment variables hold this lock, so no other such test runs meanwhile.
-pub(crate) static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Tests that change process-wide environment variables (PATH, ProgramFiles, the browser folders) hold this lock
+/// for writing (`env_changes`), and so run alone. Tests that start a program by name need PATH as it is (a fake
+/// tool of `screen_fetch` starts `powershell`, the launch test starts `cmd`): they hold it for reading
+/// (`env_as_it_is`), so they still run beside each other, and never while a test changes PATH.
+pub(crate) static ENV_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+pub(crate) fn env_changes() -> std::sync::RwLockWriteGuard<'static, ()> {
+    ENV_LOCK.write().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+pub(crate) fn env_as_it_is() -> std::sync::RwLockReadGuard<'static, ()> {
+    ENV_LOCK.read().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Sets environment variables for one test and puts the old values back when dropped.
 pub(crate) struct EnvChange(Vec<(String, Option<std::ffi::OsString>)>);
@@ -401,7 +412,7 @@ impl Drop for EnvChange {
 /// Tailscale from a child process, because Windows sets ProgramFiles again for each new process.
 #[tokio::test(flavor = "multi_thread")]
 async fn without_tailscale_the_share_offers_the_serve_command() {
-    let _lock = ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let _lock = env_changes();
     let empty = std::env::temp_dir().join(format!("distill-no-tailscale-{}", random_hex(6)));
     std::fs::create_dir_all(&empty).unwrap();
     let mut env = EnvChange::new();
