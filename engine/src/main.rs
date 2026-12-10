@@ -49,6 +49,9 @@ mod skills;
 mod slide_export;
 mod source_card;
 mod storyboard;
+// A build with the test-fixtures feature refuses to start without two isolated folders (small-fixes, item D).
+#[cfg(any(test, feature = "test-fixtures"))]
+mod test_guard;
 #[cfg(feature = "test-fixtures")]
 mod test_hooks;
 #[cfg(feature = "test-fixtures")]
@@ -6287,6 +6290,9 @@ fn take_stdin() -> Box<dyn std::io::Read + Send> {
 
 #[tokio::main]
 async fn main() {
+    // First of all, before any folder or database is opened or created: a test build never runs on a real library.
+    #[cfg(feature = "test-fixtures")]
+    test_guard::enforce();
     let Options {
         ui_dir,
         exit_on_stdin_close,
