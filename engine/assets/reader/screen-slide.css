@@ -1,0 +1,21 @@
+/* Task F5 of change video-analysis: the screen slide of the lecture deck. The renderer adds this file only to a deck
+   that has one. The slide shows the printed figures as text beside the whole original frame, in the colours of the
+   deck's look (no colour of its own). A stored text can hold a very long word: every cell wraps anywhere. */
+.slide.kind-screen .slide-content{display:flex;align-items:center;container-type:inline-size}
+.screen-slide{width:100%;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:32px;align-items:center}
+.screen-slide-text{min-width:0;overflow-wrap:anywhere;display:grid;gap:12px;align-content:center;font-size:.92em}
+.screen-slide-table{border-collapse:collapse;width:100%}
+.screen-slide-table th,.screen-slide-table td{text-align:left;vertical-align:top;padding:6px 14px 6px 0;border-bottom:2px solid var(--line);overflow-wrap:anywhere;unicode-bidi:isolate}
+.screen-slide-table th{font-weight:600;color:var(--muted);min-width:5em}
+.screen-slide-table tr:last-child th,.screen-slide-table tr:last-child td{border-bottom:0}
+.screen-slide-list{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.screen-slide-list li{overflow-wrap:anywhere;unicode-bidi:isolate}
+.screen-slide-key{color:var(--muted);font-weight:600}
+.screen-slide-qualifier{display:block;font-size:.8em;color:var(--muted)}
+.screen-slide-big{margin:0;font:600 2.1em/1.1 var(--display);letter-spacing:-.018em;overflow-wrap:anywhere}
+.screen-slide-label{margin:0;color:var(--muted)}
+.screen-slide-note{margin:0;padding-left:14px;border-left:3px solid var(--line);font-size:.82em;color:var(--muted)}
+.screen-slide-frame{margin:0;min-width:0}
+.screen-slide-frame img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain;background:var(--surface);border:2px solid var(--line);border-radius:8px}
+.screen-slide-frame figcaption{margin-top:8px;font-size:var(--small);color:var(--muted);text-align:center}
+@container (max-width:640px){.screen-slide{grid-template-columns:minmax(0,1fr)}}

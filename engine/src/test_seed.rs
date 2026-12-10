@@ -131,7 +131,7 @@ async fn save_checkpoint(pool: &SqlitePool, job_id: &str, name: &str, value: &Va
 /// Writes the generation row and completes the job in one transaction. The worker does
 /// the same after a real run, but it needs a lease and a full pipeline result; a seeded
 /// job has neither, and its metadata is the small set the Python fixture kept.
-async fn publish_generation(pool: &SqlitePool, job_id: &str, input: &Value, publish: &Value) -> Result<(), String> {
+pub(crate) async fn publish_generation(pool: &SqlitePool, job_id: &str, input: &Value, publish: &Value) -> Result<(), String> {
     let preferences = input.get("preferences").cloned().unwrap_or_else(|| json!({}));
     let setting = |key: &str, default: &'static str| {
         preferences.get(key).and_then(Value::as_str).unwrap_or(default).to_string()

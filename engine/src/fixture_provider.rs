@@ -127,6 +127,8 @@ pub fn semantic_response(prompt: &str, schema: &Value) -> Option<Value> {
             })
         }
         "GroundingReview" => json!({"issues": [], "limitations": []}),
+        // The screen pass (video-analysis F4): the fixture finds nothing to add.
+        "ScreenAdditions" => json!({"additions": []}),
         "Synthesis" => {
             let units = body
                 .get("units")

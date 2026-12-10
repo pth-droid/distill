@@ -9,10 +9,14 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-use serde_json::{json, Value};
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use serde_json::{json, Map, Value};
 
 use crate::downloader::CaptionError;
-use crate::providers::{Cancelled, Provider};
+use crate::providers::{Cancelled, PictureAnswer, PictureCall, PictureCapability, Provider, ProviderError};
 
 pub const SWITCH: &str = "DISTILL_TEST_FIXTURES";
 
@@ -69,6 +73,165 @@ pub fn fixture_provider(cancelled: Option<Cancelled>) -> Provider {
         crate::fixture_provider::semantic_response(prompt, schema).unwrap_or_else(|| json!({}))
     })
     .with_cancelled(cancelled)
+}
+
+/// Task F3: the picture provider of the browser-test server. It is the provider the Settings chose, built
+/// the real way, so its capability to read pictures is the real one; but it never opens a connection: the
+/// picture call is answered here with one fixed reading. Used only by the test-only `screen_read_test` job.
+pub fn picture_provider(settings: &Map<String, Value>) -> Result<Provider, ProviderError> {
+    let real = crate::providers::make_provider(&Value::Object(settings.clone()), None)?;
+    let can_read = real.picture_capability() == PictureCapability::Yes;
+    Ok(Provider::picture_fixture(&real.name, &real.model, can_read, |_call: &PictureCall| {
+        PictureAnswer::WithUsage(
+            json!({"kind": "table", "title": "Authored fixture frame", "items": [
+                {"text": "Quý 1: 4,2 tỷ đồng", "label": "Quý 1", "number": "4,2", "unit": "tỷ đồng",
+                 "struck_out": false, "marked_rejected": false, "certain": true, "qualifiers": []}
+            ]})
+            .to_string(),
+            json!({"prompt_tokens": 1459, "completion_tokens": 1611}),
+        )
+    })
+    // The fixture sits where the real connection points, so the gate sees the real address.
+    .at_endpoint(&real.endpoint()))
+}
+
+/// `POST /api/_test/screen-read-job`: creates a queued `screen_read_test` job. Body (all optional):
+/// `{"frame_count": 3, "duration_seconds": 3600}`. Answers 404 unless the test switch is on.
+pub async fn create_screen_read_job(State(state): State<crate::AppState>, Json(body): Json<Value>) -> Response {
+    if !enabled() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let input = json!({
+        "kind": "screen_read_test",
+        "title": "Picture reading test",
+        "preferences": crate::load_settings(Some(pool)).await,
+        "frame_count": body.get("frame_count").and_then(Value::as_u64).unwrap_or(3).min(100),
+        "duration_seconds": body.get("duration_seconds").and_then(Value::as_f64),
+    });
+    match crate::create_job_row(pool, &input, "queued").await {
+        Ok(id) => Json(json!({"id": id})).into_response(),
+        Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
+    }
+}
+
+/// Task F4b: the tools of the screen step in the browser-test server: a video with four slides, drawn by
+/// code. No program is started, no connection is opened, and no picture is fetched from anywhere.
+pub fn screen_tools() -> std::sync::Arc<dyn crate::screen_job::ScreenTools> {
+    std::sync::Arc::new(crate::screen_job::fake::FakeTools::slides(4))
+}
+
+/// `POST /api/_test/screen-job`: creates a queued YouTube job whose captions are already fixed (as after a
+/// successful caption fetch, which the test build cannot make), so that the worker runs the real screen step
+/// with the fake tools above and the picture provider the Settings chose. Answers 404 unless the test switch
+/// is on.
+pub async fn create_screen_job(State(state): State<crate::AppState>) -> Response {
+    if !enabled() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let video_id = "L_Guz73e6fw";
+    let input = json!({
+        "kind": "youtube",
+        "video_id": video_id,
+        "url": format!("https://www.youtube.com/watch?v={video_id}"),
+        "title": "Screen step fixture",
+        "preferences": crate::load_settings(Some(pool)).await,
+    });
+    let snippets: Vec<Value> = [
+        "Heat starts the roasting process. Greater heat increases reaction speed.",
+        "Development time changes aroma. A longer roast can reduce some acidity, but coffee origin also matters.",
+        "Light and dark roast are choices. Light roast preserves more origin character; dark roast brings stronger roast flavors.",
+        "First apply heat, then observe color, then stop the roast. This is a simplified process, not a universal recipe.",
+    ]
+    .iter()
+    .enumerate()
+    .map(|(index, text)| json!({"id": format!("s{:06}", index + 1), "text": text, "start": index * 60, "end": index * 60 + 50, "timing_basis": "caption"}))
+    .collect();
+    let source = json!({
+        "source_id": "screen-step-fixture", "video_id": video_id, "title": "Screen step fixture", "language": "en",
+        "origin": "authored_test_fixture", "retrieved_at": "2026-01-01T00:00:00+00:00", "snippets": snippets,
+    });
+    let Ok(id) = crate::create_job_row(pool, &input, "queued").await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let saved = sqlx::query("INSERT INTO checkpoints(job_id,name,value,updated_at) VALUES(?,?,?,?)")
+        .bind(&id)
+        .bind("source")
+        .bind(serde_json::to_string(&source).unwrap_or_else(|_| "{}".into()))
+        .bind(crate::utcnow())
+        .execute(pool)
+        .await;
+    if saved.is_err() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    Json(json!({"id": id})).into_response()
+}
+
+/// `POST /api/_test/screen-card {"job_id": "...", "frames": 3}`: makes the card of a job that waits for the
+/// picture question name another number of frames (a question that changed after it was shown). Answers 404
+/// unless the test switch is on, and 409 when the job holds no such card.
+pub async fn change_screen_card(State(state): State<crate::AppState>, Json(body): Json<Value>) -> Response {
+    if !enabled() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let (Some(id), Some(frames)) = (body.get("job_id").and_then(Value::as_str), body.get("frames").and_then(Value::as_u64)) else {
+        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    };
+    let Ok(Some(job)) = crate::job_row(pool, id).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+    let mut card = job.get("approval").cloned().unwrap_or(Value::Null);
+    if !crate::screen_read::is_card(&card) {
+        return StatusCode::CONFLICT.into_response();
+    }
+    card["frames"] = json!(frames);
+    let saved = sqlx::query("UPDATE jobs SET approval=? WHERE id=?")
+        .bind(serde_json::to_string(&card).unwrap_or_else(|_| "{}".into()))
+        .bind(id)
+        .execute(pool)
+        .await;
+    if saved.is_err() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    Json(json!({"id": id, "frames": frames})).into_response()
+}
+
+/// `POST /api/_test/screen-piece {"variant": "full" | "hostile" | "no_pictures" | "plain", "language": "vi" | "en",
+/// "format": "page" | "lecture"}`:
+/// a finished piece with screen additions (task F5), made of invented text and drawn frames only.
+pub async fn create_screen_piece(State(state): State<crate::AppState>, Json(body): Json<Value>) -> Response {
+    use crate::test_screen::{publish_piece, Variant};
+    if !enabled() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let variant = match body.get("variant").and_then(Value::as_str) {
+        Some("full") => Variant::Full,
+        Some("hostile") => Variant::Hostile,
+        Some("no_pictures") => Variant::NoPictures,
+        Some("plain") => Variant::Plain,
+        _ => return StatusCode::BAD_REQUEST.into_response(),
+    };
+    let language = if body.get("language").and_then(Value::as_str) == Some("en") { "en" } else { "vi" };
+    let deck = body.get("format").and_then(Value::as_str) == Some("lecture");
+    match publish_piece(pool, &state.storage(), variant, language, deck).await {
+        Ok((job_id, generation_id)) => Json(json!({"job_id": job_id, "generation_id": generation_id})).into_response(),
+        Err(message) => (StatusCode::INTERNAL_SERVER_ERROR, message).into_response(),
+    }
 }
 
 #[cfg(test)]

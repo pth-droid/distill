@@ -21,6 +21,11 @@ const LECTURE_SKILL: &str = include_str!("../../skills/lecture-slides/SKILL.md")
 const FIGURE_SKILL: &str = include_str!("../../skills/process-figures/SKILL.md");
 
 pub fn instructions(stage: &str) -> String {
+    // The screen pass (video-analysis F4) has its own short instruction (`screen_additions::INSTRUCTION`)
+    // and needs none of the guidance for reading a transcript.
+    if stage == "screen" {
+        return String::new();
+    }
     if stage == "lecture" || stage == "added" {
         return [LECTURE_SKILL, SOURCE_GROUNDING, LEARNING_DEPTH]
             .join("\n\n")

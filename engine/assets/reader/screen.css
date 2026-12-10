@@ -1,0 +1,32 @@
+/* Task F5 of change video-analysis: the screen additions of a study page. The renderer adds this file after
+   reader.css only to a page whose piece has additions. The block is a quotation of a slide, not a headline: small
+   type, the page's own colours (light and dark come from the variables), a hairline, and the frame beside the text.
+   A stored string can hold a very long word or any character: every cell wraps anywhere and isolates its direction. */
+.screen-add{container-type:inline-size;margin:12px 0;padding:10px 14px 12px;background:var(--paper);border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;font-size:.86rem;line-height:1.5;color:var(--ink);overflow-wrap:anywhere;min-width:0}
+.screen-add.screen-evidence{border-left-color:var(--line);color:var(--muted);font-size:.8rem}
+.screen-label{margin:0 0 6px;font-size:.7rem;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}
+.screen-add .source-link{margin:0;font-size:inherit}
+.screen-title{margin:2px 0 8px;font-size:.95rem;font-weight:650;color:var(--ink)}
+.screen-body{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-items:start}
+.screen-table{min-width:0;max-width:100%;overflow-x:auto}
+.screen-items{border-collapse:collapse;width:100%;font-size:inherit}
+.screen-items th,.screen-items td{text-align:left;vertical-align:top;min-width:5.5em;padding:4px 10px 4px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere;word-break:break-word;unicode-bidi:isolate}
+.screen-items th{font-size:.7rem;font-weight:650;color:var(--muted)}
+.screen-items tr:last-child td{border-bottom:0}
+.screen-qualifier{display:block;font-size:.9em;color:var(--muted)}
+.screen-frame{margin:0;min-width:0}
+.screen-zoom{display:block;width:100%;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--surface);cursor:zoom-in;overflow:hidden;line-height:0}
+.screen-zoom:hover{border-color:var(--accent);background:var(--surface)}
+.screen-zoom img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:contain}
+.screen-frame figcaption{margin-top:4px;font-size:.72rem;line-height:1.4;color:var(--muted)}
+.screen-noframe{margin:0;font-size:.78rem;color:var(--muted)}
+.screen-diff{margin:8px 0 0;padding:6px 10px;border-left:3px solid var(--line);font-size:.82rem;color:var(--ink)}
+.screen-additions>h3{margin:22px 0 4px}
+.screen-summary{white-space:normal}
+@container (min-width:540px){.screen-body{grid-template-columns:minmax(0,1fr) minmax(190px,38%)}}
+.screen-dialog{max-width:96vw;max-height:96vh;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink)}
+.screen-dialog::backdrop{background:rgb(0 0 0 / .6)}
+.screen-dialog img{display:block;max-width:calc(96vw - 26px);max-height:calc(96vh - 110px);width:auto;height:auto;margin:8px auto}
+.screen-dialog-caption{margin:0;font-size:.8rem;color:var(--muted);text-align:center}
+.screen-dialog-close{float:right}
+@media print{.screen-zoom{cursor:default}.screen-add{break-inside:avoid}.screen-dialog{display:none}}

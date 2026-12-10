@@ -37,14 +37,26 @@ mod providers;
 mod pyjson;
 mod renderer;
 mod schemas;
+mod screen;
+mod screen_additions;
+mod screen_fetch;
+mod screen_frames;
+mod screen_slides;
+mod screen_job;
+mod screen_read;
 mod share;
 mod skills;
 mod slide_export;
 mod source_card;
+mod storyboard;
 #[cfg(feature = "test-fixtures")]
 mod test_hooks;
 #[cfg(feature = "test-fixtures")]
 mod test_pages;
+#[cfg(any(test, feature = "test-fixtures"))]
+mod test_pictures;
+#[cfg(any(test, feature = "test-fixtures"))]
+mod test_screen;
 #[cfg(feature = "test-fixtures")]
 mod test_seed;
 mod worker;
@@ -873,7 +885,9 @@ async fn retry_job(
     if language_changed {
         clear_checkpoints(pool, &id, &[]).await;
     } else if changed {
-        clear_checkpoints(pool, &id, &["source"]).await;
+        // The record of the screen step and the picture accounting stay: the readings were paid for and do not
+        // depend on the text provider, so a retry must not send the same frames again.
+        clear_checkpoints(pool, &id, &["source", "screen_step", "screen_reading"]).await;
     }
     input.insert("preferences".into(), Value::Object(selected));
     let progress = json!({"stage": "queued", "message": "Queued. Completed work will be reused where compatible."});
@@ -906,6 +920,14 @@ async fn approve_job(
         return missing(StatusCode::SERVICE_UNAVAILABLE);
     };
     if body.get("approved") != Some(&Value::Bool(true)) {
+        // Task F3: the card for pictures can also be answered with a no. Any other job still needs a yes.
+        if body.get("approved") == Some(&Value::Bool(false)) {
+            if let Ok(Some(job)) = job_row(pool, &id).await {
+                if waits_on_picture_card(&job) {
+                    return answer_picture_card(pool, &id, &job, false, &body).await;
+                }
+            }
+        }
         return invalid_body("body.approved");
     }
     let job = match job_row(pool, &id).await {
@@ -913,6 +935,9 @@ async fn approve_job(
         Ok(None) => return job_not_found(),
         Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
     };
+    if waits_on_picture_card(&job) {
+        return answer_picture_card(pool, &id, &job, true, &body).await;
+    }
     let state_name = job.get("state").and_then(Value::as_str).unwrap_or_default();
     let approval = job.get("approval").cloned().unwrap_or(Value::Null);
     if state_name != "awaiting_approval" || approval.as_object().map_or(true, |object| object.is_empty()) {
@@ -966,6 +991,64 @@ async fn approve_job(
     match job_row(pool, &id).await {
         Ok(Some(job)) => Json(job).into_response(),
         _ => missing(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+/// Whether the job waits on the card that asks before pictures of the video are sent (task F3).
+fn waits_on_picture_card(job: &Value) -> bool {
+    job.get("state").and_then(Value::as_str) == Some("awaiting_approval")
+        && job.get("approval").map_or(false, screen_read::is_card)
+}
+
+/// The answer on the picture card: `{"approved": true|false, "dont_ask_again": true|false, "provider", "model",
+/// "frames"}`, where the last three are the card as the person saw it. The yes and the no travel through the
+/// same route as the audio approval. Nothing else can be sent with it, so this route cannot be used to
+/// confirm audio, a free account or a price. An answer that does not name the card, or names another card
+/// than the one the job holds now (the question changed after it was shown), is refused with 409 and the
+/// current card; the job keeps waiting and nothing is stored.
+async fn answer_picture_card(pool: &SqlitePool, id: &str, job: &Value, yes: bool, body: &Value) -> Response {
+    if let Some(object) = body.as_object() {
+        if let Some(key) = object
+            .keys()
+            .find(|key| !["approved", "dont_ask_again", "provider", "model", "frames"].contains(&key.as_str()))
+        {
+            return invalid_body(&format!("body.{key}"));
+        }
+    }
+    let dont_ask_again = match body.get("dont_ask_again") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        _ => return invalid_body("body.dont_ask_again"),
+    };
+    let text = |key: &str| body.get(key).and_then(Value::as_str).filter(|text| !text.is_empty());
+    let (Some(seen_provider), Some(seen_model)) = (text("provider"), text("model")) else {
+        return invalid_fields(&["provider", "model"].iter().filter(|key| text(key).is_none()).map(|key| format!("body.{key}")).collect::<Vec<_>>());
+    };
+    let Some(seen_frames) = body.get("frames").and_then(Value::as_u64) else {
+        return invalid_body("body.frames");
+    };
+    let approval = job.get("approval").cloned().unwrap_or(Value::Null);
+    if !screen_read::is_the_card_seen(&approval, seen_provider, seen_model, seen_frames) {
+        return (
+            StatusCode::CONFLICT,
+            Json(json!({
+                "detail": "The question changed since you saw it. Check the new one and answer it again.",
+                "approval": approval,
+            })),
+        )
+            .into_response();
+    }
+    match screen_read::answer_card(pool, id, &approval, yes, dont_ask_again).await {
+        Ok(true) => match job_row(pool, id).await {
+            Ok(Some(job)) => Json(job).into_response(),
+            _ => missing(StatusCode::SERVICE_UNAVAILABLE),
+        },
+        Ok(false) => (
+            StatusCode::CONFLICT,
+            Json(json!({"detail": "This job is not waiting for picture approval."})),
+        )
+            .into_response(),
+        Err(_) => missing(StatusCode::SERVICE_UNAVAILABLE),
     }
 }
 
@@ -1408,6 +1491,25 @@ fn api_connection_value(value: &Value, parent: &str) -> Result<Map<String, Value
     }
 }
 
+/// The price of one million tokens that the owner configured for the picture model: for one provider and
+/// one model, both numbers given. `{}` clears it. Anything else is refused.
+fn picture_price_value(item: &Value) -> Option<Value> {
+    let object = item.as_object()?;
+    if object.is_empty() {
+        return Some(json!({}));
+    }
+    if object.keys().any(|key| !["provider", "model", "input_per_million", "output_per_million"].contains(&key.as_str())) {
+        return None;
+    }
+    let provider = object.get("provider").and_then(Value::as_str).filter(|text| provider_id(text))?;
+    let model = object.get("model").and_then(Value::as_str).filter(|text| !text.is_empty() && text.chars().count() <= 100)?;
+    let number = |key: &str| object.get(key).and_then(Value::as_f64).filter(|value| value.is_finite() && (0.0..=1_000_000.0).contains(value));
+    Some(json!({
+        "provider": provider, "model": model,
+        "input_per_million": number("input_per_million")?, "output_per_million": number("output_per_million")?,
+    }))
+}
+
 fn preferences_value(value: &Value) -> Result<Map<String, Value>, Response> {
     preference_fields(value, "body.preferences")
 }
@@ -1431,11 +1533,12 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
     let mut fields: Vec<String> = Vec::new();
     let mut preferences = Map::new();
     let mut reserved = false;
-    const PREF_KEYS: [&str; 19] = [
+    const PREF_KEYS: [&str; 22] = [
         "provider", "language", "output_language", "source_language", "knowledge_level",
         "learning_goal", "codex_model", "claude_code_model", "deepseek_model", "api_connections",
         "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
         "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
+        "picture_provider", "picture_ask_before_send", "picture_price",
     ];
     for (key, item) in object {
         // Pydantic accepts null for every optional field; exclude_none then drops it.
@@ -1569,6 +1672,26 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
                     preferences.insert(key.clone(), item.clone());
                 }
                 _ => fields.push(field),
+            },
+            // Task F3: the picture model provider ("off" or an id), the question before the first paid
+            // picture call, and the price the owner configured for it.
+            "picture_provider" => match item {
+                Value::String(text) if text == "off" || provider_id(text) => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "picture_ask_before_send" => match item {
+                Value::Bool(value) => {
+                    preferences.insert(key.clone(), Value::Bool(*value));
+                }
+                _ => fields.push(field),
+            },
+            "picture_price" => match picture_price_value(item) {
+                Some(price) => {
+                    preferences.insert(key.clone(), price);
+                }
+                None => fields.push(field),
             },
             "groq_free_only" | "allow_paid_llm" | "retain_audio" => match as_bool(item) {
                 Some(value) => {
@@ -1836,6 +1959,20 @@ fn write_job_json(storage: &Path, job_id: &str, name: &str, value: &Value) {
     }
 }
 
+/// The job among the earlier jobs for this video whose finished `screen_step` record holds readings of these
+/// captions. A refusal or a failure is never handed on: only a record with readings is.
+async fn screen_readings_donor(pool: &SqlitePool, existing: &[Value], video_id: &str, source: &Value) -> Option<String> {
+    let hash = screen_job::caption_hash(source);
+    for generation in existing {
+        let Some(job) = generation.get("job_id").and_then(Value::as_str) else { continue };
+        let record = load_checkpoint_value(pool, job, screen_job::CHECKPOINT).await.as_ref().and_then(screen_job::Record::from_value);
+        if record.is_some_and(|record| record.done && !record.snippets.is_empty() && record.is_for(video_id, &hash)) {
+            return Some(job.to_string());
+        }
+    }
+    None
+}
+
 async fn new_job(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
     let pool_handle = state.pool();
     let Some(pool) = pool_handle.as_ref() else {
@@ -1944,6 +2081,11 @@ async fn new_job(State(state): State<AppState>, Json(body): Json<Value>) -> Resp
             {
                 copy_named_checkpoint(pool, &donor_job, &job_id, "source").await;
                 write_job_json(&state.storage(), &job_id, "source.json", &source);
+                // Readings of the screen that an earlier job of this library already paid for belong to the
+                // video: the new job uses them too (same video, same captions), whatever else it copies.
+                if let Some(earlier) = screen_readings_donor(pool, &existing, &video_id, &source).await {
+                    copy_named_checkpoint(pool, &earlier, &job_id, screen_job::CHECKPOINT).await;
+                }
                 let wanted = made_as(&Value::Object(selected.clone()));
                 let present = existing.iter().any(|generation| {
                     made_as(generation.get("metadata").unwrap_or(&Value::Null)) == wanted
@@ -3320,12 +3462,21 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
     .await
     .unwrap_or_else(|_| json!({"path": state.storage().display().to_string(), "size_bytes": 0, "database": "SQLite (no separate server)"}));
 
+    // Task F3: the providers the Settings choice of "picture model provider" lists, each with whether it can
+    // read pictures. The Settings tab offers only those that can.
+    let deepseek_set_up = credentials
+        .get("deepseek")
+        .and_then(|status| status.get("configured"))
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let picture_providers = screen_read::picture_options(&preferences, deepseek_set_up);
     Json(json!({
         "preferences": preferences,
         "credentials": credentials,
         "tools": tools,
         "storage": info,
         "looks": looks_value(state.pool().as_ref()).await,
+        "picture_providers": picture_providers,
     }))
 }
 
@@ -3340,6 +3491,12 @@ async fn settings_put(State(state): State<AppState>, Json(body): Json<Value>) ->
         return (StatusCode::SERVICE_UNAVAILABLE, "The library database is unavailable.").into_response();
     };
     let mut merged = load_settings(Some(pool)).await;
+    let previous = merged.clone();
+    let previous_picture = merged
+        .get("picture_provider")
+        .and_then(Value::as_str)
+        .unwrap_or("off")
+        .to_string();
     merged.extend(values.clone());
     let provider = merged.get("provider").and_then(Value::as_str).unwrap_or_default();
     let available = BUILT_IN_PROVIDERS.contains(&provider)
@@ -3353,6 +3510,25 @@ async fn settings_put(State(state): State<AppState>, Json(body): Json<Value>) ->
             "This connection is unavailable. Add it in Provider access or select another connection.",
         );
     }
+    // Task F3: a provider that cannot read pictures cannot be chosen as the picture model provider. The
+    // check runs when the choice changes, so a saved choice that later becomes unusable never blocks an
+    // unrelated save (the call-time check still stops any picture from being sent to it).
+    let chosen_picture = merged
+        .get("picture_provider")
+        .and_then(Value::as_str)
+        .unwrap_or("off")
+        .to_string();
+    if chosen_picture != previous_picture {
+        if chosen_picture != "off" && !screen_read::can_be_chosen(&merged, &chosen_picture) {
+            return detail_error(
+                StatusCode::CONFLICT,
+                "This provider or model cannot read pictures. Choose another provider or turn picture reading off.",
+            );
+        }
+    }
+    // "Do not ask again" is given for one provider, one model and one address: a save that changes any of
+    // them puts the question back on, and a tick given now is recorded for the target it is given for.
+    screen_read::settle_tick(&previous, &merged, &mut values);
     if let Some(language) = values.get("language").cloned() {
         values.insert("output_language".into(), language);
     } else if let Some(language) = values.get("output_language").cloned() {
@@ -3724,23 +3900,31 @@ async fn save_connection(
         "token_parameter": body.token_parameter,
         "requires_key": body.requires_key,
     });
-    let mut connections = load_settings(Some(pool))
-        .await
+    let previous = load_settings(Some(pool)).await;
+    let mut connections = previous
         .get("api_connections")
         .and_then(Value::as_object)
         .cloned()
         .unwrap_or_default();
     connections.insert(connection_id.to_string(), connection.clone());
-    let raw = serde_json::to_string(&Value::Object(connections)).unwrap_or_else(|_| "{}".into());
-    let result = sqlx::query(
-        "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
-    )
-    .bind("api_connections")
-    .bind(raw)
-    .execute(pool)
-    .await;
-    if result.is_err() {
-        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    let mut values = Map::new();
+    values.insert("api_connections".into(), Value::Object(connections));
+    // The tick "do not ask again" is given for one provider, model and address: a change of the chosen
+    // connection puts the question back on.
+    let mut merged = previous.clone();
+    merged.extend(values.clone());
+    screen_read::settle_tick(&previous, &merged, &mut values);
+    for (key, value) in values {
+        let result = sqlx::query(
+            "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+        )
+        .bind(key)
+        .bind(serde_json::to_string(&value).unwrap_or_else(|_| "{}".into()))
+        .execute(pool)
+        .await;
+        if result.is_err() {
+            return missing(StatusCode::SERVICE_UNAVAILABLE);
+        }
     }
     (
         status,
@@ -3846,6 +4030,13 @@ async fn delete_connection(
     values.insert("api_connections".into(), Value::Object(connections));
     if default_provider != settings.get("provider").and_then(Value::as_str).unwrap_or_default() {
         values.insert("provider".into(), json!(default_provider));
+    }
+    // Task F3: a removed connection is no longer the picture model provider; pictures go nowhere until the
+    // owner chooses again, and the question is on again for the next choice.
+    if settings.get("picture_provider").and_then(Value::as_str) == Some(connection_id.as_str()) {
+        values.insert("picture_provider".into(), json!("off"));
+        values.insert("picture_ask_before_send".into(), json!(true));
+        values.insert(screen_read::TICK_GIVEN_FOR.into(), Value::Null);
     }
     for (key, value) in values {
         let raw = value.to_string();
@@ -5991,7 +6182,7 @@ async fn close_library(state: &AppState) {
 fn build_router(state: AppState, ui_dir: &Path) -> Router {
     let index = ui_dir.join("index.html");
     let index_token = state.token.clone();
-    Router::new()
+    let router = Router::new()
         .route("/api/health", get(health))
         .route("/api/settings", get(settings_get).put(settings_put))
         .route("/api/looks", get(read_looks))
@@ -6031,7 +6222,16 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/tools/yt-dlp", get(ytdlp_status))
         .route("/api/tools/yt-dlp/update", post(ytdlp_update))
         .route("/api/tools/ffmpeg", get(ffmpeg_status))
-        .route("/api/tools/ffmpeg/install", post(ffmpeg_install))
+        .route("/api/tools/ffmpeg/install", post(ffmpeg_install));
+    // Task F3: the route that starts the test-only picture job exists only in test-fixtures builds.
+    #[cfg(feature = "test-fixtures")]
+    let router = router
+        .route("/api/_test/screen-read-job", post(test_hooks::create_screen_read_job))
+        // Task F4b: a YouTube job with its captions fixed, run through the real screen step with fake tools.
+        .route("/api/_test/screen-job", post(test_hooks::create_screen_job))
+        .route("/api/_test/screen-card", post(test_hooks::change_screen_card))
+        .route("/api/_test/screen-piece", post(test_hooks::create_screen_piece));
+    router
         .route(
             "/",
             get(move || {

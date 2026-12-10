@@ -68,6 +68,47 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
         written += write_live_charts(&spec, out)?;
     }
     written += write_youtube(&spec, out)?;
+    written += write_screen_display(&spec, out)?;
+    Ok(written)
+}
+
+/// `screen-display/`: the coffee piece with screen additions (task F5 of change video-analysis), drawn frames and
+/// invented readings only. The page in Vietnamese and in English, with hostile text, without pictures, and the
+/// plain page that has no addition (it must look as before).
+fn write_screen_display(spec: &Value, out: &Path) -> Result<usize, String> {
+    use crate::test_screen::{Piece, Variant};
+    if spec.get("figures").is_none() {
+        return Ok(0);
+    }
+    let output = folder(out, "screen-display")?;
+    let mut written = 0;
+    for (name, variant, language) in [
+        ("page-vi.html", Variant::Full, "vi"),
+        ("page-en.html", Variant::Full, "en"),
+        ("page-hostile.html", Variant::Hostile, "vi"),
+        ("page-no-pictures.html", Variant::NoPictures, "vi"),
+        ("page-plain.html", Variant::Plain, "vi"),
+    ] {
+        let piece = Piece::from_spec(spec, variant, language).map_err(|error| format!("screen display {name}: {error}"))?;
+        piece.render_page(&output.join(name)).map_err(|error| format!("screen display {name}: {error}"))?;
+        written += 1;
+    }
+    // The lecture deck of the same pieces: in Vietnamese and in English, with hostile text, the phone copy, the
+    // editor, in another look, and the deck of a piece without additions.
+    for (name, variant, language, phone, editable, theme) in [
+        ("deck-vi.html", Variant::Full, "vi", false, false, "forest"),
+        ("deck-en.html", Variant::Full, "en", false, false, "forest"),
+        ("deck-vi-paper.html", Variant::Full, "vi", false, false, "paper"),
+        ("deck-hostile.html", Variant::Hostile, "vi", false, false, "forest"),
+        ("deck-phone-vi.html", Variant::Full, "vi", true, false, "forest"),
+        ("deck-edit-vi.html", Variant::Full, "vi", false, true, "forest"),
+        ("deck-plain.html", Variant::Plain, "vi", false, false, "forest"),
+    ] {
+        let piece = Piece::from_spec(spec, variant, language).map_err(|error| format!("screen display {name}: {error}"))?;
+        let deck = piece.deck(phone, editable, theme).map_err(|error| format!("screen display {name}: {error}"))?;
+        crate::renderer::write_page(&output.join(name), &deck).map_err(|error| format!("screen display {name}: {error}"))?;
+        written += 1;
+    }
     Ok(written)
 }
 

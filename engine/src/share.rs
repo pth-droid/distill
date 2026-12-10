@@ -32,12 +32,15 @@ fn read_json(path: &Path) -> Result<Value, String> {
     serde_json::from_str(&text).map_err(|error| error.to_string())
 }
 
-/// The records a deck is rendered from, saved beside it.
+/// The records a deck is rendered from, saved beside it. The source record also carries, in memory only, the
+/// frames of the piece's screen additions (task F5), so every drawing of the piece from its folder (the phone
+/// copy, a deck edit, a look change) shows them as the first drawing did. No caller saves this source.
 pub fn deck_records(folder: &Path) -> Result<(Value, Value, Value, Option<Value>), String> {
     let mut source = read_json(&folder.join("source.json"))?;
     models::normalize_transcript(&mut source)?;
     let mut knowledge = read_json(&folder.join("knowledge.json"))?;
     models::normalize_knowledge(&mut knowledge)?;
+    crate::screen_frames::attach(&mut source, folder, &knowledge);
     let mut lecture = read_json(&folder.join("lecture.json"))?;
     if let Some(map) = lecture.as_object_mut() {
         map.shift_remove("questions"); // decks saved while they still ended in a quiz

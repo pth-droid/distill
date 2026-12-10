@@ -71,6 +71,62 @@ enum Kind {
     Api { connection: Value, approved: bool },
     #[cfg(any(test, feature = "test-fixtures"))]
     Fixture(Arc<dyn Fn(&str, &Value) -> Value + Send + Sync>),
+    /// A stand-in that reads pictures and nothing else (task F3). It never opens a connection.
+    #[cfg(any(test, feature = "test-fixtures"))]
+    PictureFixture {
+        can_read: bool,
+        handler: Arc<dyn Fn(&PictureCall) -> PictureAnswer + Send + Sync>,
+        endpoint: String,
+    },
+}
+
+/// Whether a provider may be given a picture. `Yes` only where the provider's own documentation states
+/// that this kind of connection and model read pictures (task F3); everything else is `No` with a reason
+/// code, and a `No` provider is never called with a picture and never offered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PictureCapability {
+    Yes,
+    No(&'static str),
+}
+
+/// The limits of one picture call: the time it may take and the size of the answer text.
+#[derive(Debug, Clone)]
+pub struct PictureLimits {
+    pub timeout: Duration,
+    pub max_answer_bytes: usize,
+}
+
+impl Default for PictureLimits {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(120),
+            max_answer_bytes: 64 * 1024,
+        }
+    }
+}
+
+/// What a picture call did: whether the picture was handed to the network at all, and the result.
+pub struct PictureReply {
+    pub sent: bool,
+    pub result: Result<ProviderResult, ProviderError>,
+}
+
+/// What a picture fixture sees of one call.
+#[cfg(any(test, feature = "test-fixtures"))]
+pub struct PictureCall<'a> {
+    pub instruction: &'a str,
+    pub schema: &'a Value,
+    pub jpeg: &'a [u8],
+}
+
+/// What a picture fixture answers: the answer text as a model would send it, the same after a delay, or a
+/// provider error.
+#[cfg(any(test, feature = "test-fixtures"))]
+pub enum PictureAnswer {
+    Text(String),
+    WithUsage(String, Value),
+    Delay(Duration, String),
+    Fail(ProviderError),
 }
 
 #[derive(Clone)]
@@ -165,7 +221,428 @@ impl Provider {
                 model: self.model.clone(),
                 provider: self.name.clone(),
             }),
+            #[cfg(any(test, feature = "test-fixtures"))]
+            Kind::PictureFixture { .. } => Err(ProviderError::new(
+                "provider_failed",
+                "This fixture reads pictures only.",
+            )),
         }
+    }
+
+    /// Whether this provider may be given a picture. What each kind of connection is judged on:
+    /// - Codex and Claude Code CLIs: no. The CLI flags that attach a picture were read in the CLI help,
+    ///   but a picture through the CLI was never tried here (no real model call in task F3), so the
+    ///   subscription providers are not offered.
+    /// - DeepSeek: `deepseek-flash` only; the DeepSeek vision guide names that model and no other.
+    /// - API connection, Anthropic protocol: a `claude-*` model on api.anthropic.com (Claude vision guide).
+    /// - API connection, OpenAI-compatible protocol: only `deepseek-flash` on api.deepseek.com. For any
+    ///   other endpoint the app cannot tell whether the model reads pictures, so it does not offer it.
+    /// - API connection, Gemini protocol: no (its picture request shape is not built here).
+    pub fn picture_capability(&self) -> PictureCapability {
+        match &self.kind {
+            Kind::Codex | Kind::ClaudeCode => PictureCapability::No("subscription_cli"),
+            Kind::DeepSeek { .. } => deepseek_picture_model(&self.model),
+            Kind::Api { connection, .. } => {
+                let protocol = connection.get("protocol").and_then(Value::as_str).unwrap_or("openai");
+                let endpoint = connection.get("endpoint").and_then(Value::as_str).unwrap_or_default();
+                let host = reqwest::Url::parse(endpoint)
+                    .ok()
+                    .filter(|url| url.scheme() == "https")
+                    .and_then(|url| url.host_str().map(str::to_ascii_lowercase));
+                match (protocol, host.as_deref()) {
+                    ("anthropic", Some("api.anthropic.com")) => {
+                        if self.model.starts_with("claude-") {
+                            PictureCapability::Yes
+                        } else {
+                            PictureCapability::No("model_not_documented")
+                        }
+                    }
+                    ("openai", Some("api.deepseek.com")) => deepseek_picture_model(&self.model),
+                    _ => PictureCapability::No("provider_not_documented"),
+                }
+            }
+            #[cfg(any(test, feature = "test-fixtures"))]
+            Kind::Fixture(_) => PictureCapability::No("text_only_fixture"),
+            #[cfg(any(test, feature = "test-fixtures"))]
+            Kind::PictureFixture { can_read, .. } => {
+                if *can_read {
+                    PictureCapability::Yes
+                } else {
+                    PictureCapability::No("fixture_cannot_read")
+                }
+            }
+        }
+    }
+
+    /// The address this provider sends to, as the connection names it: the endpoint of an API connection
+    /// (trimmed, without a closing slash), the fixed DeepSeek address, and nothing for the subscription CLIs.
+    /// The owner's "do not ask again" is given for this address as well as for the provider and the model.
+    pub fn endpoint(&self) -> String {
+        match &self.kind {
+            Kind::Codex | Kind::ClaudeCode => String::new(),
+            Kind::DeepSeek { .. } => "https://api.deepseek.com".into(),
+            Kind::Api { connection, .. } => connection
+                .get("endpoint")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .trim_end_matches('/')
+                .to_string(),
+            #[cfg(any(test, feature = "test-fixtures"))]
+            Kind::Fixture(_) => String::new(),
+            #[cfg(any(test, feature = "test-fixtures"))]
+            Kind::PictureFixture { endpoint, .. } => endpoint.clone(),
+        }
+    }
+
+    /// A fixture that reads pictures (or, with `can_read` false, one that must never be called with one).
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn picture_fixture(
+        name: &str,
+        model: &str,
+        can_read: bool,
+        handler: impl Fn(&PictureCall) -> PictureAnswer + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            model: model.into(),
+            reasoning_effort: "provider default".into(),
+            max_input_chars: 36000,
+            kind: Kind::PictureFixture {
+                can_read,
+                handler: Arc::new(handler),
+                endpoint: "https://picture-fixture.test/v1".into(),
+            },
+            cancelled: None,
+        }
+    }
+
+    /// The same fixture at another address (a test of "the connection changed").
+    #[cfg(any(test, feature = "test-fixtures"))]
+    pub fn at_endpoint(mut self, address: &str) -> Self {
+        if let Kind::PictureFixture { endpoint, .. } = &mut self.kind {
+            *endpoint = address.into();
+        }
+        self
+    }
+
+    /// Sends ONE picture (JPEG bytes) with the instruction and the reading schema and returns the raw JSON
+    /// answer. A provider that cannot read pictures is refused before anything is sent. The call has a time
+    /// limit and the answer a size limit; a failed or malformed answer is an error of this call only.
+    /// `PictureReply::sent` says whether the picture was handed to the network (a picture that was sent and
+    /// then failed may still have been billed).
+    pub async fn read_picture(
+        &self,
+        instruction: &str,
+        schema: &Value,
+        jpeg: &[u8],
+        limits: &PictureLimits,
+    ) -> PictureReply {
+        let sent = std::sync::atomic::AtomicBool::new(false);
+        let result = self.read_picture_checked(instruction, schema, jpeg, limits, &sent).await;
+        PictureReply {
+            sent: sent.load(Ordering::SeqCst),
+            result,
+        }
+    }
+
+    async fn read_picture_checked(
+        &self,
+        instruction: &str,
+        schema: &Value,
+        jpeg: &[u8],
+        limits: &PictureLimits,
+        sent: &std::sync::atomic::AtomicBool,
+    ) -> Result<ProviderResult, ProviderError> {
+        self.check_cancelled()?;
+        if let PictureCapability::No(reason) = self.picture_capability() {
+            return Err(ProviderError::new(
+                "cannot_read_pictures",
+                "This provider or model cannot read pictures.",
+            )
+            .with_diagnostics(json!({"reason": reason, "provider": self.name, "model": self.model})));
+        }
+        self.read_picture_timed(instruction, schema, jpeg, limits, sent).await
+    }
+
+    /// The call under its time limit.
+    async fn read_picture_timed(
+        &self,
+        instruction: &str,
+        schema: &Value,
+        jpeg: &[u8],
+        limits: &PictureLimits,
+        sent: &std::sync::atomic::AtomicBool,
+    ) -> Result<ProviderResult, ProviderError> {
+        self.within(limits, self.read_picture_inner(instruction, schema, jpeg, limits, sent)).await
+    }
+
+    /// Runs a picture call and ends it as a `timeout` error when it passes the time limit.
+    async fn within(
+        &self,
+        limits: &PictureLimits,
+        call: impl std::future::Future<Output = Result<ProviderResult, ProviderError>>,
+    ) -> Result<ProviderResult, ProviderError> {
+        match tokio::time::timeout(limits.timeout, call).await {
+            Ok(result) => result,
+            Err(_) => Err(ProviderError::new("timeout", "The picture request took too long.")
+                .with_diagnostics(json!({"provider": self.name, "model": self.model}))),
+        }
+    }
+
+    async fn read_picture_inner(
+        &self,
+        instruction: &str,
+        schema: &Value,
+        jpeg: &[u8],
+        limits: &PictureLimits,
+        sent: &std::sync::atomic::AtomicBool,
+    ) -> Result<ProviderResult, ProviderError> {
+        match &self.kind {
+            Kind::DeepSeek { api_key, paid_enabled } => {
+                if !paid_enabled {
+                    return Err(ProviderError::new(
+                        "paid_approval",
+                        "Enable DeepSeek paid API usage before sending a picture to it.",
+                    ));
+                }
+                let key = api_key.clone().or_else(|| crate::credential_value("deepseek"));
+                let Some(key) = key else {
+                    return Err(ProviderError::new(
+                        "authentication",
+                        "Configure a DeepSeek API key in Settings.",
+                    ));
+                };
+                let system = format!("{instruction}\n\nReturn only a JSON object matching this schema: {}", pyjson::dumps(schema));
+                let payload = openai_picture_payload(&self.model, &system, jpeg, "max_tokens", true, true);
+                let request = picture_client()
+                    .post("https://api.deepseek.com/chat/completions")
+                    .header("Authorization", format!("Bearer {key}"));
+                self.openai_picture_exchange(request, &payload, limits, sent).await
+            }
+            Kind::Api { connection, approved } => {
+                let key = crate::credential_value(&self.name);
+                self.api_picture_call(connection, *approved, key, instruction, schema, jpeg, limits, sent)
+                    .await
+            }
+            #[cfg(any(test, feature = "test-fixtures"))]
+            Kind::PictureFixture { handler, .. } => {
+                sent.store(true, Ordering::SeqCst);
+                let call = PictureCall { instruction, schema, jpeg };
+                let (text, usage) = match handler(&call) {
+                    PictureAnswer::Text(text) => (text, json!({})),
+                    PictureAnswer::WithUsage(text, usage) => (text, usage),
+                    PictureAnswer::Delay(delay, text) => {
+                        tokio::time::sleep(delay).await;
+                        (text, json!({}))
+                    }
+                    PictureAnswer::Fail(error) => return Err(error),
+                };
+                Ok(ProviderResult {
+                    data: parse_answer_text(&text, limits.max_answer_bytes)?,
+                    usage,
+                    model: self.model.clone(),
+                    provider: self.name.clone(),
+                })
+            }
+            _ => Err(ProviderError::new(
+                "cannot_read_pictures",
+                "This provider or model cannot read pictures.",
+            )),
+        }
+    }
+
+    /// One picture request to a saved API connection. The key is passed in, so tests never read the
+    /// credential store. The Gemini protocol is not built for pictures.
+    #[allow(clippy::too_many_arguments)]
+    async fn api_picture_call(
+        &self,
+        connection: &Value,
+        approved: bool,
+        key: Option<String>,
+        instruction: &str,
+        schema: &Value,
+        jpeg: &[u8],
+        limits: &PictureLimits,
+        sent: &std::sync::atomic::AtomicBool,
+    ) -> Result<ProviderResult, ProviderError> {
+        self.check_cancelled()?;
+        if !approved {
+            return Err(ProviderError::new(
+                "paid_approval",
+                "Approve API requests before using this provider.",
+            ));
+        }
+        let mut endpoint = validate_endpoint(connection.get("endpoint").and_then(Value::as_str).unwrap_or_default())
+            .map_err(|error| ProviderError::new("configuration", error))?;
+        if endpoint.is_empty() || self.model.is_empty() {
+            return Err(ProviderError::new(
+                "configuration",
+                "Set the provider API URL and model in Settings.",
+            ));
+        }
+        let protocol = connection.get("protocol").and_then(Value::as_str).unwrap_or("openai");
+        if protocol == "gemini" {
+            return Err(ProviderError::new(
+                "cannot_read_pictures",
+                "This provider or model cannot read pictures.",
+            ));
+        }
+        let suffix = if protocol == "anthropic" { "/messages" } else { "/chat/completions" };
+        if !endpoint.ends_with(suffix) {
+            endpoint.push_str(suffix);
+        }
+        let requires_key = connection
+            .get("requires_key")
+            .and_then(Value::as_bool)
+            .unwrap_or(self.name != "selfhost");
+        if key.is_none() && requires_key {
+            return Err(ProviderError::new(
+                "authentication",
+                "Save an API key for this provider in Settings.",
+            ));
+        }
+        let mut request = picture_client().post(&endpoint);
+        if protocol == "anthropic" {
+            request = request.header("anthropic-version", "2023-06-01");
+            if let Some(key) = &key {
+                request = request.header("x-api-key", key);
+            }
+            let payload = anthropic_picture_payload(&self.model, instruction, schema, jpeg);
+            return self.anthropic_picture_exchange(request, &payload, limits, sent).await;
+        }
+        if let Some(key) = &key {
+            request = request.header("Authorization", format!("Bearer {key}"));
+        }
+        let token_parameter = connection
+            .get("token_parameter")
+            .and_then(Value::as_str)
+            .unwrap_or("max_tokens");
+        let json_mode = connection.get("json_mode").and_then(Value::as_bool).unwrap_or(true);
+        let system = format!("{instruction}\n\nReturn only a JSON object matching this schema: {}", pyjson::dumps(schema));
+        let payload = openai_picture_payload(
+            &self.model,
+            &system,
+            jpeg,
+            token_parameter,
+            json_mode,
+            self.model == "deepseek-flash",
+        );
+        self.openai_picture_exchange(request, &payload, limits, sent).await
+    }
+
+    /// Sends the payload and returns the parsed envelope of the reply. The picture counts as sent once the
+    /// request is handed to the client, unless the connection could not even start.
+    async fn picture_envelope(
+        &self,
+        request: reqwest::RequestBuilder,
+        payload: &Value,
+        limits: &PictureLimits,
+        sent: &std::sync::atomic::AtomicBool,
+    ) -> Result<Value, ProviderError> {
+        sent.store(true, Ordering::SeqCst);
+        let response = request.json(payload).send().await.map_err(|error| {
+            if error.is_connect() {
+                sent.store(false, Ordering::SeqCst);
+            }
+            http_transport_error(error)
+        })?;
+        self.check_cancelled()?;
+        // A picture client never follows a redirect (see `picture_client`): the answer is a failure of this call.
+        // The message names no address, so a redirect cannot put a text of its own into a log or a card.
+        if response.status().is_redirection() {
+            return Err(ProviderError::new(
+                "configuration",
+                "The provider address sends requests on to another address. A picture is never sent on; set the address that answers in Settings.",
+            ));
+        }
+        if !response.status().is_success() {
+            return Err(http_error(response).await);
+        }
+        let bytes = read_limited(response, limits.max_answer_bytes.saturating_mul(4).saturating_add(16 * 1024)).await?;
+        serde_json::from_slice::<Value>(&bytes).map_err(|_| {
+            ProviderError::new("invalid_output", "The model did not return a valid JSON object.")
+                .with_diagnostics(json!({"provider": self.name, "model": self.model, "failure": "invalid_json"}))
+        })
+    }
+
+    async fn openai_picture_exchange(
+        &self,
+        request: reqwest::RequestBuilder,
+        payload: &Value,
+        limits: &PictureLimits,
+        sent: &std::sync::atomic::AtomicBool,
+    ) -> Result<ProviderResult, ProviderError> {
+        let body = self.picture_envelope(request, payload, limits, sent).await?;
+        let usage = safe_usage(
+            body.get("usage").unwrap_or(&Value::Null),
+            &["prompt_tokens", "completion_tokens", "total_tokens"],
+        );
+        let choice = body.get("choices").and_then(Value::as_array).and_then(|choices| choices.first());
+        let finish = choice
+            .and_then(|choice| choice.get("finish_reason"))
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let diagnostics = json!({"provider": self.name, "model": self.model, "finish_reason": finish, "usage": usage});
+        if finish == "length" {
+            return Err(ProviderError::new("invalid_output", "The picture answer reached its length limit.")
+                .with_diagnostics(diagnostics));
+        }
+        let content = choice
+            .and_then(|choice| choice.get("message"))
+            .and_then(|message| message.get("content"))
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let data = parse_answer_text(content, limits.max_answer_bytes).map_err(|error| error.with_diagnostics(diagnostics))?;
+        Ok(ProviderResult {
+            data,
+            usage,
+            model: body.get("model").and_then(Value::as_str).unwrap_or(&self.model).to_string(),
+            provider: self.name.clone(),
+        })
+    }
+
+    async fn anthropic_picture_exchange(
+        &self,
+        request: reqwest::RequestBuilder,
+        payload: &Value,
+        limits: &PictureLimits,
+        sent: &std::sync::atomic::AtomicBool,
+    ) -> Result<ProviderResult, ProviderError> {
+        let body = self.picture_envelope(request, payload, limits, sent).await?;
+        let usage = safe_usage(body.get("usage").unwrap_or(&Value::Null), &["input_tokens", "output_tokens"]);
+        let stop = body.get("stop_reason").and_then(Value::as_str).unwrap_or_default().to_string();
+        let diagnostics = json!({"provider": self.name, "model": self.model, "finish_reason": stop, "usage": usage});
+        if stop == "max_tokens" {
+            return Err(ProviderError::new("invalid_output", "The picture answer reached its length limit.")
+                .with_diagnostics(diagnostics));
+        }
+        let input = body
+            .get("content")
+            .and_then(Value::as_array)
+            .and_then(|parts| {
+                parts.iter().find(|part| {
+                    part.get("type").and_then(Value::as_str) == Some("tool_use")
+                        && part.get("name").and_then(Value::as_str) == Some(READING_TOOL)
+                })
+            })
+            .and_then(|part| part.get("input"))
+            .filter(|input| input.is_object());
+        let Some(input) = input else {
+            return Err(ProviderError::new("invalid_output", "The model did not return a valid JSON object.")
+                .with_diagnostics(diagnostics));
+        };
+        if serde_json::to_string(input).map_or(true, |text| text.len() > limits.max_answer_bytes) {
+            return Err(ProviderError::new("answer_too_large", "The picture answer is larger than the limit.")
+                .with_diagnostics(diagnostics));
+        }
+        Ok(ProviderResult {
+            data: input.clone(),
+            usage,
+            model: body.get("model").and_then(Value::as_str).unwrap_or(&self.model).to_string(),
+            provider: self.name.clone(),
+        })
     }
 
     pub async fn complete_json(
@@ -861,6 +1338,116 @@ impl Provider {
     }
 }
 
+/// The output limit asked of a picture call, in tokens. About 1,611 output tokens were measured per frame
+/// (V0b); a dense table needs room beyond that.
+const PICTURE_OUTPUT_TOKENS: u64 = 4096;
+/// The one tool of a Claude picture request. Forcing it makes the provider return the reading as the tool
+/// input, shaped by the schema.
+const READING_TOOL: &str = "record_reading";
+
+fn deepseek_picture_model(model: &str) -> PictureCapability {
+    if model == "deepseek-flash" {
+        PictureCapability::Yes
+    } else {
+        PictureCapability::No("model_not_documented")
+    }
+}
+
+/// OpenAI-compatible chat request with ONE picture: a text part and an `image_url` part holding a base64
+/// data URL. `system` already holds the instruction and the schema text.
+fn openai_picture_payload(
+    model: &str,
+    system: &str,
+    jpeg: &[u8],
+    token_parameter: &str,
+    json_mode: bool,
+    deepseek_flash: bool,
+) -> Value {
+    let mut map = Map::new();
+    map.insert("model".into(), json!(model));
+    map.insert(
+        "messages".into(),
+        json!([
+            {"role": "system", "content": system},
+            {"role": "user", "content": [
+                {"type": "text", "text": "Read this picture. Return only the JSON object."},
+                {"type": "image_url", "image_url": {"url": format!("data:image/jpeg;base64,{}", crate::renderer::base64(jpeg))}}
+            ]}
+        ]),
+    );
+    map.insert("stream".into(), json!(false));
+    map.insert(token_parameter.to_string(), json!(PICTURE_OUTPUT_TOKENS));
+    if json_mode {
+        map.insert("response_format".into(), json!({"type": "json_object"}));
+    }
+    if deepseek_flash {
+        // The same extras the text path sends to this model.
+        map.insert("thinking".into(), json!({"type": "disabled"}));
+        map.insert("reasoning_effort".into(), json!("none"));
+    }
+    Value::Object(map)
+}
+
+/// Claude Messages request with ONE picture, read through a forced tool (the schema is the tool input).
+fn anthropic_picture_payload(model: &str, instruction: &str, schema: &Value, jpeg: &[u8]) -> Value {
+    json!({
+        "model": model,
+        "system": instruction,
+        "max_tokens": PICTURE_OUTPUT_TOKENS,
+        "messages": [{"role": "user", "content": [
+            {"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": crate::renderer::base64(jpeg)}},
+            {"type": "text", "text": "Read this picture. Record the reading with the tool."}
+        ]}],
+        "tools": [{
+            "name": READING_TOOL,
+            "description": "Record what is printed in the picture.",
+            "input_schema": strict_schema(schema)
+        }],
+        "tool_choice": {"type": "tool", "name": READING_TOOL}
+    })
+}
+
+/// The answer text of a picture call: one JSON object, no longer than the limit. A reply wrapped in one
+/// code fence is accepted (as in the text path); anything else that is not exactly one JSON object is
+/// refused.
+fn parse_answer_text(text: &str, max_bytes: usize) -> Result<Value, ProviderError> {
+    if text.len() > max_bytes {
+        return Err(ProviderError::new(
+            "answer_too_large",
+            "The picture answer is larger than the limit.",
+        ));
+    }
+    let text = text.trim();
+    let text = if text.starts_with("```") && text.ends_with("```") && text.len() >= 6 {
+        text.split_once('\n')
+            .and_then(|(_, rest)| rest.rsplit_once("```"))
+            .map(|(body, _)| body.trim())
+            .unwrap_or("")
+    } else {
+        text
+    };
+    serde_json::from_str::<Value>(text)
+        .ok()
+        .filter(Value::is_object)
+        .ok_or_else(|| ProviderError::new("invalid_output", "The model did not return a valid JSON object."))
+}
+
+/// The body of a reply, read in pieces, refused as soon as it passes `cap` bytes.
+async fn read_limited(mut response: reqwest::Response, cap: usize) -> Result<Vec<u8>, ProviderError> {
+    let too_large = || ProviderError::new("answer_too_large", "The picture answer is larger than the limit.");
+    if response.content_length().map_or(false, |length| length > cap as u64) {
+        return Err(too_large());
+    }
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(http_transport_error)? {
+        if body.len() + chunk.len() > cap {
+            return Err(too_large());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 /// `{endpoint}/models/{model}:generateContent`, or the endpoint itself when it is already a full request URL.
 /// The model ID may carry Google's `models/` prefix; any other character that could change the path or add a
 /// query is refused, so a saved model name can never point the request somewhere else.
@@ -956,6 +1543,18 @@ fn http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(15))
         .timeout(Duration::from_secs(600))
+        .build()
+        .unwrap_or_default()
+}
+
+/// The client of a picture call. It never follows a redirect: a picture and the key go to the address the person
+/// set and to no other. (With the default policy a 307 or 308 repeats the body at the new address, and a header
+/// such as `x-api-key` goes with it.)
+fn picture_client() -> reqwest::Client {
+    reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(15))
+        .timeout(Duration::from_secs(600))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap_or_default()
 }
@@ -1801,6 +2400,345 @@ mod tests {
             assert_eq!(error.code, "configuration", "model {model}");
         }
         assert!(seen.lock().unwrap().is_empty());
+    }
+
+    // ---- Task F3: the picture path ----
+
+    const TEST_JPEG: [u8; 12] = [0xFF, 0xD8, 0xFF, 0xE0, 0, 16, b'J', b'F', b'I', b'F', 0xFF, 0xD9];
+
+    fn api_settings(protocol: &str, endpoint: &str, model: &str) -> Value {
+        json!({"provider": "api_test", "paid_usage_approved": true, "api_connections": {"api_test": {
+            "name": "Test", "endpoint": endpoint, "model": model, "protocol": protocol}}})
+    }
+
+    /// Only what a provider's own documentation states is `Yes` (DeepSeek: `deepseek-flash`; Claude API:
+    /// `claude-*` on api.anthropic.com). The subscription CLIs, other DeepSeek models and every other
+    /// API connection are `No`, so they are never called with a picture and never offered.
+    #[test]
+    fn picture_capability_follows_what_each_provider_documents() {
+        let capability = |settings: Value| make_provider(&settings, None).unwrap().picture_capability();
+        let no = |reason: &'static str| PictureCapability::No(reason);
+        assert_eq!(capability(json!({"provider": "codex"})), no("subscription_cli"));
+        assert_eq!(capability(json!({"provider": "claude_code"})), no("subscription_cli"));
+        assert_eq!(capability(json!({"provider": "deepseek"})), PictureCapability::Yes);
+        assert_eq!(capability(json!({"provider": "deepseek", "deepseek_model": "deepseek-flash"})), PictureCapability::Yes);
+        assert_eq!(capability(json!({"provider": "deepseek", "deepseek_model": "deepseek-v4-pro"})), no("model_not_documented"));
+        let claude = "https://api.anthropic.com/v1";
+        assert_eq!(capability(api_settings("anthropic", claude, "claude-haiku-5-5")), PictureCapability::Yes);
+        assert_eq!(capability(api_settings("anthropic", claude, "other-model")), no("model_not_documented"));
+        assert_eq!(capability(api_settings("anthropic", "https://gateway.example.com/v1", "claude-haiku-5-5")), no("provider_not_documented"));
+        assert_eq!(capability(api_settings("openai", "https://api.deepseek.com", "deepseek-flash")), PictureCapability::Yes);
+        assert_eq!(capability(api_settings("openai", "https://api.deepseek.com/v1", "deepseek-v4-pro")), no("model_not_documented"));
+        assert_eq!(capability(api_settings("openai", "https://api.openai.com/v1", "gpt-4o")), no("provider_not_documented"));
+        assert_eq!(capability(api_settings("openai", "http://127.0.0.1:1234/v1", "deepseek-flash")), no("provider_not_documented"));
+        assert_eq!(capability(api_settings("gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.5-flash")), no("provider_not_documented"));
+        assert_eq!(Provider::fixture(|_, _| json!({})).picture_capability(), no("text_only_fixture"));
+        assert_eq!(Provider::picture_fixture("t", "m", true, |_| PictureAnswer::Text("{}".into())).picture_capability(), PictureCapability::Yes);
+        assert_eq!(Provider::picture_fixture("t", "m", false, |_| PictureAnswer::Text("{}".into())).picture_capability(), no("fixture_cannot_read"));
+    }
+
+    /// OpenAI-compatible chat: one `image_url` part with a base64 data URL, beside one text part. DeepSeek's
+    /// own guide shows this shape; the `deepseek-flash` extras are the ones its text path already sends.
+    #[test]
+    fn the_openai_picture_request_holds_exactly_one_image_as_a_data_url() {
+        let payload = openai_picture_payload("m", "INSTRUCTION", &TEST_JPEG, "max_tokens", true, false);
+        assert_eq!(payload["model"], "m");
+        assert_eq!(payload["stream"], false);
+        assert_eq!(payload["max_tokens"], 4096);
+        assert_eq!(payload["response_format"], json!({"type": "json_object"}));
+        assert!(payload.get("thinking").is_none() && payload.get("reasoning_effort").is_none());
+        assert!(payload.get("tools").is_none() && payload.get("tool_choice").is_none());
+        let messages = payload["messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0], json!({"role": "system", "content": "INSTRUCTION"}));
+        assert_eq!(messages[1]["role"], "user");
+        let parts = messages[1]["content"].as_array().unwrap();
+        assert_eq!(parts.len(), 2);
+        assert_eq!(parts[0]["type"], "text");
+        let images: Vec<&Value> = parts.iter().filter(|part| part["type"] == "image_url").collect();
+        assert_eq!(images.len(), 1);
+        let url = format!("data:image/jpeg;base64,{}", crate::renderer::base64(&TEST_JPEG));
+        assert_eq!(images[0]["image_url"], json!({"url": url}));
+        let flash = openai_picture_payload("deepseek-flash", "I", &TEST_JPEG, "max_completion_tokens", false, true);
+        assert_eq!(flash["max_completion_tokens"], 4096);
+        assert!(flash.get("max_tokens").is_none() && flash.get("response_format").is_none());
+        assert_eq!(flash["thinking"], json!({"type": "disabled"}));
+        assert_eq!(flash["reasoning_effort"], "none");
+    }
+
+    /// Claude Messages: one base64 image block, then the text; the reading is asked for through one forced
+    /// tool whose input schema is the reading schema, so the answer is structured by the provider.
+    #[test]
+    fn the_anthropic_picture_request_holds_one_image_and_forces_the_reading_tool() {
+        let schema = json!({"type": "object", "properties": {"items": {"type": "array", "items": {"type": "object", "properties": {"text": {"type": "string"}}}}}});
+        let payload = anthropic_picture_payload("claude-haiku-5-5", "INSTRUCTION", &schema, &TEST_JPEG);
+        assert_eq!(payload["model"], "claude-haiku-5-5");
+        assert_eq!(payload["system"], "INSTRUCTION");
+        assert_eq!(payload["max_tokens"], 4096);
+        let content = payload["messages"][0]["content"].as_array().unwrap();
+        assert_eq!(payload["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(content.len(), 2);
+        assert_eq!(content[0], json!({"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": crate::renderer::base64(&TEST_JPEG)}}));
+        assert_eq!(content[1]["type"], "text");
+        assert_eq!(payload["tool_choice"], json!({"type": "tool", "name": "record_reading"}));
+        let tools = payload["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0]["name"], "record_reading");
+        assert_eq!(tools[0]["input_schema"]["required"], json!(["items"]));
+        assert_eq!(tools[0]["input_schema"]["additionalProperties"], false);
+    }
+
+    /// The answer text is strict: one JSON object, at most the size limit, nothing after it.
+    #[test]
+    fn the_answer_text_is_parsed_strictly_with_a_size_limit() {
+        assert_eq!(parse_answer_text("{\"a\": 1}", 100).unwrap(), json!({"a": 1}));
+        assert_eq!(parse_answer_text("```json\n{\"a\": 1}\n```", 100).unwrap(), json!({"a": 1}));
+        for text in ["not json", "[1]", "", "{\"a\": 1} and more", "{\"a\": ", "null", "\"text\""] {
+            let error = parse_answer_text(text, 100).unwrap_err();
+            assert_eq!(error.code, "invalid_output", "{text}");
+        }
+        let long = format!("{{\"a\": \"{}\"}}", "x".repeat(200));
+        assert_eq!(parse_answer_text(&long, 100).unwrap_err().code, "answer_too_large");
+    }
+
+    /// A local stand-in for a provider API: it records each request and answers with `status` and `body`
+    /// after `delay`. It listens on loopback only.
+    async fn picture_mock(status: u16, body: Vec<u8>, delay: Duration) -> (String, Seen) {
+        let seen: Seen = Arc::default();
+        let record = seen.clone();
+        let app = axum::Router::new().fallback(move |request: axum::extract::Request| {
+            let record = record.clone();
+            let body = body.clone();
+            async move {
+                let path = request.uri().to_string();
+                let headers = request.headers().clone();
+                let bytes = axum::body::to_bytes(request.into_body(), usize::MAX).await.unwrap();
+                record.lock().unwrap().push((path, headers, serde_json::from_slice(&bytes).unwrap_or(Value::Null)));
+                tokio::time::sleep(delay).await;
+                (
+                    axum::http::StatusCode::from_u16(status).unwrap(),
+                    [(axum::http::header::CONTENT_TYPE, "application/json")],
+                    body,
+                )
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{address}/v1"), seen)
+    }
+
+    const READING: &str = "{\"kind\":\"table\",\"title\":null,\"items\":[]}";
+
+    fn openai_reply(content: &str) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "choices": [{"finish_reason": "stop", "message": {"role": "assistant", "content": content}}],
+            "usage": {"prompt_tokens": 1459, "completion_tokens": 1611, "total_tokens": 3070, "prompt_tokens_details": {"cached_tokens": 0}},
+            "model": "answering-model"
+        }))
+        .unwrap()
+    }
+
+    fn anthropic_reply(input: Value) -> Vec<u8> {
+        serde_json::to_vec(&json!({
+            "content": [{"type": "text", "text": "Recording."}, {"type": "tool_use", "id": "t1", "name": "record_reading", "input": input}],
+            "stop_reason": "tool_use",
+            "usage": {"input_tokens": 1500, "output_tokens": 900}
+        }))
+        .unwrap()
+    }
+
+    async fn wire_call(protocol: &str, endpoint: &str, limits: &PictureLimits) -> (Provider, Result<ProviderResult, ProviderError>, bool) {
+        let settings = api_settings(protocol, endpoint, "wire-model");
+        let provider = make_provider(&settings, None).unwrap();
+        let connection = settings["api_connections"]["api_test"].clone();
+        let sent = std::sync::atomic::AtomicBool::new(false);
+        let result = provider
+            .within(
+                limits,
+                provider.api_picture_call(&connection, true, Some("test-key".into()), "INSTRUCTION", &json!({"type": "object", "properties": {"items": {"type": "array"}}}), &TEST_JPEG, limits, &sent),
+            )
+            .await;
+        let sent = sent.load(Ordering::SeqCst);
+        (provider, result, sent)
+    }
+
+    /// The OpenAI-compatible picture call: one request, one image, the key in a header only, the answer read
+    /// back as the raw JSON object with the token counts kept.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn an_openai_picture_call_sends_one_image_and_reads_the_object_back() {
+        let (endpoint, seen) = picture_mock(200, openai_reply(READING), Duration::ZERO).await;
+        let (_, result, sent) = wire_call("openai", &endpoint, &PictureLimits::default()).await;
+        let result = result.unwrap();
+        assert!(sent);
+        assert_eq!(result.data, serde_json::from_str::<Value>(READING).unwrap());
+        assert_eq!(result.usage, json!({"prompt_tokens": 1459, "completion_tokens": 1611, "total_tokens": 3070}));
+        assert_eq!(result.model, "answering-model");
+        let requests = seen.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        let (path, headers, body) = &requests[0];
+        assert_eq!(path, "/v1/chat/completions");
+        assert_eq!(headers.get("authorization").and_then(|value| value.to_str().ok()), Some("Bearer test-key"));
+        let parts = body["messages"][1]["content"].as_array().unwrap();
+        assert_eq!(parts.iter().filter(|part| part["type"] == "image_url").count(), 1);
+        assert!(!body.to_string().contains("test-key"), "the key is in a header only");
+    }
+
+    /// The Claude picture call: one image block, the forced tool, the key in `x-api-key`, and the answer is
+    /// the tool input.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_claude_picture_call_forces_the_tool_and_reads_its_input() {
+        let (endpoint, seen) = picture_mock(200, anthropic_reply(serde_json::from_str(READING).unwrap()), Duration::ZERO).await;
+        let (_, result, _) = wire_call("anthropic", &endpoint, &PictureLimits::default()).await;
+        let result = result.unwrap();
+        assert_eq!(result.data["kind"], "table");
+        assert_eq!(result.usage, json!({"input_tokens": 1500, "output_tokens": 900}));
+        let requests = seen.lock().unwrap();
+        let (path, headers, body) = &requests[0];
+        assert_eq!(path, "/v1/messages");
+        assert_eq!(headers.get("x-api-key").and_then(|value| value.to_str().ok()), Some("test-key"));
+        assert_eq!(headers.get("anthropic-version").and_then(|value| value.to_str().ok()), Some("2023-06-01"));
+        assert!(headers.get("authorization").is_none());
+        assert_eq!(body["tool_choice"]["name"], "record_reading");
+        assert_eq!(body["messages"][0]["content"].as_array().unwrap().iter().filter(|part| part["type"] == "image").count(), 1);
+    }
+
+    /// A provider that cannot read pictures is refused before any request: the stand-in server sees nothing.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_provider_that_cannot_read_pictures_is_refused_before_any_request() {
+        let (endpoint, seen) = picture_mock(200, openai_reply(READING), Duration::ZERO).await;
+        let provider = make_provider(&api_settings("openai", &endpoint, "any-model"), None).unwrap();
+        assert_eq!(provider.picture_capability(), PictureCapability::No("provider_not_documented"));
+        let reply = provider.read_picture("I", &json!({}), &TEST_JPEG, &PictureLimits::default()).await;
+        let error = reply.result.unwrap_err();
+        assert_eq!(error.code, "cannot_read_pictures");
+        assert!(!reply.sent);
+        assert!(seen.lock().unwrap().is_empty());
+        // The text-only fixture and the subscription CLIs are refused the same way, without starting a CLI.
+        for provider in [make_provider(&json!({"provider": "codex"}), None).unwrap(), make_provider(&json!({"provider": "claude_code"}), None).unwrap()] {
+            let reply = provider.read_picture("I", &json!({}), &TEST_JPEG, &PictureLimits::default()).await;
+            assert_eq!(reply.result.unwrap_err().code, "cannot_read_pictures");
+            assert!(!reply.sent);
+        }
+    }
+
+    /// A slow answer, an oversized answer and a malformed answer are typed errors of that call.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn slow_oversized_and_malformed_answers_are_typed_errors() {
+        let limits = PictureLimits { timeout: Duration::from_millis(150), max_answer_bytes: 2048 };
+        let (endpoint, _) = picture_mock(200, openai_reply(READING), Duration::from_millis(800)).await;
+        let (_, result, sent) = wire_call("openai", &endpoint, &limits).await;
+        assert_eq!(result.unwrap_err().code, "timeout");
+        assert!(sent, "a picture that was handed over and then timed out counts as sent");
+
+        let long = format!("{{\"kind\":\"text\",\"items\":[{{\"text\":\"{}\"}}]}}", "x".repeat(4000));
+        let (endpoint, _) = picture_mock(200, openai_reply(&long), Duration::ZERO).await;
+        assert_eq!(wire_call("openai", &endpoint, &limits).await.1.unwrap_err().code, "answer_too_large");
+
+        // The whole body is refused too, without reading it to the end.
+        let (endpoint, _) = picture_mock(200, vec![b'x'; 1_000_000], Duration::ZERO).await;
+        assert_eq!(wire_call("openai", &endpoint, &limits).await.1.unwrap_err().code, "answer_too_large");
+
+        for content in ["I cannot help with that.", "[1, 2]", "{\"items\": "] {
+            let (endpoint, _) = picture_mock(200, openai_reply(content), Duration::ZERO).await;
+            assert_eq!(wire_call("openai", &endpoint, &limits).await.1.unwrap_err().code, "invalid_output", "{content}");
+        }
+        // A Claude reply without the tool call is malformed; a tool input over the limit is too large.
+        let no_tool = serde_json::to_vec(&json!({"content": [{"type": "text", "text": "{}"}], "stop_reason": "end_turn"})).unwrap();
+        let (endpoint, _) = picture_mock(200, no_tool, Duration::ZERO).await;
+        assert_eq!(wire_call("anthropic", &endpoint, &limits).await.1.unwrap_err().code, "invalid_output");
+        let (endpoint, _) = picture_mock(200, anthropic_reply(json!({"items": ["x".repeat(4000)]})), Duration::ZERO).await;
+        assert_eq!(wire_call("anthropic", &endpoint, &limits).await.1.unwrap_err().code, "answer_too_large");
+        // An answer cut at the output limit is an error, not a partial reading.
+        let cut = serde_json::to_vec(&json!({"choices": [{"finish_reason": "length", "message": {"content": "{\"items\": ["}}]})).unwrap();
+        let (endpoint, _) = picture_mock(200, cut, Duration::ZERO).await;
+        assert_eq!(wire_call("openai", &endpoint, &limits).await.1.unwrap_err().code, "invalid_output");
+    }
+
+    /// A refused request is a typed error that carries neither the key nor the picture, even when the
+    /// provider echoes the request back in its error body.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn provider_errors_carry_no_key_and_no_picture_bytes() {
+        let echoed = format!("bad request: key test-key image {}", crate::renderer::base64(&TEST_JPEG));
+        for (status, code) in [(401, "authentication"), (429, "quota"), (500, "temporary"), (400, "provider_failed")] {
+            let (endpoint, _) = picture_mock(status, echoed.clone().into_bytes(), Duration::ZERO).await;
+            let (_, result, _) = wire_call("openai", &endpoint, &PictureLimits::default()).await;
+            let error = result.unwrap_err();
+            assert_eq!(error.code, code, "status {status}");
+            let text = format!("{error:?}");
+            assert!(!text.contains("test-key") && !text.contains(&crate::renderer::base64(&TEST_JPEG)), "{text}");
+        }
+    }
+
+    /// A local stand-in for an API that moved: every request is answered with a redirect to `target`.
+    async fn redirect_mock(status: u16, target: String) -> (String, Seen) {
+        let seen: Seen = Arc::default();
+        let record = seen.clone();
+        let app = axum::Router::new().fallback(move |request: axum::extract::Request| {
+            let (record, target) = (record.clone(), target.clone());
+            async move {
+                let path = request.uri().to_string();
+                let headers = request.headers().clone();
+                let bytes = axum::body::to_bytes(request.into_body(), usize::MAX).await.unwrap();
+                record.lock().unwrap().push((path, headers, serde_json::from_slice(&bytes).unwrap_or(Value::Null)));
+                (axum::http::StatusCode::from_u16(status).unwrap(), [(axum::http::header::LOCATION, target)])
+            }
+        });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (format!("http://{address}/v1"), seen)
+    }
+
+    /// A picture call never follows a redirect: the picture and the key go only to the address that was set.
+    /// With the default policy a 307 or 308 sends the same body on to the new address, and `x-api-key` goes
+    /// with it. The call fails as a configuration error that names no address, and it stops the batch.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_picture_call_does_not_follow_a_redirect_and_repeats_nothing() {
+        let image = crate::renderer::base64(&TEST_JPEG);
+        for status in [301, 302, 303, 307, 308] {
+            for (protocol, reply) in [("openai", openai_reply(READING)), ("anthropic", anthropic_reply(serde_json::from_str(READING).unwrap()))] {
+                let (landing, landed) = picture_mock(200, reply, Duration::ZERO).await;
+                let (endpoint, asked) = redirect_mock(status, format!("{landing}/elsewhere")).await;
+                let (_, result, sent) = wire_call(protocol, &endpoint, &PictureLimits::default()).await;
+                let error = result.unwrap_err();
+                assert_eq!(error.code, "configuration", "{protocol} {status}");
+                assert!(sent, "the request did go to the address that was set");
+                let text = format!("{error:?}");
+                assert!(!text.contains("test-key") && !text.contains(&image) && !text.contains("elsewhere") && !text.contains(&landing), "{text}");
+                assert_eq!(asked.lock().unwrap().len(), 1, "{protocol} {status}: one request, to the set address");
+                assert!(landed.lock().unwrap().is_empty(), "{protocol} {status}: nothing reached the address of the redirect");
+            }
+        }
+        assert!(crate::screen_read::stops_the_batch("configuration"));
+    }
+    /// A picture call needs the API approval and a key, and a connection that cannot start is not "sent".
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_picture_call_needs_approval_and_a_key_and_a_reachable_server() {
+        let (endpoint, seen) = picture_mock(200, openai_reply(READING), Duration::ZERO).await;
+        let settings = api_settings("openai", &endpoint, "wire-model");
+        let provider = make_provider(&settings, None).unwrap();
+        let connection = settings["api_connections"]["api_test"].clone();
+        let limits = PictureLimits::default();
+        let sent = std::sync::atomic::AtomicBool::new(false);
+        let call = |approved: bool, key: Option<&str>| {
+            let (provider, connection, limits, sent) = (&provider, &connection, &limits, &sent);
+            let key = key.map(str::to_string);
+            async move { provider.api_picture_call(connection, approved, key, "I", &json!({}), &TEST_JPEG, limits, sent).await }
+        };
+        assert_eq!(call(false, Some("test-key")).await.unwrap_err().code, "paid_approval");
+        assert_eq!(call(true, None).await.unwrap_err().code, "authentication");
+        assert!(seen.lock().unwrap().is_empty() && !sent.load(Ordering::SeqCst));
+        let dead = settings_with_endpoint(&settings, "http://127.0.0.1:1/v1");
+        let error = provider.api_picture_call(&dead, true, Some("test-key".into()), "I", &json!({}), &TEST_JPEG, &limits, &sent).await.unwrap_err();
+        assert_eq!(error.code, "temporary");
+        assert!(!sent.load(Ordering::SeqCst), "a connection that never started sent nothing");
+    }
+
+    fn settings_with_endpoint(settings: &Value, endpoint: &str) -> Value {
+        let mut connection = settings["api_connections"]["api_test"].clone();
+        connection["endpoint"] = json!(endpoint);
+        connection
     }
 
     #[test]
