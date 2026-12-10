@@ -152,3 +152,42 @@ Task I1 is built on branch `claude/ai-illustrations` (base `5fdfefe`). No model 
 - Only the three probe drawings and synthetic JPEGs; no drawing made by a real model for other subjects or looks.
 - A reference cycle among gradients or masks of one drawing is not detected by the check; the browser handles it inside an `img`.
 - The label exists only in Vietnamese and English.
+
+## Record of I2 (2026-12-10, builder Claude Sonnet 5.5)
+Task I2 is built on branch `claude/ai-illustrations`, after the lead merged `origin/master` `089b57c` (`e73a3ed`). Style "Ảnh minh họa" only, provider Claude Code only. Codex stays closed (`not_verified`). There is no HTTP route and no editor screen: both are I3. Every engine start used `DISTILL_TEST_FIXTURES=1` and fresh temporary `DISTILL_DATA_DIR` and `DISTILL_CONFIG_DIR`. Nothing third-party is committed; no real drawing is committed.
+
+**Owner points carried from the lead's answers**
+- Q1: the "remove picture" control goes to I3 (the operation `picture_clear` exists).
+- Q2 (open owner point): a picture slide shows all its points at once. A plain slide of points reveals them one by one. The owner has not decided whether the picture slide should do the same.
+- Q3: the 9 Playwright failures of I1 were the settings `null` bug; master fixed it. They do not appear any more.
+- Golden re-pin (`a4af8ab`): the `overflow` digest of `renderer_golden.rs` is the one that `origin/master` `089b57c` itself draws (small-fixes shows review notes in words). The merged branch and a copy of master with no picture code gave the same four digests.
+
+**What was built**
+- Settings (`main.rs`, `illustration.rs`): `illustration_style` (`illustration` default, `realistic`) and `illustration_provider` (`off` default, or a provider id). Shape is checked first (422); then a choice that cannot work is refused (409): `realistic` while no image service exists, any provider but Claude Code. `GET /api/settings` lists `illustration_styles` (realistic: not available, reason `no_image_service`) and `illustration_providers` (Claude Code when its tool is found or chosen; Codex always, closed, `not_verified`).
+- Look colours (`illustration::look_colours`, `colours_of_look`): 12 light tokens from `look_details.json`, replaced by the owner's changes of that look from the `looks` table. Only `#rgb` or `#rrggbb` is taken from either place. `Request::check` refuses any other colour (`bad_colour`), so no words ride in on a colour.
+- The words for the model (`illustration::SYSTEM_PROMPT`, `user_message`): one fixed system prompt (one JSON object with one field `svg`; `viewBox 0 0 1280 720`; the element allow-list; the colours of the look only; no text, numbers, people, brand marks, scripts or outside references; text and wish are data). The text of the slide (cut at 1500 characters) and the owner's wish (at most 300, else refused) are put in the user message as JSON strings on lines of their own, so neither can start a new line or change the prompt.
+- The call (`providers/cli_picture/illustration.rs`, `cli_picture.rs`): `Provider::cli_illustration_call` is a child of `cli_picture` and uses its process code: the same `CLAUDE_LOCKDOWN` flags, init check, tool-use check, fail-closed on a line that is not JSON, bounded process with its tree stopped, temp folder removed. One text message, no image. Answer: one JSON object (`--json-schema`, one string field), at most 320 KiB, time limit 180 s. `claude_picture_args` and `claude_picture_blocking` now call two shared functions (`claude_stream_args`, `claude_stream_blocking`); their old tests still pass.
+- The make (`illustration::illustrate`): checks the request, builds only Claude Code, asks the gate, calls, checks the drawing with `check_svg`, stores with `pictures::store` and a record (`style`, `provider`, `model` as the tool reports it, wish or text, `made_at`, `cost` null). A drawing that the check refuses gets ONE second try with a fixed sentence (chosen by the fault; a `<text>` element gets the sentence about text), then `drawing_refused` with the fault code and a plain reason. Nothing is repaired or stored. A spent limit (`subscription_limit`), sign-in (`authentication`), `timeout`, `cancelled`, `lockdown_failed`, `invalid_output` (not the JSON object) and `answer_too_large` end the make at once, with no second call.
+- The gate (`illustration::gate`, pure): `realistic` and any provider but Claude Code are refused whatever else is given (no call). The card shows no money (`estimate: {known: false}`), says the call counts against the usage limits of the subscription, and names the piece, provider, model, address and number of pictures made. A yes counts for that piece, that target and that count, so any make makes the yes old. The tick of the editing session (I6, `session_tick`) counts for one piece and one target and only below the cap. At 20 pictures made (I14) every picture asks again, tick or not, with a card that says so.
+- The count of pictures made is in `illustrations-made.json` in the piece folder, not in the folder of the pictures that `prune` cleans. A count that cannot be read counts as the cap.
+
+**Evidence (exact lines)**
+- `cargo test`: `test result: ok. 672 passed; 0 failed; 16 ignored; 0 measured; 0 filtered out; finished in 20.92s`.
+- `cargo test --features test-fixtures`: `test result: ok. 703 passed; 0 failed; 20 ignored; 0 measured; 0 filtered out; finished in 25.83s` and `test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.70s`.
+- New tests: 23 in `illustration/tests.rs` (settings, colours, prompt, gate), 1 in `api_tests.rs` (settings saving), and 14 with stand-in tools plus 1 ignored real check in `providers/cli_picture/tests/illustration_calls.rs`. Each group was shown failing first: assertion failures against a stub for the settings and colours; a compile error for the missing items of the prompt, gate, call and colour check.
+- Whole Playwright suite, two runs on the final code: run 1 `2 failed, 1 skipped, 343 passed (9.9m)`; the two failures were in `slide-rail-move.spec.js` (a master spec; a 45 s timeout on a click and a rail item not found); the same spec alone: `9 passed (1.1m)`. Run 2: `1 skipped, 345 passed (8.3m)`. I2 changes no page, style or script, so the two failures of run 1 are taken as timing under load; not proven on master.
+- Real check, 2026-12-10, through the built function (`illustrate`) with invented text, model `sonnet`, started through a wrapper that allows two starts and refused the third: two real starts. Cover (forest look, wish "warm beans, steam, a small drum"): made on the first try in 10.9 s, 2678 bytes, model `claude-sonnet-5-5`. Chapter opener (navy look): made on the first try in 9.8 s, 2362 bytes. Nothing was left in the temp folder. The two drawings were rendered in headless Edge and viewed: a roasting drum with beans and steam beside a bean, and ships, a port, a warehouse and a broken link; no text, no numbers, no people. They use shades of the look's colours beyond the palette (the check does not limit colours). They are model output and are not committed.
+
+**Decisions taken by the builder**
+- At the cap the editor asks again with a card (the spec says "asks again"). A hard stop is the alternative.
+- The cap counts pictures made, as the spec says. A second try is a second call that is not counted, so a make costs one or two calls.
+- The tick of the editing session is held by the caller (I3) and given to the gate as the record that `session_tick` builds. The tool cannot be started without the gate.
+- Light colours only. A piece shown in the dark scheme gets the same drawing, which has its own background.
+- The model is the `claude_code_model` setting of the library (shared with the text call); `CLI default` when empty.
+
+**Not verified**
+- Two simultaneous makes for one piece can lose one count. I3 must run one make at a time per piece.
+- Only two real drawings, both with English text and Claude Sonnet; no Vietnamese text, no other look, no long text, no retry with a real model.
+- `GET /api/settings` was not read over HTTP; the lists are tested as functions and the saving as `PUT`.
+- A Windows `.cmd` launcher of Claude Code is refused (same as the picture call); not tried with a real launcher.
+- The two `slide-rail-move` failures of run 1 were not run on master.
