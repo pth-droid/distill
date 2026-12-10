@@ -1216,7 +1216,10 @@ pub fn normalize_quote(text: &str) -> String {
         .to_lowercase()
 }
 
-const LECTURE_LAYOUTS: [&str; 10] = [
+/// The layouts of a saved slide. The last one, `picture` (a picture beside the points, change
+/// `ai-illustrations`), is never written by a model: only the ten before it are offered in a schema or a
+/// prompt, and only a saved slide may name it (`layouts_for`).
+const LECTURE_LAYOUTS: [&str; 11] = [
     "points",
     "steps",
     "compare",
@@ -1227,7 +1230,49 @@ const LECTURE_LAYOUTS: [&str; 10] = [
     "funnel",
     "stats",
     "quote",
+    PICTURE_LAYOUT,
 ];
+
+/// The name of the layout that shows a picture beside the points of a slide.
+pub const PICTURE_LAYOUT: &str = "picture";
+/// The most points a picture slide holds: the picture takes half of the slide.
+pub const PICTURE_POINTS: usize = 4;
+
+/// The grammar of the id of a picture of a deck: `pic-` and one to nine digits. The id is the only thing a
+/// slide keeps of a picture, and it is also the stem of the file names, so nothing else may pass.
+pub fn is_picture_id(id: &str) -> bool {
+    match id.strip_prefix("pic-") {
+        Some(digits) => (1..=9).contains(&digits.len()) && digits.bytes().all(|byte| byte.is_ascii_digit()),
+        None => false,
+    }
+}
+
+/// The ids of the pictures a lecture plan names, each once, in deck order. A key that is not a well
+/// formed id names no file and is left out.
+pub fn lecture_picture_ids(lecture: &Value) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    let mut ids = Vec::new();
+    for part in lecture.get("parts").and_then(Value::as_array).into_iter().flatten() {
+        for slide in part.get("slides").and_then(Value::as_array).into_iter().flatten() {
+            if let Some(id) = slide.get("picture").and_then(Value::as_str) {
+                if is_picture_id(id) && seen.insert(id.to_string()) {
+                    ids.push(id.to_string());
+                }
+            }
+        }
+    }
+    ids
+}
+
+/// The layouts a slide may have, by who wrote it: a model's first draft and the slides it writes in edit
+/// mode have the first ten, a saved slide has all.
+fn layouts_for(from: SlideFrom) -> &'static [&'static str] {
+    if from == SlideFrom::Saved {
+        &LECTURE_LAYOUTS
+    } else {
+        &LECTURE_LAYOUTS[..LECTURE_LAYOUTS.len() - 1]
+    }
+}
 
 fn slide_texts(items: &[Value], key: &str, max_items: Option<usize>) -> Result<(), String> {
     if let Some(max) = max_items {
@@ -1357,8 +1402,20 @@ fn normalize_lecture_slide(value: &mut Value, from: SlideFrom) -> Result<(), Str
     if from != SlideFrom::Draft {
         keys.extend(["added", "placeholders"]);
     }
+    // The picture of a slide is a saved key: the app puts it there, a model never writes it.
+    if from == SlideFrom::Saved {
+        keys.push("picture");
+    }
     check_keys(map, &keys)?;
-    let layout = enum_field(map, "layout", &LECTURE_LAYOUTS, "points")?;
+    let layout = enum_field(map, "layout", layouts_for(from), "points")?;
+    let picture = match map.get("picture") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(id)) if is_picture_id(id) => Some(id.clone()),
+        Some(_) => return Err("picture must be the id of a picture".into()),
+    };
+    if (layout == PICTURE_LAYOUT) != picture.is_some() {
+        return Err("A picture slide holds a picture, and no other slide does".into());
+    }
     let _ = text(map, "title", 1, 140)?;
     default_array(map, "points");
     default_array(map, "columns");
@@ -1481,6 +1538,13 @@ fn normalize_lecture_slide(value: &mut Value, from: SlideFrom) -> Result<(), Str
                 ));
             }
         }
+        PICTURE_LAYOUT => {
+            if columns_len > 0 || entries_len > 0 || points_len == 0 || points_len > PICTURE_POINTS {
+                return Err(format!(
+                    "A picture slide needs one to {PICTURE_POINTS} points and no columns or entries"
+                ));
+            }
+        }
         _ => {
             if columns_len > 0 || entries_len > 0 || points_len == 0 {
                 return Err(
@@ -1510,6 +1574,10 @@ fn normalize_lecture_slide(value: &mut Value, from: SlideFrom) -> Result<(), Str
     }
     if placeholders {
         rebuilt.insert("placeholders".into(), map["placeholders"].clone());
+    }
+    // Last, and only on a slide that has a picture, so every other slide saves as it always did.
+    if let Some(id) = picture {
+        rebuilt.insert("picture".into(), json!(id));
     }
     *object_mut(value)? = rebuilt;
     Ok(())
@@ -4756,6 +4824,170 @@ mod tests {
         let mut slides = json!({"slides": [points_slide("From content", json!([]))]});
         normalize_added_slides(&mut slides).unwrap();
         assert_eq!(slides["slides"][0]["added"], true);
+    }
+
+    // --- ai-illustrations I1: the `picture` key and the picture layout of a saved slide ---
+
+    fn picture_slide(title: &str, id: &str) -> Value {
+        json!({"layout": "picture", "title": title, "points": ["A", "B"], "unit_ids": ["u"], "picture": id})
+    }
+
+    /// AC-I9: a slide without the key keeps the saved form it always had, byte for byte.
+    #[test]
+    fn a_slide_without_a_picture_saves_the_same_bytes_as_before() {
+        let mut plain = saved_plan(vec![points_slide("T", json!(["u"]))]);
+        normalize_lecture_plan(&mut plain).unwrap();
+        assert_eq!(
+            plain["parts"][0]["slides"][0].to_string(),
+            r#"{"layout":"points","title":"T","points":["A"],"columns":[],"entries":[],"unit_ids":["u"],"notes":"","hidden":false,"title_hidden":false}"#
+        );
+        let mut added = points_slide("Mine", json!([]));
+        added["added"] = json!(true);
+        added["placeholders"] = json!(["title"]);
+        let mut plan = saved_plan(vec![added]);
+        normalize_lecture_plan(&mut plan).unwrap();
+        assert_eq!(
+            plan["parts"][0]["slides"][0].to_string(),
+            r#"{"layout":"points","title":"Mine","points":["A"],"columns":[],"entries":[],"unit_ids":[],"notes":"","hidden":false,"title_hidden":false,"added":true,"placeholders":["title"]}"#
+        );
+        // A null is no picture.
+        let mut with_null = points_slide("T", json!(["u"]));
+        with_null["picture"] = Value::Null;
+        let mut plan = saved_plan(vec![with_null]);
+        normalize_lecture_plan(&mut plan).unwrap();
+        assert!(plan["parts"][0]["slides"][0].get("picture").is_none());
+    }
+
+    #[test]
+    fn a_saved_slide_may_hold_the_id_of_a_picture_and_keeps_it_last() {
+        let mut plan = saved_plan(vec![picture_slide("Look", "pic-12")]);
+        normalize_lecture_plan(&mut plan).unwrap();
+        let slide = &plan["parts"][0]["slides"][0];
+        assert_eq!(slide["layout"], "picture");
+        assert_eq!(slide["picture"], "pic-12");
+        assert_eq!(slide.as_object().unwrap().keys().last().unwrap(), "picture");
+        assert_eq!(
+            slide.to_string(),
+            r#"{"layout":"picture","title":"Look","points":["A","B"],"columns":[],"entries":[],"unit_ids":["u"],"notes":"","hidden":false,"title_hidden":false,"picture":"pic-12"}"#
+        );
+        // Reading what was saved gives the same record.
+        let saved = plan.clone();
+        normalize_lecture_plan(&mut plan).unwrap();
+        assert_eq!(plan, saved);
+        // An added slide, a hidden one and one without a title keep the key too.
+        let mut added = picture_slide("Look", "pic-1");
+        added["added"] = json!(true);
+        added["hidden"] = json!(true);
+        added["placeholders"] = json!(["title"]);
+        let mut plan = saved_plan(vec![added]);
+        normalize_lecture_plan(&mut plan).unwrap();
+        assert_eq!(plan["parts"][0]["slides"][0]["picture"], "pic-1");
+    }
+
+    #[test]
+    fn the_id_of_a_picture_follows_one_strict_grammar() {
+        assert!(is_picture_id("pic-1") && is_picture_id("pic-000123") && is_picture_id("pic-123456789"));
+        for bad in [
+            "", "pic-", "pic", "pic-x", "pic-1x", "PIC-1", "Pic-1", "pic_1", "pic1", "pic--1", "pic-1.svg", "pic-1.jpg",
+            "../pic-1", "pic-1/../x", "pic-1/", "/pic-1", "pic-1\\x", "C:pic-1", " pic-1", "pic-1 ", "pic-1\n", "pic-1\0",
+            "pic-\u{ff11}", "pic-\u{0661}", "pic-1234567890", "pic-+1", "pic--", "screen-000001", "u", "pic-1;rm", "pic-1\u{200b}",
+        ] {
+            assert!(!is_picture_id(bad), "{bad:?} is not an id");
+            // Reading a saved plan trims every text first, as it always did; what is left must be an id.
+            let mut plan = saved_plan(vec![picture_slide("Look", bad)]);
+            assert_eq!(normalize_lecture_plan(&mut plan).is_err(), !is_picture_id(bad.trim()), "{bad:?} in a saved slide");
+        }
+        for not_text in [json!(1), json!(true), json!(["pic-1"]), json!({"id": "pic-1"})] {
+            let mut slide = picture_slide("Look", "pic-1");
+            slide["picture"] = not_text.clone();
+            assert!(normalize_lecture_plan(&mut saved_plan(vec![slide])).is_err(), "{not_text} is not an id");
+        }
+    }
+
+    #[test]
+    fn the_picture_layout_and_the_picture_key_go_together() {
+        // The key needs the layout, and the layout needs the key.
+        let mut slide = points_slide("T", json!(["u"]));
+        slide["picture"] = json!("pic-1");
+        assert!(normalize_lecture_plan(&mut saved_plan(vec![slide])).is_err(), "a points slide holds no picture");
+        let mut slide = picture_slide("T", "pic-1");
+        slide.as_object_mut().unwrap().remove("picture");
+        assert!(normalize_lecture_plan(&mut saved_plan(vec![slide])).is_err(), "a picture slide holds a picture");
+        // Points: one to four, and nothing else.
+        for count in [1usize, 2, 3, 4] {
+            let mut slide = picture_slide("T", "pic-1");
+            slide["points"] = json!((0..count).map(|n| format!("P{n}")).collect::<Vec<_>>());
+            normalize_lecture_plan(&mut saved_plan(vec![slide])).unwrap();
+        }
+        for count in [0usize, 5, 6] {
+            let mut slide = picture_slide("T", "pic-1");
+            slide["points"] = json!((0..count).map(|n| format!("P{n}")).collect::<Vec<_>>());
+            assert!(normalize_lecture_plan(&mut saved_plan(vec![slide])).is_err(), "{count} points");
+        }
+        let mut slide = picture_slide("T", "pic-1");
+        slide["columns"] = json!([{"heading": "H", "points": ["a"]}, {"heading": "I", "points": ["b"]}]);
+        assert!(normalize_lecture_plan(&mut saved_plan(vec![slide])).is_err());
+        let mut slide = picture_slide("T", "pic-1");
+        slide["entries"] = json!([{"label": "1", "text": "one"}, {"label": "2", "text": "two"}]);
+        assert!(normalize_lecture_plan(&mut saved_plan(vec![slide])).is_err());
+        // Every other layout still refuses the key.
+        for layout in ["steps", "quote", "compare", "timeline", "stats"] {
+            let mut slide = points_slide("T", json!(["u"]));
+            slide["layout"] = json!(layout);
+            slide["picture"] = json!("pic-1");
+            assert!(normalize_lecture_plan(&mut saved_plan(vec![slide])).is_err(), "{layout}");
+        }
+    }
+
+    /// The model never sees the picture key or the picture layout, and cannot write either (AC-I7 for the format).
+    #[test]
+    fn a_model_answer_cannot_set_a_picture_or_the_picture_layout() {
+        let with_key = {
+            let mut slide = points_slide("T", json!(["u"]));
+            slide["picture"] = json!("pic-1");
+            slide
+        };
+        let layout_only = {
+            let mut slide = picture_slide("T", "pic-1");
+            slide.as_object_mut().unwrap().remove("picture");
+            slide
+        };
+        for slide in [with_key.clone(), picture_slide("T", "pic-1"), layout_only.clone()] {
+            let mut draft = json!({"parts": [{"chapter_id": "c", "slides": [slide.clone()]}]});
+            assert!(normalize_lecture_parts(&mut draft).is_err(), "the first draft: {slide}");
+            let mut added = json!({"slides": [slide.clone()]});
+            assert!(normalize_added_slides(&mut added).is_err(), "added slides: {slide}");
+        }
+        // The layout is refused as a choice, and the refusal does not offer it.
+        let mut draft = json!({"parts": [{"chapter_id": "c", "slides": [layout_only]}]});
+        let message = normalize_lecture_parts(&mut draft).unwrap_err();
+        assert!(message.contains("layout must be one of") && !message.contains("picture"), "{message}");
+        // A slide that is saved may hold both, as above.
+        normalize_lecture_plan(&mut saved_plan(vec![picture_slide("T", "pic-1")])).unwrap();
+        // What a model reads: the schemas and the skill text name no picture.
+        for schema in [crate::schemas::lecture_parts(), crate::schemas::added_slides(), crate::schemas::lecture_frame()] {
+            assert!(!schema.to_string().to_lowercase().contains("picture"));
+        }
+        assert!(!include_str!("../../skills/lecture-slides/SKILL.md").to_lowercase().contains("picture"));
+    }
+
+    /// AC-I10: a saved plan can name pictures; the ids it names are the ones the files must keep.
+    #[test]
+    fn the_pictures_a_plan_names_are_listed_in_deck_order() {
+        let plan = saved_plan(vec![
+            picture_slide("A", "pic-3"),
+            points_slide("B", json!(["u"])),
+            picture_slide("C", "pic-1"),
+            picture_slide("D", "pic-3"),
+        ]);
+        assert_eq!(lecture_picture_ids(&plan), vec!["pic-3", "pic-1"]);
+        assert!(lecture_picture_ids(&saved_plan(vec![points_slide("B", json!(["u"]))])).is_empty());
+        assert!(lecture_picture_ids(&json!({})).is_empty());
+        assert!(lecture_picture_ids(&Value::Null).is_empty());
+        // A key that is not a well formed id is not listed: it names no file.
+        let mut odd = picture_slide("E", "pic-1");
+        odd["picture"] = json!("../x");
+        assert!(lecture_picture_ids(&saved_plan(vec![odd])).is_empty());
     }
 
     /// AC-S6: figures on an added stats slide come from the presenter's content or its cited ideas.

@@ -64,6 +64,8 @@ mod worker;
 #[cfg(test)]
 mod api_tests;
 #[cfg(test)]
+mod renderer_golden;
+#[cfg(test)]
 mod security_tests;
 
 #[derive(Clone)]
