@@ -13,7 +13,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 
-use crate::{models, pipeline, renderer, share};
+use crate::{models, pictures, pipeline, renderer, share};
 
 pub const HISTORY: &str = "edit-history.json";
 pub const HISTORY_STEPS: usize = 20;
@@ -797,7 +797,13 @@ pub async fn write_deck(
     titles: bool,
 ) -> Result<(), DeckFailure> {
     let deck = share::deck_path(root, generation).map_err(DeckFailure::Read)?;
-    let (source, _, _, figures) = share::deck_records(folder).map_err(DeckFailure::Read)?;
+    let (mut source, _, _, figures) = share::deck_records(folder).map_err(DeckFailure::Read)?;
+    // The records read from the folder carry the pictures of the plan saved so far; this drawing is of the edited
+    // plan, whose slides may name other pictures.
+    if let Some(map) = source.as_object_mut() {
+        map.shift_remove(pictures::PICTURES_KEY);
+    }
+    pictures::attach(&mut source, folder, lecture);
     if let Err(error) = models::validate_lecture(knowledge, lecture) {
         return Err(DeckFailure::Edit(EditError::new(
             format!("{error}. Put the figure the source states back."),
@@ -832,9 +838,13 @@ pub async fn write_deck(
             .rev()
             .collect::<Vec<_>>()
     };
-    let history = json!({"head": head, "undo": keep(undo), "redo": keep(redo)});
+    let (undo, redo) = (keep(undo), keep(redo));
+    let history = json!({"head": head, "undo": undo, "redo": redo});
     pipeline::write_json(&folder.join(HISTORY), &history)
         .map_err(|error| DeckFailure::Read(error.to_string()))?;
+    // A picture file stays while the plan or a step of the history names it (change `ai-illustrations`, I1): the
+    // history keeps ids only, so Undo finds the picture. A deck that never held a picture has no folder to prune.
+    pictures::prune(folder, &pictures::named_ids(lecture, &undo, &redo), pictures::FRESH);
     let phone = share::phone_page(root, generation).map_err(DeckFailure::Read)?;
     if phone.is_file() {
         share::render_phone(pool, root, generation)

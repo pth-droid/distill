@@ -5236,15 +5236,22 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
     };
     let mut fields = Vec::new();
     for key in map.keys() {
-        if !["type", "slide", "slides", "to", "part", "index", "layout"].contains(&key.as_str()) {
+        if !["type", "slide", "slides", "to", "part", "index", "layout", "picture"].contains(&key.as_str()) {
             fields.push(format!("body.op.{key}"));
         }
     }
     if map.get("type").and_then(Value::as_str).map_or(true, |kind| {
-        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo"]
+        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set", "picture_clear"]
             .contains(&kind)
     }) {
         fields.push("body.op.type".into());
+    }
+    // A picture is named by its id, and only to put it on a slide (change `ai-illustrations`, task I1).
+    let sets_picture = map.get("type").and_then(Value::as_str) == Some("picture_set");
+    match map.get("picture") {
+        Some(Value::String(id)) if sets_picture && models::is_picture_id(id) => {}
+        None if !sets_picture => {}
+        _ => fields.push("body.op.picture".into()),
     }
     for key in ["slide", "to"] {
         if let Some(value) = map.get(key) {
@@ -5269,7 +5276,7 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
     if let Some(value) = map.get("layout") {
         if !value.is_null()
             && !value.as_str().map_or(false, |layout| {
-                ["points", "steps", "compare", "columns", "table", "timeline", "pyramid", "funnel", "stats", "quote"]
+                ["points", "steps", "compare", "columns", "table", "timeline", "pyramid", "funnel", "stats", "quote", "picture"]
                     .contains(&layout)
             })
         {
@@ -5714,7 +5721,7 @@ async fn slide_layout_preview(
     };
     if ![
         "points", "steps", "compare", "columns", "table", "timeline", "pyramid", "funnel",
-        "stats", "quote",
+        "stats", "quote", "picture",
     ]
     .contains(&layout.as_str())
     {

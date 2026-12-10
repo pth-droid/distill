@@ -671,4 +671,6 @@ async fn ai_slides_add_nothing_to_a_changed_deck_and_go_with_a_deleted_one() {
 
 mod picture_card;
 
+mod picture_deck;
+
 mod screen_wiring;
