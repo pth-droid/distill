@@ -62,3 +62,15 @@ Also unmeasured for Codex: the picture with `-i`, the answer file and the event 
 - New typed codes `lockdown_failed` and `subscription_unreliable` stop the batch like `authentication` and `quota`. `subscription_limit` is the quota of a subscription tool.
 - The tests never look for the real tools (`providers::tool_seam`, tests only); the by-hand real checks are the two `#[ignore]` tests `real_claude_code_reads_a_picture_drawn_by_code` and `real_codex_reads_a_picture_drawn_by_code` (`DISTILL_REAL_CHECK_PICTURE` set to a picture drawn by code).
 - Questions: (1) Add a `rust-version` pin to `Cargo.toml`? Not done; the job-object code uses `windows-sys` features that are already in the manifest. (2) Is a stale-folder age of 15 minutes right (it was 3 hours)? (3) A Claude Code launcher that is a `.cmd` without `node_modules\@anthropic-ai\claude-code\cli.js` beside it is no longer offered for pictures: is that what the review wanted?
+
+
+## Lead record and release decision (2026-12-10)
+- Owner: "ok đồng ý làm hết đi" (build the subscription picture path), then "resume, xong thì phát hành luôn" (release now). The owner check is waived by that instruction, as for video-analysis.
+- Independent security review (read only) on `153c317`: no critical finding; Claude Code path sound; Codex lock-down is detect-then-stop with tools not switched off (F1, medium) plus low findings F2 to F8 and note F10. Lead decision: Codex closed for pictures in this release (R1); F2 to F8 and F10 repaired (R2 to R9).
+- Builder questions, lead answers: no `rust-version` pin in this change (follow-up); stale-folder age 15 min accepted; a Claude `.cmd` launcher without `cli.js` not offered for pictures, accepted; R7 wording accepted.
+- Lead real check of the strict R2 rules (one call within the owner's approved probe budget, drawn picture `numbers.jpg`, Claude Code, model haiku, same lock-down flags): exit 0; no non-JSON stdout line; event types system, assistant, user, rate_limit_event, result; init `mcp_servers` present and `[]`; init tools `["StructuredOutput"]`; stderr empty. The Claude stream check ignores event types other than init, assistant and result, so the real stream passes the strict rules.
+- Merged `origin/master` `b42c6ff` (small-fixes) without conflict: `fc17747`.
+- Lead checks on `fc17747`: `cargo test`: "test result: ok. 570 passed; 0 failed; 15 ignored"; `cargo test --features test-fixtures`: "test result: ok. 600 passed; 0 failed; 18 ignored" and test_build_guard "5 passed; 0 failed"; whole Playwright suite headless: "1 skipped", "293 passed (9.0m)", no failure.
+- No binary file of a third-party video. No deploy, no migration (desktop app).
+- Not verified: a full picture reading through the worker with Claude Code in the built app; any Codex picture call (closed); the job object inside the engine's own job in a real run.
+- Status: READY_FOR_PR by the owner's instruction.
