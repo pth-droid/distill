@@ -340,14 +340,63 @@ fn the_settings_choice_offers_only_providers_that_can_read_pictures() {
     assert_eq!(find("my_claude")["label"], "My Claude");
     assert_eq!(find("my_claude")["model"], "claude-haiku-5-5");
     assert_eq!(find("deepseek")["can_read"], true);
-    for (id, reason) in [("codex", "subscription_cli"), ("claude_code", "subscription_cli"), ("gateway", "provider_not_documented")] {
-        assert_eq!(find(id)["can_read"], false, "{id}");
-        assert_eq!(find(id)["reason"], reason, "{id}");
-    }
+    assert_eq!(find("gateway")["can_read"], false);
+    assert_eq!(find("gateway")["reason"], "provider_not_documented");
+    // The subscription tools are not found in a test (no stand-in in place): they are not listed, and cannot be chosen.
+    assert!(options.iter().all(|option| option["id"] != "codex" && option["id"] != "claude_code"), "{options:?}");
     assert!(can_be_chosen(&settings, "my_claude") && can_be_chosen(&settings, "deepseek"));
-    assert!(!can_be_chosen(&settings, "gateway") && !can_be_chosen(&settings, "codex") && !can_be_chosen(&settings, "nope"));
+    assert!(!can_be_chosen(&settings, "gateway") && !can_be_chosen(&settings, "codex") && !can_be_chosen(&settings, "claude_code") && !can_be_chosen(&settings, "nope"));
     // DeepSeek is listed only once it is set up (or already chosen).
     assert!(picture_options(&settings, false).iter().all(|option| option["id"] != "deepseek"));
+}
+
+/// A subscription provider is offered for pictures when its tool is found, the way the text call finds it, and only
+/// then; one that is already chosen stays listed (as not able to read) when its tool is gone. Codex is not offered
+/// in this release (`not_verified`) whether its tool is found or not; a saved choice of it stays listed, as not able
+/// to read, and cannot be chosen again.
+#[test]
+fn a_subscription_provider_is_offered_for_pictures_only_when_its_tool_is_found() {
+    let settings = Map::new();
+    let ids = |options: &[Value]| options.iter().map(|option| option["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(ids(&picture_options(&settings, false)), Vec::<String>::new());
+    let _claude = crate::providers::tool_seam::place("claude", PathBuf::from("claude-stand-in"), vec![]);
+    let options = picture_options(&settings, false);
+    assert_eq!(ids(&options), ["claude_code"]);
+    assert_eq!(options[0]["can_read"], true);
+    assert_eq!(options[0]["label"], "Claude");
+    assert_eq!(options[0]["model"], "CLI default");
+    assert_eq!(options[0]["reason"], Value::Null);
+    assert!(can_be_chosen(&settings, "claude_code") && !can_be_chosen(&settings, "codex"));
+    // Codex's tool is found too, and Codex is still not listed and cannot be chosen.
+    let _codex = crate::providers::tool_seam::place("codex", PathBuf::from("codex-stand-in"), vec![]);
+    let options = picture_options(&settings, false);
+    assert_eq!(ids(&options), ["claude_code"]);
+    assert!(!can_be_chosen(&settings, "codex"));
+    // A saved choice of Codex stays listed, as not able to read, with the reason (the same as any provider that cannot read).
+    let chosen = json!({"picture_provider": "codex"}).as_object().cloned().unwrap();
+    let options = picture_options(&chosen, false);
+    assert_eq!(ids(&options), ["codex", "claude_code"]);
+    assert_eq!(options[0]["can_read"], false);
+    assert_eq!(options[0]["reason"], "not_verified");
+    assert!(!can_be_chosen(&chosen, "codex"));
+    // The listing code of Codex still works when a test opens Codex (the release cannot).
+    {
+        let _open = crate::providers::tool_seam::open_codex_pictures();
+        let options = picture_options(&settings, false);
+        assert_eq!(ids(&options), ["codex", "claude_code"]);
+        assert!(options.iter().all(|option| option["can_read"] == true));
+        assert!(can_be_chosen(&settings, "codex"));
+        // The chosen model of the tool is the model of the option.
+        let chosen = json!({"codex_model": "gpt-x"}).as_object().cloned().unwrap();
+        assert_eq!(picture_options(&chosen, false)[0]["model"], "gpt-x");
+        // A choice whose tool is gone stays in the list, as not able to read.
+        drop(_codex);
+        let chosen = json!({"picture_provider": "codex"}).as_object().cloned().unwrap();
+        let options = picture_options(&chosen, false);
+        assert_eq!(ids(&options), ["codex", "claude_code"]);
+        assert_eq!(options[0]["can_read"], false);
+        assert_eq!(options[0]["reason"], "tool_missing");
+    }
 }
 
 // ---- The call path ----
@@ -1152,4 +1201,372 @@ async fn a_frame_sent_as_part_of_a_run_is_asked_for_with_the_size_of_the_run() {
     let capped = read_frames_of_a_run(&s.pool, "job-a", None, &s.frames(1), 100, Some(3600.0), &limits(), factory(&probe, true, |_| good_with_usage()), &log.sink()).await;
     assert!(matches!(capped, JobReading::WaitingForApproval), "{capped:?}");
     assert_eq!(s.row("job-a").await["approval"]["frames"], 37, "40 an hour, 3 already sent");
+}
+
+// ---- Subscription providers (change `subscription-pictures`) ----
+
+/// The `provider_for` of a subscription provider: a fixture that carries the name of the tool (so it counts as a
+/// subscription provider), the marker that stands for its address, and records every call.
+fn subscription_factory(
+    probe: &Probe,
+    name: &'static str,
+    model: &str,
+    answer: impl Fn(usize) -> PictureAnswer + Send + Sync + Clone + 'static,
+) -> impl Fn(&Map<String, Value>) -> Result<Provider, ProviderError> {
+    let probe = probe.clone();
+    let model = model.to_string();
+    move |settings: &Map<String, Value>| {
+        probe
+            .built_approved
+            .lock()
+            .unwrap()
+            .push(settings.get("paid_usage_approved").and_then(Value::as_bool) == Some(true));
+        let (probe, answer) = (probe.clone(), answer.clone());
+        Ok(Provider::picture_fixture(name, &model, true, move |call: &PictureCall| {
+            let index = probe.calls.fetch_add(1, Ordering::SeqCst);
+            probe.sizes.lock().unwrap().push(call.jpeg.len());
+            probe.instructions.lock().unwrap().push(call.instruction.to_string());
+            probe.schemas.lock().unwrap().push(call.schema.clone());
+            answer(index)
+        })
+        .at_endpoint(crate::providers::CLI_ENDPOINT))
+    }
+}
+
+async fn run_subscription(s: &Scratch, job: &str, name: &'static str, frames: &[FrameInput], probe: &Probe) -> JobReading {
+    read_frames_for_job(
+        &s.pool,
+        job,
+        None,
+        frames,
+        Some(3600.0),
+        &limits(),
+        subscription_factory(probe, name, "CLI default", |_| good_with_usage()),
+        &Log::default().sink(),
+    )
+    .await
+}
+
+#[test]
+fn the_card_of_a_subscription_provider_has_no_money_figure_and_names_the_usage_limits() {
+    let price = Some((3.0, 15.0));
+    for (provider, label) in [("claude_code", "Claude"), ("codex", "Codex")] {
+        let card = card("job1", &target(provider, label, "CLI default", crate::providers::CLI_ENDPOINT), 10, price);
+        assert_eq!(card["subscription"], true);
+        assert_eq!(card["leaves_machine"], true);
+        assert_eq!(card["frames"], 10);
+        assert_eq!(card["provider_label"], label);
+        assert_eq!(card["endpoint"], crate::providers::CLI_ENDPOINT);
+        // A configured price does not matter: a subscription has no price for a picture.
+        assert_eq!(card["estimate"], json!({"known": false}));
+        let text = card.to_string();
+        for money in ["amount", "USD", "input_per_million", "\"known\":true"] {
+            assert!(!text.contains(money), "{money}: {text}");
+        }
+        let reason = card["reason"].as_str().unwrap();
+        assert!(reason.contains("leave this computer") && reason.contains(label), "{reason}");
+        assert!(reason.contains("usage limits") && reason.contains("subscription"), "{reason}");
+        assert!(!reason.replace("10 frame(s)", "").chars().any(|c| c.is_ascii_digit()), "no number but the count of frames: {reason}");
+    }
+    // The card of any other provider is what it was: no `subscription` key, and the figure when a price is configured.
+    let other = card("job1", &target("my_claude", "My Claude", "m", "https://api.anthropic.com/v1"), 10, price);
+    assert!(other.get("subscription").is_none());
+    assert_eq!(other["estimate"]["known"], true);
+    assert!(!other["reason"].as_str().unwrap().contains("usage limits"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subscription_provider_chosen_for_pictures_waits_with_a_card_that_has_no_money_figure_and_a_yes_reads_the_frames() {
+    let s = scratch().await;
+    s.set("picture_provider", json!("claude_code")).await;
+    // A stale price kept for this very provider and model must not make a figure appear.
+    s.set("picture_price", json!({"provider": "claude_code", "model": "CLI default", "input_per_million": 3.0, "output_per_million": 15.0})).await;
+    s.job("job-a", "running").await;
+    let probe = Probe::default();
+    let frames = s.frames(3);
+    for _ in 0..2 {
+        let outcome = run_subscription(&s, "job-a", "claude_code", &frames, &probe).await;
+        assert!(matches!(outcome, JobReading::WaitingForApproval), "{outcome:?}");
+    }
+    assert_eq!(probe.calls(), 0, "no call before a yes");
+    let row = s.row("job-a").await;
+    assert_eq!(row["state"], "awaiting_approval");
+    let approval = row["approval"].clone();
+    assert!(is_card(&approval));
+    assert_eq!(approval["subscription"], true);
+    assert_eq!(approval["provider"], "claude_code");
+    assert_eq!(approval["model"], "CLI default");
+    assert_eq!(approval["endpoint"], crate::providers::CLI_ENDPOINT);
+    assert_eq!(approval["frames"], 3);
+    assert_eq!(approval["estimate"], json!({"known": false}));
+    assert!(!approval.to_string().contains("amount"));
+    assert!(approval["reason"].as_str().unwrap().contains("usage limits"));
+    // The yes: the frames are read, one in each call, with the same instruction and schema as the API path.
+    assert!(answer_card(&s.pool, "job-a", &approval, true, false).await.unwrap());
+    let JobReading::Done(reading) = run_subscription(&s, "job-a", "claude_code", &frames, &probe).await else { panic!("expected Done") };
+    assert_eq!(probe.calls(), 3);
+    assert_eq!(reading.snippets.len(), 3);
+    assert_eq!(probe.instructions.lock().unwrap().iter().collect::<std::collections::BTreeSet<_>>().len(), 1);
+    assert_eq!(probe.instructions.lock().unwrap()[0], INSTRUCTION);
+    assert_eq!(probe.schemas.lock().unwrap()[0], reading_schema());
+    let record = load_outcome(&s.pool, "job-a").await;
+    assert_eq!(record["provider"], "claude_code");
+    assert_eq!(record["approval"], "card");
+    assert_eq!(record["frames_sent"], 3);
+    // The caps and the answers are the same as for every provider.
+    for snippet in &reading.snippets {
+        assert_eq!(snippet["timing_basis"], "screen");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_card_for_one_subscription_provider_is_not_a_yes_for_another() {
+    let s = scratch().await;
+    s.set("picture_provider", json!("codex")).await;
+    s.job("job-a", "running").await;
+    let probe = Probe::default();
+    let frames = s.frames(2);
+    assert!(matches!(run_subscription(&s, "job-a", "codex", &frames, &probe).await, JobReading::WaitingForApproval));
+    let card = s.row("job-a").await["approval"].clone();
+    assert!(answer_card(&s.pool, "job-a", &card, true, false).await.unwrap());
+    // The owner then picks the other tool: the yes does not stand for it, and the job waits with a new card.
+    s.set("picture_provider", json!("claude_code")).await;
+    assert!(matches!(run_subscription(&s, "job-a", "claude_code", &frames, &probe).await, JobReading::WaitingForApproval));
+    assert_eq!(probe.calls(), 0);
+    assert_eq!(s.row("job-a").await["approval"]["provider"], "claude_code");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_tick_for_a_subscription_provider_stands_for_its_provider_and_model_only() {
+    let s = scratch().await;
+    let given = target("claude_code", "Claude", "CLI default", crate::providers::CLI_ENDPOINT).given_for();
+    assert_eq!(given, json!({"provider": "claude_code", "model": "CLI default", "endpoint": "subscription-cli"}));
+    s.set("picture_ask_before_send", json!(false)).await;
+    s.set(TICK_GIVEN_FOR, given.clone()).await;
+    s.set("picture_provider", json!("claude_code")).await;
+    let settings = s.picture_settings().await;
+    assert!(!settings.must_ask_for(&target("claude_code", "Claude", "CLI default", crate::providers::CLI_ENDPOINT)));
+    assert!(settings.must_ask_for(&target("codex", "Codex", "CLI default", crate::providers::CLI_ENDPOINT)), "another provider");
+    assert!(settings.must_ask_for(&target("claude_code", "Claude", "haiku", crate::providers::CLI_ENDPOINT)), "another model");
+    assert!(settings.must_ask_for(&target("claude_code", "Claude", "CLI default", "https://x.test")), "another address");
+    // With the tick the frames are read without a card.
+    s.job("job-a", "running").await;
+    let probe = Probe::default();
+    let JobReading::Done(reading) = run_subscription(&s, "job-a", "claude_code", &s.frames(2), &probe).await else { panic!("expected Done") };
+    assert_eq!(reading.snippets.len(), 2);
+    assert_eq!(load_outcome(&s.pool, "job-a").await["approval"], "remembered");
+    // A yes with the tick, given on the card of a subscription provider, is stored for that provider and model.
+    let s = scratch().await;
+    s.set("picture_provider", json!("codex")).await;
+    s.job("job-b", "running").await;
+    assert!(matches!(run_subscription(&s, "job-b", "codex", &s.frames(2), &probe).await, JobReading::WaitingForApproval));
+    let card = s.row("job-b").await["approval"].clone();
+    assert!(answer_card(&s.pool, "job-b", &card, true, true).await.unwrap());
+    let stored = crate::load_settings(Some(&s.pool)).await;
+    assert_eq!(stored[TICK_GIVEN_FOR], json!({"provider": "codex", "model": "CLI default", "endpoint": "subscription-cli"}));
+    assert_eq!(stored["picture_ask_before_send"], false);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_frame_caps_hold_for_a_subscription_provider() {
+    let s = scratch().await;
+    s.set("picture_provider", json!("claude_code")).await;
+    s.set("picture_ask_before_send", json!(false)).await;
+    s.set(TICK_GIVEN_FOR, target("claude_code", "Claude", "CLI default", crate::providers::CLI_ENDPOINT).given_for()).await;
+    s.job("job-a", "running").await;
+    let probe = Probe::default();
+    // A 30 minute video allows 20 frames; one call asks for 25 and 20 are sent.
+    let frames = s.frames(25);
+    let outcome = read_frames_for_job(
+        &s.pool, "job-a", None, &frames, Some(1800.0), &limits(),
+        subscription_factory(&probe, "claude_code", "CLI default", |_| good_with_usage()), &Log::default().sink(),
+    )
+    .await;
+    let JobReading::Done(reading) = outcome else { panic!("expected Done") };
+    assert_eq!(probe.calls(), 20);
+    assert_eq!(reading.rejections.iter().filter(|item| item.code == "over_cap").count(), 5);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_usage_limit_of_a_subscription_ends_the_reading_with_its_own_code_and_no_second_try() {
+    let s = scratch().await;
+    let frames = s.frames(4);
+    let quota = |index: usize| {
+        if index < 2 {
+            good_with_usage()
+        } else {
+            PictureAnswer::Fail(ProviderError::new("quota", "Codex subscription allowance is unavailable. Wait or select another provider."))
+        }
+    };
+    for name in ["claude_code", "codex"] {
+        let probe = Probe::default();
+        let provider = subscription_factory(&probe, name, "CLI default", quota)(&Map::new()).unwrap();
+        let reading = read_frames(&provider, &frames, &limits(), &Log::default().sink()).await;
+        assert_eq!(probe.calls(), 3, "{name}: the third frame met the limit and nothing was sent after it");
+        let codes: Vec<&str> = reading.rejections.iter().map(|item| item.code.as_str()).collect();
+        assert_eq!(codes, [SUBSCRIPTION_LIMIT, "not_sent"], "{name}");
+        assert_eq!(reading.snippets.len(), 2, "{name}: what was read is kept");
+        assert!(stops_the_batch(SUBSCRIPTION_LIMIT));
+        assert!(!reading.rejections[0].message.contains("Codex subscription allowance"), "the message is the app's own");
+    }
+    // Any other provider keeps the code it had.
+    let probe = Probe::default();
+    let provider = factory(&probe, true, quota)(&Map::new()).unwrap();
+    let reading = read_frames(&provider, &frames, &limits(), &Log::default().sink()).await;
+    assert_eq!(reading.rejections[0].code, "quota");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tool_that_broke_its_lockdown_ends_the_reading() {
+    let s = scratch().await;
+    let frames = s.frames(3);
+    let probe = Probe::default();
+    let answer = |_: usize| PictureAnswer::Fail(ProviderError::new("lockdown_failed", "Codex ran a command."));
+    let provider = subscription_factory(&probe, "codex", "CLI default", answer)(&Map::new()).unwrap();
+    let reading = read_frames(&provider, &frames, &limits(), &Log::default().sink()).await;
+    assert_eq!(probe.calls(), 1);
+    let codes: Vec<&str> = reading.rejections.iter().map(|item| item.code.as_str()).collect();
+    assert_eq!(codes, ["lockdown_failed", "not_sent", "not_sent"]);
+    assert!(reading.snippets.is_empty());
+}
+
+/// Codex is not open for pictures in this release: a saved choice of it is treated like any other provider that
+/// cannot read pictures. Nothing is sent, nothing is started, and the plain reason is recorded for the piece.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_choice_of_codex_for_pictures_sends_nothing_and_records_a_plain_reason() {
+    let s = scratch().await;
+    s.set("picture_provider", json!("codex")).await;
+    s.set("picture_ask_before_send", json!(false)).await;
+    s.job("job-a", "running").await;
+    // The real provider as the app builds it, with a stand-in tool in place that would be found (and never starts).
+    let _codex = crate::providers::tool_seam::place("codex", PathBuf::from("codex-stand-in-never-started"), vec![]);
+    let log = Log::default();
+    let outcome = read_frames_for_job(&s.pool, "job-a", None, &s.frames(2), Some(3600.0), &limits(), app_provider, &log.sink()).await;
+    let JobReading::NotUsed { status, reason } = outcome else { panic!("expected NotUsed, got {outcome:?}") };
+    assert_eq!(status, "cannot_read");
+    assert_eq!(reason, "The picture model provider chosen in Settings cannot read pictures.");
+    assert!(log.text().contains("not_verified"), "{}", log.text());
+    let record = load_outcome(&s.pool, "job-a").await;
+    assert_eq!(record["status"], "cannot_read");
+    assert_eq!(record["frames_sent"], 0);
+    // The gate that runs before any frame is fetched says the same.
+    let clearance = clear_to_send(&s.pool, "job-a", None, 2, Some(3600.0), app_provider, &log.sink()).await;
+    assert!(matches!(clearance, Clearance::Stop(JobReading::NotUsed { .. })), "{clearance:?}");
+    // The picture options list it only as a saved choice that cannot read.
+    let settings = crate::load_settings(Some(&s.pool)).await;
+    let options = picture_options(&settings, false);
+    let codex = options.iter().find(|option| option["id"] == "codex").unwrap();
+    assert_eq!((codex["can_read"].clone(), codex["reason"].clone()), (json!(false), json!("not_verified")));
+}
+/// A subscription tool that fails three frames in a row with a timeout, a failed call or an unreadable answer does
+/// not work: the reading ends there with its own code, what was read is kept, and no frame is sent after it. A frame
+/// that is read, or that fails in another way, starts the count again. A provider that bills is not judged so.
+#[tokio::test(flavor = "multi_thread")]
+async fn three_failures_in_a_row_on_a_subscription_tool_end_the_reading_and_the_others_do_not() {
+    let s = scratch().await;
+    let frames = s.frames(8);
+    let fail = |code: &'static str| PictureAnswer::Fail(ProviderError::new(code, "the tool failed"));
+    let codes_of = |reading: &Reading| reading.rejections.iter().map(|item| item.code.clone()).collect::<Vec<_>>();
+    // Two readings, then three failures of the three kinds, in a row: the third ends the reading.
+    let probe = Probe::default();
+    let answer = move |index: usize| match index {
+        0 | 1 => good_with_usage(),
+        2 => PictureAnswer::Fail(ProviderError::new("timeout", "the tool failed")),
+        3 => PictureAnswer::Fail(ProviderError::new("provider_failed", "the tool failed")),
+        _ => PictureAnswer::Fail(ProviderError::new("invalid_output", "the tool failed")),
+    };
+    let provider = subscription_factory(&probe, "claude_code", "CLI default", answer)(&Map::new()).unwrap();
+    let reading = read_frames(&provider, &frames, &limits(), &Log::default().sink()).await;
+    assert_eq!(probe.calls(), 5, "no frame was sent after the third failure");
+    assert_eq!(codes_of(&reading), ["timeout", "provider_failed", SUBSCRIPTION_UNRELIABLE, "not_sent", "not_sent", "not_sent"]);
+    assert_eq!(reading.snippets.len(), 2, "what was read is kept");
+    assert!(stops_the_batch(SUBSCRIPTION_UNRELIABLE));
+    assert!(!reading.rejections[2].message.contains("the tool failed"), "the message of the stop is the app's own");
+    // Failures that are not in a row never add up: a reading, or another failure, starts the count again.
+    let probe = Probe::default();
+    let answer = move |index: usize| match index {
+        0 | 1 => PictureAnswer::Fail(ProviderError::new("timeout", "x")),
+        2 => good_with_usage(),
+        3 | 4 => PictureAnswer::Fail(ProviderError::new("invalid_output", "x")),
+        5 => PictureAnswer::Fail(ProviderError::new("answer_too_large", "x")),
+        6 | 7 => PictureAnswer::Fail(ProviderError::new("provider_failed", "x")),
+        _ => good_with_usage(),
+    };
+    let provider = subscription_factory(&probe, "codex", "CLI default", answer)(&Map::new()).unwrap();
+    let reading = read_frames(&provider, &frames, &limits(), &Log::default().sink()).await;
+    assert_eq!(probe.calls(), 8, "every frame was sent");
+    assert!(!codes_of(&reading).iter().any(|code| code == SUBSCRIPTION_UNRELIABLE), "{:?}", codes_of(&reading));
+    // A provider that bills keeps what it had: every frame is tried.
+    let probe = Probe::default();
+    let provider = factory(&probe, true, move |_| fail("timeout"))(&Map::new()).unwrap();
+    let reading = read_frames(&provider, &frames, &limits(), &Log::default().sink()).await;
+    assert_eq!(probe.calls(), 8);
+    assert!(codes_of(&reading).iter().all(|code| code == "timeout"), "{:?}", codes_of(&reading));
+}
+
+#[test]
+fn the_count_of_failures_in_a_row_is_made_for_a_subscription_tool_only() {
+    let mut count = Reliability::default();
+    for _ in 0..5 {
+        assert!(!count.ends_the_reading(false, Some("timeout")), "a provider that bills is never judged so");
+    }
+    let mut count = Reliability::default();
+    assert!(!count.ends_the_reading(true, Some("timeout")));
+    assert!(!count.ends_the_reading(true, Some("provider_failed")));
+    assert!(count.ends_the_reading(true, Some("invalid_output")));
+    for other in ["quota", "answer_too_large", "rejected_reading", "unreadable_frame", "not_sent"] {
+        let mut count = Reliability::default();
+        assert!(!count.ends_the_reading(true, Some("timeout")));
+        assert!(!count.ends_the_reading(true, Some(other)));
+        assert!(!count.ends_the_reading(true, Some("timeout")));
+        assert!(!count.ends_the_reading(true, Some("timeout")), "{other} started the count again");
+    }
+    let mut count = Reliability::default();
+    assert!(!count.ends_the_reading(true, Some("timeout")) && !count.ends_the_reading(true, Some("timeout")));
+    assert!(!count.ends_the_reading(true, None), "a read frame starts the count again");
+    assert!(!count.ends_the_reading(true, Some("timeout")));
+}
+
+/// A subscription tool is built without the paid approval that the gate keeps back until the yes (the first
+/// provider of a gate is built with `false`): the card or the tick is the only consent it needs. A provider
+/// that bills is still built with the approval and still refuses a call without it (existing tests of
+/// `providers` and `api_tests::picture_card`).
+#[test]
+fn a_subscription_tool_is_built_without_the_paid_approval() {
+    let _claude = crate::providers::tool_seam::place("claude", PathBuf::from("claude-stand-in"), vec![]);
+    let _codex = crate::providers::tool_seam::place("codex", PathBuf::from("codex-stand-in"), vec![]);
+    let _open = crate::providers::tool_seam::open_codex_pictures();
+    for id in ["claude_code", "codex"] {
+        let built = crate::providers::make_provider(&Value::Object(provider_settings(&Map::new(), id, false)), None).unwrap();
+        assert!(built.is_subscription(), "{id}");
+        assert_eq!(built.picture_capability(), PictureCapability::Yes, "{id}");
+        assert_eq!(built.endpoint(), crate::providers::CLI_ENDPOINT);
+    }
+}
+
+/// Saving the Settings with a subscription tool chosen records the tick for that tool, its model and the fixed
+/// marker; another tool or another model never inherits it.
+#[test]
+fn the_settings_record_the_tick_of_a_subscription_tool_for_its_provider_and_model() {
+    let _claude = crate::providers::tool_seam::place("claude", PathBuf::from("claude-stand-in"), vec![]);
+    let _codex = crate::providers::tool_seam::place("codex", PathBuf::from("codex-stand-in"), vec![]);
+    let map = |value: Value| value.as_object().cloned().unwrap();
+    let previous = map(json!({"picture_provider": "claude_code"}));
+    let merged = map(json!({"picture_provider": "claude_code", "picture_ask_before_send": false}));
+    let mut values = map(json!({"picture_ask_before_send": false}));
+    settle_tick(&previous, &merged, &mut values);
+    assert_eq!(values[TICK_GIVEN_FOR], json!({"provider": "claude_code", "model": "CLI default", "endpoint": "subscription-cli"}));
+    // The owner then picks the other tool without naming the tick: the question is put back on.
+    let previous = merged.clone();
+    let merged = map(json!({"picture_provider": "codex", "picture_ask_before_send": false, TICK_GIVEN_FOR: values[TICK_GIVEN_FOR].clone()}));
+    let mut values = map(json!({"picture_provider": "codex"}));
+    settle_tick(&previous, &merged, &mut values);
+    assert_eq!(values["picture_ask_before_send"], true);
+    assert_eq!(values[TICK_GIVEN_FOR], Value::Null);
+    // Another model of the same tool is another target too.
+    let previous = map(json!({"picture_provider": "codex", "codex_model": "gpt-x"}));
+    let merged = map(json!({"picture_provider": "codex", "codex_model": "gpt-y", "picture_ask_before_send": false}));
+    let mut values = map(json!({"codex_model": "gpt-y"}));
+    settle_tick(&previous, &merged, &mut values);
+    assert_eq!(values["picture_ask_before_send"], true);
 }

@@ -147,12 +147,26 @@ pub fn render_page(
     output: &Path,
     figures: Option<&Value>,
 ) -> Result<std::path::PathBuf, String> {
-    models::validate_bundle(source, knowledge, presentation)?;
-    let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
-    let figures = checked_figures.as_deref();
+    let page = study_page(source, knowledge, presentation, figures)?;
     if let Some(parent) = output.parent() {
         std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
+    write_page(output, &page)
+}
+
+/// The study page as one string (what `render_page` writes). Review notes that name internal ids are drawn in words
+/// (`note_labels`); the records are checked as they were saved.
+pub fn study_page(
+    source: &Value,
+    knowledge: &Value,
+    presentation: &Value,
+    figures: Option<&Value>,
+) -> Result<String, String> {
+    models::validate_bundle(source, knowledge, presentation)?;
+    let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
+    let figures = checked_figures.as_deref();
+    let in_words = crate::note_labels::labelled(source, knowledge);
+    let knowledge = in_words.as_ref().unwrap_or(knowledge);
     // The page shows section times in its timeline view: a section whose passages meet a part that
     // viewers replayed most is marked there (Y4b), by a script added only to such a page.
     let replayed = crate::most_replayed::counted_parts(source);
@@ -189,11 +203,12 @@ pub fn render_page(
     }
     let mut source_fallback = String::new();
     for snippet in array(source, "snippets") {
-        source_fallback.push_str(&format!(
-            "<p><b>{}</b> {}</p>",
-            escape(text(&snippet, "id")),
-            escape(text(&snippet, "text"))
-        ));
+        // The mark in front of a passage is its time, not its internal id; a passage with no time has no mark.
+        let mark = match snippet.get("start").and_then(Value::as_f64) {
+            Some(start) if start.is_finite() && start >= 0.0 => format!("<b>{}</b> ", clock(start)),
+            _ => String::new(),
+        };
+        source_fallback.push_str(&format!("<p>{mark}{}</p>", escape(text(&snippet, "text"))));
     }
 
     let figure_sections = crate::figures::figure_sections(knowledge, figures);
@@ -304,7 +319,7 @@ pub fn render_page(
         encoded = encoded,
         scripts = scripts,
     );
-    write_page(output, &page)
+    Ok(page)
 }
 
 pub const SLIDE_THEMES: [&str; 7] = [
@@ -1017,6 +1032,10 @@ pub fn lecture_page(
     models::validate_lecture(knowledge, lecture)?;
     let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
     let figures = checked_figures.as_deref();
+    // Review notes that name internal ids are drawn in words: the speaker notes, the summary slide and the limits
+    // slide below all read the notes from here (`note_labels`).
+    let in_words = crate::note_labels::labelled(source, knowledge);
+    let knowledge = in_words.as_ref().unwrap_or(knowledge);
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
     let video_id = source.get("video_id").and_then(Value::as_str);
     let units = map_by_id(knowledge, "units");

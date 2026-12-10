@@ -115,6 +115,10 @@ fn apply_env(command: &mut Command, setup: &Setup, pids: &Path, library: &Path, 
     for name in ["DISTILL_WORKER", "DISTILL_TRANSCRIBE", "DISTILL_FFPROBE", "DISTILL_MODEL_DIR"] {
         command.env_remove(name);
     }
+    // An engine built with test-fixtures refuses to start unless both folders exist (engine/src/test_guard.rs).
+    // The check only reads the library after the app ended, so making the folders first changes nothing else.
+    let _ = std::fs::create_dir_all(library);
+    let _ = std::fs::create_dir_all(setup.work.join("config"));
     command
         .env("DISTILL_ENGINE", &setup.engine)
         .env("DISTILL_UI", &setup.ui)

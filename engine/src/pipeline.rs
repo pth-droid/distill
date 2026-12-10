@@ -4372,8 +4372,12 @@ mod tests {
     }
 
     /// The digests of a fixture run without a screen track, measured on the commit before the
-    /// screen pass (e66461e) with the same helper.
-    const BASELINE_DIGEST_PAGE: &str = "6f6450bb365b24817e5a345672f998bba72f29c6ea50646a211cb5d3a3b7d3d6";
+    /// screen pass (e66461e) with the same helper. The page digest was measured again once, in change `small-fixes`
+    /// (item A): the no-script text of a study page now prints the time of each passage in bold, where it printed the
+    /// passage id. That is the only byte that moved (with the old bold id the earlier digest
+    /// `6f6450bb365b24817e5a345672f998bba72f29c6ea50646a211cb5d3a3b7d3d6` came out again); every request, every saved record and the
+    /// deck are unchanged.
+    const BASELINE_DIGEST_PAGE: &str = "9ada1f5c7ba075a38067ac5501e2a009842954779a72a6e4a3814626186f7355";
     const BASELINE_DIGEST_LECTURE: &str = "1cf2687d4e4f48add8919a34d9cbc799dbd1a05c301cab75c5a0ca0b0d80b19f";
 
     /// video-analysis F4, scope point 1: a source without a screen track (or with an empty one) gets

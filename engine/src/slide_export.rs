@@ -683,7 +683,8 @@ mod tests {
     /// The 90-second limit (504) is not run here.
     #[tokio::test(flavor = "multi_thread")]
     async fn a_launch_that_draws_nothing_or_cannot_start_is_an_error_the_person_can_read() {
-        let _lock = crate::api_tests::ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        // Starts `cmd` by name: PATH must be as it is, so this waits for a test that changes it.
+        let _lock = crate::api_tests::env_as_it_is();
         let folder = work_folder().unwrap();
         let output = folder.join("out.png");
         let quiet = ["cmd".to_string(), "/C".to_string(), "exit 0".to_string()];
@@ -704,7 +705,7 @@ mod tests {
     /// two apps; the folders and the PATH are changed here, inside the test process.
     #[test]
     fn the_browser_is_found_from_the_environment_then_the_usual_folders_then_the_path() {
-        let _lock = crate::api_tests::ENV_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _lock = crate::api_tests::env_changes();
         let folder = work_folder().unwrap();
         let program = folder.join("msedge.exe");
         std::fs::write(&program, b"").unwrap();
