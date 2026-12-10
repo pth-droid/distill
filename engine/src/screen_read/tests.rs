@@ -351,7 +351,9 @@ fn the_settings_choice_offers_only_providers_that_can_read_pictures() {
 }
 
 /// A subscription provider is offered for pictures when its tool is found, the way the text call finds it, and only
-/// then; one that is already chosen stays listed (as not able to read) when its tool is gone.
+/// then; one that is already chosen stays listed (as not able to read) when its tool is gone. Codex is not offered
+/// in this release (`not_verified`) whether its tool is found or not; a saved choice of it stays listed, as not able
+/// to read, and cannot be chosen again.
 #[test]
 fn a_subscription_provider_is_offered_for_pictures_only_when_its_tool_is_found() {
     let settings = Map::new();
@@ -365,21 +367,36 @@ fn a_subscription_provider_is_offered_for_pictures_only_when_its_tool_is_found()
     assert_eq!(options[0]["model"], "CLI default");
     assert_eq!(options[0]["reason"], Value::Null);
     assert!(can_be_chosen(&settings, "claude_code") && !can_be_chosen(&settings, "codex"));
+    // Codex's tool is found too, and Codex is still not listed and cannot be chosen.
     let _codex = crate::providers::tool_seam::place("codex", PathBuf::from("codex-stand-in"), vec![]);
     let options = picture_options(&settings, false);
-    assert_eq!(ids(&options), ["codex", "claude_code"]);
-    assert!(options.iter().all(|option| option["can_read"] == true));
-    assert!(can_be_chosen(&settings, "codex"));
-    // The chosen model of the tool is the model of the option.
-    let chosen = json!({"codex_model": "gpt-x"}).as_object().cloned().unwrap();
-    assert_eq!(picture_options(&chosen, false)[0]["model"], "gpt-x");
-    // A choice whose tool is gone stays in the list, as not able to read.
-    drop(_codex);
+    assert_eq!(ids(&options), ["claude_code"]);
+    assert!(!can_be_chosen(&settings, "codex"));
+    // A saved choice of Codex stays listed, as not able to read, with the reason (the same as any provider that cannot read).
     let chosen = json!({"picture_provider": "codex"}).as_object().cloned().unwrap();
     let options = picture_options(&chosen, false);
     assert_eq!(ids(&options), ["codex", "claude_code"]);
     assert_eq!(options[0]["can_read"], false);
-    assert_eq!(options[0]["reason"], "tool_missing");
+    assert_eq!(options[0]["reason"], "not_verified");
+    assert!(!can_be_chosen(&chosen, "codex"));
+    // The listing code of Codex still works when a test opens Codex (the release cannot).
+    {
+        let _open = crate::providers::tool_seam::open_codex_pictures();
+        let options = picture_options(&settings, false);
+        assert_eq!(ids(&options), ["codex", "claude_code"]);
+        assert!(options.iter().all(|option| option["can_read"] == true));
+        assert!(can_be_chosen(&settings, "codex"));
+        // The chosen model of the tool is the model of the option.
+        let chosen = json!({"codex_model": "gpt-x"}).as_object().cloned().unwrap();
+        assert_eq!(picture_options(&chosen, false)[0]["model"], "gpt-x");
+        // A choice whose tool is gone stays in the list, as not able to read.
+        drop(_codex);
+        let chosen = json!({"picture_provider": "codex"}).as_object().cloned().unwrap();
+        let options = picture_options(&chosen, false);
+        assert_eq!(ids(&options), ["codex", "claude_code"]);
+        assert_eq!(options[0]["can_read"], false);
+        assert_eq!(options[0]["reason"], "tool_missing");
+    }
 }
 
 // ---- The call path ----
@@ -1413,6 +1430,34 @@ async fn a_tool_that_broke_its_lockdown_ends_the_reading() {
     assert!(reading.snippets.is_empty());
 }
 
+/// Codex is not open for pictures in this release: a saved choice of it is treated like any other provider that
+/// cannot read pictures. Nothing is sent, nothing is started, and the plain reason is recorded for the piece.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_choice_of_codex_for_pictures_sends_nothing_and_records_a_plain_reason() {
+    let s = scratch().await;
+    s.set("picture_provider", json!("codex")).await;
+    s.set("picture_ask_before_send", json!(false)).await;
+    s.job("job-a", "running").await;
+    // The real provider as the app builds it, with a stand-in tool in place that would be found (and never starts).
+    let _codex = crate::providers::tool_seam::place("codex", PathBuf::from("codex-stand-in-never-started"), vec![]);
+    let log = Log::default();
+    let outcome = read_frames_for_job(&s.pool, "job-a", None, &s.frames(2), Some(3600.0), &limits(), app_provider, &log.sink()).await;
+    let JobReading::NotUsed { status, reason } = outcome else { panic!("expected NotUsed, got {outcome:?}") };
+    assert_eq!(status, "cannot_read");
+    assert_eq!(reason, "The picture model provider chosen in Settings cannot read pictures.");
+    assert!(log.text().contains("not_verified"), "{}", log.text());
+    let record = load_outcome(&s.pool, "job-a").await;
+    assert_eq!(record["status"], "cannot_read");
+    assert_eq!(record["frames_sent"], 0);
+    // The gate that runs before any frame is fetched says the same.
+    let clearance = clear_to_send(&s.pool, "job-a", None, 2, Some(3600.0), app_provider, &log.sink()).await;
+    assert!(matches!(clearance, Clearance::Stop(JobReading::NotUsed { .. })), "{clearance:?}");
+    // The picture options list it only as a saved choice that cannot read.
+    let settings = crate::load_settings(Some(&s.pool)).await;
+    let options = picture_options(&settings, false);
+    let codex = options.iter().find(|option| option["id"] == "codex").unwrap();
+    assert_eq!((codex["can_read"].clone(), codex["reason"].clone()), (json!(false), json!("not_verified")));
+}
 /// A subscription tool is built without the paid approval that the gate keeps back until the yes (the first
 /// provider of a gate is built with `false`): the card or the tick is the only consent it needs. A provider
 /// that bills is still built with the approval and still refuses a call without it (existing tests of
@@ -1421,6 +1466,7 @@ async fn a_tool_that_broke_its_lockdown_ends_the_reading() {
 fn a_subscription_tool_is_built_without_the_paid_approval() {
     let _claude = crate::providers::tool_seam::place("claude", PathBuf::from("claude-stand-in"), vec![]);
     let _codex = crate::providers::tool_seam::place("codex", PathBuf::from("codex-stand-in"), vec![]);
+    let _open = crate::providers::tool_seam::open_codex_pictures();
     for id in ["claude_code", "codex"] {
         let built = crate::providers::make_provider(&Value::Object(provider_settings(&Map::new(), id, false)), None).unwrap();
         assert!(built.is_subscription(), "{id}");

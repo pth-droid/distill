@@ -232,9 +232,11 @@ impl Provider {
     }
 
     /// Whether this provider may be given a picture. What each kind of connection is judged on:
-    /// - Codex and Claude Code CLIs (change `subscription-pictures`): yes when the tool is found, the same way the
-    ///   text call finds it. Each picture goes through the tool, one frame per call, with the tool locked down as
+    /// - Claude Code CLI (change `subscription-pictures`): yes when the tool is found, the same way the text call
+    ///   finds it. Each picture goes through the tool, one frame per call, with the tool locked down as
     ///   `cli_picture` describes. When the tool is not found the answer is `tool_missing`.
+    /// - Codex CLI: no, always, with the reason `not_verified` (`codex_picture_capability`). The picture code
+    ///   for Codex is built and tested with stand-in tools, but it was never checked with a real call.
     /// - DeepSeek: `deepseek-flash` only; the DeepSeek vision guide names that model and no other.
     /// - API connection, Anthropic protocol: a `claude-*` model on api.anthropic.com (Claude vision guide).
     /// - API connection, OpenAI-compatible protocol: only `deepseek-flash` on api.deepseek.com. For any
@@ -242,7 +244,7 @@ impl Provider {
     /// - API connection, Gemini protocol: no (its picture request shape is not built here).
     pub fn picture_capability(&self) -> PictureCapability {
         match &self.kind {
-            Kind::Codex => cli_capability(codex_command().is_ok()),
+            Kind::Codex => codex_picture_capability(),
             Kind::ClaudeCode => cli_capability(claude_command().is_ok()),
             Kind::DeepSeek { .. } => deepseek_picture_model(&self.model),
             Kind::Api { connection, .. } => {
@@ -1661,11 +1663,36 @@ fn cli_capability(found: bool) -> PictureCapability {
     }
 }
 
-/// Whether the subscription tool of this provider id (`codex`, `claude_code`) is found, the same way the text
-/// call finds it. This is the readiness that Settings offers a subscription provider for pictures by.
+/// Codex does not read pictures in this release. Its picture code (`cli_picture`) is built and tested against
+/// stand-in tools only, and a real call could not be made (the account had no credits). Before it is opened, a
+/// real call must show two things (see `docs/changes/subscription-pictures.md`): that a picture that carries
+/// hostile text makes the model run nothing, and that the extra `-c` keys switch off the tools that the stream
+/// is not known to report (`view_image`, `unified_exec`, `code_mode`, `multi_agent_v2`, `image_generation`,
+/// `plugins`). There is no setting for this: opening it is a change of this function.
+pub(crate) const CODEX_PICTURES_REASON: &str = "not_verified";
+
+#[cfg(not(test))]
+fn codex_picture_capability() -> PictureCapability {
+    PictureCapability::No(CODEX_PICTURES_REASON)
+}
+
+/// In a test build only, a test can open Codex for pictures on its own thread (`tool_seam::open_codex_pictures`),
+/// to test the Codex picture code with a stand-in tool. A test that does not say so sees the release behaviour.
+#[cfg(test)]
+fn codex_picture_capability() -> PictureCapability {
+    if tool_seam::codex_pictures_open() {
+        cli_capability(codex_command().is_ok())
+    } else {
+        PictureCapability::No(CODEX_PICTURES_REASON)
+    }
+}
+
+/// Whether the subscription tool of this provider id (`codex`, `claude_code`) can be offered for pictures now:
+/// its tool is found, the same way the text call finds it, and its provider is open for pictures (Codex is not).
+/// This is the readiness that Settings offers a subscription provider for pictures by.
 pub fn subscription_tool_ready(provider_id: &str) -> bool {
     match provider_id {
-        "codex" => codex_command().is_ok(),
+        "codex" => codex_picture_capability() == PictureCapability::Yes,
         "claude_code" => claude_command().is_ok(),
         _ => false,
     }
@@ -1683,6 +1710,27 @@ pub(crate) mod tool_seam {
     thread_local! {
         static CODEX: RefCell<Option<Command>> = const { RefCell::new(None) };
         static CLAUDE: RefCell<Option<Command>> = const { RefCell::new(None) };
+        static CODEX_PICTURES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// Whether this thread's test has opened Codex for pictures (it is closed for every test by default).
+    pub fn codex_pictures_open() -> bool {
+        CODEX_PICTURES.with(std::cell::Cell::get)
+    }
+
+    /// Opens Codex for pictures on this thread until the guard is dropped. Only a test build has this: the
+    /// release has no way to open it.
+    pub struct CodexPicturesGuard;
+
+    pub fn open_codex_pictures() -> CodexPicturesGuard {
+        CODEX_PICTURES.with(|cell| cell.set(true));
+        CodexPicturesGuard
+    }
+
+    impl Drop for CodexPicturesGuard {
+        fn drop(&mut self) {
+            CODEX_PICTURES.with(|cell| cell.set(false));
+        }
     }
 
     fn slot(name: &str) -> &'static std::thread::LocalKey<RefCell<Option<Command>>> {
@@ -2568,11 +2616,12 @@ mod tests {
     fn picture_capability_follows_what_each_provider_documents() {
         let capability = |settings: Value| make_provider(&settings, None).unwrap().picture_capability();
         let no = |reason: &'static str| PictureCapability::No(reason);
-        assert_eq!(capability(json!({"provider": "codex"})), no("tool_missing"));
+        assert_eq!(capability(json!({"provider": "codex"})), no("not_verified"));
         assert_eq!(capability(json!({"provider": "claude_code"})), no("tool_missing"));
         let _codex = tool_seam::place("codex", PathBuf::from("codex-stand-in"), vec![]);
         let _claude = tool_seam::place("claude", PathBuf::from("claude-stand-in"), vec![]);
-        assert_eq!(capability(json!({"provider": "codex"})), PictureCapability::Yes);
+        // Codex is not offered for pictures in this release, whether its tool is found or not.
+        assert_eq!(capability(json!({"provider": "codex"})), no("not_verified"));
         assert_eq!(capability(json!({"provider": "claude_code", "claude_code_model": "haiku"})), PictureCapability::Yes);
         assert_eq!(capability(json!({"provider": "deepseek"})), PictureCapability::Yes);
         assert_eq!(capability(json!({"provider": "deepseek", "deepseek_model": "deepseek-flash"})), PictureCapability::Yes);

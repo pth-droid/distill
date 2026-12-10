@@ -49,6 +49,12 @@ process.stdin.on('end', async () => {
 });
 "#;
 
+/// What a test keeps in place while it runs: the stand-in tool and, for Codex, the opening for pictures.
+struct Tool {
+    _stand_in: tool_seam::Guard,
+    _open: Option<tool_seam::CodexPicturesGuard>,
+}
+
 /// A folder for one test: the stand-in script, its records, and what it leaves.
 struct Rig {
     dir: PathBuf,
@@ -68,14 +74,17 @@ impl Rig {
     }
 
     /// A Claude Code provider whose tool is the stand-in with this `main`.
-    fn claude(&self, body: &str) -> (Provider, tool_seam::Guard) {
-        let guard = tool_seam::place("claude", node(), vec![self.script(body).display().to_string()]);
-        (make_provider(&json!({"provider": "claude_code"}), None).unwrap(), guard)
+    fn claude(&self, body: &str) -> (Provider, Tool) {
+        let stand_in = tool_seam::place("claude", node(), vec![self.script(body).display().to_string()]);
+        (make_provider(&json!({"provider": "claude_code"}), None).unwrap(), Tool { _stand_in: stand_in, _open: None })
     }
 
-    fn codex(&self, body: &str) -> (Provider, tool_seam::Guard) {
-        let guard = tool_seam::place("codex", node(), vec![self.script(body).display().to_string()]);
-        (make_provider(&json!({"provider": "codex"}), None).unwrap(), guard)
+    /// A Codex provider whose tool is the stand-in with this `main`. Codex is closed for pictures in the
+    /// release; the test opens it on its own thread (`tool_seam::open_codex_pictures`, which only a test build has).
+    fn codex(&self, body: &str) -> (Provider, Tool) {
+        let stand_in = tool_seam::place("codex", node(), vec![self.script(body).display().to_string()]);
+        let open = tool_seam::open_codex_pictures();
+        (make_provider(&json!({"provider": "codex"}), None).unwrap(), Tool { _stand_in: stand_in, _open: Some(open) })
     }
 
     /// Every call the stand-in saw, in order.
@@ -512,14 +521,23 @@ fn the_picture_capability_follows_the_tool_being_found() {
     let codex = make_provider(&json!({"provider": "codex"}), None).unwrap();
     // No stand-in in place: the tool is not found (a test never looks for the real one).
     assert_eq!(claude.picture_capability(), PictureCapability::No("tool_missing"));
-    assert_eq!(codex.picture_capability(), PictureCapability::No("tool_missing"));
     assert!(!subscription_tool_ready("claude_code") && !subscription_tool_ready("codex") && !subscription_tool_ready("deepseek"));
     let _claude = tool_seam::place("claude", PathBuf::from("claude-stand-in"), vec![]);
     assert_eq!(claude.picture_capability(), PictureCapability::Yes);
-    assert_eq!(codex.picture_capability(), PictureCapability::No("tool_missing"), "each tool on its own");
+    assert!(subscription_tool_ready("claude_code") && !subscription_tool_ready("codex"), "each tool on its own");
+    // Codex is not offered for pictures in this release: with its tool found or not, the answer is `not_verified`.
+    let not_verified = PictureCapability::No("not_verified");
+    assert_eq!(codex.picture_capability(), not_verified);
     let _codex = tool_seam::place("codex", PathBuf::from("codex-stand-in"), vec![]);
-    assert_eq!(codex.picture_capability(), PictureCapability::Yes);
-    assert!(subscription_tool_ready("claude_code") && subscription_tool_ready("codex"));
+    assert_eq!(codex.picture_capability(), not_verified, "a found tool does not open it");
+    assert!(!subscription_tool_ready("codex"));
+    // Only a test, on its own thread, can open it (to test the Codex picture code with a stand-in tool).
+    {
+        let _open = tool_seam::open_codex_pictures();
+        assert_eq!(codex.picture_capability(), PictureCapability::Yes);
+        assert!(subscription_tool_ready("codex"));
+    }
+    assert_eq!(codex.picture_capability(), not_verified, "and it closes again");
     // Both are subscription providers; the endpoint is a fixed marker.
     for provider in [&claude, &codex] {
         assert!(provider.is_subscription());
@@ -529,6 +547,25 @@ fn the_picture_capability_follows_the_tool_being_found() {
 }
 
 // ---- Codex ----
+
+#[tokio::test]
+async fn codex_is_closed_for_pictures_nothing_starts_and_nothing_is_sent() {
+    let rig = Rig::new();
+    // The stand-in is in place and would answer well, but the test has not opened Codex: this is the release.
+    let _stand_in = tool_seam::place("codex", node(), vec![rig.script(&with_answer(CODEX_GOOD)).display().to_string()]);
+    let provider = make_provider(&json!({"provider": "codex"}), None).unwrap();
+    // Straight into the call: refused before any process or file.
+    let (result, sent) = read(&provider, &limits()).await;
+    let error = result.unwrap_err();
+    assert_eq!(error.code, "cannot_read_pictures");
+    assert_eq!(error.diagnostics["reason"], "not_verified");
+    assert!(!sent);
+    // Through the public entry, as the reading of a run goes: the same.
+    let reply = provider.read_picture("INSTRUCTION", &schema(), FRAME, &limits()).await;
+    assert!(!reply.sent);
+    assert_eq!(reply.result.unwrap_err().code, "cannot_read_pictures");
+    assert!(rig.calls().is_empty(), "the tool was never started");
+}
 
 /// A Codex stand-in that writes its answer to the file it was told to, and prints the events of a quiet run.
 const CODEX_GOOD: &str = r#"
@@ -719,6 +756,7 @@ async fn real_check(tool: &str) {
         _ => (real_codex_command().expect("Codex is installed"), "codex"),
     };
     let _tool = tool_seam::place(if tool == "claude" { "claude" } else { "codex" }, program.0, program.1);
+    let _open = (tool != "claude").then(tool_seam::open_codex_pictures);
     let provider = make_provider(&json!({"provider": id}), None).unwrap();
     assert_eq!(provider.picture_capability(), PictureCapability::Yes);
     let sent = AtomicBool::new(false);

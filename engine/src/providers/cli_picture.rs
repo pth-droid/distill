@@ -278,6 +278,12 @@ impl Provider {
         sent: &AtomicBool,
     ) -> Result<ProviderResult, ProviderError> {
         self.check_cancelled()?;
+        // `read_picture` has checked the capability already; a second check here keeps a provider that is closed
+        // for pictures (Codex, in this release) from ever starting a process, whoever calls this function.
+        if matches!(self.kind, Kind::Codex) && codex_picture_capability() == PictureCapability::No(CODEX_PICTURES_REASON) {
+            return Err(ProviderError::new("cannot_read_pictures", "This provider or model cannot read pictures.")
+                .with_diagnostics(json!({"reason": CODEX_PICTURES_REASON, "provider": self.name, "model": self.model})));
+        }
         check_jpeg(jpeg)?;
         let program = match self.kind {
             Kind::Codex => codex_command()?,

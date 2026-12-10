@@ -89,8 +89,10 @@ test('picture reading is off by default and the choice lists only providers that
   expect(settings.preferences.picture_provider ?? 'off').toBe('off');
   expect(settings.preferences.picture_ask_before_send ?? true).toBe(true);
   const can = Object.fromEntries(settings.picture_providers.map(option => [option.id, option.can_read]));
-  // The two subscription tools are offered once their tool is found (the test engine finds a stand-in at least).
-  expect(can).toMatchObject({[CLAUDE]: true, [PLAIN]: false, codex: true, claude_code: true});
+  // Claude Code is offered once its tool is found (the test engine finds a stand-in at least). Codex is not offered
+  // for pictures in this release: it is not in the list, and the API refuses it.
+  expect(can).toMatchObject({[CLAUDE]: true, [PLAIN]: false, claude_code: true});
+  expect(can.codex).toBeUndefined();
 
   await lab.open(page, '#settings/defaults');
   const select = page.locator('#settings-picture-provider');
@@ -100,14 +102,15 @@ test('picture reading is off by default and the choice lists only providers that
   const texts = await select.locator('option').allTextContents();
   expect(texts[0]).toBe('Off (default)');
   expect(texts).toContain('Claude Vision · claude-haiku-5-5');
-  expect(texts).toContain('Codex · CLI default');
   expect(texts).toContain('Claude · CLI default');
+  expect(texts.some(text => /Codex/.test(text))).toBe(false);
   expect(texts.some(text => /Plain Gateway/.test(text))).toBe(false);
   await expect(page.locator('#picture-reading')).toContainText('Picture model provider');
   await expect(page.locator('#settings-picture-ask')).toBeChecked();
   // The API refuses a provider that cannot read pictures, whatever the page offers.
   const refused = await lab.put({picture_provider: PLAIN});
   expect(refused.status).toBe(409);
+  expect((await lab.put({picture_provider: 'codex'})).status).toBe(409);
   expect((await lab.get()).preferences.picture_provider ?? 'off').toBe('off');
 
   await select.selectOption(CLAUDE);
@@ -242,11 +245,11 @@ test('changing the choice asks again, and removing the chosen connection turns p
   expect(preferences.picture_ask_before_send).toBe(true);
 });
 
-// Change subscription-pictures: Claude Code and Codex as the picture provider. The picture calls here are answered
+// Change subscription-pictures: Claude Code as the picture provider (Codex is not offered in this release). The picture calls here are answered
 // by the test engine; no subscription tool is started.
 for (const [language, words] of [
-  ['en', {title: 'Send pictures of the video to an AI service?', usage: 'Usage limits', leave: 'Pictures of this video leave this computer and go to Claude.', limits: 'usage limits', codexShell: 'read-only shell', claudeNone: 'no tools at all'}],
-  ['vi', {title: 'Gửi ảnh chụp của video tới dịch vụ AI?', usage: 'Giới hạn sử dụng', leave: 'Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới Claude.', limits: 'giới hạn sử dụng', codexShell: 'shell chỉ đọc', claudeNone: 'không có công cụ nào'}],
+  ['en', {title: 'Send pictures of the video to an AI service?', usage: 'Usage limits', leave: 'Pictures of this video leave this computer and go to Claude.', limits: 'usage limits', codex: 'Codex', claudeNone: 'no tools at all'}],
+  ['vi', {title: 'Gửi ảnh chụp của video tới dịch vụ AI?', usage: 'Giới hạn sử dụng', leave: 'Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới Claude.', limits: 'giới hạn sử dụng', codex: 'Codex', claudeNone: 'không có công cụ nào'}],
 ]) {
   test(`a subscription provider is listed for pictures, and Settings and the card say what it means (${language})`, async ({page, lab}) => {
     await lab.prepare(language);
@@ -262,13 +265,11 @@ for (const [language, words] of [
     await expect(hint).toBeVisible();
     await expect(hint).toContainText(words.limits);
     await expect(hint).toContainText(words.claudeNone);
-    await expect(hint).not.toContainText(words.codexShell);
+    await expect(hint).not.toContainText(words.codex);
     await shot(page.locator('#picture-reading'), `setting-claude-${language}.png`);
-    // Codex: the same, and it says that the Codex tool keeps a read-only shell, which Claude Code does not.
-    await select.selectOption('codex');
-    await expect(hint).toContainText(words.codexShell);
-    await expect(hint).toContainText(words.limits);
-    await shot(page.locator('#picture-reading'), `setting-codex-${language}.png`);
+    // Codex is not offered: no choice for it, no text about it anywhere in the picture settings.
+    await expect(select.locator('option[value="codex"]')).toHaveCount(0);
+    await expect(page.locator('#picture-reading')).not.toContainText(words.codex);
     await select.selectOption('off');
     await expect(hint).toBeHidden();
     // The choice saves, and the API accepts it.
@@ -309,10 +310,12 @@ for (const [language, words] of [
     const next = await lab.newJob({frame_count: 3});
     await lab.waitFor(next, 'complete');
     expect((await lab.job(next)).progress.message).toBe('Read 3 of 3 frames. Sent 3 to claude_code · CLI default.');
-    // The tick stands for this tool and this model only: the other tool asks again.
-    await lab.choose('codex');
+    // The tick stands for this tool and this model only: another provider asks again, with its own card.
+    await lab.choose(CLAUDE);
     const other = await lab.newJob({frame_count: 3});
     await lab.waitFor(other, 'awaiting_approval');
-    expect((await lab.job(other)).approval).toMatchObject({provider: 'codex', subscription: true});
+    const otherCard = (await lab.job(other)).approval;
+    expect(otherCard).toMatchObject({provider: CLAUDE});
+    expect(otherCard.subscription).toBeUndefined();
   });
 }
