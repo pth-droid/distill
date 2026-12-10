@@ -175,6 +175,8 @@ Run the engine tests with `cargo test` and `cargo test --features test-fixtures`
 
 For browser checks, run `npm.cmd install`, `npx.cmd playwright install chromium`, then `npx.cmd playwright test`. The test server (`tests_app\browser-server.js`) builds the engine with the `test-fixtures` feature, writes an isolated temporary library from `tests_app\fixtures`, and uses authored fixture answers instead of an AI provider. The tests send no AI requests and no audio to cloud services.
 
+An engine built with the `test-fixtures` feature refuses to start (message on stderr, exit code 2, nothing opened or created) unless `DISTILL_TEST_FIXTURES` is `1` and `DISTILL_DATA_DIR` and `DISTILL_CONFIG_DIR` both name existing folders, so a test build can never fall back to your real library or use your saved keys. The browser test server and `verify-lifecycle` set the switch and make those two folders in a temporary folder; do the same when you start a test build by hand. A release build has no such check.
+
 The process checks are in `tests_app\verify`. Build them with `cargo build --release --offline` there. `verify-lifecycle.exe --shell <distill.exe> --engine <distill-engine.exe built with test-fixtures> --mode all` checks that closing the window, killing the app or stopping the engine leaves no process behind and keeps the library intact. `verify-child-stdin.exe --engine <release distill-engine.exe>` checks that tools started by the engine do not wait on its input.
 
 Read [BUILD_STATUS.md](BUILD_STATUS.md) for measured results and remaining limits. Read [MASTER_PLAN.md](MASTER_PLAN.md) for the product design.

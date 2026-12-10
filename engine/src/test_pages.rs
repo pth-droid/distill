@@ -69,6 +69,40 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
     }
     written += write_youtube(&spec, out)?;
     written += write_screen_display(&spec, out)?;
+    written += write_review_notes(&spec, out)?;
+    Ok(written)
+}
+
+/// `review-notes/`: the coffee piece with review notes that name the app's own ids, as the reviewing model writes
+/// them (change small-fixes, item A): the study page, the deck, the phone copy and the editor, and the page and the
+/// deck again with a title that is markup. Every text is invented.
+fn write_review_notes(spec: &Value, out: &Path) -> Result<usize, String> {
+    if spec.get("figures").is_none() {
+        return Ok(0);
+    }
+    let output = folder(out, "review-notes")?;
+    let mut written = 0;
+    for (suffix, hostile) in [("", false), ("-hostile", true)] {
+        let mut piece = crate::test_notes::piece(spec).map_err(|error| format!("review notes: {error}"))?;
+        if hostile {
+            crate::test_notes::with_hostile_title(&mut piece);
+        }
+        let page = output.join(format!("page{suffix}.html"));
+        crate::renderer::render_page(&piece.source, &piece.knowledge, &piece.presentation, &page, None)
+            .map_err(|error| format!("review notes page{suffix}: {error}"))?;
+        let deck = output.join(format!("deck{suffix}.html"));
+        crate::renderer::render_lecture(&piece.source, &piece.knowledge, &piece.lecture, &deck, None, "forest")
+            .map_err(|error| format!("review notes deck{suffix}: {error}"))?;
+        written += 2;
+        if !hostile {
+            for (name, phone, editable) in [("deck-phone.html", true, false), ("deck-edit.html", false, true)] {
+                let drawn = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", phone, editable)
+                    .map_err(|error| format!("review notes {name}: {error}"))?;
+                crate::renderer::write_page(&output.join(name), &drawn).map_err(|error| format!("review notes {name}: {error}"))?;
+                written += 1;
+            }
+        }
+    }
     Ok(written)
 }
 
@@ -686,6 +720,43 @@ mod tests {
         }
         for name in ["roast", "extraction"] {
             assert_eq!(recaps(&format!("figure-fixtures/{name}-deck.html")), 1, "{name}");
+        }
+    }
+
+    /// Change small-fixes, item A: no page or deck written for the browser specs shows an internal id of the app in
+    /// the text a learner reads. The real-run decks name ids that their piece does not hold, so there the ids go and
+    /// the sentences stay; the review-notes pieces hold them, so there the notes carry words.
+    #[test]
+    fn no_fixture_page_or_deck_shows_an_internal_id_in_its_text() {
+        use crate::test_notes::{leftover_ids, visible_text};
+        let out = Output::new();
+        write_from_file(Path::new(FIXTURE), &out.0).unwrap();
+        let mut files = vec!["review-notes/page.html", "review-notes/deck.html", "review-notes/deck-phone.html", "review-notes/deck-edit.html"];
+        let overflow: Vec<String> = ["run3", "run5", "run6", "cut"]
+            .iter()
+            .flat_map(|run| [format!("overflow-fixtures/recap-{run}.html"), format!("overflow-fixtures/recap-{run}-phone.html")])
+            .collect();
+        files.extend(overflow.iter().map(String::as_str));
+        for file in files {
+            let found = leftover_ids(&visible_text(&out.read(file)));
+            assert!(found.is_empty(), "{file}: {found:?}");
+        }
+        let flat = |file: &str| visible_text(&out.read(file)).split_whitespace().collect::<Vec<_>>().join(" ");
+        let deck = flat("overflow-fixtures/recap-run3.html");
+        assert!(deck.contains("nguồn chỉ so sánh lượt khách trong quý bốn (18.900 lượt)."), "the note keeps its sentence");
+        // The note whose id names nothing loses the preposition that led it with the id and the comma; the same words
+        // glued to a number ("04Trong") are not that preposition and stay.
+        assert!(deck.contains("Nhận định thời gian chờ giảm kéo theo"), "{deck}");
+        assert!(!deck.contains(" Trong nhận định thời gian chờ giảm kéo theo"), "{deck}");
+        assert!(deck.contains("04Trong nhận định thời gian chờ giảm kéo theo"), "{deck}");
+        let notes = flat("review-notes/deck.html");
+        for note in crate::test_notes::LIMITATIONS_SHOWN.iter().chain(crate::test_notes::CONCLUSION_NOTES_SHOWN.iter()) {
+            assert!(notes.contains(note), "{note}");
+        }
+        assert!(notes.contains(crate::test_notes::UNIT_NOTE_SHOWN));
+        // The markup of a hostile title is text in the page and in the deck.
+        for file in ["review-notes/page-hostile.html", "review-notes/deck-hostile.html"] {
+            assert!(!out.read(file).contains("<img src=x onerror"), "{file}");
         }
     }
 

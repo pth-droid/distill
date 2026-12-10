@@ -94,6 +94,10 @@ function engineEnvironment(workspace) {
     DISTILL_WORKER: '1',
     DISTILL_TEST_FIXTURES: '1',
   };
+  // An engine built with `test-fixtures` refuses to start unless both folders exist (engine/src/test_guard.rs),
+  // so that it can never fall back to the owner's library. They are made here, inside the temporary folder.
+  fs.mkdirSync(env.DISTILL_DATA_DIR, {recursive: true});
+  fs.mkdirSync(env.DISTILL_CONFIG_DIR, {recursive: true});
   // A yt-dlp named by the caller wins; otherwise the engine gets the offline stub.
   if (!env.DISTILL_YTDLP) env.DISTILL_YTDLP = writeYtdlpStub(workspace);
   const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') || 'PATH';

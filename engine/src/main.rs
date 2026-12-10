@@ -30,6 +30,7 @@ mod metrics;
 mod model_profiles;
 mod models;
 mod most_replayed;
+mod note_labels;
 mod pipeline;
 mod process_guard;
 mod provider_config;
@@ -49,8 +50,13 @@ mod skills;
 mod slide_export;
 mod source_card;
 mod storyboard;
+// A build with the test-fixtures feature refuses to start without two isolated folders (small-fixes, item D).
+#[cfg(any(test, feature = "test-fixtures"))]
+mod test_guard;
 #[cfg(feature = "test-fixtures")]
 mod test_hooks;
+#[cfg(any(test, feature = "test-fixtures"))]
+mod test_notes;
 #[cfg(feature = "test-fixtures")]
 mod test_pages;
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -3480,12 +3486,37 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
     }))
 }
 
+/// Takes the tick record out of a settings body when it is `null`, and says that it was there. Any other
+/// value stays in the body, where `preference_fields` refuses it as an unknown field.
+fn take_the_null_tick(mut body: Value) -> (Value, bool) {
+    let null_tick = body
+        .as_object()
+        .and_then(|object| object.get(screen_read::TICK_GIVEN_FOR))
+        .map_or(false, Value::is_null);
+    if null_tick {
+        if let Some(object) = body.as_object_mut() {
+            object.remove(screen_read::TICK_GIVEN_FOR);
+        }
+    }
+    (body, null_tick)
+}
+
 async fn settings_put(State(state): State<AppState>, Json(body): Json<Value>) -> impl IntoResponse {
     // Python: `update_settings(value: Preferences)`, then `check_provider` on the settings as they would be.
+    //
+    // The app's own `GET /api/settings` returns the record of the "do not ask again" tick under
+    // `picture_ask_given_for`, and `null` when it holds none. That `null` must be accepted when it comes back
+    // in a PUT, and it is the only value accepted: it means "clear the tick", so the app asks again. A
+    // client cannot write the record itself, so any other value stays refused by `preference_fields`.
+    let (body, clear_tick) = take_the_null_tick(body);
     let mut values = match preference_fields(&body, "body") {
         Ok(values) => values,
         Err(response) => return response,
     };
+    if clear_tick {
+        // Exactly what the reset path writes: the question on, and no record (`settle_tick` drops it).
+        values.insert("picture_ask_before_send".into(), Value::Bool(true));
+    }
     let pool_handle = state.pool();
     let Some(pool) = pool_handle.as_ref() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "The library database is unavailable.").into_response();
@@ -4718,7 +4749,11 @@ async fn saved_page(pool: &SqlitePool, storage: &Path, id: &str) -> Result<(Stri
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     })?;
     let page = String::from_utf8(bytes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok((page, serde_json::from_str(&metadata).unwrap_or(Value::Null)))
+    let metadata: Value = serde_json::from_str(&metadata).unwrap_or(Value::Null);
+    // A piece saved with internal ids in its review notes is drawn again from its records, so it reads in words
+    // without a new model run; every other page is served as it was saved.
+    let page = note_labels::redrawn(&path, &metadata, page);
+    Ok((page, metadata))
 }
 
 fn replace_page_look(page: &str, name: &str) -> String {
@@ -5797,6 +5832,9 @@ async fn export_slides(
         Ok(page) => page,
         Err(_) => return missing(StatusCode::INTERNAL_SERVER_ERROR),
     };
+    // The same words as the page on screen (see `saved_page`).
+    let metadata = generation.get("metadata").cloned().unwrap_or(Value::Null);
+    let page = note_labels::redrawn(&path, &metadata, page);
     let page = with_custom_look(Some(&pool), page).await;
     let count = slide_export::slide_count(&page);
     let wanted: Vec<usize> = if slide == "all" {
@@ -6287,6 +6325,9 @@ fn take_stdin() -> Box<dyn std::io::Read + Send> {
 
 #[tokio::main]
 async fn main() {
+    // First of all, before any folder or database is opened or created: a test build never runs on a real library.
+    #[cfg(feature = "test-fixtures")]
+    test_guard::enforce();
     let Options {
         ui_dir,
         exit_on_stdin_close,
