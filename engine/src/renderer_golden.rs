@@ -5,6 +5,12 @@
 //! its edit page, in the seven looks, for the figure deck, the four variant decks, two overflow decks and the
 //! screen pieces. When a later change alters the pages on purpose, the owner of that change takes new hashes
 //! from a build without it and says so; nothing else may change them.
+//!
+//! The group `overflow` is pinned to the bytes of `origin/master` `089b57c` and not to those of `5fdfefe`: the
+//! change `small-fixes` draws the review notes in words (`note_labels`), and the two overflow decks hold such
+//! notes, so master moved their base bytes. The hash was taken by running this same file on a copy of `089b57c`
+//! (no picture code in it): `fe82c0ad...62db`, 4 pages. The other three groups are the same on `089b57c` and on
+//! `5fdfefe`, so they keep their base hashes. The merged branch gives master's own digest for all four groups.
 
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -16,7 +22,8 @@ const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "
 const GOLDEN: &[(&str, &str)] = &[
     ("figures", "90cf8dcbafbce9f349975f51144ce8e6ec1afa59ab770f74c1b025c9dbeb0c7c"),
     ("variants", "54e9f8a14b06752ddfd76c70fd58250cad4e8f000646424128a3236d36bf3247"),
-    ("overflow", "e9a1af387edada5e296ec7a478f4ac113a7cc47a38f29fec7a270efc786157bb"),
+    // From `origin/master` `089b57c` (see the header); the base build `5fdfefe` gave e9a1af38...57bb.
+    ("overflow", "fe82c0ad416de071a83c945e7c5a0882bce3baa68a34d22e74899c9694a662db"),
     ("screen", "7fd6728631c3d15c487cca9d38217e61ef3da157524762b42e036b23541d8c2b"),
 ];
 
