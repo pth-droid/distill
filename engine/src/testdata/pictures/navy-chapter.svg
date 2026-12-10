@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <rect width="1280" height="720" fill="#14213d"/>
+  <rect width="1280" height="480" fill="#e5e9f0"/>
+  <circle cx="640" cy="380" r="300" fill="#14213d" opacity="0.05"/>
+
+  <!-- sea waves -->
+  <g fill="none" stroke="#e5e9f0" stroke-width="3" opacity="0.28" stroke-linecap="round">
+    <path d="M420 560 q20 -12 40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0"/>
+    <path d="M440 600 q20 -12 40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0"/>
+    <path d="M410 640 q20 -12 40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0 t40 0"/>
+    <path d="M30 580 q20 -12 40 0 t40 0 t40 0 t40 0 t40 0 t40 0"/>
+  </g>
+
+  <!-- quay and land -->
+  <rect x="0" y="470" width="400" height="80" fill="#14213d"/>
+  <g stroke="#e5e9f0" stroke-width="3" opacity="0.35">
+    <path d="M30 490V540M100 490V540M170 490V540M240 490V540M310 490V540M380 490V540"/>
+  </g>
+  <rect x="840" y="470" width="440" height="90" fill="#14213d"/>
+  <g stroke="#e5e9f0" stroke-width="3" opacity="0.35">
+    <path d="M870 490V540M940 490V540M1010 490V540M1080 490V540M1150 490V540M1220 490V540"/>
+  </g>
+
+  <!-- crane -->
+  <rect x="70" y="290" width="14" height="180" fill="#14213d"/>
+  <rect x="230" y="290" width="14" height="180" fill="#14213d"/>
+  <rect x="40" y="282" width="340" height="18" fill="#14213d"/>
+  <path d="M70 400L230 400M70 340L244 400M84 400L244 340" stroke="#14213d" stroke-width="5" fill="none"/>
+  <path d="M150 282L230 250L310 282Z" fill="#14213d"/>
+  <path d="M340 300V372" stroke="#14213d" stroke-width="4"/>
+  <rect x="318" y="372" width="44" height="8" fill="#14213d"/>
+  <rect x="320" y="380" width="40" height="28" fill="#fca311"/>
+  <path d="M332 380V408M348 380V408" stroke="#14213d" stroke-width="2" opacity="0.5"/>
+  <!-- quay containers -->
+  <g>
+    <rect x="100" y="442" width="40" height="28" fill="#14213d"/>
+    <rect x="144" y="442" width="40" height="28" fill="#14213d"/>
+    <rect x="188" y="442" width="36" height="28" fill="#14213d"/>
+    <rect x="100" y="414" width="40" height="28" fill="#fca311"/>
+    <rect x="144" y="414" width="40" height="28" fill="#14213d"/>
+    <path d="M112 442V470M156 442V470M200 442V470M112 414V442M156 414V442" stroke="#e5e9f0" stroke-width="2" opacity="0.6"/>
+  </g>
+
+  <!-- ship -->
+  <g>
+    <g fill="#14213d">
+      <rect x="455" y="442" width="42" height="28"/><rect x="499" y="442" width="42" height="28"/>
+      <rect x="543" y="442" width="42" height="28"/><rect x="587" y="442" width="42" height="28"/>
+      <rect x="631" y="442" width="42" height="28"/>
+      <rect x="499" y="414" width="42" height="28"/><rect x="587" y="414" width="42" height="28"/>
+      <rect x="631" y="414" width="42" height="28"/>
+      <rect x="499" y="386" width="42" height="28"/><rect x="543" y="386" width="42" height="28"/>
+      <rect x="543" y="414" width="42" height="28" fill="#fca311"/>
+      <rect x="455" y="414" width="42" height="28" fill="#fca311" opacity="0"/>
+    </g>
+    <path d="M511 442V470M555 442V470M599 442V470M643 442V470M467 442V470M511 414V442M599 414V442M643 414V442M511 386V414M555 386V414" stroke="#e5e9f0" stroke-width="2" opacity="0.6"/>
+    <rect x="692" y="404" width="54" height="66" fill="#14213d"/>
+    <rect x="684" y="396" width="70" height="12" fill="#14213d"/>
+    <rect x="700" y="416" width="38" height="8" fill="#e5e9f0"/>
+    <rect x="700" y="434" width="38" height="8" fill="#e5e9f0"/>
+    <path d="M430 470H752L716 536H466Z" fill="#e5e9f0"/>
+    <path d="M440 486H742L736 498H446Z" fill="#fca311"/>
+  </g>
+
+  <!-- warehouses -->
+  <path d="M900 470V380L940 410V380L980 410V380L1020 410V380L1060 410V470Z" fill="#14213d"/>
+  <g fill="#e5e9f0">
+    <rect x="915" y="430" width="30" height="40"/><rect x="965" y="430" width="30" height="40"/><rect x="1015" y="430" width="30" height="40"/>
+  </g>
+  <path d="M915 442H945M965 442H995M1015 442H1045M915 454H945M965 454H995M1015 454H1045" stroke="#14213d" stroke-width="2" opacity="0.5"/>
+  <rect x="1090" y="380" width="140" height="90" fill="#14213d"/>
+  <rect x="1090" y="380" width="140" height="12" fill="#fca311"/>
+  <rect x="1110" y="418" width="46" height="52" fill="#e5e9f0"/>
+  <rect x="1168" y="418" width="46" height="52" fill="#e5e9f0"/>
+  <path d="M1110 436H1156M1110 452H1156M1168 436H1214M1168 452H1214" stroke="#14213d" stroke-width="2" opacity="0.5"/>
+
+  <!-- drop lines and nodes -->
+  <g stroke="#14213d" stroke-width="3" opacity="0.8">
+    <path d="M190 177V282"/><path d="M550 177V386"/><path d="M1000 177V380"/>
+  </g>
+  <g fill="#14213d">
+    <circle cx="190" cy="282" r="8"/><circle cx="550" cy="386" r="8"/><circle cx="1000" cy="380" r="8"/>
+  </g>
+
+  <!-- chain -->
+  <g fill="none" stroke="#14213d" stroke-width="12">
+    <rect x="40" y="123" width="120" height="54" rx="27"/>
+    <rect x="130" y="123" width="120" height="54" rx="27"/>
+    <rect x="220" y="123" width="120" height="54" rx="27"/>
+    <rect x="310" y="123" width="120" height="54" rx="27"/>
+    <rect x="400" y="123" width="120" height="54" rx="27"/>
+    <rect x="490" y="123" width="120" height="54" rx="27"/>
+    <rect x="670" y="123" width="120" height="54" rx="27"/>
+    <rect x="760" y="123" width="120" height="54" rx="27"/>
+    <rect x="850" y="123" width="120" height="54" rx="27"/>
+    <rect x="940" y="123" width="120" height="54" rx="27"/>
+    <rect x="1030" y="123" width="120" height="54" rx="27"/>
+    <rect x="1120" y="123" width="120" height="54" rx="27"/>
+  </g>
+
+  <!-- broken link -->
+  <g fill="none" stroke="#fca311" stroke-width="12" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M626 123H607A27 27 0 0 0 607 177H620"/>
+    <path d="M654 123H673A27 27 0 0 1 673 177H660"/>
+  </g>
+  <g stroke="#fca311" stroke-width="6" stroke-linecap="round" fill="none">
+    <path d="M640 150L640 112M640 150L640 188M640 150L616 110M640 150L664 110M640 150L618 192M640 150L662 192"/>
+  </g>
+  <path d="M640 128L650 148L640 154L652 174L632 150L642 144Z" fill="#14213d"/>
+  <g fill="none" stroke="#fca311" stroke-width="3" opacity="0.55">
+    <path d="M560 82A100 100 0 0 1 720 82"/>
+    <path d="M560 218A100 100 0 0 0 720 218"/>
+  </g>
+
+  <!-- bypass -->
+  <path d="M520 105Q640 0 740 96" fill="none" stroke="#fca311" stroke-width="6" stroke-dasharray="4 14" stroke-linecap="round"/>
+  <path d="M756 111L734 103L746 90Z" fill="#fca311"/>
+
+  <!-- editorial base -->
+  <rect x="80" y="630" width="140" height="12" fill="#fca311"/>
+  <path d="M80 668H1200" stroke="#e5e9f0" stroke-width="2" opacity="0.4"/>
+  <g stroke="#e5e9f0" stroke-width="2" opacity="0.4">
+    <path d="M80 668V680M240 668V680M400 668V680M560 668V680M720 668V680M880 668V680M1040 668V680M1200 668V680"/>
+  </g>
+</svg>

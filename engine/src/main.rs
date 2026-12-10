@@ -30,6 +30,7 @@ mod metrics;
 mod model_profiles;
 mod models;
 mod most_replayed;
+mod picture_check;
 mod pipeline;
 mod process_guard;
 mod provider_config;

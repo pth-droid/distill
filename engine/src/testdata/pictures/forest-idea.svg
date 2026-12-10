@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <rect width="1280" height="720" fill="#f3ead7"/>
+  <!-- picture panel -->
+  <rect x="60" y="60" width="640" height="600" rx="28" fill="#1f3d2e"/>
+  <!-- clock for time -->
+  <circle cx="170" cy="170" r="54" fill="none" stroke="#f3ead7" stroke-width="8"/>
+  <path d="M170 170 V132 M170 170 L196 186" stroke="#c9853a" stroke-width="8" stroke-linecap="round" fill="none"/>
+  <circle cx="170" cy="170" r="7" fill="#f3ead7"/>
+  <!-- ground -->
+  <rect x="90" y="600" width="600" height="10" rx="5" fill="#f3ead7" opacity="0.5"/>
+  <!-- steps -->
+  <g fill="#f3ead7">
+    <rect x="110" y="580" width="76" height="20"/>
+    <rect x="192" y="570" width="76" height="30"/>
+    <rect x="274" y="555" width="76" height="45"/>
+    <rect x="356" y="532" width="76" height="68"/>
+    <rect x="438" y="498" width="76" height="102"/>
+    <rect x="520" y="447" width="76" height="153"/>
+    <rect x="602" y="370" width="76" height="230"/>
+  </g>
+  <!-- step caps -->
+  <g fill="#c9853a">
+    <rect x="110" y="580" width="76" height="8"/>
+    <rect x="192" y="570" width="76" height="8"/>
+    <rect x="274" y="555" width="76" height="8"/>
+    <rect x="356" y="532" width="76" height="8"/>
+    <rect x="438" y="498" width="76" height="8"/>
+    <rect x="520" y="447" width="76" height="8"/>
+    <rect x="602" y="370" width="76" height="8"/>
+  </g>
+  <!-- coins -->
+  <g fill="#c9853a" stroke="#1f3d2e" stroke-width="4">
+    <circle cx="148" cy="560" r="12"/>
+    <circle cx="230" cy="550" r="12"/>
+    <circle cx="312" cy="535" r="12"/>
+  </g>
+  <!-- growth curve -->
+  <path d="M148 530 C300 520 420 490 500 440 C560 400 600 330 640 230" fill="none" stroke="#c9853a" stroke-width="5" stroke-dasharray="4 14" stroke-linecap="round" opacity="0.9"/>
+  <!-- plant -->
+  <path d="M640 370 C640 330 636 290 640 240" stroke="#f3ead7" stroke-width="9" fill="none" stroke-linecap="round"/>
+  <path d="M640 300 C600 300 570 280 566 246 C606 244 636 266 640 300 Z" fill="#c9853a"/>
+  <path d="M640 266 C676 266 706 244 710 210 C670 208 642 230 640 266 Z" fill="#c9853a"/>
+  <path d="M640 244 C620 224 622 196 640 168 C660 196 660 224 640 244 Z" fill="#c9853a"/>
+  <!-- small sprout at start -->
+  <path d="M148 548 V530" stroke="#1f3d2e" stroke-width="0"/>
+  <!-- right side: text blocks -->
+  <rect x="770" y="140" width="90" height="12" rx="6" fill="#c9853a"/>
+  <rect x="770" y="190" width="440" height="36" rx="10" fill="#1f3d2e"/>
+  <rect x="770" y="244" width="340" height="36" rx="10" fill="#1f3d2e"/>
+  <g fill="#1f3d2e" opacity="0.35">
+    <rect x="770" y="330" width="430" height="14" rx="7"/>
+    <rect x="770" y="362" width="400" height="14" rx="7"/>
+    <rect x="770" y="394" width="430" height="14" rx="7"/>
+    <rect x="770" y="426" width="300" height="14" rx="7"/>
+  </g>
+  <!-- mini timeline -->
+  <rect x="770" y="540" width="430" height="6" rx="3" fill="#1f3d2e" opacity="0.35"/>
+  <circle cx="780" cy="543" r="9" fill="#1f3d2e"/>
+  <circle cx="900" cy="543" r="11" fill="#1f3d2e"/>
+  <circle cx="1030" cy="543" r="14" fill="#1f3d2e"/>
+  <circle cx="1170" cy="543" r="22" fill="#c9853a"/>
+  <rect x="770" y="600" width="140" height="12" rx="6" fill="#1f3d2e" opacity="0.35"/>
+</svg>

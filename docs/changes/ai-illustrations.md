@@ -1,0 +1,120 @@
+# Change: ai-illustrations (spec, revision 4: APPROVED 2026-12-10; "Ảnh minh họa" is built first)
+
+Status: decisions I1 to I8 were APPROVED by the owner on 2026-12-09 ("Chốt I1-I8"). Revision 3 (2026-12-10) is written after `video-analysis` was released (`5fdfefe`) and after the slide editor was read. It adds decisions I9 to I14. Nothing is built. The owner asked for this spec on 2026-12-10 ("viết spec số 6 tôi duyệt").
+
+## Goal
+A user can add pictures made by an image model to a lecture deck. The user decides: off or on when the piece is created, and later, in the slide editor, one slide or one object at a time. Pictures drawn from checked data (figures, charts, screen frames) stay as they are.
+
+## What exists today (read from the code at `5fdfefe`)
+- **No image generation anywhere**: no call, no provider setting, no price. Provider connections are text only (`openai`, `anthropic`, `gemini` protocols); picture INPUT exists for reading frames, not picture output.
+- **A deck can now show a raster picture**: `video-analysis` stores JPEG frames with a piece (`jobs\<job>\screen\<id>.jpg`, at most 1280x720, 512 KiB each) and embeds them as `data:image/jpeg;base64` in the page and deck. Export HTML, PDF/PNG export, the phone copy and the share link carry them with no extra work, and deleting a piece deletes its folder. The page policy allows `img-src data:` only.
+- **The engine has no image decoder and no resizer.** It checks a JPEG by its markers. A PNG or WebP from an image model is refused by today's checks.
+- **The slide editor edits text only.** An editable thing is a text field with a path (`parts.P.slides.S.title`, `…points.N`, `…columns.C.heading`, `…entries.N.text`). There is no picture object, no picture field and no picture operation.
+- **The saved slide format refuses any new key.** `lecture.json` slides hold `layout, title, points, columns, entries, unit_ids, notes, hidden, title_hidden`; a new key is rejected on every read. A picture reference needs a format change.
+- **No slide layout holds a picture.** The ten layouts are `points, steps, compare, columns, table, timeline, pyramid, funnel, stats, quote`. CSS for picture layouts exists in the look library (`layout-image-text` and others) but nothing produces it. The screen slide of `video-analysis` is a working "text beside a 16:9 picture" pattern.
+- **Undo history keeps 20 whole copies of the deck plan.** A picture must be a reference in the plan, not bytes in it.
+- **Cost approval exists for two cases** (audio, screen pictures) through one approval route; the screen card is bound to job, provider, model and count, and "do not ask again" is bound to provider, model and address. Per-piece options are frozen in the job when it starts.
+- **A look gives colours and a short hint** ("Teaching and explainers"); no function returns one look's resolved colours as data for a request.
+
+## Shape: one separate tool, three callers (unchanged from revision 2)
+- Input: what the picture is for (cover, slide, object), the text it must fit, the look (colours and hint), the size and shape, an optional instruction from the user.
+- Output: one picture file, with a record of the request, provider, model, time and cost.
+- Callers: (1) creation, when the piece's configuration has illustrations on; (2) the slide editor for one slide; (3) the slide editor for one object.
+- In the editor the user can read and change the instruction before the call, make the picture again, go back to the picture before, and remove the picture.
+
+## Rules that keep a piece honest
+1. Every AI picture carries the visible label "Minh họa do AI tạo" / "AI-made illustration" in page, deck, PDF, PNG and the phone copy.
+2. An AI picture never replaces a figure, a chart or a screen frame, and the app never calls the tool in place of one.
+3. The request tells the model: no text, no numbers, no recognisable people, no brand marks. The editor tells the user that an image model writes wrong text.
+4. No paid call without the user's yes, bound to what the user saw (provider, model, count, price). The rules of the screen-picture card are reused, not copied into a second system.
+5. A failed or refused call never breaks a piece: creation completes without the picture; the editor keeps the slide as it was and shows a plain reason.
+6. Text from the piece goes to the image provider. Settings says so where the user turns the tool on.
+7. The instruction that goes to the image model is built by code from the slide's own text and the look. Text of the source video is data inside it, never an instruction. The answer is a picture only: nothing in the answer is read as text.
+
+## Non-goals
+- No automatic picture of data, a process, a device, a map or a formula.
+- No redraw of a video frame.
+- No editing of a picture by brush or mask. Only: make, make again, go back, remove.
+- No pictures on the study page in this change (deck only).
+
+## Decisions already approved (2026-12-09)
+| ID | Decision |
+| --- | --- |
+| I1 | Build after `youtube-metadata`; does not wait for `video-analysis` (now released) |
+| I2 | First the tool and the slide editor; creation-time pictures second |
+| I3 | Provider not chosen; task I0 compares providers on about ten pictures |
+| I4 | Creation makes one cover picture and one per chapter opener; hard cap per piece (default 6) |
+| I5 | Objects that can take a picture: the slide's picture place (a new picture layout), a column of `columns`, a side of `compare`. Not: table cells, chart, figure or screen objects, `stats` numbers |
+| I6 | Editor: each command shows the estimated cost and needs one click; "do not ask again in this editing session" |
+| I7 | Pictures are stored with the piece, scaled to slide size, embedded at render and export; size cap per picture and per piece |
+| I8 | A cover made by the app without AI as the default when the tool is off: a small separate change |
+
+## New decisions for the owner (revision 3)
+| ID | Question | Recommendation | Why |
+| --- | --- | --- | --- |
+| I9 | Which image services does the trial I0 compare, and with what budget? | The owner names the accounts they have or accept to open. Budget cap 3 USD in all, about ten pictures per service. I0 first checks, without cost, whether a subscription the owner already has (Codex, Claude Code) can make pictures through its command-line tool | The lead does not know current prices or quality of any image service; choosing now would be a guess. A subscription path, if it exists, costs nothing extra |
+| I10 | Picture format and size | Stored as JPEG, 1280x720 or smaller, at most 512 KiB (the limits already used for screen frames). When a service returns PNG or another size, the app converts with FFmpeg, which it already ships | No new dependency; every export path already carries such a JPEG; the page stays small |
+| I11 | How much of I5 in the first build? | Step 1: only the slide's picture place (one new layout "picture beside text"). Step 2: a column of `columns` and a side of `compare` | Step 1 needs one new layout and one new slide key. Step 2 changes three existing layouts and their overflow rules; it is a separate risk |
+| I12 | How is a picture kept in the deck's saved form? | A slide key `picture` that holds only an id; the file is `jobs\<job>\pictures\<id>.jpg`; a small record beside it (instruction, provider, model, cost, time). The undo history keeps ids, and a picture file is deleted only when no step of the history uses it | The saved format refuses unknown keys today, and the history holds 20 whole copies of the plan: bytes in the plan would multiply the size |
+| I13 | Where does the price come from? | An owner-set price per picture for the chosen service and model; without it the card says "không ước tính được chi phí". No built-in price table | Same rule as the screen-picture card; an invented price is worse than none |
+| I14 | Per-piece cap on spending in the editor | A cap of pictures made per piece (default 20, counting "make again"), shown in the editor; above it the editor asks again even with "do not ask again" | "Make again" is one click; a cap keeps a session from spending without limit |
+
+## Revision 4 (2026-12-10): two picture styles, the user chooses
+Owner, 2026-12-10: "ok đồng ý làm hết đi" (I9 to I14 as recommended), then "tôi nghĩ nên cho 2 phong cách ảnh, user có thể lựa chọn real image hay SVG (cần tìm term low tech friendly hơn)".
+
+Measured on 2026-12-10 (evidence: `.git\agent-workflow-state\ai-illustrations\claude-svg-probe\`):
+- Claude Code on the subscription, no tool allowed, drew 3 of 3 illustrations as SVG in 13.5 s, 59.7 s and 20.6 s; 3 to 7 KB each; exact look colours; no text, script, image or outside reference in any of them. One had decoration that looks like placeholder text lines.
+- Codex lists an image generation feature, but the one real call failed: "Your workspace is out of credits." No raster picture was made.
+
+| ID | Decision | State |
+| --- | --- | --- |
+| I15 | Two styles. The user chooses the style in Settings (default), when creating a piece, and for each command in the slide editor | Owner decision |
+| I16 | (APPROVED by the owner 2026-12-10: "Dùng Ảnh minh hoạ và Ảnh tả thực") Names shown to the user (no "SVG", no "raster"): **"Ảnh minh họa"** / "Illustration", with the hint "Hình phẳng, đúng màu của bài. Dùng gói thuê bao, không tốn thêm tiền." and **"Ảnh tả thực"** / "Realistic picture", with the hint "Giống ảnh chụp hoặc tranh. Cần một dịch vụ tạo ảnh, có thể tốn tiền." | Approved 2026-12-10 |
+| I17 | Build order: the style "Ảnh minh họa" first (services: Claude Code, later Codex, through the subscription tools with the lock-down flags). "Ảnh tả thực" second; until a service is set up, the choice is shown as not available with the reason | Approved 2026-12-10 |
+| I9 (changed) | The paid trial is needed only for "Ảnh tả thực". It waits for the owner to name a service or for Codex credits | — |
+| I10 (changed) | "Ảnh minh họa" is stored as SVG that passed a strict allow-list in code (shapes, paths, gradients, groups only; no text, script, `foreignObject`, `image`, link, outside reference, style import or event attribute; size cap 256 KiB; fixed `viewBox`) and is shown only through an `img` element as data, never put into the page as markup. "Ảnh tả thực" stays JPEG as in I10 | — |
+
+Added rules:
+- A drawing that fails the allow-list is refused whole; the app does not repair it. One automatic second try is allowed, then a plain reason.
+- The label "Minh họa do AI tạo" applies to both styles.
+- The approval card for "Ảnh minh họa" shows no money and says that the calls count against the subscription's usage limit; a usage-limit answer ends the run cleanly (same rule as subscription picture reading).
+
+Added acceptance criteria:
+- AC-I13 The user can choose the style in the three places of I15; the words "SVG", "raster" and "vector" do not appear in the user interface.
+- AC-I14 A drawing with any element or attribute outside the allow-list is never stored or shown; a hostile drawing (script, outside link, text) stays inert in page, deck, PDF, PNG and phone copy.
+- AC-I15 With no image service set up, "Ảnh tả thực" cannot be chosen and no call is made.
+
+Added to "Not verified": drawings for abstract subjects and for the other five looks; "make again" with a user instruction; whether the page policy needs a change to show an SVG through `img` (today `img-src data:` is allowed).
+
+## Acceptance criteria
+- AC-I1 With the tool off, a piece is the same as today, byte for byte, and the tool is not called.
+- AC-I2 With the tool on at creation, the piece gets at most the configured number of pictures, only in the places of I4.
+- AC-I3 In the slide editor a user makes a picture for one slide (step 1) and for one allowed object (step 2), sees it in the slide and the thumbnail, and it is in the exported deck, PDF, PNG and phone copy.
+- AC-I4 The user can change the instruction, make the picture again, go back to the picture before, and remove it. Undo and redo of the editor restore the picture that the step had. The saved deck matches what the editor shows.
+- AC-I5 No paid image call happens before the user's yes; the approval names the service, the model, the count and the price, and an answer for a card that changed is refused.
+- AC-I6 Every AI picture shows its label in page, deck, PDF, PNG and phone copy.
+- AC-I7 A figure, chart or screen object offers no "replace with AI picture" command.
+- AC-I8 A failed or refused call leaves a complete piece and an unchanged slide, with a plain reason. A cancel stops the call.
+- AC-I9 The deck stays self-contained and under the size caps; a piece made before this change opens and renders unchanged; a slide with a picture passes the existing overflow checks.
+- AC-I10 A picture file exists only while the deck or its undo history uses it; deleting the piece deletes every picture.
+- AC-I11 Nothing from the answer of the image service except the picture bytes is stored or shown; a picture that is not a valid image of the allowed size after conversion is refused.
+- AC-I12 No key and no picture bytes in logs or records.
+
+## Tasks (only after the owner approves revision 3)
+| ID | Outcome | Evidence | Size / risk |
+| --- | --- | --- | --- |
+| I0 | Trial: the services of I9, about ten pictures each from real slide texts of a test deck; cost per picture, time, match with two looks, text and number errors, output format. Read the vendor documents for the request shape. Needs the budget of I9 | A note with the pictures and the numbers; the owner picks the service | small / medium (paid) |
+| I1 | Picture support in the deck: slide key `picture`, storage and records (I12), the "picture beside text" layout, label, overflow rules, all export paths, undo history | `cargo test`, Playwright, export tests | medium / medium |
+| I2 | The illustration tool: contract, the chosen service connection, conversion (I10), price and approval card (I13), fixture service for tests | `cargo test` with a local mock | medium / high |
+| I3 | Slide editor, one slide: instruction, make, make again, go back, remove, cost approval, the cap of I14 | Playwright, screenshots | large / medium |
+| I4 | Slide editor, one object (step 2 of I11) | Playwright, screenshots | medium / medium |
+| I5 | Creation-time pictures by configuration, with the approval card (I4) | `cargo test`, Playwright | medium / medium |
+| I6 | Independent security review, then the owner check on the built app | review record; the built app | — |
+
+Order: I0 first (it fixes the service). I1 and I2 can then run in parallel (separate files); I3 after both; I4 and I5 after I3.
+
+## Not verified
+- Price, speed, quality and output format of any image service. The lead's knowledge of these services is not current; I0 reads the vendor documents.
+- Whether a subscription command-line tool can make a picture.
+- Page and deck size with several embedded pictures; the per-piece byte cap of I7 is fixed after I0.
+- FFmpeg conversion quality for a generated picture.
