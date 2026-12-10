@@ -192,3 +192,12 @@ The two failures of run 1 are in an editor spec that nothing in F or G touches (
 - F: the new tests call the handlers on a temporary library, not the HTTP route, and read `load_settings` for the body that `GET` returns, so the route that asks the credential store was not run. The round trip through the real routes is seen only in the Playwright fixture (`restorePreferences`). Only the value `null` was reasoned about for clients other than the app's own pages: no other client of `PUT /api/settings` was searched for. A null next to `picture_ask_before_send: false` turns the question on (a choice made in the engine, see F).
 - G: the lists of words are the ones the coordinator gave; no real model-written note was looked at, so how often a real note opens with such a word and a removed id is not known. A note in Vietnamese that holds a decomposed (NFD) capital such as `Ở` is not matched. The rule is not applied to a title used as a label, and it keeps the cases listed under G as they were.
 - The 2 failures of the first third-round Playwright run (`slide-rail-move.spec.js:373` and `:424`): read as a flake (see above), not proven.
+
+
+## Lead record and release decision (2026-12-10)
+- Owner: "ok đồng ý làm hết đi" (item A option 1, D addition, E by the owner's AdGuard exclusion), then "resume, xong thì phát hành luôn" (release now). The owner check is waived by that instruction, as for video-analysis.
+- Lead review: B, C, D accepted after round one; A and the D addition after round two (lead viewed before/after `deck-limits-slide.png`); F and G after round three. F decision accepted: a `null` tick in a settings save always clears the tick and turns the question on (safe direction).
+- Lead checks on candidate `a9dcf3f`: `cargo test`: "test result: ok. 520 passed; 0 failed; 13 ignored"; `cargo test --features test-fixtures`: "test result: ok. 550 passed; 0 failed; 16 ignored" and test_build_guard "5 passed; 0 failed". Playwright was run by the builder only (run 2: 291 passed, 0 failed; run 1: 2 failed in `slide-rail-move.spec.js`, passed alone, read as a timing flake, not proven).
+- No binary file in the change. No deploy, no migration (desktop app).
+- Not verified: notes of a real library piece; PDF export through `export_slides` with relabelled notes; the AdGuard exclusion itself (inferred from test results).
+- Status: READY_FOR_PR by the owner's instruction.
