@@ -19,12 +19,18 @@ const FIXTURE: &str = include_str!("../../tests_app/fixtures/spec-pages.json");
 const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "slate", "workshop"];
 
 /// (group, SHA-256 of every page of the group, one after the other, each page followed by a zero byte).
+///
+/// Task I3 re-pinned `figures`, `variants` and `screen`, because the editing script and style (`lecture-edit.js`,
+/// `lecture-edit.css`) gained the picture commands and each of these three groups holds edit pages. The old values,
+/// from the build of `78a55c1` (the last commit before the editing script changed), were `90cf8dca...0c7c`,
+/// `54e9f8a1...3247` and `7fd67286...8c2b`. `overflow` holds no edit page and kept its hash, so no page that is not an
+/// edit page changed.
 const GOLDEN: &[(&str, &str)] = &[
-    ("figures", "90cf8dcbafbce9f349975f51144ce8e6ec1afa59ab770f74c1b025c9dbeb0c7c"),
-    ("variants", "54e9f8a14b06752ddfd76c70fd58250cad4e8f000646424128a3236d36bf3247"),
+    ("figures", "3862b75fba7ee52026aa789710aa3f63958a3387f2cfde00e88e8745b89a257d"),
+    ("variants", "aed62fb20fca8b9197edb1ae2b469136ada17d34d6fe6be2e25274b807a4d087"),
     // From `origin/master` `089b57c` (see the header); the base build `5fdfefe` gave e9a1af38...57bb.
     ("overflow", "fe82c0ad416de071a83c945e7c5a0882bce3baa68a34d22e74899c9694a662db"),
-    ("screen", "7fd6728631c3d15c487cca9d38217e61ef3da157524762b42e036b23541d8c2b"),
+    ("screen", "5011fac4a3a7843d4b3bc5732740345ab0c778d85f3ad358f47506c4d7ce8e04"),
 ];
 
 fn digest(pages: &[String]) -> String {
