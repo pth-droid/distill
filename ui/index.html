@@ -200,6 +200,35 @@
             <p id="add-slides-error" class="form-error" role="alert" hidden></p>
             <div class="button-row"><button id="add-slides-cancel" type="button" class="button quiet">Cancel</button><button id="add-slides-submit" type="submit" class="button primary"><svg aria-hidden="true"><use href="#i-spark"/></svg>Add slides</button></div>
           </form>
+        </dialog>
+        <!-- A picture for one slide: the wish, the card of the gate (where the text goes, what it counts against), the progress with Stop, and plain errors. The words follow the language of the deck and are set by the page. -->
+        <dialog id="picture-dialog" class="share-dialog add-dialog picture-dialog" aria-labelledby="picture-title" aria-describedby="picture-lede">
+          <form id="picture-form" method="dialog" novalidate>
+            <h2 id="picture-title">Add illustration</h2>
+            <p id="picture-lede" class="share-lede"></p>
+            <div id="picture-wish-row">
+              <label for="picture-wish" id="picture-wish-label">What should the picture show? (optional)</label>
+              <textarea id="picture-wish" rows="3" maxlength="300" aria-describedby="picture-wish-count"></textarea>
+              <p id="picture-wish-count" class="hint" aria-live="polite"></p>
+            </div>
+            <section id="picture-card" class="job-approval picture-card" tabindex="-1" aria-labelledby="picture-card-title" hidden>
+              <h3 id="picture-card-title"></h3>
+              <p id="picture-card-lede"></p>
+              <dl id="picture-card-facts"></dl>
+              <p id="picture-card-note" class="hint" hidden></p>
+              <label id="picture-tick-row" class="check"><input id="picture-tick" type="checkbox"><span id="picture-tick-text"></span></label>
+            </section>
+            <div id="picture-progress" class="picture-wait" role="status" aria-live="polite" hidden><span class="picture-dot" aria-hidden="true"></span><p id="picture-progress-text"></p></div>
+            <p id="picture-error" class="form-error" role="alert" tabindex="-1" hidden></p>
+            <div class="button-row">
+              <button id="picture-close" type="button" class="button quiet">Cancel</button>
+              <button id="picture-stop" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-close"/></svg><span>Stop</span></button>
+              <button id="picture-no" type="button" class="button quiet" hidden>No</button>
+              <button id="picture-yes" type="button" class="button primary" hidden><svg aria-hidden="true"><use href="#i-spark"/></svg><span>Yes, make it</span></button>
+              <button id="picture-retry" type="button" class="button secondary" hidden>Try again</button>
+              <button id="picture-submit" type="submit" class="button primary"><svg aria-hidden="true"><use href="#i-spark"/></svg><span>Make the picture</span></button>
+            </div>
+          </form>
         </dialog><div class="frame-wrap"><iframe id="reader-frame" title="Interactive learning page" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" allow="fullscreen" referrerpolicy="no-referrer"></iframe></div></section>
 
       <section id="view-settings" class="view settings-view" aria-labelledby="settings-title" hidden>

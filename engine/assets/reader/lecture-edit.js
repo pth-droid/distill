@@ -317,6 +317,18 @@
   tool('duplicate', 'Duplicate', 'Copy this slide just after itself', () => tell({type: 'duplicate', slide: here()}));
   tool('layout', 'Layout…', 'Show this slide in another layout, with a preview', () => window.parent.postMessage({type: 'distill-layout', slide: here()}, '*'));
   tool('delete', 'Delete', 'Delete this slide; Undo brings it back', () => tell({type: 'delete', slide: here()}));
+  // A picture for the slide (change ai-illustrations). The page lists the places that take one, and whether the slide
+  // has one already (deck_structure::picture_offers): a slide of points, steps or a quote, or a picture slide. A figure,
+  // a chart, a screen and the frames made from the deck are not listed, so they show no command. The workspace asks for
+  // the wish and the yes, and makes the picture; this page only asks. Remove picture is a structure edit, so Undo takes it back.
+  let offers = {};
+  try { offers = JSON.parse(document.getElementById('distill-picture')?.textContent || '{}'); } catch {}
+  tool('picture', t('Add illustration', 'Thêm ảnh minh họa'), '', () => {
+    const offer = offers[at(selected())];
+    if (offer && !adding) window.parent.postMessage({type: 'distill-picture', slide: here(), number: position() + 1, again: Boolean(offer.has), vi}, '*');
+  });
+  tool('unpicture', t('Remove picture', 'Xóa ảnh'), t('Take the picture off this slide; Undo brings it back', 'Bỏ ảnh khỏi slide này; Hoàn tác sẽ đưa ảnh trở lại'),
+    () => { if (offers[at(selected())]?.has && !adding) tell({type: 'picture_clear', slide: here()}); });
   // The same choice as the bar on the bottom edge of the slide in view: a blank template, or slides by the AI.
   tool('add', 'Add slide', 'Add a slide after this one: a blank template or slides written by the AI', () => insertAt(position() + 1, 'after'));
   tools.append(element('span', 'tools-gap'));
@@ -403,7 +415,15 @@
       buttons.hide.textContent = frame.dataset.hidden ? 'Show' : 'Hide';
       buttons.hide.title = frame.dataset.hidden ? 'Put this slide back into the deck' : 'Leave this slide out when presenting and exporting';
     }
+    // The picture commands show only on a slide that takes a picture; Remove picture only where there is one.
+    const offer = type === 'slide' ? offers[at(frame)] : null;
+    buttons.picture.hidden = !offer;
+    buttons.unpicture.hidden = !offer?.has;
+    buttons.picture.textContent = offer?.has ? t('Make the picture again', 'Tạo lại ảnh') : t('Add illustration', 'Thêm ảnh minh họa');
+    buttons.picture.title = offer?.has ? t('Draw this slide’s picture again; Undo brings the earlier one back', 'Vẽ lại ảnh của slide này; Hoàn tác sẽ đưa ảnh cũ trở lại')
+      : t('Have the AI draw a picture for this slide', 'Nhờ AI vẽ một ảnh minh họa cho slide này');
     // While the AI writes slides for this deck, no other edit can start.
+    buttons.picture.disabled = buttons.unpicture.disabled = adding;
     if (adding) for (const name of ['up', 'down', 'hide', 'title', 'duplicate', 'layout', 'delete', 'undo', 'redo']) buttons[name].disabled = true;
     else { buttons.undo.disabled = !history[0]; buttons.redo.disabled = !history[1]; }
   }

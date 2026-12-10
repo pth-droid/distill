@@ -561,6 +561,16 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .add-dialog label[for]{display:block;margin-top:14px;font-size:.8125rem;font-weight:600}
 .add-dialog textarea{margin-top:6px;resize:vertical}
 .add-dialog .check{margin-top:12px}
+/* A picture for one slide: the card of the gate sits under the wish; the progress is one line with a slow pulse. */
+.picture-card{margin:18px 0 0;padding:16px 18px}
+.picture-card:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.picture-card h3{font-size:1rem}
+.picture-card .check{margin:12px 0 0}
+.picture-wait{display:flex;align-items:center;gap:12px;margin-top:18px;padding:14px 16px;border-radius:var(--r-field);background:var(--sheet-2);border:1px solid var(--line)}
+.picture-wait p{margin:0}
+.picture-dot{width:10px;height:10px;border-radius:50%;background:var(--amber);flex-shrink:0;animation:pulse-dot 1.4s ease-in-out infinite}
+.picture-dialog .form-error:focus-visible{outline:2px solid var(--bad);outline-offset:2px}
+.picture-dialog [hidden]{display:none!important}
 @media (max-width:760px){.layout-body{grid-template-columns:minmax(0,1fr)}}
 
 /* Settings: section pins on a glass rail beside one sheet at a time, and a save bar while defaults are unsaved. */

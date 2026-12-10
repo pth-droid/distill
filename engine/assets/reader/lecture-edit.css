@@ -37,6 +37,7 @@
 .tools-name{margin-right:8px;font:600 var(--eyebrow)/1.2 var(--mono);letter-spacing:.14em;text-transform:uppercase;color:var(--muted);white-space:nowrap}
 .tools-gap{flex:1}
 .tool{font-size:.82rem;padding:5px 10px}
+.tool[hidden]{display:none}
 .tool:disabled{opacity:.4;cursor:default}
 .tool:disabled:hover{border-color:var(--line);background:var(--surface)}
 .tool-delete:not(:disabled):hover{border-color:var(--warning);background:var(--warning-bg)}

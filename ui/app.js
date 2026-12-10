@@ -215,6 +215,7 @@ addEventListener('message',event=>{if(event.source!==$('reader-frame').contentWi
   if(data.type==='distill-edit'&&state.editing&&Array.isArray(data.changes)&&Array.isArray(data.problems)){state.edit={version:String(data.version||''),changes:data.changes,removals:Array.isArray(data.removals)?data.removals:[],titles:data.titles&&typeof data.titles==='object'?data.titles:{},problems:data.problems,slide:Number(data.slide)||1,placeholders:Number(data.placeholders)||0};state.readerSlide=state.edit.slide;editStatus();}
   if(data.type==='distill-structure'&&state.editing&&data.op)structureOp(data.op);
   if(data.type==='distill-layout'&&state.editing&&Array.isArray(data.slide))openLayoutDialog(data.slide);
+  if(data.type==='distill-picture'&&state.editing&&Array.isArray(data.slide)&&data.slide.length===2)openPicture(data);
   if(data.type==='distill-insert'&&state.editing&&Number.isInteger(data.part)&&Number.isInteger(data.at))openInsert(data);});
 document.addEventListener('keydown',event=>{if(event.key.toLowerCase()!=='f'||event.ctrlKey||event.metaKey||event.altKey||!state.readerDeck||$('view-reader').hidden||event.target.closest?.('input, textarea, select'))return;event.preventDefault();toggleReaderFullscreen();});
 // A structure edit loads the edit page again in a second frame under the one on screen (swapFrame); when the new page has
@@ -232,13 +233,13 @@ $('reader-share').addEventListener('click',shareToPhone);
 // Removed blocks and titles wait for Save like text changes, and travel with it.
 const blankEdit=slide=>({version:'',changes:[],removals:[],titles:{},problems:[],slide,placeholders:0});
 const pendingCount=edit=>edit.changes.length+(edit.removals?.length||0)+Object.keys(edit.titles||{}).length;
-function setEditing(on,slide=state.readerSlide||1){state.editing=on;state.edit=blankEdit(slide);state.addError='';if(on)resumeAdding();$('edit-bar').hidden=!on;['reader-look','reader-edit','reader-share'].forEach(id=>$(id).hidden=on||!state.readerDeck);$('reader-export').hidden=on;$('reader-frame').src=`/api/generations/${state.readerId}/${on?'slides/edit':'page'}#slide-${slide}`;editStatus();}
+function setEditing(on,slide=state.readerSlide||1){state.editing=on;state.edit=blankEdit(slide);state.addError='';state.illustrationTick=null;if(on)resumeAdding();$('edit-bar').hidden=!on;['reader-look','reader-edit','reader-share'].forEach(id=>$(id).hidden=on||!state.readerDeck);$('reader-export').hidden=on;$('reader-frame').src=`/api/generations/${state.readerId}/${on?'slides/edit':'page'}#slide-${slide}`;editStatus();}
 function editStatus(){const edit=state.edit||blankEdit(1);const problem=edit.problems[0];const count=pendingCount(edit);const adding=state.adding&&state.adding.deck===state.readerId;const left=edit.placeholders?`${edit.placeholders} placeholder ${edit.placeholders===1?'text':'texts'} left on added slides.`:'';
   $('edit-add-stop').hidden=!adding;
   $('edit-status').textContent=adding?`Adding slides… ${state.adding.message||'Waiting for the worker.'}`:state.addError&&!count?state.addError:problem?`Slide ${problem.slide}: ${problem.problem==='removal'?problem.message.charAt(0).toLowerCase()+problem.message.slice(1):problem.problem==='empty'?'a text is empty. Type it, or press Esc in it to put it back.':`a text is too long, ${problem.length} of ${problem.limit} characters.`}`:count?[`${count} ${count===1?'change':'changes'} not saved yet.`,left].filter(Boolean).join(' '):left||'Click a text on a slide to change it. Presenter notes are under each slide.';
   $('edit-status').classList.toggle('error',!adding&&(Boolean(problem)||Boolean(state.addError&&!count)));$('edit-save').disabled=!count||Boolean(problem)||Boolean(state.saving)||Boolean(adding);}
 function leaveEdit(){if(!state.editing)return true;if(pendingCount(state.edit)&&!confirm('Discard your changes to these slides?')){history.replaceState(null,'','#reader');return false;}setEditing(false,state.edit.slide);return true;}
-async function saveEdits(){const edit=state.edit;if(!pendingCount(edit)||edit.problems.length)return;state.saving=true;editStatus();
+async function saveEdits(){const edit=state.edit;if(!pendingCount(edit)||edit.problems.length||pic.phase==='running')return;state.saving=true;editStatus();
   try{await json(`/api/generations/${state.readerId}/slides`,{method:'PUT',body:JSON.stringify({version:edit.version,changes:edit.changes,removals:edit.removals,titles:edit.titles})});setEditing(false,edit.slide);notice(pendingCount(edit)>edit.changes.length?'Slides saved.':'Slide text saved.');}
   catch(error){notice(error.message,true);}finally{state.saving=false;editStatus();}}
 $('reader-edit').addEventListener('click',()=>setEditing(true));
@@ -286,7 +287,7 @@ $('library-browse-button').addEventListener('click',async()=>{const button=$('li
 // Structure edits (hide, show, delete, duplicate, move, add, layout, undo, redo). One request carries the edit with the text
 // changes not saved yet, so a step is never half made; the deck then loads again in edit mode at the slide the server names
 // (#at-P.S), or at the same slide after undo and redo. The frame is sandboxed, so it only asks; this page makes the request.
-const structureNotes={hide:'Slide hidden. Show brings it back.',show:'Slide shown again.',delete:'Slide deleted. Undo brings it back.',duplicate:'Slide duplicated.',move:'Slide moved.',add:'Blank slide added. Type over its marked placeholder texts.',layout:'Layout changed.',undo:'Undone.',redo:'Redone.'};
+const structureNotes={hide:'Slide hidden. Show brings it back.',show:'Slide shown again.',delete:'Slide deleted. Undo brings it back.',duplicate:'Slide duplicated.',move:'Slide moved.',add:'Blank slide added. Type over its marked placeholder texts.',layout:'Layout changed.',picture_set:'Picture added.',picture_clear:'Picture removed. Undo brings it back.',undo:'Undone.',redo:'Redone.'};
 // The new frame takes the reader-frame id at once: messages are taken only from that frame, so the old page, still on
 // screen while the new one loads, can no longer change the edit state. A second edit before the swap reloads the new frame.
 function swapFrame(src){const old=$('reader-frame');if(document.querySelector('.frame-leaving')){old.src=src;return;}const next=old.cloneNode(false);next.addEventListener('load',frameLoaded);next.src=src;old.removeAttribute('id');old.classList.add('frame-leaving');old.after(next);}
@@ -294,6 +295,7 @@ function editReload(at){const slide=state.edit.slide;state.edit=blankEdit(slide)
 async function structureOp(op){
   const edit=state.edit;if(state.structuring)return;
   if(state.adding){notice('Slides are being added. Wait for them, or stop adding.',true);return;}
+  if(pic.phase==='running'){notice('A picture is being made. Wait for it, or stop it.',true);return;}
   if(!edit.version){notice('The slides are still opening. Try again in a moment.',true);return;}
   const undoing=op.type==='undo'||op.type==='redo',dropped=undoing?pendingCount(edit):0;
   if(dropped&&!confirm(`${op.type==='undo'?'Undo':'Redo'} drops the ${dropped} ${dropped===1?'change':'changes'} you have not saved. Continue?`))return;
@@ -362,6 +364,165 @@ addEventListener('resize',()=>{if($('layout-dialog').open)fitLayoutPreview();});
 $('layout-options').addEventListener('click',event=>{const button=event.target.closest('.layout-option');if(button)chooseLayout(button.dataset.layout);});
 $('layout-cancel').addEventListener('click',()=>$('layout-dialog').close());
 $('layout-apply').addEventListener('click',()=>{if(!layoutState.choice)return;$('layout-dialog').close();structureOp({type:'layout',slide:layoutState.slide.split('.').map(Number),layout:layoutState.choice});});
+// A picture for one slide (change ai-illustrations). The sandboxed editor only asks (distill-picture); this page holds the
+// dialog: the wish, the card of the engine's gate, the progress with Stop, and plain errors. The engine makes the picture in
+// the background and this page polls it. A yes counts for the card it was given on. "Do not ask again" is held only in this
+// page's memory (state.illustrationTick) and sent with each request: leaving edit mode or reloading the page forgets it, and
+// the engine keeps nothing of it. At the cap of pictures for a piece the engine asks again, so the tick is not offered there.
+const ILLUSTRATION_EDITOR={
+  vi:{make:'Thêm ảnh minh họa',again:'Tạo lại ảnh',
+    lede:number=>`Ảnh được vẽ cho slide ${number} từ tiêu đề và các ý của slide. Slide chuyển sang bố cục có ảnh và giữ nguyên các ý.`,
+    ledeAgain:number=>`Ảnh mới thay ảnh đang có trên slide ${number}. Hoàn tác đưa ảnh cũ trở lại.`,
+    wishLabel:'Bạn muốn ảnh vẽ gì? (không bắt buộc)',wishPlaceholder:'Ví dụ: một cái cây có nhiều nhánh, mỗi nhánh là một ý',
+    count:n=>`${n} / 300 ký tự`,submit:'Tạo ảnh',cancel:'Hủy',close:'Đóng',stop:'Dừng',stopping:'Đang dừng…',no:'Không',yes:'Đồng ý, tạo ảnh',retry:'Thử lại',
+    cardTitle:'Gửi chữ của slide để vẽ ảnh?',
+    cardLede:service=>`Tiêu đề và các ý của slide này, cùng mong muốn của bạn nếu có, được gửi tới ${service} để vẽ ảnh.`,
+    service:'Dịch vụ',defaultModel:'mô hình mặc định',cost:'Chi phí',
+    costText:tool=>`Mỗi lần gọi tính vào giới hạn sử dụng của gói thuê bao ${tool}. Ứng dụng không thu thêm tiền.`,
+    made:'Đã tạo',madeText:(made,cap)=>`${made} / ${cap} ảnh cho bài này`,
+    overCap:(made,cap)=>`Bài này đã có ${made} ảnh, đã tới mức ${cap}. Mỗi ảnh thêm cần một lần đồng ý riêng.`,
+    changed:'Câu hỏi đã đổi từ lúc bạn xem. Hãy đọc lại rồi trả lời.',
+    tick:'Không hỏi lại trong lần chỉnh sửa này. Chỉ nhớ đến khi bạn rời trang soạn hoặc tải lại trang.',
+    progress:'Đang vẽ ảnh. Việc này có thể mất một đến ba phút. Bấm Dừng để hủy.',
+    done:'Ảnh đã được đặt vào slide. Hoàn tác sẽ đưa lại ảnh trước đó.',stopped:'Đã dừng. Không có ảnh nào được tạo.',saved:' Các thay đổi chữ của bạn đã được lưu.',
+    errors:{subscription_limit:'Gói thuê bao đã hết lượt dùng. Hãy thử lại sau khi giới hạn được đặt lại.',
+      drawing_refused:'AI đã vẽ hai lần nhưng ảnh vẫn chưa đạt. Hãy thử lại, hoặc đổi mong muốn của bạn.',
+      authentication:'Claude Code chưa đăng nhập. Hãy mở Claude Code, đăng nhập rồi thử lại.',
+      missing_dependency:'Không tìm thấy Claude Code trên máy này. Hãy cài Claude Code rồi thử lại.',
+      timeout:'Việc vẽ mất quá lâu nên đã dừng. Hãy thử lại.',
+      deck_changed:'Các slide đã đổi trong lúc vẽ nên ảnh không được đặt vào. Hãy mở lại trình soạn và thử lại.',
+      off:'Ảnh minh họa đang tắt. Hãy bật trong Cài đặt, mục Ảnh minh họa do AI tạo.',
+      busy:'Đang có một ảnh được tạo cho các slide này. Hãy đợi nó xong, hoặc dừng nó.',
+      changed:'Các slide đã đổi ở một cửa sổ khác. Hãy tải lại trình soạn rồi thử lại.',
+      tooMany:'Slide này có hơn 4 ý nên chưa thể có ảnh. Hãy bỏ bớt ý rồi thử lại. Không ý nào bị cắt tự động.',
+      layout:'Chỉ slide ý chính, các bước hoặc trích dẫn mới có ảnh.',noText:'Slide này chưa có chữ để vẽ ảnh.',
+      lost:'Việc tạo ảnh bị gián đoạn nên chưa biết kết quả. Hãy xem lại slide, rồi thử lại nếu cần.',
+      opening:'Các slide vẫn đang mở. Hãy thử lại sau một lát.',problem:'Hãy sửa slide mà dòng trạng thái nêu trước: chữ chưa lưu sẽ được lưu cùng yêu cầu này.',
+      other:'Không tạo được ảnh. Hãy thử lại sau.'}},
+  en:{make:'Add illustration',again:'Make the picture again',
+    lede:number=>`The picture is drawn for slide ${number} from its title and points. The slide changes to the picture layout and keeps its points.`,
+    ledeAgain:number=>`The new picture replaces the one on slide ${number}. Undo brings the earlier one back.`,
+    wishLabel:'What should the picture show? (optional)',wishPlaceholder:'For example: a tree with branches, one branch for each point',
+    count:n=>`${n} of 300 characters`,submit:'Make the picture',cancel:'Cancel',close:'Close',stop:'Stop',stopping:'Stopping…',no:'No',yes:'Yes, make it',retry:'Try again',
+    cardTitle:'Send the slide text to draw a picture?',
+    cardLede:service=>`The title and points of this slide, and your wish if you wrote one, go to ${service} to draw the picture.`,
+    service:'Service',defaultModel:'default model',cost:'Cost',
+    costText:tool=>`Each call counts against the usage limits of your ${tool} subscription. The app charges nothing extra.`,
+    made:'Made',madeText:(made,cap)=>`${made} of ${cap} pictures for this piece`,
+    overCap:(made,cap)=>`This piece already has ${made} pictures, and the cap is ${cap}. Each more picture needs its own yes.`,
+    changed:'The question changed since you saw it. Read it again, then answer.',
+    tick:'Do not ask again in this editing session. This is remembered only until you leave the editor or reload the page.',
+    progress:'Drawing the picture. This can take one to three minutes. Press Stop to cancel.',
+    done:'The picture is on the slide. Undo brings the earlier one back.',stopped:'Stopped. No picture was made.',saved:' Your text changes were saved.',
+    errors:{subscription_limit:'The usage limit of your subscription was reached. Try again after it resets.',
+      drawing_refused:'The AI drew twice, and the picture still did not pass the check. Try again, or change your wish.',
+      authentication:'Claude Code is not signed in. Open Claude Code, sign in, then try again.',
+      missing_dependency:'Claude Code was not found on this computer. Install Claude Code, then try again.',
+      timeout:'The drawing took too long and was stopped. Try again.',
+      deck_changed:'The slides changed while the picture was drawn, so it was not put in. Open the editor again and try again.',
+      off:'AI illustrations are turned off. Turn them on in Settings, section AI illustrations.',
+      busy:'A picture is already being made for these slides. Wait for it, or stop it.',
+      changed:'The slides changed in another window. Reload the editor, then try again.',
+      tooMany:'This slide has more than 4 points, so it cannot have a picture yet. Remove some points, then try again. No point is cut for you.',
+      layout:'Only a slide of points, steps or a quote can have a picture.',noText:'This slide has no text to draw a picture for.',
+      lost:'The picture request was interrupted, so the result is not known. Look at the slide, then try again if you need to.',
+      opening:'The slides are still opening. Try again in a moment.',problem:'Fix the slide that the status line names first: the text not saved yet is saved with this request.',
+      other:'The picture could not be made. Try again later.'}}
+};
+const pic={slide:[0,0],number:1,again:false,vi:false,phase:'idle',card:null,runId:'',error:'',retry:true,note:'',reload:false,stopping:false,sending:false,failures:0,timer:0,wish:'',ticked:false};
+const pictureWords=()=>ILLUSTRATION_EDITOR[pic.vi?'vi':'en'];
+const pictureTool=card=>card.provider==='claude_code'?'Claude Code':card.provider_label;
+const heldTick=()=>state.illustrationTick&&state.illustrationTick.piece===state.readerId?state.illustrationTick:null;
+const pictureAt=()=>`/api/generations/${state.readerId}/slides/picture`;
+async function pictureCall(path,options={}){
+  const response=await fetch(path,{...options,headers:{'x-distill':token,'Content-Type':'application/json'}});let body={};try{body=await response.json();}catch{}
+  return{status:response.status,body};}
+// A code from the engine becomes a plain sentence in the language of the deck. The engine's own sentence is English, so it
+// is shown only for a deck in English, and only for a code this page has no sentence for.
+function pictureError(code,message){
+  const text=pictureWords().errors;
+  if(code==='does_not_fit')return/at most/.test(message||'')?text.tooMany:text.layout;
+  const key={provider_off:'off',provider_not_available:'off',style_not_available:'off',stale:'changed',gone:'changed',no_text:'noText',unreachable:'lost'}[code]||code;
+  return Object.hasOwn(text,key)?text[key]:(!pic.vi&&message)||text.other;}
+function paintPicture(){
+  const w=pictureWords(),phase=pic.phase,form=phase==='form',card=phase==='card',run=phase==='running',failed=phase==='error';
+  $('picture-dialog').lang=pic.vi?'vi':'en';
+  $('picture-title').textContent=pic.again?w.again:w.make;$('picture-lede').textContent=pic.again?w.ledeAgain(pic.number):w.lede(pic.number);
+  $('picture-wish-label').textContent=w.wishLabel;$('picture-wish').placeholder=w.wishPlaceholder;$('picture-wish').readOnly=!form;
+  $('picture-wish-row').hidden=run;$('picture-wish-count').textContent=w.count($('picture-wish').value.length);$('picture-wish-count').hidden=!form;
+  $('picture-card').hidden=!card;
+  if(card&&pic.card){const c=pic.card,model=c.model==='CLI default'?w.defaultModel:c.model,service=`${pictureTool(c)}${model?` · ${model}`:''}`;
+    $('picture-card-title').textContent=w.cardTitle;$('picture-card-lede').textContent=w.cardLede(service);
+    $('picture-card-facts').innerHTML=`<dt>${escapeHTML(w.service)}</dt><dd>${escapeHTML(service)}</dd><dt>${escapeHTML(w.cost)}</dt><dd>${escapeHTML(w.costText(pictureTool(c)))}</dd><dt>${escapeHTML(w.made)}</dt><dd>${escapeHTML(c.over_cap?w.overCap(c.made,c.cap):w.madeText(c.made,c.cap))}</dd>`;
+    $('picture-card-note').hidden=!pic.note;$('picture-card-note').textContent=pic.note;
+    $('picture-tick-row').hidden=Boolean(c.over_cap);$('picture-tick-text').textContent=w.tick;}
+  $('picture-progress').hidden=!run;$('picture-progress-text').textContent=pic.stopping?w.stopping:w.progress;
+  $('picture-error').hidden=!failed;$('picture-error').textContent=failed?pic.error:'';
+  $('picture-close').hidden=run||card;$('picture-close').textContent=form?w.cancel:w.close;
+  $('picture-stop').hidden=!run;$('picture-stop').disabled=pic.stopping;$('picture-stop').lastElementChild.textContent=pic.stopping?w.stopping:w.stop;
+  $('picture-no').hidden=!card;$('picture-no').textContent=w.no;$('picture-yes').hidden=!card;$('picture-yes').lastElementChild.textContent=w.yes;
+  $('picture-retry').hidden=!(failed&&pic.retry);$('picture-retry').textContent=w.retry;
+  $('picture-submit').hidden=!form;$('picture-submit').lastElementChild.textContent=w.submit;
+  for(const id of ['picture-submit','picture-yes','picture-no','picture-retry'])$(id).disabled=pic.sending;}
+function openPicture(data){
+  if(state.adding){notice('Slides are being added. Wait for them, or stop adding.',true);return;}
+  if(pic.phase==='running')return;
+  Object.assign(pic,{slide:data.slide.map(Number),number:Number(data.number)||1,again:Boolean(data.again),vi:Boolean(data.vi),phase:'form',card:null,runId:'',error:'',retry:true,note:'',reload:false,saved:false,ticked:false,stopping:false,sending:false,failures:0,wish:''});
+  $('picture-wish').value='';paintPicture();$('picture-dialog').showModal();$('picture-wish').focus();resumePicture();}
+// A make may already be running for this deck (the page was reloaded, or another window started it): follow it, and say at
+// once when pictures are turned off, so the wish is not typed for nothing.
+async function resumePicture(){
+  try{const status=await json(pictureAt());if(pic.phase!=='form'||!$('picture-dialog').open)return;
+    if(status.run&&['starting','running'].includes(status.run.state))startPictureRun(status.run.id);
+    else if(status.enabled===false)failPicture({code:'provider_off'});}catch{}}
+function startPictureRun(id){pic.runId=id;pic.phase='running';pic.stopping=false;pic.failures=0;paintPicture();$('picture-stop').focus();pollPicture();}
+function showPictureCard(card,note){pic.card=card;pic.phase='card';pic.note=note;pic.sending=false;$('picture-tick').checked=false;paintPicture();$('picture-card').focus();}
+function failPicture(error){const code=error?.code||'other';
+  pic.phase='error';pic.sending=false;pic.error=pictureError(code,error?.message);
+  pic.retry=!['provider_off','provider_not_available','style_not_available','stale','gone','deck_changed'].includes(code);
+  if(code==='deck_changed')pic.reload=true;
+  paintPicture();$('picture-error').focus();}
+async function askPicture(answer){
+  const edit=state.edit;
+  if(!edit.version)return failPicture({code:'opening'});
+  if(edit.problems.length)return failPicture({code:'problem'});
+  pic.sending=true;paintPicture();
+  const body={version:edit.version,slide:pic.slide,wish:pic.wish,changes:edit.changes,removals:edit.removals||[],titles:edit.titles||{}};
+  if(answer)body.answer=answer;const held=heldTick();if(held)body.session_tick=held;
+  let result;try{result=await pictureCall(pictureAt(),{method:'POST',body:JSON.stringify(body)});}catch{return failPicture({code:'unreachable'});}
+  pic.sending=false;const{status,body:reply}=result;
+  if(status===200&&reply.status==='ask'){if(held)state.illustrationTick=null;showPictureCard(reply.card,'');return;}
+  if(status===200&&reply.status==='declined'){$('picture-dialog').close();return;}
+  if(status===202&&reply.run){
+    // The engine let the call through. When the person ticked, this editing session stops asking for this piece and service.
+    if(answer&&pic.ticked&&pic.card&&!pic.card.over_cap)state.illustrationTick={piece:pic.card.piece,provider:pic.card.provider,model:pic.card.model,endpoint:pic.card.endpoint};
+    // Text not saved yet was saved with the request, so the editor opens again after the make, whatever its end.
+    pic.saved=pic.reload=pendingCount(edit)>0;startPictureRun(reply.run.id);return;}
+  if(status===409&&reply.code==='card_changed'&&reply.card){showPictureCard(reply.card,pictureWords().changed);return;}
+  if(status===409&&reply.code==='busy'){pic.phase='form';await resumePicture();if(pic.phase==='form')failPicture(reply);return;}
+  failPicture({code:reply.code||'other',message:reply.detail});}
+function pollPicture(){clearTimeout(pic.timer);
+  pic.timer=setTimeout(async()=>{
+    if(pic.phase!=='running'||!$('picture-dialog').open)return;
+    try{const{run}=await json(pictureAt());pic.failures=0;
+      if(!run||run.id!==pic.runId){failPicture({code:'unreachable'});return;}
+      if(run.state==='done'){const w=pictureWords();pic.phase='idle';pic.reload=true;$('picture-dialog').close();notice(w.done+(pic.saved?w.saved:''));return;}
+      if(run.state==='cancelled'){const w=pictureWords();pic.phase='idle';$('picture-dialog').close();notice(w.stopped+(pic.saved?w.saved:''));return;}
+      if(run.state==='failed'){failPicture(run.error||{code:'other'});return;}}
+    catch{pic.failures+=1;if(pic.failures>=5){failPicture({code:'unreachable'});return;}}
+    pollPicture();},800);}
+async function stopPicture(){if(pic.phase!=='running'||pic.stopping)return;pic.stopping=true;paintPicture();
+  try{await pictureCall(`${pictureAt()}/cancel`,{method:'POST'});}catch{}}
+$('picture-form').addEventListener('submit',event=>{event.preventDefault();if(pic.phase!=='form'||pic.sending)return;pic.wish=$('picture-wish').value.trim();askPicture(null);});
+$('picture-wish').addEventListener('input',()=>{$('picture-wish-count').textContent=pictureWords().count($('picture-wish').value.length);});
+$('picture-yes').addEventListener('click',()=>{if(pic.phase!=='card'||pic.sending||!pic.card)return;pic.ticked=$('picture-tick').checked;askPicture({...pic.card,approved:true,declined:false});});
+$('picture-no').addEventListener('click',()=>$('picture-dialog').close());
+$('picture-close').addEventListener('click',()=>{if(pic.phase!=='running')$('picture-dialog').close();});
+$('picture-stop').addEventListener('click',stopPicture);
+$('picture-retry').addEventListener('click',()=>{pic.phase='form';pic.error='';paintPicture();$('picture-wish').focus();});
+// Esc does not close the dialog while a picture is being made: Stop does, so the call is really stopped.
+$('picture-dialog').addEventListener('cancel',event=>{if(pic.phase==='running')event.preventDefault();});
+$('picture-dialog').addEventListener('close',()=>{clearTimeout(pic.timer);const reload=pic.reload;pic.reload=false;if(pic.phase!=='running')pic.phase='idle';if(reload&&state.editing)editReload(pic.slide.join('.'));});
 // Export: HTML is the saved file; PDF and PNG are drawn on this computer by Edge or Chrome, which can take a few seconds a slide.
 function exportOptions(){const format=radioValue('export-format');$('export-which').hidden=format==='html';$('export-scale-group').hidden=format!=='png';$('export-theme-group').hidden=format==='html';$('export-go').lastChild.textContent=format==='html'?'Download':'Download '+format.toUpperCase();}
 function openExportDialog(){$('export-current').textContent=`This slide (${state.readerSlide||1})`;$('export-status').textContent='';$('export-status').classList.remove('error');exportOptions();$('export-dialog').showModal();}
