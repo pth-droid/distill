@@ -1,6 +1,6 @@
 # small-fixes
 
-Five small items the owner asked for on 2026-12-10 ("làm số 4"). Branch `claude/small-fixes`, base master `5fdfefe`. Items A, B, C and D are built; E is a finding only. The owner decided A on 2026-12-10 ("ok đồng ý làm hết đi"): option 1, at display time only. Nothing is pushed, no PR.
+Five small items the owner asked for on 2026-12-10 ("làm số 4"), and two more (F, G) added in the third round. Branch `claude/small-fixes`, base master `5fdfefe`. Items A, B, C, D, F and G are built; E is a finding only. The owner decided A on 2026-12-10 ("ok đồng ý làm hết đi"): option 1, at display time only. Nothing is pushed, no PR.
 
 ## Items
 
@@ -11,6 +11,8 @@ Five small items the owner asked for on 2026-12-10 ("làm số 4"). Branch `clau
 | C. Test race on `PATH` | Fixed in tests only. | `e6cd963` |
 | D. Test build must have two isolated folders | A binary built with `test-fixtures` refuses to start without both folders and without `DISTILL_TEST_FIXTURES=1`. | `0699b38`, `52a6637` |
 | E. 18 Playwright tests that always fail here | Cause found (AdGuard changes HTML on loopback). Not changed: the cause is outside the repo. The owner adds the exclusion themself. | none |
+| F. `PUT /api/settings` refused the body that `GET /api/settings` returned | The key `picture_ask_given_for` is accepted with the value `null` only; `null` clears the tick and the app asks again. Every other value is still refused. | `0383a3a` |
+| G. A removed id left a changed meaning ("Trong nhận định...") | A listed preposition that led a removed id and its comma goes with them; the next word opens the sentence. | `b040769` |
 
 ## A. Internal review notes shown to the learner (built: option 1, display time only)
 
@@ -26,7 +28,7 @@ Decision. PRODUCT.md principle 1 says uncertainty is never hidden for the sake o
 What it does (`engine/src/note_labels.rs`, one place, called by the renderer).
 
 - An idea id (`extraction_NNNN_<local>`, and `sLLgGGGG_<local>` for an idea made by the synthesis) becomes the idea title in quotation marks. A relationship id becomes the relationship as the page names it, in quotation marks: `"from → label → to"` (`"from → to"` when it has no label; the label alone if an end is missing). A passage id (`sNNNNNN`, `sNNNNNN.pNNN` for a part of a long caption, `screen-NNNNNN`) becomes its time mark `m:ss` or `h:mm:ss`, as plain text.
-- An id that names nothing in the piece is removed with the punctuation that would hang: `(id)`, a list `(a, id)`, `Trong id, nhận` (the comma that set it off), `ở id.` (the space before the stop), `id: reason` (the colon). A note that was only ids is not shown. No label is invented. When a note opened with an id that went, the next word is capitalised.
+- An id that names nothing in the piece is removed with the punctuation that would hang: `(id)`, a list `(a, id)`, `Trong id, nhận` (the comma that set it off; since item G the leading word goes too), `ở id.` (the space before the stop), `id: reason` (the colon). A note that was only ids is not shown. No label is invented. When a note opened with an id that went, the next word is capitalised.
 - The app's prefix `<id>: ` in a limitation is replaced the same way (the id there may also be an old bare shape such as `u1`, but only when it is exactly the id of an idea or relationship of the piece and stands at the very start of the note). The prefix `Source review: ` becomes `Kiểm tra nguồn: ` in a Vietnamese piece; an English piece keeps it.
 - Id shapes are exact and anchored on both sides (the character before and after must not be a letter, digit or `_`; digit counts are the app's own), so ordinary words and numbers are never touched (`s1`, `s12345`, `extraction`, `screen-1`, `4,2`, `12:30` stay). No new dependency: a hand-written scanner.
 - Everything shown is data: the page and the deck escape each note as text (the label is a title that may hold markup; it stays text).
@@ -35,7 +37,7 @@ Where it lives. `engine/src/note_labels.rs:317` `labelled(source, knowledge)` re
 
 Old pieces, with no model run. The saved page file is served as saved, so a renderer change alone would not reach it. `engine/src/main.rs:4730` (`saved_page`, used by the page, the export and the look preview) and `main.rs:5812` (`export_slides`) call `note_labels::redrawn` (`note_labels.rs:382`): it reads the records beside the saved file, and only when a note needs words it draws the piece again (`share::deck_records` and `deck_look` for a deck; the same normalisations for a study page) and serves that. A page whose notes hold no id, and a page whose records cannot be read, are served as saved, byte for byte. A view writes nothing.
 
-Tests. `note_labels.rs` (15): `an_idea_id_becomes_its_title_in_quotation_marks`, `a_relationship_id_becomes_the_relationship_as_the_page_names_it`, `a_passage_id_becomes_its_time_mark`, `an_id_that_names_nothing_goes_with_its_punctuation_and_nothing_is_invented` (unknown id leaves a clean sentence), `the_app_made_prefixes_are_replaced_in_the_same_way`, `ordinary_words_and_numbers_are_never_touched` (a note without ids is unchanged), `labelling_copies_nothing_when_no_note_changes_and_changes_only_the_notes`, `the_english_prefix_alone_changes_a_vietnamese_piece_and_not_an_english_one`, `a_hostile_title_is_only_text_and_carries_no_id_into_the_note`, `a_study_page_shows_no_internal_id_in_a_note_and_each_note_says_the_same_in_words`, `a_deck_shows_no_internal_id_in_its_notes_summary_and_limits` (deck, phone copy, editor), `a_piece_without_such_notes_is_drawn_with_its_notes_as_saved`, `the_notes_of_a_real_run_say_the_same_with_their_labels_in_place` (the `recap-run3` text with the ids of its piece), `a_hostile_title_used_as_a_label_stays_inert_in_the_page_and_the_deck`, `a_saved_page_is_drawn_again_from_its_records_only_when_a_note_needs_words`. `api_tests.rs`: `a_saved_deck_is_viewed_with_its_review_notes_in_words_and_not_rewritten` (the page route and the export route; a stale saved file; the saved file and the record are not changed). `test_pages.rs`: `no_fixture_page_or_deck_shows_an_internal_id_in_its_text` (the real-run decks `recap-run3`, `-run5`, `-run6`, `-cut` and their phone copies, and the new review-notes pages). `test_notes.rs` (3) holds the test piece: the coffee piece of the browser specs renamed to the app's own ids, with notes written the way the model writes them.
+Tests. `note_labels.rs` (15 for A; G adds 2, see G): `an_idea_id_becomes_its_title_in_quotation_marks`, `a_relationship_id_becomes_the_relationship_as_the_page_names_it`, `a_passage_id_becomes_its_time_mark`, `an_id_that_names_nothing_goes_with_its_punctuation_and_nothing_is_invented` (unknown id leaves a clean sentence), `the_app_made_prefixes_are_replaced_in_the_same_way`, `ordinary_words_and_numbers_are_never_touched` (a note without ids is unchanged), `labelling_copies_nothing_when_no_note_changes_and_changes_only_the_notes`, `the_english_prefix_alone_changes_a_vietnamese_piece_and_not_an_english_one`, `a_hostile_title_is_only_text_and_carries_no_id_into_the_note`, `a_study_page_shows_no_internal_id_in_a_note_and_each_note_says_the_same_in_words`, `a_deck_shows_no_internal_id_in_its_notes_summary_and_limits` (deck, phone copy, editor), `a_piece_without_such_notes_is_drawn_with_its_notes_as_saved`, `the_notes_of_a_real_run_say_the_same_with_their_labels_in_place` (the `recap-run3` text with the ids of its piece), `a_hostile_title_used_as_a_label_stays_inert_in_the_page_and_the_deck`, `a_saved_page_is_drawn_again_from_its_records_only_when_a_note_needs_words`. `api_tests.rs`: `a_saved_deck_is_viewed_with_its_review_notes_in_words_and_not_rewritten` (the page route and the export route; a stale saved file; the saved file and the record are not changed). `test_pages.rs`: `no_fixture_page_or_deck_shows_an_internal_id_in_its_text` (the real-run decks `recap-run3`, `-run5`, `-run6`, `-cut` and their phone copies, and the new review-notes pages). `test_notes.rs` (3) holds the test piece: the coffee piece of the browser specs renamed to the app's own ids, with notes written the way the model writes them.
 
 Browser check (`tests_app/browser/review-notes.spec.js`, 6 tests): the page (overview notes, limits list, detail of an idea and of a relationship), the page without scripts (notes and time marks), the deck (speaker notes, summary slide, limits slide), the phone copy and the editor, a title that is markup, and a test that keeps screenshots when `SF_SHOTS` is set.
 
@@ -96,6 +98,46 @@ Options (recommended: 1).
 2. Replace the six HTML calls by a small test helper that reads with Node `fetch`. It would pass here, but it hides the machine problem, and the body that AdGuard changed is cut at the declared length (the last 293 bytes of a page are lost), so a check on the end of a page could be wrong.
 3. Leave as is and keep the 18 in the known-failure list (`docs/agent-workflow/project-setup.md`).
 
+## F. A settings save accepts the `null` record of the "do not ask again" tick
+
+Cause. `GET /api/settings` returns every stored setting, and a library whose tick was cleared stores `"picture_ask_given_for": null` (the reset path of `engine/src/main.rs` and `screen_read::settle_tick` both write it). `PUT /api/settings` refused the key with `422 {"fields":["body.picture_ask_given_for"]}`, because a client must never write the record itself. So a client that sent back what it had just read failed. This is what the `restorePreferences` fixture of `tests_app/browser/start.spec.js` does after each test, and it caused the 9 Playwright failures of the second round.
+
+Fix (engine only, `settings_put` in `engine/src/main.rs`, with a small helper `take_the_null_tick`). Before the body is validated, a `null` under that key is taken out of it and remembered. That is the only value accepted. When it was there, the save writes `picture_ask_before_send = true`, and `screen_read::settle_tick` then drops the record (`null`): exactly what the reset path writes, so the app asks again. Any other value (object, string, number, array, boolean) stays in the body and is refused by the same validation as before, with the same field error; the existing refusal in `api_tests/picture_card.rs` is unchanged. A refused body saves nothing, also not the clearing. The preferences of a job (`preferences_value`) are not changed: there the key is still an unknown field, also as `null`.
+
+Two consequences, both on the safe side.
+
+- A `null` clears the tick also when the same body says `picture_ask_before_send: false`: the null wins and the app asks again. So no body can leave a tick standing by naming the key.
+- The state "switch off while no picture provider is chosen" stores `false` next to a `null` record. The round trip of that body is accepted and turns the question on. It would come back at the next choice of a provider anyway (`settle_tick`), so nothing is lost.
+
+The round trip holds for the null tick only. When a tick IS stored, `GET` returns the object, and a `PUT` of that same body is still refused (a client cannot set the record). That is by design and is pinned by a test.
+
+Tests (`engine/src/api_tests/picture_card.rs`, 5 new; the helper reads `load_settings`, which is what `settings_get` returns as `preferences`, because the route also asks the credential store):
+- `get_then_put_of_the_same_body_succeeds_when_the_stored_tick_is_null_the_round_trip_is_for_null_only` (a stored null with no provider and with a provider; a library with no key at all; the settings are the same after);
+- `get_then_put_of_the_same_body_is_refused_when_a_tick_is_stored_the_round_trip_is_for_null_only` (the object tick: 422 on the field, nothing saved);
+- `the_tick_key_takes_null_only_every_other_value_is_refused_and_saves_nothing` (`{}`, an object, strings, `0`, `1`, `true`, `false`, `[]`, `[null]`; a `null` next to a refused field: the refusal wins and the tick stays);
+- `a_null_tick_clears_the_tick_and_the_app_asks_again` (alone; next to `picture_ask_before_send: false`; the provider-off state; next to another value, which is saved too);
+- `the_tick_key_is_still_not_a_preference_of_a_job`.
+
+Evidence. Red first: 3 of the 5 failed with the old code (the round trip, the clearing, and the `null` that was refused together with a field); the two guard tests (object tick refused, job preferences) were already green, as they should be. After: `11 passed` in `api_tests::picture_card`. The Playwright fixtures were not changed: `start.spec.js` (8 tests) and `workspace.spec.js:137` pass in the full run.
+
+## G. A removed id takes the preposition that led it, and its comma
+
+Cause. A note such as `Trong s00g0000_p1, nhận định này chỉ là lời người nói.` names an id that is not in the piece. The id goes with the comma that set it off, and the note was shown as `Trong nhận định này chỉ là lời người nói.`: a sentence that says something else.
+
+Fix (`engine/src/note_labels.rs`, in `tidy`, with `leading_word_start`). When an id goes and the words after it start with a comma, the leading word that stood before it goes too, and the next word opens the sentence (capitalised when the word that went was capitalised; a note that opens anew was capitalised already). The rule is narrow:
+- the words are listed by the language of the piece: Vietnamese `Trong, Ở, Tại, Theo, Với`; English `In, At, Per, According to, For`. Case is not compared. A title used as a label has no list (`clean_label`);
+- the word must be a whole word at the start of the note or of a clause (after `.`, `!`, `?`, `…`, `;`, `:` or `,`), with a space and the removed id after it, and a comma straight after the id;
+- left as they were: a word in a real phrase (`Theo dõi`, `Trong khi`, `In addition`, `According to the speaker`), a word glued to a number (`04Trong`), another word in front (`nằm trong`, `Within`), an id that names something (it becomes its label and the word stays), an id with no comma after it (`Trong s000099 nhận định` stays `Trong nhận định`), and the words of the other language;
+- no word is added.
+
+Expectations that named the old wording now read `Nhận định này chỉ là lời người nói.`: `test_notes::LIMITATIONS_SHOWN[4]`, the case in `an_id_that_names_nothing_goes_with_its_punctuation_and_nothing_is_invented`, and `LIMITS[4]` in `tests_app/browser/review-notes.spec.js`. The `recap-run3` deck of the fixture now shows `Nhận định thời gian chờ giảm kéo theo ...` for its note, and its twin note `04Trong ...` stays; `test_pages.rs` pins both.
+
+Tests (`note_labels.rs`, 2 new): `a_listed_preposition_that_led_a_removed_id_and_its_comma_goes_with_them` (every listed word in both languages, capital and small, with each id shape, in a note, after a stop, a semicolon and a comma, two ids in a row, after the app's prefix) and `a_preposition_that_is_part_of_a_real_phrase_or_not_followed_by_a_removed_id_and_a_comma_stays` (the cases above, and that a note shown goes through again unchanged).
+
+Evidence. Red first: with the rule not yet written, 4 tests failed: the new listed-word test, the changed case of `an_id_that_names_nothing_goes_with_its_punctuation_and_nothing_is_invented`, and the page and the deck tests that name the shown limit; the "stays" test was already green, as it should be. (My first listed-word case used `s00g0000_p1`, which the unit-test piece does hold, so it showed a label; I changed it to `s01g0000_p9`, which it does not.) After: `note_labels` `17 passed`, and `no_fixture_page_or_deck_shows_an_internal_id_in_its_text` (fixtures build) passes with its new lines.
+
+Not covered by this rule (left as before, not asked): `Trong id nhận định` with no comma, `Ở trong id, ...` (two prepositions), and a note where two removed ids in a row stand mid-note after a capitalised word (the word after them is not capitalised then).
+
 ## Whole-suite results
 
 First round (head `0699b38`), from PowerShell, with a private `CARGO_TARGET_DIR` and `DISTILL_TEST_PORT=8795`:
@@ -123,7 +165,21 @@ The Playwright failures are not the 18 of the first round. The 10 tests of E tha
 - `start.spec.js` :18 :52 :77 :94 :102 :118 :132 :157 (8 tests): the auto fixture `restorePreferences` saves the settings with `PUT /api/settings` after each test and expects `ok`. In the full run the PUT answers `422 {"fields":["body.picture_ask_given_for"]}`: the settings read back by `GET /api/settings` hold `"picture_ask_given_for": null`, and the validation of the PUT does not accept `null` for that field. Some earlier spec leaves it so (which one was not traced; one code path that writes `null` there is the removal of a connection that was the picture provider, `engine/src/main.rs:4045`). Each of these tests passes when `start.spec.js` runs alone, or after `provider-hub.spec.js` only (14 passed).
 - `workspace.spec.js` :137: follows from the above. The failed restores leave the language on `en`, so `selectOption('en')` changes nothing and the "Save preferences" button does not appear. `start.spec.js` and `workspace.spec.js` run together alone: `14 passed (39.6s)`.
 
-This is not from the changes of this branch (settings code and the specs are untouched; a probe printed the 422 and the saved settings). It was hidden in the first round because those fixtures failed earlier on `request.get('/')`. It was not run on the base commit. A fix is a separate change: accept `null` for `picture_ask_given_for` in the settings validation (the GET already returns it), or make the fixture drop it.
+This is not from the changes of this branch (settings code and the specs are untouched; a probe printed the 422 and the saved settings). It was hidden in the first round because those fixtures failed earlier on `request.get('/')`. It was not run on the base commit. Fixed in the third round by item F (the engine accepts `null` for `picture_ask_given_for`); the fixtures were not changed.
+
+Third round (code head `b040769`; this record is the commit after it), same way (`CARGO_TARGET_DIR` private, `DISTILL_TEST_PORT=8795`, engine runs with `DISTILL_TEST_FIXTURES=1` and two fresh temporary folders):
+
+| Suite | Result |
+|---|---|
+| `cargo test`, run 1 and run 2 | `test result: ok. 520 passed; 0 failed; 13 ignored` (19.37s) and `520 passed; 0 failed; 13 ignored` (18.67s) |
+| `cargo test --features test-fixtures` | `test result: ok. 550 passed; 0 failed; 16 ignored` (20.76s), and `test_build_guard` `5 passed; 0 failed` (0.81s) |
+| `npx playwright test` (headless), run 1 | `2 failed`, `1 skipped`, `289 passed (9.0m)`: `slide-rail-move.spec.js:373` (a 45 s timeout waiting for the slide frame of the editor to show its heading) and `:424` (the next test, right after it) |
+| the same spec alone | `9 passed (1.2m)` |
+| `npx playwright test` (headless), run 2 | `1 skipped`, `291 passed (8.1m)`, no failed test, exit code 0 |
+
+The counts: `cargo test` 520 = 513 + 5 (item F, `picture_card.rs`) + 2 (item G, `note_labels.rs`); the fixtures run adds the same 7 (543 + 7 = 550). Playwright: run 2 has 292 tests, as run 1 (289 + 2 + 1); `1 skipped` is the screenshot test of the new spec. The 9 failures of the second round (`start.spec.js` ×8 and `workspace.spec.js:137`) are gone in both runs, with no fixture change.
+
+The two failures of run 1 are in an editor spec that nothing in F or G touches (settings validation, and the text of a review note). Its test passed alone and in run 2, and in run 2 the first of them took 10.1 s against 7.1 s alone, so I read it as a timing flake of the editor frame under load, not as a result of this branch. That is a reading, not a proof: the spec was not run many times and not on the base commit.
 
 ## Not verified
 
@@ -132,4 +188,7 @@ This is not from the changes of this branch (settings code and the specs are unt
 - C: Windows only (`#[cfg(windows)]`). The race was shown deterministically; it was not seen to fail by chance on the old code in the repeated runs.
 - D: a hand run of the real desktop shell (`distill.exe`) was not done; `verify-lifecycle` alone mode ran on a `test-fixtures` engine only. The installer smoke test was not run.
 - E: AdGuard was not changed by this work, and its settings were not read. That the exclusion is in place is inferred from the 10 tests that now pass in the full run.
-- The 9 failures of the second Playwright run: the cause was found by a probe on the failing request, but the same run was not made on the base commit, so "not from this branch" rests on the cause (settings code untouched) and on the passing runs of `start.spec.js` alone.
+- The 9 failures of the second Playwright run: the cause was found by a probe on the failing request, and item F removes them (both third-round runs have no failure in `start.spec.js` or `workspace.spec.js`). The same run was not made on the base commit.
+- F: the new tests call the handlers on a temporary library, not the HTTP route, and read `load_settings` for the body that `GET` returns, so the route that asks the credential store was not run. The round trip through the real routes is seen only in the Playwright fixture (`restorePreferences`). Only the value `null` was reasoned about for clients other than the app's own pages: no other client of `PUT /api/settings` was searched for. A null next to `picture_ask_before_send: false` turns the question on (a choice made in the engine, see F).
+- G: the lists of words are the ones the coordinator gave; no real model-written note was looked at, so how often a real note opens with such a word and a removed id is not known. A note in Vietnamese that holds a decomposed (NFD) capital such as `Ở` is not matched. The rule is not applied to a title used as a label, and it keeps the cases listed under G as they were.
+- The 2 failures of the first third-round Playwright run (`slide-rail-move.spec.js:373` and `:424`): read as a flake (see above), not proven.
