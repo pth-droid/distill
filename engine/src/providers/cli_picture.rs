@@ -491,11 +491,17 @@ impl Provider {
     /// a stream (a picture can only come in as a message on standard input), the schema, the system prompt and the
     /// model. There is no `--effort`: the measured call (2026-12-10) had none.
     pub(crate) fn claude_picture_args(&self, prefix: &[String], schema: &Value) -> Vec<String> {
+        self.claude_stream_args(prefix, schema, PICTURE_SYSTEM_PROMPT)
+    }
+
+    /// The command line of a Claude Code call that takes a message on standard input and answers with a stream:
+    /// the picture call and the illustration call (`illustration.rs`) have this one list, with their own system prompt.
+    fn claude_stream_args(&self, prefix: &[String], schema: &Value, system_prompt: &str) -> Vec<String> {
         let mut args: Vec<String> = prefix.to_vec();
         args.extend(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"].map(String::from));
         args.extend(["--json-schema".into(), serde_json::to_string(&strict_schema(schema)).unwrap_or_default()]);
         args.extend(CLAUDE_LOCKDOWN.iter().map(|flag| flag.to_string()));
-        args.extend(["--system-prompt".into(), PICTURE_SYSTEM_PROMPT.into()]);
+        args.extend(["--system-prompt".into(), system_prompt.into()]);
         if self.model != "CLI default" {
             args.push("--model".into());
             args.push(self.model.clone());
@@ -512,27 +518,33 @@ impl Provider {
         limits: &PictureLimits,
         started: &AtomicBool,
     ) -> Result<ProviderResult, ProviderError> {
+        self.claude_stream_blocking(program, claude_message(instruction, jpeg), PICTURE_SYSTEM_PROMPT, schema, limits, started)
+    }
+
+    /// One Claude Code call: `message` (the whole standard input, one user message) goes in, the stream is watched
+    /// line by line, and the structured answer comes out. The process and its folder are gone when this returns.
+    fn claude_stream_blocking(
+        &self,
+        program: &(PathBuf, Vec<String>),
+        message: String,
+        system_prompt: &str,
+        schema: &Value,
+        limits: &PictureLimits,
+        started: &AtomicBool,
+    ) -> Result<ProviderResult, ProviderError> {
         self.check_cancelled()?;
         let temp = TempCall::create()?;
         let call_dir = temp.folder("call")?;
         let mut command = Command::new(&program.0);
         command
-            .args(self.claude_picture_args(&program.1, schema))
+            .args(self.claude_stream_args(&program.1, schema, system_prompt))
             .current_dir(&call_dir)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         configure_claude_child(&mut command);
         let mut stream = ClaudeStream::default();
-        let ended = run_tool(
-            &mut command,
-            "Claude Code",
-            claude_message(instruction, jpeg),
-            limits,
-            self.cancelled.as_ref(),
-            started,
-            &mut |line| stream.line(line, self),
-        )?;
+        let ended = run_tool(&mut command, "Claude Code", message, limits, self.cancelled.as_ref(), started, &mut |line| stream.line(line, self))?;
         let answer = stream.answer(self, &ended, limits);
         drop(temp);
         answer
@@ -848,6 +860,8 @@ impl CodexStream {
         })))
     }
 }
+
+mod illustration;
 
 #[cfg(test)]
 mod tests;

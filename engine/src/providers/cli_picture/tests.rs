@@ -1162,3 +1162,6 @@ async fn real_claude_code_reads_a_picture_drawn_by_code() {
 async fn real_codex_reads_a_picture_drawn_by_code() {
     real_check("codex").await;
 }
+
+// The tests of the illustration tool (change `ai-illustrations`, task I2) use the same stand-in rig.
+mod illustration_calls;

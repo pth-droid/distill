@@ -20,6 +20,7 @@ use serde_json::{json, Map, Value};
 
 use crate::picture_check::Fault;
 use crate::pictures::Style;
+use crate::providers::{PictureCapability, PictureLimits, Provider};
 use crate::screen_read::Target;
 
 /// The setting that holds the style that new pictures are made in.
@@ -281,6 +282,17 @@ pub fn note_for(fault: Fault) -> Note {
     }
 }
 
+/// The note for a refused drawing. A `<text>` element is refused as an element that is not allowed, not as text, so
+/// the drawing is looked at once more for that one case, to pick the sentence about text. The look only chooses
+/// among the fixed sentences: no word of the drawing goes into the note or into the reason.
+pub fn note_for_drawing(fault: Fault, svg: &str) -> Note {
+    let lower = svg.to_ascii_lowercase();
+    if lower.contains("<text") || lower.contains("<tspan") {
+        return Note::HadText;
+    }
+    note_for(fault)
+}
+
 impl Note {
     /// The sentence that goes to the model.
     pub fn sentence(self) -> &'static str {
@@ -437,6 +449,220 @@ pub fn gate(input: &GateInput<'_>) -> Gate {
         return Gate::Send { by: "session" };
     }
     Gate::Ask(card(target, input.piece, input.made))
+}
+
+// ---- One make ----
+
+/// The file in the piece's folder that counts the pictures that the tool made for it. It is not in the folder of
+/// the pictures, which is cleaned of what no slide names, because the cap (I14) counts pictures made, not pictures kept.
+const COUNT_FILE: &str = "illustrations-made.json";
+
+/// How many pictures the tool has made for the piece. No file means none. A file that cannot be read counts as
+/// the cap, so that a damaged count makes the editor ask and never lets it spend without limit.
+pub fn made_count(piece: &std::path::Path) -> usize {
+    match std::fs::read(piece.join(COUNT_FILE)) {
+        Ok(bytes) => serde_json::from_slice::<Value>(&bytes)
+            .ok()
+            .and_then(|value| value.get("made").and_then(Value::as_u64))
+            .map_or(MAX_PER_PIECE, |made| made as usize),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(_) => MAX_PER_PIECE,
+    }
+}
+
+fn record_made(piece: &std::path::Path, made: usize) -> std::io::Result<()> {
+    let path = piece.join(COUNT_FILE);
+    let part = path.with_extension("part");
+    std::fs::write(&part, json!({"made": made}).to_string())?;
+    std::fs::rename(&part, &path).map_err(|error| {
+        let _ = std::fs::remove_file(&part);
+        error
+    })
+}
+
+/// The limits of one illustration call: a drawing is longer than a reading, so the time and the answer have more room.
+pub fn limits() -> PictureLimits {
+    PictureLimits { timeout: std::time::Duration::from_secs(180), max_answer_bytes: 320 * 1024 }
+}
+
+/// A picture that was made and stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Made {
+    /// The id of the picture in the piece (`pictures::store`). A slide names it with the key `picture`.
+    pub id: String,
+    /// How many calls it took: 1, or 2 when the first drawing was refused by the check.
+    pub tries: u8,
+    /// How many pictures the piece has had made, this one included.
+    pub made: usize,
+}
+
+/// Why no picture was made. The code is one of a fixed list, and the message is written by the app: nothing of the
+/// tool's words and nothing of the refused drawing is in either.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Failure {
+    pub code: String,
+    pub message: String,
+    /// How many calls were made before this ended.
+    pub tries: u8,
+    /// For a refused drawing, the code of the fault that the check found in the last one.
+    pub fault: Option<&'static str>,
+}
+
+impl Failure {
+    fn new(code: &str, message: &str) -> Self {
+        Self { code: code.into(), message: message.into(), tries: 0, fault: None }
+    }
+
+    fn after(mut self, tries: u8) -> Self {
+        self.tries = tries;
+        self
+    }
+}
+
+fn refusal_message(code: &str) -> &'static str {
+    match code {
+        "style_not_available" => "This picture style has no service yet, so no picture was made. Choose Illustration.",
+        "provider_off" => "Illustration pictures are turned off in Settings.",
+        _ => "This provider cannot make illustration pictures. Choose Claude Code in Settings.",
+    }
+}
+
+/// A failure of the call, with the code that the editor and the run use for it: a spent limit of a subscription is
+/// `subscription_limit` (the code of the picture reading), the other codes are the ones of the call.
+fn from_provider(error: crate::providers::ProviderError, tries: u8) -> Failure {
+    if error.code == "quota" {
+        return Failure::new(crate::screen_read::SUBSCRIPTION_LIMIT, "The usage limit of your subscription was reached. Try again after it resets.").after(tries);
+    }
+    Failure::new(&error.code, &error.message).after(tries)
+}
+
+/// The call, the check, the one automatic second try, and the store. A drawing that the check refuses is never
+/// repaired: the first refusal puts a fixed note in the message and asks once more; the second ends the make. Any
+/// other trouble (a spent limit, a missing sign-in, a time limit, a cancel, a broken lock-down, an answer that is
+/// not the one JSON object) ends the make at once, with no second call.
+async fn make(provider: &Provider, piece: &std::path::Path, request: &Request) -> Outcome {
+    if provider.illustration_capability() != PictureCapability::Yes {
+        return Outcome::Failed(Failure::new("provider_not_available", refusal_message("provider_not_available")));
+    }
+    let mut note = None;
+    for tries in 1u8..=2 {
+        let message = user_message(request, note);
+        let result = match provider.cli_illustration_call(SYSTEM_PROMPT, &message, &answer_schema(), &limits()).await {
+            Ok(result) => result,
+            Err(error) => return Outcome::Failed(from_provider(error, tries)),
+        };
+        let Some(svg) = result.data.get("svg").and_then(Value::as_str) else {
+            return Outcome::Failed(
+                Failure::new("invalid_output", "The answer was not the drawing that was asked for, so no picture was made.").after(tries),
+            );
+        };
+        match crate::picture_check::check_svg(svg.as_bytes()) {
+            Ok(_) => {
+                let model = result.usage.get("model").and_then(Value::as_str).unwrap_or(&result.model).to_string();
+                let meta = crate::pictures::Meta {
+                    provider: PROVIDER_ID.into(),
+                    model,
+                    instruction: request.wish().unwrap_or(request.text.trim()).to_string(),
+                    made_at: crate::utcnow(),
+                    cost: None,
+                };
+                let id = match crate::pictures::store(piece, Style::Illustration, svg.as_bytes(), &meta) {
+                    Ok(id) => id,
+                    Err(error) => {
+                        return Outcome::Failed(Failure::new(error.code(), "The picture could not be saved.").after(tries));
+                    }
+                };
+                let made = made_count(piece) + 1;
+                // The picture is stored already. A count that cannot be written is not worth losing it for.
+                let _ = record_made(piece, made);
+                return Outcome::Made(Made { id, tries, made });
+            }
+            Err(fault) if tries == 1 => note = Some(note_for_drawing(fault, svg)),
+            Err(fault) => {
+                let mut failure = Failure::new(
+                    "drawing_refused",
+                    &format!(
+                        "The illustration could not be made. {} It was tried twice. Try again, or change the wish.",
+                        note_for_drawing(fault, svg).reason()
+                    ),
+                )
+                .after(tries);
+                failure.fault = Some(fault.code());
+                return Outcome::Failed(failure);
+            }
+        }
+    }
+    Outcome::Failed(Failure::new("provider_failed", "The illustration could not be made.").after(2))
+}
+
+/// What a make needs from the app.
+pub struct Context<'a> {
+    /// The folder of the piece: the pictures are stored in it, and so is the count.
+    pub piece_dir: &'a std::path::Path,
+    /// The id of the piece, which the card and the tick name.
+    pub piece_id: &'a str,
+    /// The settings of the library.
+    pub settings: &'a Map<String, Value>,
+    /// The answer to the card, as the app stored it, or `Null`.
+    pub approval: &'a Value,
+    /// The tick of this editing session, as `session_tick` made it.
+    pub session_tick: Option<&'a Value>,
+    /// The cancel check of the run.
+    pub cancelled: Option<crate::providers::Cancelled>,
+}
+
+/// What `illustrate` did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    /// The picture is stored.
+    Made(Made),
+    /// Nothing was made: the editor shows this card and asks again with the answer in `Context::approval`.
+    Ask(Value),
+    /// Nothing was made: the owner said no on the card.
+    Declined,
+    /// Nothing was made, or the picture was refused: see the failure.
+    Failed(Failure),
+}
+
+/// The one way to make a picture. It reads the settings, builds the provider, asks the gate and, only when the
+/// gate says send, makes the picture. The editor cannot start a call another way: the call itself is private to
+/// the app's providers and `make` is private to this file.
+pub async fn illustrate(context: &Context<'_>, request: &Request) -> Outcome {
+    if let Err(fault) = request.check() {
+        return Outcome::Failed(Failure::new(fault.code(), fault.message()));
+    }
+    let chosen = settings(context.settings);
+    // Only Claude Code is ever built. Any other setting leaves no provider, and the gate refuses it.
+    let provider = (chosen.provider.as_deref() == Some(PROVIDER_ID))
+        .then(|| {
+            let mut own = context.settings.clone();
+            own.insert("provider".into(), json!(PROVIDER_ID));
+            crate::providers::make_provider(&Value::Object(own), context.cancelled.clone()).ok()
+        })
+        .flatten();
+    let target = provider.as_ref().map(|provider| Target {
+        provider: PROVIDER_ID.into(),
+        label: crate::provider_config::provider_label(&Value::Object(context.settings.clone()), PROVIDER_ID),
+        model: provider.model.clone(),
+        endpoint: provider.endpoint(),
+    });
+    let made = made_count(context.piece_dir);
+    let decision = gate(&GateInput {
+        style: chosen.style,
+        provider: chosen.provider.as_deref(),
+        target: target.as_ref(),
+        piece: context.piece_id,
+        made,
+        approval: context.approval,
+        session_tick: context.session_tick,
+    });
+    match (decision, provider) {
+        (Gate::Refused(code), _) => Outcome::Failed(Failure::new(code, refusal_message(code))),
+        (Gate::Ask(card), _) => Outcome::Ask(card),
+        (Gate::Declined, _) => Outcome::Declined,
+        (Gate::Send { .. }, Some(provider)) => make(&provider, context.piece_dir, request).await,
+        (Gate::Send { .. }, None) => Outcome::Failed(Failure::new("provider_not_available", refusal_message("provider_not_available"))),
+    }
 }
 
 #[cfg(test)]

@@ -285,6 +285,21 @@ fn the_note_of_a_second_try_comes_from_a_table_and_holds_no_word_of_the_answer()
     assert_eq!(note_for(Fault::ReferenceNotAllowed), Note::OutsideList);
 }
 
+#[test]
+fn a_text_element_gets_the_sentence_about_text_and_the_drawing_never_reaches_the_note() {
+    use crate::picture_check::Fault;
+    // A `<text>` element is refused as an element, not as text: the look at the drawing picks the sentence only.
+    let with_text = "<svg><TEXT x='1'>SECRET-WORDS</TEXT></svg>";
+    assert_eq!(note_for_drawing(Fault::ElementNotAllowed, with_text), Note::HadText);
+    assert_eq!(note_for_drawing(Fault::ElementNotAllowed, "<svg><tspan/></svg>"), Note::HadText);
+    assert_eq!(note_for_drawing(Fault::TextNotAllowed, "<svg><g>words</g></svg>"), Note::HadText);
+    assert_eq!(note_for_drawing(Fault::ElementNotAllowed, "<svg><script/></svg>"), Note::OutsideList);
+    assert_eq!(note_for_drawing(Fault::TooMany, "<svg/>"), Note::TooLarge);
+    for note in [Note::HadText, Note::OutsideList, Note::TooLarge] {
+        assert!(!note.sentence().contains("SECRET") && !note.reason().contains("SECRET"));
+    }
+}
+
 // ---- The gate ----
 
 use crate::screen_read::Target;
