@@ -128,6 +128,11 @@ pub(super) async fn run(
             None => ScreenPass::absent(),
         });
     }
+    // A reading that was cut short after it had read something (the subscription chosen for pictures reached its
+    // usage limit): the piece is made with what there is, and one line says that the screen content is incomplete.
+    if let Some(reason) = pipeline.screen_note.as_deref() {
+        add_limitation(knowledge, crate::screen_job::limitation_line(reason));
+    }
     pipeline.notify("analyzing", "Reading the text on the screen against the ideas", json!({}))?;
     let schema = Contract::ScreenAdditions.schema();
     let budget = match pipeline.budget(&schema, "screen") {

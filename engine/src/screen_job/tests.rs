@@ -294,3 +294,53 @@ fn a_record_of_another_job_is_used_only_when_it_holds_readings() {
     // The job id survives the checkpoint.
     assert_eq!(Record::from_value(&read.to_value()).map(|record| record.job_id), Some("job-a".to_string()));
 }
+
+/// A reading that the subscription tool cut short (its usage limit, or a tool it was told not to have) gives its own
+/// reason, also when something was read before the stop, and its line says the content is missing or incomplete.
+#[test]
+fn a_reading_cut_short_by_the_subscription_tool_gets_its_own_reason_and_line() {
+    use crate::screen_read::Rejection;
+    let reading_of = |code: &str| {
+        let mut reading = crate::screen_read::Reading::default();
+        reading.rejections.push(Rejection { frame_id: "screen-000002".into(), second: 20.0, code: code.into(), message: "m".into() });
+        reading
+    };
+    for code in [SUBSCRIPTION_LIMIT, LOCKDOWN_FAILED, SUBSCRIPTION_UNRELIABLE] {
+        // Nothing was read before the stop.
+        let mut record = Record::plan("TestVideo01", "hash", 600.0, 0.5, &[10.0, 20.0, 30.0]);
+        let ids = vec!["screen-000002".to_string()];
+        record.sending(&ids);
+        record.apply_reading(&ids, &reading_of(code));
+        record.finish();
+        assert_eq!(record.reason.as_deref(), Some(code));
+        assert_eq!(record.cut_short(), Some(code));
+        // Something was read before the stop: the reason stays empty (there is a track) and the stop is still named.
+        let mut record = Record::plan("TestVideo01", "hash", 600.0, 0.5, &[10.0, 20.0, 30.0]);
+        record.snippets.push(json!({}));
+        let ids = vec!["screen-000002".to_string()];
+        record.sending(&ids);
+        record.apply_reading(&ids, &reading_of(code));
+        record.finish();
+        assert_eq!(record.reason, None);
+        assert_eq!(record.cut_short(), Some(code));
+        // It survives the checkpoint.
+        let again = Record::from_value(&record.to_value()).unwrap();
+        assert_eq!(again.cut_short(), Some(code));
+        let line = limitation_line(code);
+        assert!(line.starts_with("Screen content is missing or incomplete: ") && line.ends_with('.'), "{line}");
+        assert!(line.len() < 160 && !line.contains(code), "{line}");
+    }
+    assert!(limitation_line(SUBSCRIPTION_LIMIT).contains("usage limit of the subscription"));
+    assert_ne!(limitation_line(SUBSCRIPTION_LIMIT), limitation_line(LOCKDOWN_FAILED));
+    assert!(limitation_line(SUBSCRIPTION_UNRELIABLE).contains("three") && limitation_line(SUBSCRIPTION_UNRELIABLE).contains("in a row"));
+    assert_ne!(limitation_line(SUBSCRIPTION_UNRELIABLE), limitation_line(SUBSCRIPTION_LIMIT));
+    // A frame that failed any other way is not a cut-short reading.
+    let mut record = Record::plan("TestVideo01", "hash", 600.0, 0.5, &[10.0, 20.0]);
+    let ids = vec!["screen-000002".to_string()];
+    record.sending(&ids);
+    record.apply_reading(&ids, &reading_of("quota"));
+    assert_eq!(record.frames[1].code.as_deref(), Some("quota"));
+    assert_eq!(record.cut_short(), None);
+    record.finish();
+    assert_eq!(record.reason.as_deref(), Some(NO_READABLE_FRAME));
+}

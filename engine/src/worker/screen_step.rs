@@ -128,7 +128,10 @@ fn applies_to(input: &Value, source: &Value) -> Option<String> {
 }
 
 fn go(source: Value, record: &Record, frames: Frames) -> ScreenStep {
-    ScreenStep::Go { source: record_of::with_track(&source, record.track()), end: record.reason.clone(), frames }
+    // `end` is the reason the step gave, or, for a reading that the subscription tool cut short after it had read
+    // something, the code of that stop: the piece then says that its screen content is incomplete.
+    let end = record.reason.clone().or_else(|| record.cut_short().map(str::to_string));
+    ScreenStep::Go { source: record_of::with_track(&source, record.track()), end, frames }
 }
 
 /// The step ended on request: the owner cancelled the job, the app is closing, or another worker took it.
@@ -393,6 +396,10 @@ impl Run {
         // the answer is saved as soon as it arrives. Frames not yet sent stay pending, so after a stop they are
         // fetched and sent once; frames with an answer keep it.
         self.progress("selecting_visuals", &format!("Reading the text on {}.", pictures(frames.len()))).await;
+        // The frames go one at a time, so the count of failures in a row of a subscription tool is kept here, across
+        // the calls (`screen_read::Reliability`).
+        let subscription = screen_read::subscription_chosen(&crate::load_settings(Some(&self.pool)).await);
+        let mut reliability = screen_read::Reliability::default();
         for (index, frame) in frames.iter().enumerate() {
             if self.stopped() {
                 self.save(&record).await?;
@@ -445,7 +452,16 @@ impl Run {
                     } else {
                         record.apply_reading(&ids, &reading);
                     }
+                    // The third failure of the tool in a row ends the reading at this frame, which says so.
+                    let failure = reading.rejections.first().map(|item| item.code.as_str());
+                    let unreliable = reached_the_provider && reliability.ends_the_reading(subscription, failure);
+                    if unreliable {
+                        record.mark_unreliable(&frame.id);
+                    }
                     self.save(&record).await?;
+                    if unreliable {
+                        break;
+                    }
                     // A provider error that would fail every frame (a bad key, a spent quota) ends the reading.
                     if reading.rejections.iter().any(|item| screen_read::stops_the_batch(&item.code)) {
                         break;

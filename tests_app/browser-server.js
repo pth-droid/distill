@@ -64,6 +64,28 @@ function writeYtdlpStub(workspace) {
   return launcher;
 }
 
+/*
+ * Stand-ins for the two subscription tools (Claude Code and Codex), so that Settings can offer them for
+ * pictures on a machine that has neither. Each one only fails at once. The folder is added at the END of
+ * PATH: where the real tools exist they come first, and no test starts any of them (the picture calls of
+ * the suite are answered by the test engine itself, `POST /api/_test/screen-read-job`).
+ */
+function writeCliStubs(workspace) {
+  const folder = path.join(workspace, 'cli-stubs');
+  const codexScript = path.join(folder, 'node_modules', '@openai', 'codex', 'bin');
+  fs.mkdirSync(codexScript, {recursive: true});
+  fs.writeFileSync(path.join(codexScript, 'codex.js'), "process.stderr.write('The Codex stand-in of the browser tests does nothing.\\n');\nprocess.exit(1);\n");
+  const launcher = text => ['@echo off', `echo ${text} 1>&2`, 'exit /b 1'].join('\r\n') + '\r\n';
+  fs.writeFileSync(path.join(folder, 'codex.cmd'), launcher('The Codex stand-in of the browser tests does nothing.'));
+  fs.writeFileSync(path.join(folder, 'claude.cmd'), launcher('The Claude Code stand-in of the browser tests does nothing.'));
+  // The picture path never runs a .cmd launcher itself: like the real npm install it needs the script behind it
+  // (the engine then runs `node cli.js`). This one only fails at once, as the launcher does.
+  const claudeScript = path.join(folder, 'node_modules', '@anthropic-ai', 'claude-code');
+  fs.mkdirSync(claudeScript, {recursive: true});
+  fs.writeFileSync(path.join(claudeScript, 'cli.js'), "process.stderr.write('The Claude Code stand-in of the browser tests does nothing.\\n');\nprocess.exit(1);\n");
+  return folder;
+}
+
 function engineEnvironment(workspace) {
   const env = {
     ...process.env,
@@ -78,6 +100,8 @@ function engineEnvironment(workspace) {
   fs.mkdirSync(env.DISTILL_CONFIG_DIR, {recursive: true});
   // A yt-dlp named by the caller wins; otherwise the engine gets the offline stub.
   if (!env.DISTILL_YTDLP) env.DISTILL_YTDLP = writeYtdlpStub(workspace);
+  const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') || 'PATH';
+  env[pathKey] = [env[pathKey], writeCliStubs(workspace)].filter(Boolean).join(path.delimiter);
   return env;
 }
 
