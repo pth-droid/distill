@@ -89,7 +89,11 @@ pub fn version() -> Option<String> {
 }
 
 pub(crate) fn base_command() -> Option<Command> {
-    let executable = executable()?;
+    Some(command_for(&executable()?))
+}
+
+/// The start of every yt-dlp call, for the given program.
+pub(crate) fn command_for(executable: &Path) -> Command {
     let mut command = Command::new(executable);
     command.arg("--no-playlist");
     // Without Deno, yt-dlp needs Node named explicitly to solve YouTube's challenge.
@@ -98,7 +102,7 @@ pub(crate) fn base_command() -> Option<Command> {
             command.args(["--js-runtimes", &format!("node:{}", node.display())]);
         }
     }
-    Some(command)
+    command
 }
 
 /// The video's own captions through yt-dlp: language, captions, title, duration.

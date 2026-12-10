@@ -668,3 +668,7 @@ async fn ai_slides_add_nothing_to_a_changed_deck_and_go_with_a_deleted_one() {
     assert!(job_row(&pool, &waiting).await.unwrap().is_none(), "the waiting job went with its deck");
     assert!(!worker::run_next_job(library.state.clone()).await, "nothing is left in the queue");
 }
+
+mod picture_card;
+
+mod screen_wiring;

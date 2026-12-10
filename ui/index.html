@@ -227,6 +227,12 @@
                 <div><label for="codex-model">Codex model <span class="optional">optional</span></label><input id="codex-model" form="settings-form" maxlength="100" placeholder="Use CLI default"><p class="hint">A model change starts a new analysis.</p></div>
               </div>
               <label class="check"><input id="allow-paid" type="checkbox" form="settings-form">Allow API requests without approval for each page. Hosted providers may charge.</label>
+              <div id="picture-reading" class="picture-reading">
+                <h3 class="subhead" data-pt="settingsTitle">Picture reading</h3>
+                <div class="field-grid"><div><label for="settings-picture-provider" data-pt="settingsProvider">Picture model provider</label><select id="settings-picture-provider" form="settings-form"><option value="off">Off (default)</option></select><p class="hint" data-pt="settingsHint">Only providers that can read pictures are listed. When off, the app sends no pictures.</p></div></div>
+                <label class="check"><input id="settings-picture-ask" type="checkbox" form="settings-form" checked><span data-pt="settingsAsk">Ask before pictures are sent for each job</span></label>
+                <p class="hint" data-pt="settingsAskHint">Unchecked means pictures are sent without asking (still within the frame limits).</p>
+              </div>
             </section>
 
             <section id="settings-looks" class="sheet settings-section" aria-labelledby="looks-heading">

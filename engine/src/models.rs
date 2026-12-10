@@ -254,6 +254,7 @@ pub fn normalize_transcript(value: &mut Value) -> Result<(), String> {
             "metadata",
             "retrieved_at",
             "content_hash",
+            crate::screen::SCREEN_TRACK,
         ],
     )?;
     default_text(map, "schema_version", SCHEMA_VERSION);
@@ -313,6 +314,26 @@ pub fn normalize_transcript(value: &mut Value) -> Result<(), String> {
         ids.push(id);
     }
     let actual = content_hash(snippets);
+    // The screen track (video-analysis F1) is a field of its own. It is not in
+    // the caption sequence and not in the content hash, and a source without
+    // screen snippets is written without the field, as before.
+    let screen = match map.remove(crate::screen::SCREEN_TRACK) {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(track)) => track,
+        Some(_) => return Err("screen_snippets must be a list".into()),
+    };
+    let mut screen_track: Vec<Value> = Vec::new();
+    for mut snippet in screen {
+        crate::screen::normalize_screen_snippet(&mut snippet)?;
+        let id = snippet.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
+        if ids.contains(&id) {
+            return Err("A screen snippet ID is also a caption snippet ID".into());
+        }
+        if screen_track.iter().any(|other| other.get("id").and_then(Value::as_str) == Some(id.as_str())) {
+            return Err("Duplicate screen snippet IDs".into());
+        }
+        screen_track.push(snippet);
+    }
     let declared = map
         .get("content_hash")
         .and_then(Value::as_str)
@@ -345,6 +366,9 @@ pub fn normalize_transcript(value: &mut Value) -> Result<(), String> {
         ],
     );
     *object_mut(value)? = rebuilt;
+    if !screen_track.is_empty() {
+        object_mut(value)?.insert(crate::screen::SCREEN_TRACK.into(), Value::Array(screen_track));
+    }
     Ok(())
 }
 
@@ -866,8 +890,17 @@ pub fn normalize_knowledge(value: &mut Value) -> Result<(), String> {
             "limitations",
             "learning_goal",
             "knowledge_level",
+            crate::screen_additions::ADDITIONS_FIELD,
         ],
     )?;
+    // The screen pass (video-analysis F4) may add one field at the end. It exists only when it holds
+    // additions, so a piece without any has the bytes it always had.
+    let mut screen_additions = map.shift_remove(crate::screen_additions::ADDITIONS_FIELD);
+    if let Some(additions) = screen_additions.as_mut() {
+        if !crate::screen_additions::normalize_stored(additions)? {
+            screen_additions = None;
+        }
+    }
     default_text(map, "schema_version", SCHEMA_VERSION);
     let _ = text(map, "source_id", 0, usize::MAX)?;
     let _ = enum_field(map, "language", &["vi", "en"], "vi")?;
@@ -957,6 +990,9 @@ pub fn normalize_knowledge(value: &mut Value) -> Result<(), String> {
         ],
     );
     *object_mut(value)? = rebuilt;
+    if let Some(additions) = screen_additions {
+        object_mut(value)?.insert(crate::screen_additions::ADDITIONS_FIELD.into(), additions);
+    }
     validate_knowledge_references(value)
 }
 
@@ -3496,6 +3532,16 @@ pub fn validate_grounding(
             snippet.get("text").and_then(Value::as_str).unwrap_or_default().to_string(),
         );
     }
+    // The screen track (video-analysis F1): an entry cites either a contiguous
+    // caption span, as before, or exactly one screen snippet.
+    let screen: std::collections::HashMap<&str, &Value> = source
+        .get(crate::screen::SCREEN_TRACK)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|snippet| Some((snippet.get("id")?.as_str()?, snippet)))
+        .filter(|(sid, _)| !positions.contains_key(*sid))
+        .collect();
     for item in grounding_items(units, relationships) {
         let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
         let evidence = item
@@ -3509,6 +3555,22 @@ pub fn validate_grounding(
                 .and_then(Value::as_array)
                 .cloned()
                 .unwrap_or_default();
+            let cited: Vec<&str> = ids.iter().map(|sid| sid.as_str().unwrap_or_default()).collect();
+            if cited.iter().any(|sid| screen.contains_key(sid)) {
+                if cited.iter().any(|sid| positions.contains_key(*sid)) {
+                    return Err(format!("{id} evidence must not mix caption and screen snippets"));
+                }
+                if cited.iter().any(|sid| !screen.contains_key(sid)) {
+                    return Err(format!("{id} references missing source snippets"));
+                }
+                if cited.len() != 1 {
+                    return Err(format!("{id} evidence must cite exactly one screen snippet"));
+                }
+                let quote = entry.get("quote").and_then(Value::as_str).unwrap_or_default();
+                crate::screen::check_screen_quote(screen[cited[0]], quote)
+                    .map_err(|rule| format!("{id} {rule}"))?;
+                continue;
+            }
             let mut indices = Vec::new();
             let mut originals = Vec::new();
             for sid in &ids {
@@ -3561,6 +3623,7 @@ pub fn validate_bundle(source: &Value, knowledge: &Value, presentation: &Value) 
     let units = array(object(knowledge)?, "units")?;
     let relationships = array(object(knowledge)?, "relationships")?;
     validate_grounding(source, units, relationships)?;
+    crate::screen_additions::check_stored(source, knowledge)?;
     let conclusion_evidence = knowledge
         .get("main_conclusion_evidence")
         .and_then(Value::as_array)
@@ -4702,5 +4765,326 @@ mod tests {
         let slide = json!({"layout": "stats", "unit_ids": ["u"], "entries": [{"label": "18%", "text": "loss"}, {"label": "9 bar", "text": "pressure"}]});
         assert!(check_added_stats(&slide, &units, "Brew at 9 bar.").is_ok());
         assert!(check_added_stats(&slide, &units, "No figures here.").is_err());
+    }
+
+    // --- video-analysis F1: the screen track and the extended evidence rule ---
+
+    fn screen_snippet(id: &str, second: f64) -> Value {
+        let reading = json!({"kind": "table", "title": "Doanh thu", "items": [
+            {"text": "Quý 1: 4,2 tỷ đồng", "number": "4,2", "unit": "tỷ đồng",
+             "struck_out": false, "marked_rejected": false, "certain": true},
+            {"text": "Bù lỗ cho nhà máy", "struck_out": true, "marked_rejected": false, "certain": true},
+            {"text": "Phương án B", "struck_out": false, "marked_rejected": true, "certain": true}
+        ]});
+        crate::screen::accept_reading(&reading, id, second).unwrap()
+    }
+
+    fn pinned_transcript() -> Value {
+        let mut value = transcript();
+        value["retrieved_at"] = json!("2026-12-10T00:00:00+00:00");
+        value
+    }
+
+    fn with_screen_track() -> Value {
+        let mut source = pinned_transcript();
+        source["screen_snippets"] = json!([screen_snippet("screen-000001", 1.0), screen_snippet("screen-000003", 3.0)]);
+        normalize_transcript(&mut source).unwrap();
+        source
+    }
+
+    fn grounded(evidence: Value) -> Value {
+        json!({"id": "u1", "title": "T", "summary": "S", "evidence": evidence})
+    }
+
+    /// Scope point 4: a source without a screen track serialises and hashes as it did before
+    /// this task. The two literals were produced by the code before the change.
+    #[test]
+    fn a_source_without_a_screen_track_keeps_its_bytes_and_hash() {
+        let mut source = pinned_transcript();
+        normalize_transcript(&mut source).unwrap();
+        assert_eq!(source["content_hash"], "a158f6c3371ce80bc456efcecde92a1e8ef6c885b9e620ca2c6d286aab395448");
+        assert_eq!(
+            serde_json::to_string(&source).unwrap(),
+            r#"{"schema_version":"1.1","source_id":"test","video_id":null,"url":null,"title":"Test","language":"en","origin":"import","snippets":[{"id":"s000001","text":"The bean loses moisture.","start":0.0,"end":2.0,"duration":null,"timing_basis":"unknown","speaker":null},{"id":"s000002","text":"Cracks appear at 196 C.","start":2.0,"end":4.0,"duration":null,"timing_basis":"unknown","speaker":null}],"metadata":{},"retrieved_at":"2026-12-10T00:00:00+00:00","content_hash":"a158f6c3371ce80bc456efcecde92a1e8ef6c885b9e620ca2c6d286aab395448"}"#
+        );
+        // No track, a null track and an empty track are the same source.
+        for empty in [Value::Null, json!([])] {
+            let mut other = pinned_transcript();
+            other["screen_snippets"] = empty;
+            normalize_transcript(&mut other).unwrap();
+            assert_eq!(serde_json::to_string(&other).unwrap(), serde_json::to_string(&source).unwrap());
+        }
+    }
+
+    /// The screen track is a field of its own: the caption snippets, their order and the hash
+    /// do not move when it is present, and it survives a read back from disk.
+    #[test]
+    fn a_screen_track_leaves_the_captions_and_the_hash_untouched() {
+        let mut plain = pinned_transcript();
+        normalize_transcript(&mut plain).unwrap();
+        let source = with_screen_track();
+        assert_eq!(source["snippets"], plain["snippets"]);
+        assert_eq!(source["content_hash"], plain["content_hash"]);
+        assert_eq!(source.as_object().unwrap().keys().last().unwrap(), "screen_snippets");
+        let mut without = source.clone();
+        without.as_object_mut().unwrap().remove("screen_snippets");
+        assert_eq!(serde_json::to_string(&without).unwrap(), serde_json::to_string(&plain).unwrap());
+        assert_eq!(source["screen_snippets"][1]["id"], "screen-000003");
+        assert_eq!(source["screen_snippets"][1]["timing_basis"], "screen");
+        let mut read_back: Value = serde_json::from_str(&serde_json::to_string(&source).unwrap()).unwrap();
+        normalize_transcript(&mut read_back).unwrap();
+        assert_eq!(serde_json::to_string(&read_back).unwrap(), serde_json::to_string(&source).unwrap());
+    }
+
+    #[test]
+    fn a_screen_track_is_checked_when_the_source_is_normalised() {
+        let rejected = |track: Value, caption_id: &str| {
+            let mut source = pinned_transcript();
+            source["snippets"][0]["id"] = json!(caption_id);
+            source["screen_snippets"] = track;
+            normalize_transcript(&mut source).unwrap_err()
+        };
+        // A caption snippet and a screen snippet cannot share an id.
+        assert_eq!(
+            rejected(json!([screen_snippet("screen-000001", 1.0)]), "screen-000001"),
+            "A screen snippet ID is also a caption snippet ID"
+        );
+        assert_eq!(
+            rejected(json!([screen_snippet("screen-000001", 1.0), screen_snippet("screen-000001", 2.0)]), "s000001"),
+            "Duplicate screen snippet IDs"
+        );
+        assert_eq!(rejected(json!("text"), "s000001"), "screen_snippets must be a list");
+        let mut caption_like = screen_snippet("screen-000001", 1.0);
+        caption_like["id"] = json!("s000009");
+        assert_eq!(rejected(json!([caption_like]), "s000001"), "A screen snippet needs a screen snippet id");
+        // A caption snippet still cannot claim the screen timing basis.
+        let mut source = pinned_transcript();
+        source["snippets"][0]["timing_basis"] = json!("screen");
+        assert!(normalize_transcript(&mut source).is_err());
+    }
+
+    /// Characterisation: the caption evidence rule gives the same answers and the same
+    /// messages as before, with and without a screen track in the source.
+    #[test]
+    fn caption_evidence_is_judged_as_before_with_and_without_a_screen_track() {
+        let mut plain = pinned_transcript();
+        normalize_transcript(&mut plain).unwrap();
+        for source in [plain, with_screen_track()] {
+            let check = |ids: Value, quote: &str| {
+                validate_grounding(&source, &[grounded(json!([{"snippet_ids": ids, "quote": quote}]))], &[])
+            };
+            assert_eq!(check(json!(["s000001"]), "the bean  LOSES moisture."), Ok(()));
+            assert_eq!(check(json!(["s000001", "s000002"]), "loses moisture. Cracks appear"), Ok(()));
+            assert_eq!(check(json!(["s000001"]), ""), Ok(()));
+            assert_eq!(check(json!(["s000009"]), "x").unwrap_err(), "u1 references missing source snippets");
+            assert_eq!(check(json!([]), "x").unwrap_err(), "u1 references missing source snippets");
+            for ids in [json!(["s000002", "s000001"]), json!(["s000001", "s000001"])] {
+                assert_eq!(
+                    check(ids, "The bean loses moisture.").unwrap_err(),
+                    "u1 evidence must cite a contiguous source span in original order"
+                );
+            }
+            assert_eq!(
+                check(json!(["s000001"]), "Cracks appear").unwrap_err(),
+                "u1 quote is not present in its original source span"
+            );
+            assert_eq!(validate_grounding(&source, &[grounded(json!([]))], &[]), Ok(()));
+        }
+    }
+
+    /// AC-F3: an evidence entry cites a contiguous caption span or exactly one screen snippet.
+    #[test]
+    fn a_screen_evidence_entry_cites_exactly_one_screen_snippet() {
+        let source = with_screen_track();
+        let check = |ids: Value, quote: &str| {
+            validate_grounding(&source, &[grounded(json!([{"snippet_ids": ids, "quote": quote}]))], &[])
+        };
+        assert_eq!(check(json!(["screen-000001"]), "Quý 1: 4,2 tỷ đồng"), Ok(()));
+        assert_eq!(check(json!(["screen-000003"]), "4,2 TỶ  đồng"), Ok(()));
+        // An idea may hold a caption entry and a screen entry side by side.
+        let both = grounded(json!([
+            {"snippet_ids": ["s000001", "s000002"], "quote": "The bean loses moisture."},
+            {"snippet_ids": ["screen-000001"], "quote": "4,2 tỷ đồng"}
+        ]));
+        assert_eq!(validate_grounding(&source, &[both.clone()], &[both]), Ok(()));
+        for mixed in [json!(["s000001", "screen-000001"]), json!(["screen-000001", "s000002"]),
+            json!(["s000001", "screen-000001", "s000002"])] {
+            assert_eq!(
+                check(mixed, "The bean loses moisture.").unwrap_err(),
+                "u1 evidence must not mix caption and screen snippets"
+            );
+        }
+        for two in [json!(["screen-000001", "screen-000003"]), json!(["screen-000001", "screen-000001"])] {
+            assert_eq!(
+                check(two, "4,2 tỷ đồng").unwrap_err(),
+                "u1 evidence must cite exactly one screen snippet"
+            );
+        }
+        assert_eq!(
+            check(json!(["screen-000002"]), "4,2 tỷ đồng").unwrap_err(),
+            "u1 references missing source snippets"
+        );
+        assert_eq!(
+            check(json!(["screen-000001", "screen-000002"]), "4,2 tỷ đồng").unwrap_err(),
+            "u1 references missing source snippets"
+        );
+    }
+
+    /// The quote of a screen entry: verbatim inside one item that may be cited, and not empty.
+    #[test]
+    fn a_screen_quote_must_be_verbatim_in_one_citable_item() {
+        let source = with_screen_track();
+        let check = |quote: &str| {
+            validate_grounding(&source, &[grounded(json!([{"snippet_ids": ["screen-000001"], "quote": quote}]))], &[])
+                .unwrap_err()
+        };
+        let not_printed = "u1 screen quote is not printed verbatim in one item of its screen snippet";
+        let flagged = "u1 screen quote comes from a struck-out, rejected or uncertain screen item";
+        assert_eq!(check("Quý 1: 4,3 tỷ đồng"), not_printed);
+        assert_eq!(check("tỷ đồng Bù lỗ"), not_printed);
+        assert_eq!(check("The bean loses moisture."), not_printed);
+        assert_eq!(check("Doanh thu"), not_printed);
+        assert_eq!(check("Bù lỗ cho nhà máy"), flagged);
+        assert_eq!(check("Phương án B"), flagged);
+        assert_eq!(check(""), "u1 screen quote is empty");
+        assert_eq!(check("  "), "u1 screen quote is empty");
+        // An item that a stored source marks uncertain is not citable either.
+        let mut uncertain = source.clone();
+        uncertain["screen_snippets"][0]["items"][0]["certain"] = json!(false);
+        let unit = grounded(json!([{"snippet_ids": ["screen-000001"], "quote": "4,2 tỷ đồng"}]));
+        assert_eq!(validate_grounding(&uncertain, &[unit], &[]).unwrap_err(), flagged);
+    }
+
+    /// Screen snippets are outside the caption sequence: coverage and sections count the
+    /// captions only, exactly as without the track.
+    #[test]
+    fn a_bundle_counts_only_captions_for_coverage_and_sections() {
+        let source = with_screen_track();
+        let knowledge = |coverage: Value, section_ids: Value| {
+            let mut knowledge = json!({
+                "source_id": "test", "language": "en", "main_question": "Q?", "main_conclusion": "A.",
+                "overview_ids": ["u1"],
+                "units": [{"id": "u1", "title": "Moisture", "summary": "Beans dry.", "evidence": [
+                    {"snippet_ids": ["s000001"], "quote": "The bean loses moisture."},
+                    {"snippet_ids": ["screen-000001"], "quote": "4,2 tỷ đồng"}
+                ]}],
+                "sections": [{"id": "sec1", "title": "T", "snippet_ids": section_ids, "unit_ids": ["u1"],
+                    "role": "substantive", "depth": "basic"}],
+                "source_coverage": coverage
+            });
+            normalize_knowledge(&mut knowledge).unwrap();
+            knowledge
+        };
+        let mut presentation = json!({
+            "visuals": [{"id": "v1", "type": "concept_map", "title": "Map", "reader_question": "Q?", "rationale": "R", "node_ids": ["u1"]}]
+        });
+        normalize_presentation(&mut presentation).unwrap();
+        let captions = json!(["s000001", "s000002"]);
+        validate_bundle(&source, &knowledge(captions.clone(), captions.clone()), &presentation).unwrap();
+        assert_eq!(
+            validate_bundle(&source, &knowledge(json!(["s000001", "s000002", "screen-000001"]), captions.clone()), &presentation).unwrap_err(),
+            "Knowledge source coverage is incomplete"
+        );
+        assert_eq!(
+            validate_bundle(&source, &knowledge(captions, json!(["s000001", "s000002", "screen-000001"])), &presentation).unwrap_err(),
+            "Section references unknown snippets"
+        );
+    }
+
+    // --- video-analysis F4: the additions field of the screen pass ---
+
+    /// A source with a screen track, a normalised knowledge, and the additions that the screen pass
+    /// keeps for it (one detail on idea u1).
+    fn knowledge_and_additions() -> (Value, Value, Vec<Value>) {
+        let source = with_screen_track();
+        let mut knowledge = json!({
+            "source_id": "test", "language": "vi", "main_question": "Q?", "main_conclusion": "A.",
+            "overview_ids": ["u1"],
+            "units": [{"id": "u1", "title": "Doanh thu", "summary": "Doanh thu quý 1 đạt mức cao.", "evidence": [
+                {"snippet_ids": ["s000001"], "quote": "The bean loses moisture."}
+            ]}],
+            "sections": [{"id": "sec1", "title": "T", "snippet_ids": ["s000001", "s000002"], "unit_ids": ["u1"],
+                "role": "substantive", "depth": "basic"}],
+            "source_coverage": ["s000001", "s000002"]
+        });
+        normalize_knowledge(&mut knowledge).unwrap();
+        let answer = json!({"additions": [{"kind": "detail", "idea_id": "u1", "screen_id": "screen-000001", "item_indexes": [0]}]});
+        let outcome = crate::screen_additions::build(&source, &knowledge, &[answer]);
+        assert_eq!(outcome.additions.len(), 1, "{:?}", outcome.counts);
+        assert_eq!(outcome.additions[0]["kind"], "detail");
+        (source, knowledge, outcome.additions)
+    }
+
+    /// A piece without additions, or whose pass kept nothing, has the bytes it always had: the
+    /// field is not written as null or as an empty list.
+    #[test]
+    fn a_knowledge_without_additions_normalises_to_the_same_bytes_as_before() {
+        let (_, knowledge, _) = knowledge_and_additions();
+        let plain = serde_json::to_string(&knowledge).unwrap();
+        assert!(!plain.contains("screen_additions"));
+        for empty in [Value::Null, json!([])] {
+            let mut other = knowledge.clone();
+            other["screen_additions"] = empty;
+            normalize_knowledge(&mut other).unwrap();
+            assert_eq!(serde_json::to_string(&other).unwrap(), plain);
+        }
+    }
+
+    #[test]
+    fn the_additions_field_stays_last_and_unchanged_when_a_piece_is_normalised() {
+        let (_, knowledge, additions) = knowledge_and_additions();
+        let mut stored = crate::screen_additions::with_additions(&knowledge, &additions).unwrap();
+        let before = serde_json::to_string(&stored).unwrap();
+        assert_eq!(stored.as_object().unwrap().keys().last().unwrap(), "screen_additions");
+        normalize_knowledge(&mut stored).unwrap();
+        assert_eq!(serde_json::to_string(&stored).unwrap(), before);
+        let mut read_back: Value = serde_json::from_str(&before).unwrap();
+        normalize_knowledge(&mut read_back).unwrap();
+        assert_eq!(serde_json::to_string(&read_back).unwrap(), before);
+        // Without the field, the same bytes as the piece before the pass.
+        let mut without = stored.clone();
+        without.as_object_mut().unwrap().shift_remove("screen_additions");
+        assert_eq!(serde_json::to_string(&without).unwrap(), serde_json::to_string(&knowledge).unwrap());
+    }
+
+    #[test]
+    fn a_knowledge_with_a_malformed_additions_field_is_refused() {
+        let (_, knowledge, additions) = knowledge_and_additions();
+        for change in [
+            |value: &mut Value| value["screen_additions"][0]["status"] = json!("source"),
+            |value: &mut Value| value["screen_additions"][0]["kind"] = json!("delete"),
+            |value: &mut Value| value["screen_additions"] = json!({}),
+            |value: &mut Value| value["screen_additions"][0]["evidence"] = json!([]),
+            // The old shape: a text that the model wrote is not a field of a stored addition.
+            |value: &mut Value| value["screen_additions"][0]["text"] = json!("Bảng ghi quý 1."),
+            |value: &mut Value| value["screen_additions"][0]["items"][0]["text"] = json!("Khác"),
+        ] {
+            let mut stored = crate::screen_additions::with_additions(&knowledge, &additions).unwrap();
+            change(&mut stored);
+            assert!(normalize_knowledge(&mut stored).is_err());
+        }
+        let mut extra = knowledge.clone();
+        extra["screen_notes"] = json!([]);
+        assert_eq!(normalize_knowledge(&mut extra).unwrap_err(), "Extra inputs are not permitted: screen_notes");
+    }
+
+    /// A bundle holds the additions to the source: a quote that is not a whole printed item, or an
+    /// idea that is not in the knowledge, fails the bundle (and so a page render).
+    #[test]
+    fn a_bundle_checks_its_additions_against_the_screen_track() {
+        let (source, knowledge, additions) = knowledge_and_additions();
+        let mut presentation = json!({
+            "visuals": [{"id": "v1", "type": "concept_map", "title": "Map", "reader_question": "Q?", "rationale": "R", "node_ids": ["u1"]}]
+        });
+        normalize_presentation(&mut presentation).unwrap();
+        let stored = crate::screen_additions::with_additions(&knowledge, &additions).unwrap();
+        validate_bundle(&source, &stored, &presentation).unwrap();
+        validate_bundle(&source, &knowledge, &presentation).unwrap();
+        let mut part = stored.clone();
+        part["screen_additions"][0]["evidence"][0]["quote"] = json!("4,2 tỷ đồng");
+        assert!(validate_bundle(&source, &part, &presentation).is_err());
+        let mut unknown = stored.clone();
+        unknown["screen_additions"][0]["unit_id"] = json!("u9");
+        assert!(validate_bundle(&source, &unknown, &presentation).is_err());
     }
 }

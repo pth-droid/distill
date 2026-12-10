@@ -14,6 +14,9 @@ use crate::pipeline::{Pipeline, PipelineFailure, RunResult, StageProgress};
 use crate::providers::{Cancelled, ProviderError};
 use crate::{AppState, ACTIVE_STATES};
 
+pub(crate) mod screen_step;
+use screen_step::ScreenSeams;
+
 const LEASE_SECONDS: i64 = 90;
 
 pub fn start(state: AppState) {
@@ -22,6 +25,7 @@ pub fn start(state: AppState) {
         owner: format!("{}-{}", std::process::id(), crate::random_hex(5)),
         lease_seconds: LEASE_SECONDS,
         stop: Arc::new(AtomicBool::new(false)),
+        screen: ScreenSeams::app(),
     };
     tokio::spawn(async move { worker.run_forever().await });
 }
@@ -31,6 +35,8 @@ struct Worker {
     owner: String,
     lease_seconds: i64,
     stop: Arc<AtomicBool>,
+    /// The tools and the picture provider of the screen step (task F4b); the app's own, or fakes in tests.
+    screen: ScreenSeams,
 }
 
 struct Failure {
@@ -151,6 +157,12 @@ impl Worker {
             .map_err(|_| Failure::new("storage", "The job folder could not be created."))?;
         if input.get("kind").and_then(Value::as_str) == Some("slide_add") {
             return self.add_slides(pool, &job_id, &input, &work_dir).await;
+        }
+        // Task F3: a job kind that exists only in test builds with the switch on. It stands in for the later
+        // screen pass, which will call `screen_read::read_frames_for_job` in the same way.
+        #[cfg(feature = "test-fixtures")]
+        if crate::test_hooks::enabled() && input.get("kind").and_then(Value::as_str) == Some("screen_read_test") {
+            return self.screen_read_test(pool, &job_id, &input, &work_dir).await;
         }
         let source = crate::load_checkpoint_value(pool, &job_id, "source").await;
         if source.is_none() {
@@ -384,6 +396,15 @@ impl Worker {
         let preferences_value = Value::Object(preferences.clone());
         let cancelled = self.cancel_check(pool, &job_id);
         let (provider, profile) = self.job_provider(&preferences_value, &cancelled)?;
+        // Task F4b: the screen step runs after the captions are fixed and before the pipeline starts. With the
+        // setting off it does nothing; it never fails the job, and it may make the job wait for the cost card.
+        let (source, screen_end, screen_frames) = match self.screen_step(pool, &job_id, &input, source).await? {
+            screen_step::ScreenStep::Wait => return Ok(()),
+            screen_step::ScreenStep::Go { source, end, frames } => (source, end, frames),
+        };
+        // From here to the publish, any ending but a finished piece (a failure, a cancel, a panic) deletes the
+        // frames the piece saved; the held ones go when `screen_frames` is dropped (task F5).
+        let frames_guard = crate::screen_frames::Guard::new(&work_dir);
         let progress = self.stage_progress(pool, &job_id);
         let save_checkpoint: Arc<dyn Fn(&str, &Value) + Send + Sync> = {
             let pool = pool.clone();
@@ -406,7 +427,9 @@ impl Worker {
             Some(load_checkpoint),
             Some(save_checkpoint),
             &work_dir,
-        );
+        )
+        .with_screen_note(screen_end)
+        .with_screen_frames(screen_frames);
         let result = pipeline
             .run(&source, &preferences_value)
             .await
@@ -428,6 +451,7 @@ impl Worker {
             PublishError::Cancelled => Failure::cancelled(),
             PublishError::Invalid(message) => Failure::new("processing_failed", &message),
         })?;
+        frames_guard.disarm();
         Ok(())
     }
 
@@ -459,8 +483,10 @@ impl Worker {
         #[cfg(test)]
         let provider = {
             let _ = preferences;
-            crate::providers::Provider::fixture(|prompt: &str, schema: &Value| {
-                crate::fixture_provider::semantic_response(prompt, schema).unwrap_or_else(|| json!({}))
+            let ai = self.screen.ai.clone();
+            crate::providers::Provider::fixture(move |prompt: &str, schema: &Value| match &ai {
+                Some(ai) => ai(prompt, schema),
+                None => crate::fixture_provider::semantic_response(prompt, schema).unwrap_or_else(|| json!({})),
             })
             .with_cancelled(Some(cancelled.clone()))
         };
@@ -584,6 +610,75 @@ impl Worker {
                 ("state", json!("complete")),
                 ("generation_id", json!(generation_id)),
                 ("progress", progress),
+                ("error", Value::Null),
+            ],
+        )
+        .await;
+        Ok(())
+    }
+
+    /// The test-only job of task F3: writes `frame_count` small JPEG files in the job folder, reads them with
+    /// the picture fixture through `read_frames_for_job`, and ends the job. With the question on it stops
+    /// with the card and ends after the answer, as the later screen pass will.
+    #[cfg(feature = "test-fixtures")]
+    async fn screen_read_test(
+        &self,
+        pool: &SqlitePool,
+        job_id: &str,
+        input: &Value,
+        work_dir: &std::path::Path,
+    ) -> Result<(), Failure> {
+        let count = input.get("frame_count").and_then(Value::as_u64).unwrap_or(3).min(100) as usize;
+        let duration = input.get("duration_seconds").and_then(Value::as_f64);
+        let mut frames = Vec::new();
+        for index in 0..count {
+            let path = work_dir.join(format!("test-frame-{index}.jpg"));
+            let mut bytes = vec![0xFF, 0xD8, 0xFF, 0xE0];
+            bytes.extend_from_slice(b"TEST-FRAME-PIXELS");
+            bytes.extend(std::iter::repeat(7u8).take(64 + index));
+            std::fs::write(&path, bytes).map_err(|_| Failure::new("storage", "The job folder could not be written."))?;
+            frames.push(crate::screen_read::FrameInput {
+                id: format!("screen-{:06}", 100 + index),
+                second: 30.0 * index as f64,
+                path,
+            });
+        }
+        let reading = crate::screen_read::read_frames_for_job(
+            pool,
+            job_id,
+            Some(&self.owner),
+            &frames,
+            duration,
+            &crate::providers::PictureLimits::default(),
+            crate::test_hooks::picture_provider,
+            &crate::screen_read::stderr_log,
+        )
+        .await;
+        let message = match &reading {
+            crate::screen_read::JobReading::WaitingForApproval => return Ok(()),
+            crate::screen_read::JobReading::Off => "Picture reading is off.".to_string(),
+            crate::screen_read::JobReading::NotUsed { reason, .. } => reason.clone(),
+            crate::screen_read::JobReading::Declined { reason } => reason.clone(),
+            crate::screen_read::JobReading::Done(done) => {
+                // The accounting the job recorded: frames sent, and to which provider and model.
+                let record = crate::screen_read::load_outcome(pool, job_id).await;
+                format!(
+                    "Read {} of {} frames. Sent {} to {} · {}.",
+                    done.accounting.frames_accepted,
+                    frames.len(),
+                    record["frames_sent"],
+                    record["provider"].as_str().unwrap_or("?"),
+                    record["model"].as_str().unwrap_or("?"),
+                )
+            }
+        };
+        update_job(
+            pool,
+            job_id,
+            &self.owner,
+            &[
+                ("state", json!("complete")),
+                ("progress", json!({"stage": "complete", "message": message})),
                 ("error", Value::Null),
             ],
         )
@@ -1321,12 +1416,26 @@ async fn cleanup_audio(pool: &SqlitePool, storage: &Path, older_than_seconds: f6
 /// Route tests run the next queued job once, as the app's worker would, with the fixture provider.
 #[cfg(test)]
 pub(crate) async fn run_next_job(state: AppState) -> bool {
+    run_next_job_with(state, ScreenSeams::app()).await
+}
+
+/// The same, with the tools and the picture provider of the screen step (and the AI of the pipeline) that the
+/// test gives. `run_next_job` gives none: no unit test can reach a real tool, provider or key.
+#[cfg(test)]
+pub(crate) async fn run_next_job_with(state: AppState, screen: ScreenSeams) -> bool {
+    run_next_job_stoppable(state, screen, Arc::new(AtomicBool::new(false))).await
+}
+
+/// The same, with the flag that stands for "the app is closing": a test raises it to stop the job in a step.
+#[cfg(test)]
+pub(crate) async fn run_next_job_stoppable(state: AppState, screen: ScreenSeams, stop: Arc<AtomicBool>) -> bool {
     let Some(pool) = state.pool() else { return false };
     let worker = Worker {
         state,
         owner: format!("test-{}", crate::random_hex(5)),
         lease_seconds: LEASE_SECONDS,
-        stop: Arc::new(AtomicBool::new(false)),
+        stop,
+        screen,
     };
     worker.run_once(&pool).await.unwrap_or(false)
 }
@@ -1353,6 +1462,7 @@ mod tests {
             owner: format!("test-{}", crate::random_hex(5)),
             lease_seconds: LEASE_SECONDS,
             stop: Arc::new(AtomicBool::new(false)),
+            screen: ScreenSeams::app(),
         };
         let processed = worker.run_once(&pool).await.unwrap();
         println!("processed {processed}");

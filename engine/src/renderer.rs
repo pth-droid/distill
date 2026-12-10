@@ -34,6 +34,9 @@ const SOURCE_CARD_JS: &str = include_str!("../assets/reader/source-card.js");
 const LECTURE_SOURCE_CSS: &str = include_str!("../assets/reader/lecture-source.css");
 const REPLAYED_CSS: &str = include_str!("../assets/reader/replayed.css");
 const REPLAYED_JS: &str = include_str!("../assets/reader/replayed.js");
+const SCREEN_CSS: &str = include_str!("../assets/reader/screen.css");
+const SCREEN_JS: &str = include_str!("../assets/reader/screen.js");
+const SCREEN_SLIDE_CSS: &str = include_str!("../assets/reader/screen-slide.css");
 const LOOK_DETAILS: &str = include_str!("look_details.json");
 const BRICOLAGE: &[u8] = include_bytes!("../../ui/fonts/bricolage-grotesque.woff2");
 
@@ -62,12 +65,22 @@ fn learning_data_json(
     replayed_sections: &[String],
 ) -> String {
     let mut source = source.clone();
+    let mut frames = Value::Null;
     if let Some(map) = source.as_object_mut() {
         map.shift_remove("metadata");
+        // The screen track is read by the app only; the page does not carry it. The frames of the screen
+        // additions (task F5) travel in the `screen` part of the page data, once each, and not in the source.
+        map.shift_remove(crate::screen::SCREEN_TRACK);
+        frames = map.shift_remove(crate::screen_frames::FRAMES_KEY).unwrap_or(Value::Null);
+    }
+    let mut knowledge = knowledge.clone();
+    let mut additions = Value::Null;
+    if let Some(map) = knowledge.as_object_mut() {
+        additions = map.shift_remove(crate::screen_additions::ADDITIONS_FIELD).unwrap_or(Value::Null);
     }
     let mut data = Map::new();
     data.insert("source".into(), source);
-    data.insert("knowledge".into(), knowledge.clone());
+    data.insert("knowledge".into(), knowledge);
     data.insert("presentation".into(), presentation.clone());
     let mut reader = json!({"note_leaf_limits": crate::chapters::note_leaf_limits_value()});
     // Only a page that marks a section carries the list, so other pages keep their bytes.
@@ -75,6 +88,11 @@ fn learning_data_json(
         reader["replayed_sections"] = json!(replayed_sections);
     }
     data.insert("reader".into(), reader);
+    // Only a page whose piece has screen additions carries them (task F5), so every other page keeps its bytes.
+    if additions.as_array().is_some_and(|list| !list.is_empty()) {
+        let frames = if frames.is_object() { frames } else { json!({}) };
+        data.insert("screen".into(), json!({"additions": additions, "frames": frames}));
+    }
     pyjson::dumps(&Value::Object(data))
         .replace('<', "\\u003c")
         .replace('\u{2028}', "\\u2028")
@@ -93,6 +111,29 @@ fn append_chart_assets(css: &mut String, scripts: &mut String) {
     scripts.push_str(&format!(r#"<script type="application/json" id="distill-chart-styles">{styles}</script>"#));
     scripts.push_str(&format!(r#"<script id="distill-chart-library">{CHART_LIBRARY}</script>"#));
     scripts.push_str(&format!("<script>{CHARTS_JS}</script>"));
+}
+
+/// The screen additions as plain text, for a reader without scripts (inside `<noscript>`). Every stored
+/// string is escaped as text. The frames are not drawn here: they need the page's script to be enlarged.
+fn screen_fallback(additions: &[Value], vi: bool) -> String {
+    let heading = if vi { "Từ màn hình" } else { "From the screen" };
+    let mut out = String::new();
+    for addition in additions {
+        out.push_str(&format!(
+            "<details class=\"screen-fallback\"><summary>{heading}, {}</summary><ul>",
+            clock(addition.get("second").and_then(Value::as_f64).unwrap_or(0.0))
+        ));
+        for item in array(addition, "items") {
+            let mut line = String::new();
+            if let Some(label) = item.get("label").and_then(Value::as_str) {
+                line.push_str(&format!("{}: ", escape(label)));
+            }
+            line.push_str(&escape(text(&item, "text")));
+            out.push_str(&format!("<li>{line}</li>"));
+        }
+        out.push_str("</ul></details>");
+    }
+    out
 }
 
 pub fn render_page(
@@ -177,6 +218,14 @@ pub fn render_page(
         css.push('\n');
         css.push_str(REPLAYED_CSS);
         scripts.push_str(&format!("<script>{REPLAYED_JS}</script>"));
+    }
+    // A piece with screen additions shows them under their ideas (task F5); no other page gets this code.
+    let screen_additions = array(knowledge, crate::screen_additions::ADDITIONS_FIELD);
+    if !screen_additions.is_empty() {
+        css.push('\n');
+        css.push_str(SCREEN_CSS);
+        scripts.push_str(&format!("<script>{SCREEN_JS}</script>"));
+        fallback.push_str(&screen_fallback(&screen_additions, vi));
     }
     let page = format!(
         r##"<!doctype html>
@@ -309,7 +358,7 @@ fn excerpt(text: &str, limit: usize) -> String {
     )
 }
 
-fn time_link(video_id: Option<&str>, seconds: f64) -> String {
+pub(crate) fn time_link(video_id: Option<&str>, seconds: f64) -> String {
     match video_id {
         Some(video) => format!(
             r#"<a class="time" href="https://www.youtube.com/watch?v={video}&amp;t={}s" target="_blank" rel="noopener noreferrer">▶ {}</a>"#,
@@ -1219,6 +1268,12 @@ pub fn lecture_page(
         })
         .collect();
 
+    // The screen slides of the additions (task F5) follow the slide of their idea; a deck whose piece has none of
+    // them draws exactly as before.
+    let mut screen_after: HashMap<(usize, usize), Vec<deck::Slide>> = HashMap::new();
+    for planned in crate::screen_slides::plan(source, knowledge, lecture) {
+        screen_after.entry(planned.after).or_default().push(planned.slide);
+    }
     // A figure follows the part whose chapter holds most of the ideas it cites;
     // the rest come before the summary.
     let mut placed: HashMap<Option<usize>, Vec<deck::Slide>> = HashMap::new();
@@ -1526,6 +1581,9 @@ pub fn lecture_page(
             );
             content_slide.untitled = title_hidden && !editable;
             slides.push(content_slide);
+            if let Some(screen_slides) = screen_after.remove(&(number - 1, position)) {
+                slides.extend(screen_slides);
+            }
         }
         if let Some(figure_slides) = placed.remove(&Some(number - 1)) {
             slides.extend(figure_slides);
@@ -1815,6 +1873,10 @@ pub fn lecture_page(
     if card.is_some() || slides.iter().any(|slide| slide.footer.contains(r#"<span class="replayed""#)) {
         css.push('\n');
         css.push_str(LECTURE_SOURCE_CSS);
+    }
+    if slides.iter().any(|slide| slide.kind == "screen") {
+        css.push('\n');
+        css.push_str(SCREEN_SLIDE_CSS);
     }
     let mut scripts = format!("<script>{LECTURE_JS}</script>");
     if has_figures {
@@ -2173,6 +2235,56 @@ mod tests {
                 assert!(!deck.contains("source-card"), "{name}");
                 assert!(!deck.contains("replayed"), "{name}");
             }
+        }
+    }
+
+    /// A bundle whose source has a screen track and whose knowledge has one evidence addition on the idea `charge`.
+    fn screened_bundle() -> (Value, Value, Value, Value, Value, Value) {
+        let (source, knowledge, presentation, lecture) = youtube_bundle(json!({}));
+        let reading = json!({"kind": "text", "items": [
+            {"text": "Nạp hạt ở khoảng 200°C", "struck_out": false, "marked_rejected": false, "certain": true}]});
+        let mut tracked = source.clone();
+        tracked["screen_snippets"] = json!([crate::screen::accept_reading(&reading, "screen-000001", 10.0).unwrap()]);
+        let answer = json!({"additions": [{"kind": "evidence", "idea_id": "charge", "screen_id": "screen-000001",
+            "item_indexes": [0]}]});
+        let outcome = crate::screen_additions::build(&tracked, &knowledge, &[answer]);
+        assert_eq!(outcome.additions.len(), 1, "{:?}", outcome.counts);
+        let stored = crate::screen_additions::with_additions(&knowledge, &outcome.additions).unwrap();
+        assert!(stored.get("screen_additions").is_some());
+        (source, knowledge, presentation, lecture, tracked, stored)
+    }
+
+    /// video-analysis F4 (scope point 6), kept by F5 (point 6 of the display task): a piece with a screen track and
+    /// no screen addition renders the same bytes as the piece without them, on the page and on the deck.
+    #[test]
+    fn a_screen_track_without_additions_leaves_page_and_deck_bytes_as_before() {
+        let (source, knowledge, presentation, lecture, tracked, _) = screened_bundle();
+        let page = page_of(&source, &knowledge, &presentation);
+        let with = page_of(&tracked, &knowledge, &presentation);
+        assert!(with == page, "page bytes");
+        assert!(!with.contains("screen-000001") && !with.contains("screen_additions") && !with.contains("screen_snippets"));
+        assert!(!with.contains("screen-add") && !with.contains("\"screen\": {"), "no screen code on a page without additions");
+        for (phone, editable) in [(false, false), (true, false), (false, true)] {
+            let before = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
+            let after = lecture_page(&tracked, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
+            assert!(after == before, "deck phone={phone} editable={editable}");
+        }
+    }
+
+    /// An evidence addition is shown on the page (data, code and style are added to it) and does not change the deck.
+    #[test]
+    fn an_evidence_addition_is_on_the_page_and_leaves_the_deck_as_before() {
+        let (source, knowledge, presentation, lecture, tracked, stored) = screened_bundle();
+        let page = page_of(&source, &knowledge, &presentation);
+        let with = page_of(&tracked, &stored, &presentation);
+        assert!(with != page);
+        assert!(with.contains("\"screen\": {\"additions\": [{\"id\": \"screen_add_0001\""), "the page data carries the addition");
+        assert!(with.contains(".screen-add{") && with.contains("From the screen, "), "the page carries the code and the style");
+        assert!(!with.contains("screen_snippets"), "the track itself is not on the page");
+        for (phone, editable) in [(false, false), (true, false), (false, true)] {
+            let before = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
+            let after = lecture_page(&tracked, &stored, &lecture, None, "forest", phone, editable).unwrap();
+            assert!(after == before, "deck phone={phone} editable={editable}");
         }
     }
 

@@ -474,6 +474,8 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .job-approval dt{color:var(--muted)}
 .job-approval dd{margin:0;overflow-wrap:anywhere}
 .job-approval .button{margin-top:4px}
+.screen-approval .button-row{margin-top:12px}
+.picture-reading{margin-top:26px;padding-top:18px;border-top:1px solid rgba(127,127,127,.25)}
 #retry-form{margin-top:8px}
 #retry-form .button{margin-top:4px}
 .recovery form{padding-bottom:12px}
