@@ -38,10 +38,24 @@ pub const NO_READABLE_FRAME: &str = "no_readable_frame";
 pub const DECLINED: &str = "declined";
 pub const INTERRUPTED: &str = "interrupted";
 pub const INTERNAL: &str = "internal";
+/// The reading was cut short by the subscription tool chosen for pictures: its usage limit was reached
+/// (`screen_read::SUBSCRIPTION_LIMIT`), or it showed a tool, a command or a file read that it was told not to have.
+pub(crate) use crate::screen_read::SUBSCRIPTION_LIMIT;
+pub const LOCKDOWN_FAILED: &str = "lockdown_failed";
 
 /// The one line a reason adds to the limitations of the piece. App-written, English (like the lines of the
 /// screen pass); it says what was not done and why, and nothing that a tool, a provider or a picture said.
 pub fn limitation_line(code: &str) -> String {
+    // A reading that was cut short by the subscription tool keeps what was read: the screen content is incomplete,
+    // or missing when nothing was read before the stop.
+    let cut_short = match code {
+        SUBSCRIPTION_LIMIT => Some("the usage limit of the subscription chosen for pictures was reached, so the reading stopped there."),
+        LOCKDOWN_FAILED => Some("the subscription tool chosen for pictures did something it was told not to do, so the reading was stopped."),
+        _ => None,
+    };
+    if let Some(why) = cut_short {
+        return format!("Screen content is missing or incomplete: {why}");
+    }
     let why = match code {
         "ytdlp_missing" | "ffmpeg_missing" => "a tool that gets the video's pictures is not installed.",
         NOT_SLIDE_LIKE => "the video's screen does not show slides, tables or charts.",
@@ -306,11 +320,27 @@ impl Record {
         }
     }
 
-    /// The step is over. Without a reading the reason says why; the stable code is the first that fits.
+    /// The code of the stop that cut the reading short: a frame that the subscription tool chosen for pictures
+    /// ended with its usage limit, or with a tool it was told not to have. The reading ends at that frame, and
+    /// what was read before it is kept. `None` when no frame ended so.
+    pub fn cut_short(&self) -> Option<&'static str> {
+        self.frames.iter().find_map(|frame| match frame.code.as_deref() {
+            Some(SUBSCRIPTION_LIMIT) => Some(SUBSCRIPTION_LIMIT),
+            Some(LOCKDOWN_FAILED) => Some(LOCKDOWN_FAILED),
+            _ => None,
+        })
+    }
+
+    /// The step is over. Without a reading the reason says why; the stable code is the first that fits. A
+    /// reading that the subscription tool cut short gives its own reason, which says so.
     pub fn finish(&mut self) {
         self.done = true;
         if !self.snippets.is_empty() {
             self.reason = None;
+            return;
+        }
+        if let Some(code) = self.cut_short() {
+            self.reason = Some(code.to_string());
             return;
         }
         let any = |state: FrameState| self.frames.iter().any(|frame| frame.state == state);

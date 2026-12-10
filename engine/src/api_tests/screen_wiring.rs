@@ -189,6 +189,9 @@ struct Rig {
     fail_on: Arc<Mutex<Option<&'static str>>>,
     /// Task F5: answers the pipeline's AI by the title of the request and its body; `None` leaves the fixture's answer.
     ai_hook: Arc<Mutex<Option<AiHook>>>,
+    /// The id of the picture provider the fixture stands for. `claude_code` and `codex` make it a subscription
+    /// provider (change `subscription-pictures`); every other test keeps `picture_fixture`.
+    provider_name: &'static str,
 }
 
 type AiHook = Arc<dyn Fn(&str, &Value) -> Option<Value> + Send + Sync>;
@@ -196,7 +199,7 @@ type AiHook = Arc<dyn Fn(&str, &Value) -> Option<Value> + Send + Sync>;
 impl Rig {
     async fn new(tools: FakeTools, probe: Probe) -> Self {
         let temp = std::env::temp_dir().join(format!("distill-screen-wiring-{}", random_hex(8)));
-        Self { library: library().await, tools, probe, tools_error: None, temp, stop: Arc::new(AtomicBool::new(false)), fail_on: Default::default(), ai_hook: Default::default() }
+        Self { library: library().await, tools, probe, tools_error: None, temp, stop: Arc::new(AtomicBool::new(false)), fail_on: Default::default(), ai_hook: Default::default(), provider_name: "picture_fixture" }
     }
 
     /// Slides on the screen, a provider that reads every frame, and the owner's choice made.
@@ -216,10 +219,11 @@ impl Rig {
     }
 
     async fn choose(&self, ask: bool) {
-        self.set("picture_provider", json!("picture_fixture")).await;
+        self.set("picture_provider", json!(self.provider_name)).await;
         self.set("picture_ask_before_send", json!(ask)).await;
         // The tick is given for the connection of the fixture, as the settings route records it.
-        let given_for = (!ask).then(|| json!({"provider": "picture_fixture", "model": "pic-model", "endpoint": "https://picture-fixture.test/v1"}));
+        let endpoint = if self.provider_name == "picture_fixture" { "https://picture-fixture.test/v1" } else { crate::providers::CLI_ENDPOINT };
+        let given_for = (!ask).then(|| json!({"provider": self.provider_name, "model": "pic-model", "endpoint": endpoint}));
         self.set(screen_read::TICK_GIVEN_FOR, given_for.unwrap_or(Value::Null)).await;
     }
 
@@ -229,6 +233,7 @@ impl Rig {
         let probe = self.probe.clone();
         let fail_on = self.fail_on.clone();
         let ai_hook = self.ai_hook.clone();
+        let name = self.provider_name;
         ScreenSeams {
             tools: Arc::new(move || match &error {
                 Some(error) => Err(error.clone()),
@@ -243,15 +248,16 @@ impl Rig {
                     return Err(ProviderError::new("unavailable", "PROVIDER-TEXT-LEAK gone"));
                 }
                 let probe = probe.clone();
-                Ok(Provider::picture_fixture("picture_fixture", "pic-model", probe.can_read, move |call| {
+                let fixture = Provider::picture_fixture(name, "pic-model", probe.can_read, move |call| {
                     let index = probe.calls.fetch_add(1, Ordering::SeqCst);
                     probe.seen.lock().unwrap().push(sha(call.jpeg));
                     if call.jpeg.windows(MARKER.len()).any(|window| window == MARKER) {
                         probe.marker_seen.fetch_add(1, Ordering::SeqCst);
                     }
                     (probe.answer)(index)
-                })
-                .with_cancelled(Some(cancelled.clone())))
+                });
+                let fixture = if name == "picture_fixture" { fixture } else { fixture.at_endpoint(crate::providers::CLI_ENDPOINT) };
+                Ok(fixture.with_cancelled(Some(cancelled.clone())))
             }),
             limits: PictureLimits { timeout: std::time::Duration::from_secs(5), max_answer_bytes: 8192 },
             temp_parent: self.temp.clone(),
@@ -1452,6 +1458,100 @@ async fn an_error_that_would_fail_every_frame_ends_the_reading_where_it_happens(
     assert!(record.done && record.reason.is_none(), "two readings were kept: {record:?}");
     rig.probe.assert_no_frame_sent_twice("a stopped reading");
     rig.assert_no_outside_text("a stopped reading");
+}
+
+// ---- A subscription provider chosen for pictures (change `subscription-pictures`) ----
+
+/// The usage limit of the subscription ends the reading where it happens: what was read is kept, the frames after
+/// it are not sent, the job goes on, and the piece says in one app-written line that its screen content is
+/// incomplete because the limit of the subscription was reached. No tool text is kept anywhere.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_usage_limit_of_the_subscription_keeps_what_was_read_and_the_piece_says_so() {
+    use crate::screen_job::FrameState::{Accepted, Pending, Rejected};
+    for name in ["claude_code", "codex"] {
+        let mut rig = Rig::new(FakeTools::slides(4), Probe::good()).await;
+        rig.provider_name = name;
+        rig.probe.answer = Arc::new(|index| match index {
+            0 | 1 => PictureAnswer::Text(reading_text()),
+            _ => PictureAnswer::Fail(ProviderError::new("quota", "PROVIDER-TEXT-LEAK quota")),
+        });
+        rig.choose(false).await;
+        let id = rig.queue().await;
+        assert!(rig.run().await);
+        assert_eq!(rig.state(&id).await, "complete", "{name}");
+        assert_eq!(rig.probe.sent(), 3, "{name}: the third call met the limit and no frame was sent after it (no retry)");
+        let record = rig.record(&id).await;
+        let planned = record.frames.len();
+        let states: Vec<_> = record.frames.iter().map(|frame| frame.state).collect();
+        assert_eq!(states, (0..planned).map(|at| match at { 0 | 1 => Accepted, 2 => Rejected, _ => Pending }).collect::<Vec<_>>(), "{name}");
+        assert_eq!(record.frames[2].code.as_deref(), Some("subscription_limit"), "{name}");
+        assert!(record.done && record.reason.is_none() && record.cut_short() == Some("subscription_limit"), "{name}: {record:?}");
+        // The piece: the screen track holds the two readings, and one line says the reading stopped at the limit.
+        assert_eq!(rig.json_file(&id, "source.json")["screen_snippets"].as_array().unwrap().len(), 2, "{name}");
+        let knowledge = rig.json_file(&id, "knowledge.json");
+        let line = crate::screen_job::limitation_line("subscription_limit");
+        let lines: Vec<&str> = knowledge["limitations"].as_array().unwrap().iter().filter_map(Value::as_str).filter(|text| text.starts_with("Screen content")).collect();
+        assert_eq!(lines, [line.as_str()], "{name}");
+        assert!(line.contains("usage limit") && line.contains("subscription") && line.contains("stopped"), "{line}");
+        rig.probe.assert_no_frame_sent_twice("a usage limit");
+        rig.assert_no_outside_text("a usage limit");
+        rig.assert_no_picture_left("a usage limit");
+        // The same job again, as after a restart: the reading is over and nothing is sent again.
+        rig.requeue(&id).await;
+        assert!(rig.run().await);
+        assert_eq!(rig.probe.sent(), 3, "{name}: nothing was sent again");
+    }
+}
+
+/// The limit comes with the first frame: nothing was read, the reason is the limit, and the piece is the speech
+/// piece with the same line.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_usage_limit_before_any_reading_gives_a_piece_without_screen_content_and_the_same_line() {
+    let plain = plain_piece().await;
+    let mut rig = Rig::new(FakeTools::slides(4), Probe::answering(|_| PictureAnswer::Fail(ProviderError::new("quota", "PROVIDER-TEXT-LEAK quota")))).await;
+    rig.provider_name = "claude_code";
+    rig.choose(false).await;
+    let id = rig.queue().await;
+    assert!(rig.run().await);
+    assert_eq!(rig.state(&id).await, "complete");
+    assert_eq!(rig.probe.sent(), 1);
+    let record = rig.record(&id).await;
+    assert_eq!(record.reason.as_deref(), Some("subscription_limit"));
+    let knowledge = rig.json_file(&id, "knowledge.json");
+    let line = crate::screen_job::limitation_line("subscription_limit");
+    assert_eq!(speech_of(&knowledge)["limitations"].as_array().unwrap().iter().filter(|item| item.as_str() == Some(line.as_str())).count(), 1);
+    assert_eq!(rig.json_file(&id, "generation.json")["screen_pass"]["reason"], "subscription_limit");
+    let mut speech = knowledge.clone();
+    speech["limitations"] = plain.knowledge["limitations"].clone();
+    assert_eq!(speech, plain.knowledge, "the speech is what it was");
+    rig.assert_no_outside_text("a usage limit");
+}
+
+/// A subscription provider goes through the same card: the job waits, the card has no money figure, and after the
+/// yes each frame is sent once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_subscription_provider_asks_with_the_card_and_after_the_yes_sends_each_frame_once() {
+    let mut rig = Rig::new(FakeTools::slides(4), Probe::good()).await;
+    rig.provider_name = "codex";
+    rig.choose(true).await;
+    let id = rig.queue().await;
+    assert!(rig.run().await);
+    assert_eq!(rig.state(&id).await, "awaiting_approval");
+    assert_eq!(rig.probe.sent(), 0);
+    let card = rig.job(&id).await["approval"].clone();
+    assert!(crate::screen_read::is_card(&card), "{card}");
+    assert_eq!(card["subscription"], true);
+    assert_eq!(card["provider"], "codex");
+    assert_eq!(card["endpoint"], crate::providers::CLI_ENDPOINT);
+    assert_eq!(card["estimate"], json!({"known": false}));
+    rig.answer_card(&id, true).await;
+    assert!(rig.run().await);
+    assert_eq!(rig.state(&id).await, "complete");
+    let planned = rig.record(&id).await.frames.len();
+    assert_eq!(rig.probe.sent(), planned);
+    rig.probe.assert_no_frame_sent_twice("a subscription provider");
+    assert_eq!(rig.json_file(&id, "source.json")["screen_snippets"].as_array().unwrap().len(), planned);
+    rig.assert_no_picture_left("a subscription provider");
 }
 // ---- A new job made by `new_job` for a video that already has a piece with the same settings ----
 

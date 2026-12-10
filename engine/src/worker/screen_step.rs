@@ -128,7 +128,10 @@ fn applies_to(input: &Value, source: &Value) -> Option<String> {
 }
 
 fn go(source: Value, record: &Record, frames: Frames) -> ScreenStep {
-    ScreenStep::Go { source: record_of::with_track(&source, record.track()), end: record.reason.clone(), frames }
+    // `end` is the reason the step gave, or, for a reading that the subscription tool cut short after it had read
+    // something, the code of that stop: the piece then says that its screen content is incomplete.
+    let end = record.reason.clone().or_else(|| record.cut_short().map(str::to_string));
+    ScreenStep::Go { source: record_of::with_track(&source, record.track()), end, frames }
 }
 
 /// The step ended on request: the owner cancelled the job, the app is closing, or another worker took it.

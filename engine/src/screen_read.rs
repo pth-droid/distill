@@ -139,12 +139,28 @@ fn reject(reading: &mut Reading, frame: &FrameInput, code: &str, message: &str) 
 }
 
 /// Codes after which the next frame would fail the same way: the provider is closed to this job.
+/// `subscription_limit` is a `quota` of a subscription tool (`read_frames` renames it); `lockdown_failed` is a
+/// subscription tool that showed a tool, a command or a file read that it was told not to have.
 pub(crate) fn stops_the_batch(code: &str) -> bool {
     matches!(
         code,
-        "authentication" | "quota" | "budget" | "paid_approval" | "configuration" | "cancelled" | "cannot_read_pictures" | "missing_dependency"
+        "authentication"
+            | "quota"
+            | "subscription_limit"
+            | "lockdown_failed"
+            | "budget"
+            | "paid_approval"
+            | "configuration"
+            | "cancelled"
+            | "cannot_read_pictures"
+            | "missing_dependency"
     )
 }
+
+/// The code of a failed picture call as the rest of the app sees it. A usage limit of a subscription is not a
+/// bill or a missing balance: it gets its own code, so that the piece can say in plain words that the limit of the
+/// subscription was reached.
+pub(crate) const SUBSCRIPTION_LIMIT: &str = "subscription_limit";
 
 fn token_count(usage: &Value, keys: [&str; 2]) -> Option<u64> {
     keys.iter().find_map(|key| usage.get(key).and_then(Value::as_u64))
@@ -203,6 +219,9 @@ pub async fn read_frames(
             reading.accounting.frames_sent += 1;
         }
         let outcome = match reply.result {
+            Err(error) if error.code == "quota" && provider.is_subscription() => {
+                Err((SUBSCRIPTION_LIMIT.to_string(), "The usage limit of the subscription was reached.".to_string()))
+            }
             Err(error) => Err((error.code.clone(), error.message.clone())),
             Ok(result) => {
                 let used = &result.usage;
@@ -306,8 +325,13 @@ pub fn estimate(frames: usize, price: Option<(f64, f64)>) -> Value {
 /// The approval card of a job that waits to send pictures: how many frames, to which provider and model,
 /// the estimate, and the fact that pictures of the video leave this machine. `approved` and `declined`
 /// are set only by the approve route.
+///
+/// A subscription provider (Claude Code, Codex) has no price per picture: its card carries no money figure
+/// whatever price is configured, says that each picture is one call that counts against the usage limits of the
+/// subscription, and holds `"subscription": true` for the screen. A card of any other provider is unchanged.
 pub fn card(job_id: &str, target: &Target, frames: usize, price: Option<(f64, f64)>) -> Value {
-    json!({
+    let subscription = crate::provider_config::SUBSCRIPTION_PROVIDERS.contains(&target.provider.as_str());
+    let mut card = json!({
         "kind": CARD_KIND,
         "job_id": job_id,
         "approved": false,
@@ -317,10 +341,18 @@ pub fn card(job_id: &str, target: &Target, frames: usize, price: Option<(f64, f6
         "model": target.model,
         "endpoint": target.endpoint,
         "frames": frames,
-        "estimate": estimate(frames, price),
+        "estimate": estimate(frames, if subscription { None } else { price }),
         "leaves_machine": true,
         "reason": format!("Pictures of this video leave this computer and go to {}: {frames} frame(s).", target.label),
-    })
+    });
+    if subscription {
+        card["subscription"] = json!(true);
+        card["reason"] = json!(format!(
+            "Pictures of this video leave this computer and go to {}: {frames} frame(s). Each picture is one call, and the calls count against the usage limits of your {} subscription.",
+            target.label, target.label
+        ));
+    }
+    card
 }
 
 /// Where pictures would go: the provider, the model and the address that the chosen connection names. A yes on
