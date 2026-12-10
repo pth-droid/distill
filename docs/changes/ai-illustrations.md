@@ -118,3 +118,37 @@ Order: I0 first (it fixes the service). I1 and I2 can then run in parallel (sepa
 - Whether a subscription command-line tool can make a picture.
 - Page and deck size with several embedded pictures; the per-piece byte cap of I7 is fixed after I0.
 - FFmpeg conversion quality for a generated picture.
+
+## Record of I1 (2026-12-10, builder Claude Sonnet 5.5)
+Task I1 is built on branch `claude/ai-illustrations` (base `5fdfefe`). No model call, no generation, no new dependency, no UI to make a picture. Every engine start used `DISTILL_TEST_FIXTURES=1` and fresh temporary `DISTILL_DATA_DIR` and `DISTILL_CONFIG_DIR`. Pictures in the repository are the three probe drawings (`engine/src/testdata/pictures/`) and JPEGs drawn by code.
+
+**What was built**
+- Saved form (I12): optional slide key `picture` (an id only, last key of the slide), layout `picture` if and only if the key is present, 1 to 4 points, no columns or entries (`models.rs`). Files: `jobs/<job>/pictures/<id>.svg` or `<id>.jpg` and the record `<id>.json` (`pictures.rs`). A piece without the key saves the same bytes as before (`renderer_golden.rs`: SHA-256 of 92 pages equal to the base build).
+- Checks before storing (`picture_check.rs`): strict SVG allow-list, no `style`, `class`, `href`, `xlink:href` or event attribute, no XML declaration, DOCTYPE, entity, CDATA, processing instruction or text; `viewBox` must be `0 0 1280 720`; caps 256 KiB, 2000 elements, depth 16, 200 references; `url(#id)` only to a gradient, clip path or mask of the same drawing. JPEG: shared reader with `screen_frames` (512 KiB, at most 1280x720).
+- Render (`picture_slides.rs`, `picture-slide.css`, `renderer.rs`): an `img` with a `data:` URI, never inline markup; label "Minh họa do AI tạo" or "AI-made illustration" under the picture; the style is added only to a deck that has a picture slide. `READER_POLICY` is not changed. A slide whose file is missing or fails the check is drawn as a plain slide of points.
+- Editor (`deck_structure.rs`, `deck_convert.rs`, `deck_edits.rs`, `main.rs`): operations `picture_set` and `picture_clear` through the existing structure route with the same version check; the layout `picture` is in the conversion options, the preview list and the allowed list of `slide_op`; no slide changes into it without a picture; a layout change off a picture slide drops the picture; `write_deck` re-attaches the pictures of the edited plan and prunes the files that neither the plan nor the undo and redo history names (grace 10 minutes for a fresh file).
+- Model side: a model answer with the key `picture` or the layout `picture` is refused; no prompt or schema offers it.
+- Fixtures: `test_picture_deck.rs`, `test_pages.rs` (`.feasibility/picture-display/`), route `POST /api/_test/picture-piece` (only with `DISTILL_TEST_FIXTURES=1`).
+
+**Evidence (exact lines)**
+- `cargo test`: `test result: ok. 551 passed; 0 failed; 13 ignored; 0 measured; 0 filtered out; finished in 16.31s` (base: 487 passed, 13 ignored).
+- `cargo test --features test-fixtures`: `test result: ok. 581 passed; 0 failed; 17 ignored; 0 measured; 0 filtered out; finished in 22.05s` (base: 516 passed, 16 ignored; the new ignored test is the export test).
+- Export test (PowerShell, `DISTILL_PICTURE_EXPORT_DIR`): `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 597 filtered out; finished in 4.00s`; the deck PDF has 34 pages; the three picture slides as PNG were viewed, light and dark.
+- Playwright `picture-slide.spec.js`: `52 passed (1.5m)`. It covers 7 looks, light and dark, phone copies at 375 and 320, the edit page, the fallback to a plain slide, print, the overflow checks in 7 looks x 5 views x light and dark, the app reader under its sandbox policy, the editor rail and the layout dialog with apply and undo.
+- Whole Playwright suite: `9 failed`, `327 passed (11.2m)`. The 9 failures are 8 in `start.spec.js` and 1 in `workspace.spec.js`, the files of the known machine problem (base: 18 failed, 266 passed). The same two files alone: `14 passed (46.8s)`; with the picture spec in front of them: `66 passed (1.5m)`.
+- One deliberate change of an old test: the layout dialog lists 11 layouts (was 10) in `slide-editor.spec.js`.
+
+**Decisions taken by the builder**
+- Picture slide holds at most 4 points; `picture_set` works only on a slide of points, steps, quote or picture; a figure, chart or screen slide is refused (honesty rule 2).
+- A picture file that no plan and no history names is removed at the next save once it is older than 10 minutes.
+- No attach of a picture at creation time: a model cannot name one.
+- A "remove picture" control was not built; the operation `picture_clear` exists and changing the layout also removes the picture. I3 adds the control.
+- A narrow container (up to 640 px) stacks the picture under the points, also for the variant with the picture on the left. A phone copy keeps the two columns, scaled.
+- `Fault::code`, `StoreError::code` and `pictures::remove_all` are not used yet; the compiler warns until I2.
+
+**Not verified**
+- The PDF pages were not viewed (no PDF renderer on this machine); only the page count and that the deck prints 34 pages.
+- Only headless Chromium; no Firefox or Safari.
+- Only the three probe drawings and synthetic JPEGs; no drawing made by a real model for other subjects or looks.
+- A reference cycle among gradients or masks of one drawing is not detected by the check; the browser handles it inside an `img`.
+- The label exists only in Vietnamese and English.
