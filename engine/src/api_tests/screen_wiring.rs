@@ -1527,6 +1527,69 @@ async fn a_usage_limit_before_any_reading_gives_a_piece_without_screen_content_a
     rig.assert_no_outside_text("a usage limit");
 }
 
+/// A subscription tool that fails three frames in a row (a time limit, a failed call, an unreadable answer) is not
+/// working: the reading ends there, what was read is kept, the frames after it are not sent, the job goes on, and the
+/// piece says so in one app-written line. A provider that bills is tried on every frame, as before.
+#[tokio::test(flavor = "multi_thread")]
+async fn three_failures_in_a_row_on_a_subscription_tool_end_the_reading_and_the_piece_says_so() {
+    use crate::screen_job::FrameState::{Accepted, Pending, Rejected};
+    let failing = |index: usize| match index {
+        0 => PictureAnswer::Text(reading_text()),
+        1 => PictureAnswer::Fail(ProviderError::new("timeout", "PROVIDER-TEXT-LEAK timeout")),
+        2 => PictureAnswer::Fail(ProviderError::new("provider_failed", "PROVIDER-TEXT-LEAK failed")),
+        _ => PictureAnswer::Fail(ProviderError::new("invalid_output", "PROVIDER-TEXT-LEAK output")),
+    };
+    let mut rig = Rig::new(FakeTools::slides(8), Probe::good()).await;
+    rig.provider_name = "claude_code";
+    rig.probe.answer = Arc::new(failing);
+    rig.choose(false).await;
+    let id = rig.queue().await;
+    assert!(rig.run().await);
+    assert_eq!(rig.state(&id).await, "complete");
+    assert_eq!(rig.probe.sent(), 4, "the fourth call was the third failure in a row; nothing was sent after it");
+    let record = rig.record(&id).await;
+    let planned = record.frames.len();
+    assert!(planned > 4, "{planned}");
+    let states: Vec<_> = record.frames.iter().map(|frame| frame.state).collect();
+    assert_eq!(states, (0..planned).map(|at| match at { 0 => Accepted, 1..=3 => Rejected, _ => Pending }).collect::<Vec<_>>());
+    let codes: Vec<_> = record.frames.iter().take(4).map(|frame| frame.code.clone()).collect();
+    assert_eq!(codes, [None, Some("timeout".into()), Some("provider_failed".into()), Some("subscription_unreliable".into())]);
+    assert!(record.done && record.reason.is_none() && record.cut_short() == Some("subscription_unreliable"), "{record:?}");
+    assert_eq!(rig.json_file(&id, "source.json")["screen_snippets"].as_array().unwrap().len(), 1, "what was read is kept");
+    let knowledge = rig.json_file(&id, "knowledge.json");
+    let line = crate::screen_job::limitation_line("subscription_unreliable");
+    let lines: Vec<&str> = knowledge["limitations"].as_array().unwrap().iter().filter_map(Value::as_str).filter(|text| text.starts_with("Screen content")).collect();
+    assert_eq!(lines, [line.as_str()]);
+    rig.probe.assert_no_frame_sent_twice("three failures in a row");
+    rig.assert_no_outside_text("three failures in a row");
+    rig.assert_no_picture_left("three failures in a row");
+    // The same job again, as after a restart: the reading is over and nothing is sent again.
+    rig.requeue(&id).await;
+    assert!(rig.run().await);
+    assert_eq!(rig.probe.sent(), 4, "nothing was sent again");
+
+    // Failures that are not in a row never add up.
+    let mut rig = Rig::new(FakeTools::slides(8), Probe::good()).await;
+    rig.provider_name = "claude_code";
+    rig.probe.answer = Arc::new(|index| if index % 3 == 2 { PictureAnswer::Text(reading_text()) } else { PictureAnswer::Fail(ProviderError::new("timeout", "x")) });
+    rig.choose(false).await;
+    let id = rig.queue().await;
+    assert!(rig.run().await);
+    let record = rig.record(&id).await;
+    assert_eq!(rig.probe.sent(), record.frames.len(), "every frame was tried");
+    assert_ne!(record.cut_short(), Some("subscription_unreliable"));
+
+    // A provider that bills is tried on every frame, whatever it answers.
+    let mut rig = Rig::new(FakeTools::slides(8), Probe::good()).await;
+    rig.probe.answer = Arc::new(|_| PictureAnswer::Fail(ProviderError::new("timeout", "x")));
+    rig.choose(false).await;
+    let id = rig.queue().await;
+    assert!(rig.run().await);
+    let record = rig.record(&id).await;
+    assert_eq!(rig.probe.sent(), record.frames.len(), "every frame was tried");
+    assert_eq!(record.cut_short(), None);
+}
+
 /// A subscription provider goes through the same card: the job waits, the card has no money figure, and after the
 /// yes each frame is sent once.
 #[tokio::test(flavor = "multi_thread")]

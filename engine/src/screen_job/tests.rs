@@ -305,7 +305,7 @@ fn a_reading_cut_short_by_the_subscription_tool_gets_its_own_reason_and_line() {
         reading.rejections.push(Rejection { frame_id: "screen-000002".into(), second: 20.0, code: code.into(), message: "m".into() });
         reading
     };
-    for code in [SUBSCRIPTION_LIMIT, LOCKDOWN_FAILED] {
+    for code in [SUBSCRIPTION_LIMIT, LOCKDOWN_FAILED, SUBSCRIPTION_UNRELIABLE] {
         // Nothing was read before the stop.
         let mut record = Record::plan("TestVideo01", "hash", 600.0, 0.5, &[10.0, 20.0, 30.0]);
         let ids = vec!["screen-000002".to_string()];
@@ -332,6 +332,8 @@ fn a_reading_cut_short_by_the_subscription_tool_gets_its_own_reason_and_line() {
     }
     assert!(limitation_line(SUBSCRIPTION_LIMIT).contains("usage limit of the subscription"));
     assert_ne!(limitation_line(SUBSCRIPTION_LIMIT), limitation_line(LOCKDOWN_FAILED));
+    assert!(limitation_line(SUBSCRIPTION_UNRELIABLE).contains("three") && limitation_line(SUBSCRIPTION_UNRELIABLE).contains("in a row"));
+    assert_ne!(limitation_line(SUBSCRIPTION_UNRELIABLE), limitation_line(SUBSCRIPTION_LIMIT));
     // A frame that failed any other way is not a cut-short reading.
     let mut record = Record::plan("TestVideo01", "hash", 600.0, 0.5, &[10.0, 20.0]);
     let ids = vec!["screen-000002".to_string()];

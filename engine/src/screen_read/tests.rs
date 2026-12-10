@@ -1458,6 +1458,75 @@ async fn a_saved_choice_of_codex_for_pictures_sends_nothing_and_records_a_plain_
     let codex = options.iter().find(|option| option["id"] == "codex").unwrap();
     assert_eq!((codex["can_read"].clone(), codex["reason"].clone()), (json!(false), json!("not_verified")));
 }
+/// A subscription tool that fails three frames in a row with a timeout, a failed call or an unreadable answer does
+/// not work: the reading ends there with its own code, what was read is kept, and no frame is sent after it. A frame
+/// that is read, or that fails in another way, starts the count again. A provider that bills is not judged so.
+#[tokio::test(flavor = "multi_thread")]
+async fn three_failures_in_a_row_on_a_subscription_tool_end_the_reading_and_the_others_do_not() {
+    let s = scratch().await;
+    let frames = s.frames(8);
+    let fail = |code: &'static str| PictureAnswer::Fail(ProviderError::new(code, "the tool failed"));
+    let codes_of = |reading: &Reading| reading.rejections.iter().map(|item| item.code.clone()).collect::<Vec<_>>();
+    // Two readings, then three failures of the three kinds, in a row: the third ends the reading.
+    let probe = Probe::default();
+    let answer = move |index: usize| match index {
+        0 | 1 => good_with_usage(),
+        2 => PictureAnswer::Fail(ProviderError::new("timeout", "the tool failed")),
+        3 => PictureAnswer::Fail(ProviderError::new("provider_failed", "the tool failed")),
+        _ => PictureAnswer::Fail(ProviderError::new("invalid_output", "the tool failed")),
+    };
+    let provider = subscription_factory(&probe, "claude_code", "CLI default", answer)(&Map::new()).unwrap();
+    let reading = read_frames(&provider, &frames, &limits(), &Log::default().sink()).await;
+    assert_eq!(probe.calls(), 5, "no frame was sent after the third failure");
+    assert_eq!(codes_of(&reading), ["timeout", "provider_failed", SUBSCRIPTION_UNRELIABLE, "not_sent", "not_sent", "not_sent"]);
+    assert_eq!(reading.snippets.len(), 2, "what was read is kept");
+    assert!(stops_the_batch(SUBSCRIPTION_UNRELIABLE));
+    assert!(!reading.rejections[2].message.contains("the tool failed"), "the message of the stop is the app's own");
+    // Failures that are not in a row never add up: a reading, or another failure, starts the count again.
+    let probe = Probe::default();
+    let answer = move |index: usize| match index {
+        0 | 1 => PictureAnswer::Fail(ProviderError::new("timeout", "x")),
+        2 => good_with_usage(),
+        3 | 4 => PictureAnswer::Fail(ProviderError::new("invalid_output", "x")),
+        5 => PictureAnswer::Fail(ProviderError::new("answer_too_large", "x")),
+        6 | 7 => PictureAnswer::Fail(ProviderError::new("provider_failed", "x")),
+        _ => good_with_usage(),
+    };
+    let provider = subscription_factory(&probe, "codex", "CLI default", answer)(&Map::new()).unwrap();
+    let reading = read_frames(&provider, &frames, &limits(), &Log::default().sink()).await;
+    assert_eq!(probe.calls(), 8, "every frame was sent");
+    assert!(!codes_of(&reading).iter().any(|code| code == SUBSCRIPTION_UNRELIABLE), "{:?}", codes_of(&reading));
+    // A provider that bills keeps what it had: every frame is tried.
+    let probe = Probe::default();
+    let provider = factory(&probe, true, move |_| fail("timeout"))(&Map::new()).unwrap();
+    let reading = read_frames(&provider, &frames, &limits(), &Log::default().sink()).await;
+    assert_eq!(probe.calls(), 8);
+    assert!(codes_of(&reading).iter().all(|code| code == "timeout"), "{:?}", codes_of(&reading));
+}
+
+#[test]
+fn the_count_of_failures_in_a_row_is_made_for_a_subscription_tool_only() {
+    let mut count = Reliability::default();
+    for _ in 0..5 {
+        assert!(!count.ends_the_reading(false, Some("timeout")), "a provider that bills is never judged so");
+    }
+    let mut count = Reliability::default();
+    assert!(!count.ends_the_reading(true, Some("timeout")));
+    assert!(!count.ends_the_reading(true, Some("provider_failed")));
+    assert!(count.ends_the_reading(true, Some("invalid_output")));
+    for other in ["quota", "answer_too_large", "rejected_reading", "unreadable_frame", "not_sent"] {
+        let mut count = Reliability::default();
+        assert!(!count.ends_the_reading(true, Some("timeout")));
+        assert!(!count.ends_the_reading(true, Some(other)));
+        assert!(!count.ends_the_reading(true, Some("timeout")));
+        assert!(!count.ends_the_reading(true, Some("timeout")), "{other} started the count again");
+    }
+    let mut count = Reliability::default();
+    assert!(!count.ends_the_reading(true, Some("timeout")) && !count.ends_the_reading(true, Some("timeout")));
+    assert!(!count.ends_the_reading(true, None), "a read frame starts the count again");
+    assert!(!count.ends_the_reading(true, Some("timeout")));
+}
+
 /// A subscription tool is built without the paid approval that the gate keeps back until the yes (the first
 /// provider of a gate is built with `false`): the card or the tick is the only consent it needs. A provider
 /// that bills is still built with the approval and still refuses a call without it (existing tests of

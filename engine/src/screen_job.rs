@@ -42,6 +42,8 @@ pub const INTERNAL: &str = "internal";
 /// (`screen_read::SUBSCRIPTION_LIMIT`), or it showed a tool, a command or a file read that it was told not to have.
 pub(crate) use crate::screen_read::SUBSCRIPTION_LIMIT;
 pub const LOCKDOWN_FAILED: &str = "lockdown_failed";
+/// The third frame in a row on which the subscription tool failed (a time limit, a failed call, an unreadable answer).
+pub(crate) use crate::screen_read::SUBSCRIPTION_UNRELIABLE;
 
 /// The one line a reason adds to the limitations of the piece. App-written, English (like the lines of the
 /// screen pass); it says what was not done and why, and nothing that a tool, a provider or a picture said.
@@ -51,6 +53,7 @@ pub fn limitation_line(code: &str) -> String {
     let cut_short = match code {
         SUBSCRIPTION_LIMIT => Some("the usage limit of the subscription chosen for pictures was reached, so the reading stopped there."),
         LOCKDOWN_FAILED => Some("the subscription tool chosen for pictures did something it was told not to do, so the reading was stopped."),
+        SUBSCRIPTION_UNRELIABLE => Some("the subscription tool chosen for pictures failed on three pictures in a row, so the reading stopped there."),
         _ => None,
     };
     if let Some(why) = cut_short {
@@ -320,13 +323,22 @@ impl Record {
         }
     }
 
+    /// The frame ends the reading: the third in a row on which the subscription tool failed. Its code says so.
+    pub fn mark_unreliable(&mut self, id: &str) {
+        if let Some(frame) = self.frame_mut(id) {
+            frame.code = Some(SUBSCRIPTION_UNRELIABLE.to_string());
+        }
+    }
+
     /// The code of the stop that cut the reading short: a frame that the subscription tool chosen for pictures
-    /// ended with its usage limit, or with a tool it was told not to have. The reading ends at that frame, and
+    /// ended with its usage limit, or with a tool it was told not to have, or on which it failed for the third
+    /// time in a row. The reading ends at that frame, and
     /// what was read before it is kept. `None` when no frame ended so.
     pub fn cut_short(&self) -> Option<&'static str> {
         self.frames.iter().find_map(|frame| match frame.code.as_deref() {
             Some(SUBSCRIPTION_LIMIT) => Some(SUBSCRIPTION_LIMIT),
             Some(LOCKDOWN_FAILED) => Some(LOCKDOWN_FAILED),
+            Some(SUBSCRIPTION_UNRELIABLE) => Some(SUBSCRIPTION_UNRELIABLE),
             _ => None,
         })
     }

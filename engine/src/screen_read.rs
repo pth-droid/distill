@@ -140,7 +140,9 @@ fn reject(reading: &mut Reading, frame: &FrameInput, code: &str, message: &str) 
 
 /// Codes after which the next frame would fail the same way: the provider is closed to this job.
 /// `subscription_limit` is a `quota` of a subscription tool (`read_frames` renames it); `lockdown_failed` is a
-/// subscription tool that showed a tool, a command or a file read that it was told not to have.
+/// subscription tool that showed a tool, a command or a file read that it was told not to have;
+/// `subscription_unreliable` is the third frame in a row on which a subscription tool failed without saying why
+/// (`Reliability`).
 pub(crate) fn stops_the_batch(code: &str) -> bool {
     matches!(
         code,
@@ -148,6 +150,7 @@ pub(crate) fn stops_the_batch(code: &str) -> bool {
             | "quota"
             | "subscription_limit"
             | "lockdown_failed"
+            | "subscription_unreliable"
             | "budget"
             | "paid_approval"
             | "configuration"
@@ -161,6 +164,45 @@ pub(crate) fn stops_the_batch(code: &str) -> bool {
 /// bill or a missing balance: it gets its own code, so that the piece can say in plain words that the limit of the
 /// subscription was reached.
 pub(crate) const SUBSCRIPTION_LIMIT: &str = "subscription_limit";
+
+/// The code of the frame that ends a reading because a subscription tool failed on `UNRELIABLE_AFTER` frames in a row.
+pub(crate) const SUBSCRIPTION_UNRELIABLE: &str = "subscription_unreliable";
+/// How many frames in a row may end with a failure of the tool itself before the reading ends.
+pub(crate) const UNRELIABLE_AFTER: usize = 3;
+
+/// Counts the frames in a row on which a subscription tool failed in a way that says the tool does not work: a time
+/// limit, a failed call, an answer that is not JSON. Other outcomes are about the frame (a limit, a refusal, a reading
+/// that the checks reject) or about the account, and a read frame shows the tool works: any of them starts the count
+/// again. A provider that bills is never judged so: its frames are tried one by one, as before.
+#[derive(Debug, Default)]
+pub(crate) struct Reliability {
+    in_a_row: usize,
+}
+
+impl Reliability {
+    /// Call after each frame, with the code the frame ended with (`None` when it gave a reading). True when this frame is
+    /// the one that ends the reading.
+    pub(crate) fn ends_the_reading(&mut self, subscription: bool, code: Option<&str>) -> bool {
+        if !subscription {
+            return false;
+        }
+        match code {
+            Some("timeout" | "provider_failed" | "invalid_output") => {
+                self.in_a_row += 1;
+                self.in_a_row >= UNRELIABLE_AFTER
+            }
+            _ => {
+                self.in_a_row = 0;
+                false
+            }
+        }
+    }
+}
+
+/// Whether the picture provider chosen in the settings is one of the subscription tools.
+pub(crate) fn subscription_chosen(settings: &Map<String, Value>) -> bool {
+    picture_settings(settings).provider.is_some_and(|id| crate::provider_config::SUBSCRIPTION_PROVIDERS.contains(&id.as_str()))
+}
 
 fn token_count(usage: &Value, keys: [&str; 2]) -> Option<u64> {
     keys.iter().find_map(|key| usage.get(key).and_then(Value::as_u64))
@@ -200,6 +242,7 @@ pub async fn read_frames(
     log(&format!("provider {} model {} frames {}", provider.name, provider.model, frames.len()));
     let schema = reading_schema();
     let mut stopped: Option<String> = None;
+    let mut reliability = Reliability::default();
     for frame in frames {
         if let Some(code) = &stopped {
             log(&format!("frame {} not sent after {code}", frame.id));
@@ -239,11 +282,18 @@ pub async fn read_frames(
         };
         match outcome {
             Ok(snippet) => {
+                reliability.ends_the_reading(provider.is_subscription(), None);
                 log(&format!("frame {} second {} bytes {} -> accepted", frame.id, frame.second, jpeg.len()));
                 reading.accounting.frames_accepted += 1;
                 reading.snippets.push(snippet);
             }
             Err((code, message)) => {
+                // The third failure of the tool in a row: this frame gets the code that says the reading ends here.
+                let (code, message) = if reliability.ends_the_reading(provider.is_subscription(), Some(&code)) {
+                    (SUBSCRIPTION_UNRELIABLE.to_string(), "The subscription tool failed on three pictures in a row.".to_string())
+                } else {
+                    (code, message)
+                };
                 log(&format!("frame {} second {} bytes {} -> {code}", frame.id, frame.second, jpeg.len()));
                 if stops_the_batch(&code) {
                     stopped = Some(code.clone());

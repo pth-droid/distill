@@ -957,9 +957,8 @@ async fn a_model_name_that_could_be_taken_for_something_else_is_refused_before_a
             continue;
         }
         let rig = Rig::new();
-        let (provider, _tool) = rig.claude(&with_answer(CLAUDE_GOOD));
-        let provider = make_provider(&json!({"provider": "claude_code", "claude_code_model": model}), None).unwrap().with_cancelled(None);
-        let _ = &provider;
+        let (_, _tool) = rig.claude(&with_answer(CLAUDE_GOOD));
+        let provider = make_provider(&json!({"provider": "claude_code", "claude_code_model": model}), None).unwrap();
         let (result, sent) = read(&provider, &limits()).await;
         assert_eq!(code(&result), "configuration", "{model:?}");
         assert!(!sent, "{model:?}");
