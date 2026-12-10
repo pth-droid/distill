@@ -89,7 +89,8 @@ test('picture reading is off by default and the choice lists only providers that
   expect(settings.preferences.picture_provider ?? 'off').toBe('off');
   expect(settings.preferences.picture_ask_before_send ?? true).toBe(true);
   const can = Object.fromEntries(settings.picture_providers.map(option => [option.id, option.can_read]));
-  expect(can).toMatchObject({[CLAUDE]: true, [PLAIN]: false, codex: false, claude_code: false});
+  // The two subscription tools are offered once their tool is found (the test engine finds a stand-in at least).
+  expect(can).toMatchObject({[CLAUDE]: true, [PLAIN]: false, codex: true, claude_code: true});
 
   await lab.open(page, '#settings/defaults');
   const select = page.locator('#settings-picture-provider');
@@ -99,7 +100,9 @@ test('picture reading is off by default and the choice lists only providers that
   const texts = await select.locator('option').allTextContents();
   expect(texts[0]).toBe('Off (default)');
   expect(texts).toContain('Claude Vision · claude-haiku-5-5');
-  expect(texts.some(text => /Plain Gateway|^Codex|^Claude ·/.test(text))).toBe(false);
+  expect(texts).toContain('Codex · CLI default');
+  expect(texts).toContain('Claude · CLI default');
+  expect(texts.some(text => /Plain Gateway/.test(text))).toBe(false);
   await expect(page.locator('#picture-reading')).toContainText('Picture model provider');
   await expect(page.locator('#settings-picture-ask')).toBeChecked();
   // The API refuses a provider that cannot read pictures, whatever the page offers.
@@ -238,3 +241,78 @@ test('changing the choice asks again, and removing the chosen connection turns p
   expect(preferences.picture_provider).toBe('off');
   expect(preferences.picture_ask_before_send).toBe(true);
 });
+
+// Change subscription-pictures: Claude Code and Codex as the picture provider. The picture calls here are answered
+// by the test engine; no subscription tool is started.
+for (const [language, words] of [
+  ['en', {title: 'Send pictures of the video to an AI service?', usage: 'Usage limits', leave: 'Pictures of this video leave this computer and go to Claude.', limits: 'usage limits', codexShell: 'read-only shell', claudeNone: 'no tools at all'}],
+  ['vi', {title: 'Gửi ảnh chụp của video tới dịch vụ AI?', usage: 'Giới hạn sử dụng', leave: 'Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới Claude.', limits: 'giới hạn sử dụng', codexShell: 'shell chỉ đọc', claudeNone: 'không có công cụ nào'}],
+]) {
+  test(`a subscription provider is listed for pictures, and Settings and the card say what it means (${language})`, async ({page, lab}) => {
+    await lab.prepare(language);
+    // A tall page, so that the bar "Unsaved changes" does not cover the text in the screenshots.
+    await page.setViewportSize({width: 1100, height: 1500});
+    await lab.open(page, '#settings/defaults');
+    const select = page.locator('#settings-picture-provider');
+    await expect(select).toContainText('Claude · CLI default');
+    const hint = page.locator('#settings-picture-subscription-hint');
+    await expect(hint).toBeHidden();
+    // Claude Code: pictures leave, calls count against the usage limits, and the tool has no tools at all.
+    await select.selectOption('claude_code');
+    await expect(hint).toBeVisible();
+    await expect(hint).toContainText(words.limits);
+    await expect(hint).toContainText(words.claudeNone);
+    await expect(hint).not.toContainText(words.codexShell);
+    await shot(page.locator('#picture-reading'), `setting-claude-${language}.png`);
+    // Codex: the same, and it says that the Codex tool keeps a read-only shell, which Claude Code does not.
+    await select.selectOption('codex');
+    await expect(hint).toContainText(words.codexShell);
+    await expect(hint).toContainText(words.limits);
+    await shot(page.locator('#picture-reading'), `setting-codex-${language}.png`);
+    await select.selectOption('off');
+    await expect(hint).toBeHidden();
+    // The choice saves, and the API accepts it.
+    await select.selectOption('claude_code');
+    await page.locator('#settings-form button[type="submit"]').click();
+    await expect(page.locator('#notice')).toBeVisible();
+    expect((await lab.get()).preferences.picture_provider).toBe('claude_code');
+    await lab.open(page, '#settings/defaults');
+    await expect(select).toHaveValue('claude_code');
+    await expect(hint).toBeVisible();
+
+    // The card: pictures leave this computer, the calls count against the usage limits, and there is no money figure,
+    // even when a price was saved for this very provider and model.
+    expect((await lab.put({picture_price: {provider: 'claude_code', model: 'CLI default', input_per_million: 3, output_per_million: 15}})).ok).toBeTruthy();
+    const id = await lab.newJob({frame_count: 8});
+    await lab.waitFor(id, 'awaiting_approval');
+    await lab.openJob(page, id);
+    const card = page.locator('#screen-approval');
+    await expect(card).toBeVisible();
+    await expect(card.locator('h3')).toContainText(words.title);
+    await expect(page.locator('#screen-leave')).toHaveText(words.leave);
+    await expect(page.locator('#screen-frames')).toHaveText('8');
+    await expect(page.locator('#screen-provider')).toHaveText('Claude · CLI default');
+    await expect(card.locator('dt', {hasText: words.usage})).toBeVisible();
+    await expect(page.locator('#screen-usage')).toContainText(words.limits);
+    await expect(page.locator('#screen-cost')).toHaveCount(0);
+    expect(await card.innerText()).not.toMatch(/USD|\$|About|Khoảng/);
+    await shot(card, `card-subscription-${language}.png`);
+    const waiting = await lab.job(id);
+    expect(waiting.approval).toMatchObject({kind: 'screen_pictures', provider: 'claude_code', model: 'CLI default', endpoint: 'subscription-cli', subscription: true, frames: 8, leaves_machine: true});
+    expect(waiting.approval.estimate).toEqual({known: false});
+
+    // The yes, with the tick: the frames are read and the next job has no card.
+    await card.getByLabel(language === 'en' ? 'Do not ask again' : 'Không hỏi lại').check();
+    await card.getByRole('button', {name: language === 'en' ? 'Send the pictures' : 'Đồng ý gửi ảnh'}).click();
+    await lab.waitFor(id, 'complete');
+    expect((await lab.job(id)).progress.message).toBe('Read 8 of 8 frames. Sent 8 to claude_code · CLI default.');
+    const next = await lab.newJob({frame_count: 3});
+    await lab.waitFor(next, 'complete');
+    expect((await lab.job(next)).progress.message).toBe('Read 3 of 3 frames. Sent 3 to claude_code · CLI default.');
+    // The tick stands for this tool and this model only: the other tool asks again.
+    await lab.choose('codex');
+    const other = await lab.newJob({frame_count: 3});
+    await lab.waitFor(other, 'awaiting_approval');
+    expect((await lab.job(other)).approval).toMatchObject({provider: 'codex', subscription: true});
+  });
+}

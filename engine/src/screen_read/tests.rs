@@ -1428,3 +1428,30 @@ fn a_subscription_tool_is_built_without_the_paid_approval() {
         assert_eq!(built.endpoint(), crate::providers::CLI_ENDPOINT);
     }
 }
+
+/// Saving the Settings with a subscription tool chosen records the tick for that tool, its model and the fixed
+/// marker; another tool or another model never inherits it.
+#[test]
+fn the_settings_record_the_tick_of_a_subscription_tool_for_its_provider_and_model() {
+    let _claude = crate::providers::tool_seam::place("claude", PathBuf::from("claude-stand-in"), vec![]);
+    let _codex = crate::providers::tool_seam::place("codex", PathBuf::from("codex-stand-in"), vec![]);
+    let map = |value: Value| value.as_object().cloned().unwrap();
+    let previous = map(json!({"picture_provider": "claude_code"}));
+    let merged = map(json!({"picture_provider": "claude_code", "picture_ask_before_send": false}));
+    let mut values = map(json!({"picture_ask_before_send": false}));
+    settle_tick(&previous, &merged, &mut values);
+    assert_eq!(values[TICK_GIVEN_FOR], json!({"provider": "claude_code", "model": "CLI default", "endpoint": "subscription-cli"}));
+    // The owner then picks the other tool without naming the tick: the question is put back on.
+    let previous = merged.clone();
+    let merged = map(json!({"picture_provider": "codex", "picture_ask_before_send": false, TICK_GIVEN_FOR: values[TICK_GIVEN_FOR].clone()}));
+    let mut values = map(json!({"picture_provider": "codex"}));
+    settle_tick(&previous, &merged, &mut values);
+    assert_eq!(values["picture_ask_before_send"], true);
+    assert_eq!(values[TICK_GIVEN_FOR], Value::Null);
+    // Another model of the same tool is another target too.
+    let previous = map(json!({"picture_provider": "codex", "codex_model": "gpt-x"}));
+    let merged = map(json!({"picture_provider": "codex", "codex_model": "gpt-y", "picture_ask_before_send": false}));
+    let mut values = map(json!({"codex_model": "gpt-y"}));
+    settle_tick(&previous, &merged, &mut values);
+    assert_eq!(values["picture_ask_before_send"], true);
+}
