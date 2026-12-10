@@ -30,6 +30,7 @@ mod metrics;
 mod model_profiles;
 mod models;
 mod most_replayed;
+mod note_labels;
 mod pipeline;
 mod process_guard;
 mod provider_config;
@@ -54,6 +55,8 @@ mod storyboard;
 mod test_guard;
 #[cfg(feature = "test-fixtures")]
 mod test_hooks;
+#[cfg(any(test, feature = "test-fixtures"))]
+mod test_notes;
 #[cfg(feature = "test-fixtures")]
 mod test_pages;
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -4721,7 +4724,11 @@ async fn saved_page(pool: &SqlitePool, storage: &Path, id: &str) -> Result<(Stri
         _ => StatusCode::INTERNAL_SERVER_ERROR,
     })?;
     let page = String::from_utf8(bytes).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok((page, serde_json::from_str(&metadata).unwrap_or(Value::Null)))
+    let metadata: Value = serde_json::from_str(&metadata).unwrap_or(Value::Null);
+    // A piece saved with internal ids in its review notes is drawn again from its records, so it reads in words
+    // without a new model run; every other page is served as it was saved.
+    let page = note_labels::redrawn(&path, &metadata, page);
+    Ok((page, metadata))
 }
 
 fn replace_page_look(page: &str, name: &str) -> String {
@@ -5800,6 +5807,9 @@ async fn export_slides(
         Ok(page) => page,
         Err(_) => return missing(StatusCode::INTERNAL_SERVER_ERROR),
     };
+    // The same words as the page on screen (see `saved_page`).
+    let metadata = generation.get("metadata").cloned().unwrap_or(Value::Null);
+    let page = note_labels::redrawn(&path, &metadata, page);
     let page = with_custom_look(Some(&pool), page).await;
     let count = slide_export::slide_count(&page);
     let wanted: Vec<usize> = if slide == "all" {

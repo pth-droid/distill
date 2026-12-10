@@ -233,6 +233,58 @@ fn saved_plan(folder: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(folder.join("lecture.json")).unwrap()).unwrap()
 }
 
+/// Change `small-fixes`, item A: a deck saved with internal ids in its review notes is viewed (on screen and as the
+/// exported file) with the notes in words, drawn from its records; the saved file is not rewritten by a view. A deck
+/// whose notes hold no id is served as it was saved.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_saved_deck_is_viewed_with_its_review_notes_in_words_and_not_rewritten() {
+    let library = library().await;
+    let pool = library.state.pool().unwrap();
+    let id = deck(&library, Some("forest"), "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let saved = std::fs::read_to_string(folder.join("page.html")).unwrap();
+    let view = |export: bool| {
+        let state = library.state.clone();
+        let id = id.clone();
+        async move {
+            let response = if export {
+                generation_export(State(state), RoutePath(id)).await.into_response()
+            } else {
+                generation_page(State(state), RoutePath(id)).await.into_response()
+            };
+            let (status, body) = body_of(response).await;
+            assert_eq!(status, StatusCode::OK);
+            body.as_str().expect("a page").to_string()
+        }
+    };
+
+    // No id in any note: the page is the saved one.
+    let as_saved = with_custom_look(Some(&pool), saved.clone()).await;
+    assert_eq!(view(false).await, as_saved);
+    assert_eq!(view(true).await, as_saved);
+
+    // Notes as the reviewing model and the app wrote them: ids of the piece's ideas, a passage and a missing idea.
+    let mut knowledge: Value = serde_json::from_str(&std::fs::read_to_string(folder.join("knowledge.json")).unwrap()).unwrap();
+    knowledge["limitations"] = json!(["u1: nguồn chỉ nêu một ví dụ (s000099).", "Còn một giới hạn thường."]);
+    knowledge["main_conclusion_caveats"] = json!(["Kết luận chưa kiểm chứng (extraction_0000_u9)."]);
+    knowledge["units"][0]["caveats"] = json!(["Source review: không có số liệu ở extraction_0000_u9."]);
+    pipeline::write_json(&folder.join("knowledge.json"), &knowledge).unwrap();
+    let title = knowledge["units"][0]["title"].as_str().unwrap().to_string();
+    for export in [false, true] {
+        let page = view(export).await;
+        let text = crate::test_notes::visible_text(&page);
+        let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(text.contains(&format!("“{title}”: nguồn chỉ nêu một ví dụ.")), "export {export}");
+        assert!(text.contains("Kết luận chưa kiểm chứng."), "export {export}");
+        assert!(text.contains("Kiểm tra nguồn: không có số liệu ở."), "export {export}");
+        assert!(text.contains("Còn một giới hạn thường."), "export {export}");
+        assert!(!page.contains("extraction_0000_u9") && !page.contains("s000099") && !page.contains("Source review"), "export {export}");
+        assert!(page.contains(r#"data-look="forest""#) && page != as_saved, "export {export}");
+    }
+    assert_eq!(std::fs::read_to_string(folder.join("page.html")).unwrap(), saved, "a view writes nothing");
+    assert!(std::fs::read_to_string(folder.join("knowledge.json")).unwrap().contains("extraction_0000_u9"), "the record keeps what was saved");
+}
+
 /// AC-S1, AC-S2: one save carries text changes, a removed title and removed blocks; the deck is
 /// drawn again without them, the title still names its slide, and Undo puts everything back.
 #[tokio::test(flavor = "multi_thread")]
