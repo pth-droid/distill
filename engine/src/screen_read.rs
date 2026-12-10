@@ -771,11 +771,18 @@ pub fn is_card(approval: &Value) -> bool {
 
 /// Which providers the Settings choice offers. A provider that cannot read pictures is listed with its
 /// reason and cannot be chosen. `deepseek` is listed only when it is set up (a saved key) or already
-/// chosen, like the provider lists elsewhere in Settings.
+/// chosen, like the provider lists elsewhere in Settings. A subscription tool (`codex`, `claude_code`) is
+/// listed only when it is usable for text today (its tool is found, the way the text call finds it) or is
+/// already chosen, so that a choice whose tool went missing still shows as what is saved.
 pub fn picture_options(settings: &Map<String, Value>, deepseek_set_up: bool) -> Vec<Value> {
     let value = Value::Object(settings.clone());
-    let mut ids: Vec<String> = vec!["codex".into(), "claude_code".into()];
-    if deepseek_set_up || settings.get("provider").and_then(Value::as_str) == Some("deepseek") || settings.get("picture_provider").and_then(Value::as_str) == Some("deepseek") {
+    let chosen = settings.get("picture_provider").and_then(Value::as_str);
+    let mut ids: Vec<String> = ["codex", "claude_code"]
+        .into_iter()
+        .filter(|id| crate::providers::subscription_tool_ready(id) || chosen == Some(*id))
+        .map(String::from)
+        .collect();
+    if deepseek_set_up || settings.get("provider").and_then(Value::as_str) == Some("deepseek") || chosen == Some("deepseek") {
         ids.push("deepseek".into());
     }
     if let Some(connections) = settings.get("api_connections").and_then(Value::as_object) {

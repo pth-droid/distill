@@ -340,14 +340,46 @@ fn the_settings_choice_offers_only_providers_that_can_read_pictures() {
     assert_eq!(find("my_claude")["label"], "My Claude");
     assert_eq!(find("my_claude")["model"], "claude-haiku-5-5");
     assert_eq!(find("deepseek")["can_read"], true);
-    for (id, reason) in [("codex", "subscription_cli"), ("claude_code", "subscription_cli"), ("gateway", "provider_not_documented")] {
-        assert_eq!(find(id)["can_read"], false, "{id}");
-        assert_eq!(find(id)["reason"], reason, "{id}");
-    }
+    assert_eq!(find("gateway")["can_read"], false);
+    assert_eq!(find("gateway")["reason"], "provider_not_documented");
+    // The subscription tools are not found in a test (no stand-in in place): they are not listed, and cannot be chosen.
+    assert!(options.iter().all(|option| option["id"] != "codex" && option["id"] != "claude_code"), "{options:?}");
     assert!(can_be_chosen(&settings, "my_claude") && can_be_chosen(&settings, "deepseek"));
-    assert!(!can_be_chosen(&settings, "gateway") && !can_be_chosen(&settings, "codex") && !can_be_chosen(&settings, "nope"));
+    assert!(!can_be_chosen(&settings, "gateway") && !can_be_chosen(&settings, "codex") && !can_be_chosen(&settings, "claude_code") && !can_be_chosen(&settings, "nope"));
     // DeepSeek is listed only once it is set up (or already chosen).
     assert!(picture_options(&settings, false).iter().all(|option| option["id"] != "deepseek"));
+}
+
+/// A subscription provider is offered for pictures when its tool is found, the way the text call finds it, and only
+/// then; one that is already chosen stays listed (as not able to read) when its tool is gone.
+#[test]
+fn a_subscription_provider_is_offered_for_pictures_only_when_its_tool_is_found() {
+    let settings = Map::new();
+    let ids = |options: &[Value]| options.iter().map(|option| option["id"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+    assert_eq!(ids(&picture_options(&settings, false)), Vec::<String>::new());
+    let _claude = crate::providers::tool_seam::place("claude", PathBuf::from("claude-stand-in"), vec![]);
+    let options = picture_options(&settings, false);
+    assert_eq!(ids(&options), ["claude_code"]);
+    assert_eq!(options[0]["can_read"], true);
+    assert_eq!(options[0]["label"], "Claude");
+    assert_eq!(options[0]["model"], "CLI default");
+    assert_eq!(options[0]["reason"], Value::Null);
+    assert!(can_be_chosen(&settings, "claude_code") && !can_be_chosen(&settings, "codex"));
+    let _codex = crate::providers::tool_seam::place("codex", PathBuf::from("codex-stand-in"), vec![]);
+    let options = picture_options(&settings, false);
+    assert_eq!(ids(&options), ["codex", "claude_code"]);
+    assert!(options.iter().all(|option| option["can_read"] == true));
+    assert!(can_be_chosen(&settings, "codex"));
+    // The chosen model of the tool is the model of the option.
+    let chosen = json!({"codex_model": "gpt-x"}).as_object().cloned().unwrap();
+    assert_eq!(picture_options(&chosen, false)[0]["model"], "gpt-x");
+    // A choice whose tool is gone stays in the list, as not able to read.
+    drop(_codex);
+    let chosen = json!({"picture_provider": "codex"}).as_object().cloned().unwrap();
+    let options = picture_options(&chosen, false);
+    assert_eq!(ids(&options), ["codex", "claude_code"]);
+    assert_eq!(options[0]["can_read"], false);
+    assert_eq!(options[0]["reason"], "tool_missing");
 }
 
 // ---- The call path ----
