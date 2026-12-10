@@ -274,7 +274,15 @@ fn relabel(note: &str, names: &Names, vi: bool) -> Option<String> {
     if body.is_empty() || !body.chars().any(char::is_alphanumeric) {
         return None;
     }
-    Some(format!("{prefix}{body}"))
+    // A note that opened with an id that went now opens with the next word, which followed a colon or a comma:
+    // it starts the sentence now.
+    let opens_anew = prefix.is_empty() && note.chars().next() != body.chars().next();
+    match body.chars().next() {
+        Some(first) if opens_anew && first.is_lowercase() => {
+            Some(format!("{}{}", first.to_uppercase(), &body[first.len_utf8()..]))
+        }
+        _ => Some(format!("{prefix}{body}")),
+    }
 }
 
 /// A list of notes as it is shown: `Some` only when something in it changes.
@@ -466,9 +474,10 @@ mod tests {
             ("caveat này mới chỉ được ghi ở extraction_0000_u9.", "caveat này mới chỉ được ghi ở."),
             ("(s000999, s000003)", "(1:03)"),
             ("(s000003, s000999)", "(1:03)"),
-            ("(s000998, s000999) rồi", "rồi"),
-            ("extraction_0000_u9: nguồn không nói rõ", "nguồn không nói rõ"),
-            ("s000009 nêu một ý", "nêu một ý"),
+            // A note that opened with an id that went opens with the next word, as a sentence.
+            ("(s000998, s000999) rồi", "Rồi"),
+            ("extraction_0000_u9: nguồn không nói rõ", "Nguồn không nói rõ"),
+            ("s000009 nêu một ý", "Nêu một ý"),
             ("x (xem s000009 )", "x (xem)"),
             ("hai ý: extraction_0000_u9 và extraction_0000_u8", "hai ý: và"),
         ] {
@@ -486,7 +495,7 @@ mod tests {
         // `<id>: ` in front of a limitation: the label, or nothing.
         assert_eq!(vi("extraction_0000_u1: nguồn không có số liệu"), "“Lưu lượng gió”: nguồn không có số liệu");
         assert_eq!(vi("extraction_0000_r1: chỉ là suy luận"), "“Lưu lượng gió → tăng → Truyền nhiệt đối lưu”: chỉ là suy luận");
-        assert_eq!(vi("extraction_0000_u9: chỉ là suy luận"), "chỉ là suy luận");
+        assert_eq!(vi("extraction_0000_u9: chỉ là suy luận"), "Chỉ là suy luận");
         // An id of an older shape counts at the start of a note when it is exactly an idea of the piece.
         assert_eq!(vi("u1: chỉ là suy luận"), "“Ý cũ”: chỉ là suy luận");
         assert_eq!(vi("u7: chỉ là suy luận"), "u7: chỉ là suy luận");

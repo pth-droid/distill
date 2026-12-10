@@ -50,7 +50,7 @@ pub const LIMITATIONS_SHOWN: [&str; 5] = [
     "“Ba đường truyền nhiệt”: nguồn không nêu số liệu đo (3:30).",
     "“Truyền nhiệt đối lưu → làm RoR tăng → Tốc độ tăng nhiệt (RoR)”: nguồn không nói rõ chiều nhân quả.",
     "Mọi con số là số liệu minh họa để kiểm thử.",
-    "một ý không còn trong bài.",
+    "Một ý không còn trong bài.",
     "Trong nhận định này chỉ là lời người nói.",
 ];
 
