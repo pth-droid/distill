@@ -1804,8 +1804,23 @@ fn codex_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
     real_codex_command()
 }
 
-#[cfg(not(test))]
+#[cfg(all(not(test), not(feature = "test-fixtures")))]
 fn claude_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
+    real_claude_command()
+}
+
+/// A build with the test fixtures: the browser-test server (`DISTILL_TEST_FIXTURES=1`) may name a stand-in for
+/// the tool, a Node script that makes drawings by code (`DISTILL_TEST_CLAUDE_TOOL`). Without both, or in a
+/// release build, which has no fixtures, the real tool is looked for as always.
+#[cfg(all(not(test), feature = "test-fixtures"))]
+fn claude_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
+    if crate::test_hooks::enabled() {
+        if let Some(script) = std::env::var_os("DISTILL_TEST_CLAUDE_TOOL").map(PathBuf::from).filter(|path| path.is_file()) {
+            if let Some(node) = which("node") {
+                return Ok((node, vec![script.display().to_string()]));
+            }
+        }
+    }
     real_claude_command()
 }
 

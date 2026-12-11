@@ -111,6 +111,7 @@ impl TestApp {
             library_gate: Default::default(),
             token: random_hex(32),
             ytdlp_updating: Default::default(),
+            illustrations: Default::default(),
         };
         let (connections, incoming) = mpsc::unbounded_channel();
         let app = build_router(state.clone(), &ui);

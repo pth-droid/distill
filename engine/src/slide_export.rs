@@ -596,6 +596,37 @@ mod tests {
         println!("exported slide 1 and labelled slide {labelled} of {}; PDF {} bytes", slide_count(&page), pdf.len());
     }
 
+    /// Task I1 (change ai-illustrations): PDF and PNG export keep each picture and its label. Writes the three
+    /// picture slides as PNG (light and dark) and the whole deck as PDF, for a person to look at.
+    #[cfg(feature = "test-fixtures")]
+    #[tokio::test]
+    #[ignore = "runs the installed headless browser and writes export evidence"]
+    async fn exports_the_picture_slides_with_their_label() {
+        use crate::test_picture_deck::{PictureDeck, PIECE_PLACES, PIECE_STYLES};
+        let evidence = PathBuf::from(std::env::var_os("DISTILL_PICTURE_EXPORT_DIR")
+            .expect("Set DISTILL_PICTURE_EXPORT_DIR to the export evidence folder"));
+        let browser = find_browser().unwrap();
+        let deck = PictureDeck::variants("en", &PIECE_PLACES, &PIECE_STYLES).unwrap();
+        let page = deck.page("forest", false, false).unwrap();
+        let slides: Vec<usize> = page.split("class=\"slide-frame\"").skip(1).enumerate()
+            .filter(|(_, frame)| frame.contains("picture-slide-frame"))
+            .map(|(index, _)| index + 1).collect();
+        assert_eq!(slides.len(), 3);
+        assert_eq!(page.matches("<img src=\"data:image/").count(), 3);
+        let pdf = render_pdf(&page, None, "light", Some(&browser)).await.unwrap();
+        assert!(pdf.starts_with(b"%PDF-"));
+        std::fs::write(evidence.join("picture-deck.pdf"), &pdf).unwrap();
+        for theme in ["light", "dark"] {
+            let pngs = render_png(&page, &slides, 1, theme, Some(&browser)).await.unwrap();
+            assert_eq!(pngs.len(), 3);
+            for (number, data) in &pngs {
+                assert!(data.starts_with(b"\x89PNG\r\n\x1a\n"));
+                std::fs::write(evidence.join(format!("picture-slide-{number}-{theme}.png")), data).unwrap();
+            }
+        }
+        println!("picture slides {slides:?} of {}; PDF {} bytes", slide_count(&page), pdf.len());
+    }
+
     #[test]
     fn the_export_page_sets_the_canvas_and_the_light_theme() {
         let page = "<html><head><script>x</script></head><body></body></html>";

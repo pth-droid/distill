@@ -69,9 +69,85 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
     }
     written += write_youtube(&spec, out)?;
     written += write_screen_display(&spec, out)?;
+    written += write_picture_display(&spec, out)?;
     written += write_review_notes(&spec, out)?;
     Ok(written)
 }
+
+
+const PICTURE_LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "slate", "workshop"];
+
+/// `picture-display/`: lecture decks with picture slides (task I1 of change ai-illustrations). The pictures are
+/// the drawings of the probe and JPEGs drawn by code, stored and checked by the real store, and every text is
+/// invented: the repository is public. Written: the deck of three picture slides (two illustrations, one realistic
+/// picture) in each of the seven looks, as a deck and as a phone copy; the same in English, in the editor, and
+/// with a hostile and a missing picture file (the slides are plain points slides then); and, in each look, the
+/// deck with the real length of text of the overflow fixtures, every slide of points a picture slide.
+fn write_picture_display(spec: &Value, out: &Path) -> Result<usize, String> {
+    use crate::pictures::Style;
+    use crate::test_picture_deck::{PictureDeck, HOSTILE};
+    let (Some(variants), Some(overflow)) = (spec.get("variants"), spec.get("overflow")) else {
+        return Ok(0);
+    };
+    let output = folder(out, "picture-display")?;
+    let mut written = 0;
+    let places = [(0, 0), (1, 0), (2, 0)];
+    let styles = [Style::Illustration, Style::Illustration, Style::Realistic];
+    let mut write = |name: String, page: Result<String, String>| -> Result<(), String> {
+        let page = page.map_err(|error| format!("picture display {name}: {error}"))?;
+        crate::renderer::write_page(&output.join(&name), &page).map_err(|error| format!("picture display {name}: {error}"))?;
+        written += 1;
+        Ok(())
+    };
+    let deck = PictureDeck::variants("vi", &places, &styles)?;
+    for look in PICTURE_LOOKS {
+        write(format!("deck-{look}.html"), deck.page(look, false, false))?;
+        write(format!("deck-{look}-phone.html"), deck.page(look, true, false))?;
+    }
+    write("deck-edit-vi.html".into(), deck.page("forest", false, true))?;
+    let english = PictureDeck::variants("en", &places, &styles)?;
+    write("deck-en.html".into(), english.page("forest", false, false))?;
+    write("deck-edit-en.html".into(), english.page("forest", false, true))?;
+    // A picture file that fails its check when it is read, and one that is gone: a plain slide of points.
+    let mut hostile = PictureDeck::variants("vi", &places, &styles)?;
+    std::fs::write(hostile.file("pic-1", "svg"), HOSTILE).map_err(|error| error.to_string())?;
+    hostile.reattach();
+    write("deck-hostile.html".into(), hostile.page("forest", false, false))?;
+    let mut missing = PictureDeck::variants("vi", &places, &styles)?;
+    std::fs::remove_dir_all(missing.folder.join(crate::pictures::DIR)).map_err(|error| error.to_string())?;
+    missing.reattach();
+    write("deck-missing.html".into(), missing.page("forest", false, false))?;
+    // The real length of text: every slide of points of the overflow parts is a picture slide. The deck of run 6 is
+    // the one whose summary is two slides that fit (the deck "recap-cut" is cut as a last resort, by design).
+    let parts = part(overflow, "parts")?;
+    let named = part(overflow, "decks")?
+        .as_array()
+        .and_then(|decks| decks.iter().find(|deck| deck["name"] == "recap-run6"))
+        .ok_or("the overflow deck of run 6 is missing")?;
+    let mut knowledge = part(variants, "knowledge")?.clone();
+    for (key, value) in part(named, "knowledge")?.as_object().ok_or("the overflow knowledge is not an object")? {
+        knowledge[key] = value.clone();
+    }
+    let mut lecture = part(named, "lecture")?.clone();
+    lecture["parts"] = parts.clone();
+    let mut long = Vec::new();
+    for (p, chapter) in parts.as_array().ok_or("the parts are not a list")?.iter().enumerate() {
+        for (s, slide) in chapter["slides"].as_array().ok_or("the slides are not a list")?.iter().enumerate() {
+            let layout = slide["layout"].as_str().unwrap_or_default();
+            let held = slide["points"].as_array().map_or(0, Vec::len);
+            if ["points", "steps", "quote"].contains(&layout) && (1..=crate::models::PICTURE_POINTS).contains(&held) {
+                long.push((p, s));
+            }
+        }
+    }
+    let heavy = PictureDeck::build(part(variants, "source")?, &knowledge, &lecture, "vi", &long, &[Style::Illustration, Style::Realistic])?;
+    for look in PICTURE_LOOKS {
+        write(format!("overflow-{look}.html"), heavy.page(look, false, false))?;
+        write(format!("overflow-{look}-phone.html"), heavy.page(look, true, false))?;
+    }
+    Ok(written)
+}
+
 
 /// `review-notes/`: the coffee piece with review notes that name the app's own ids, as the reviewing model writes
 /// them (change small-fixes, item A): the study page, the deck, the phone copy and the editor, and the page and the
@@ -661,6 +737,39 @@ mod tests {
         for deck in ["phone", "editor", "deck-en"] {
             assert!(out.read(&format!("youtube-fixtures/{deck}.html")).contains(r#"class="meta source-card""#), "{deck}");
         }
+    }
+
+    /// Task I1: the picture decks. Three picture slides (two illustrations, one realistic picture) in every look,
+    /// each as an `img` with its label; a hostile or missing file gives plain points slides; every slide of the
+    /// overflow parts that holds up to four points is a picture slide in the long decks.
+    #[test]
+    fn writes_the_picture_decks_with_their_labels_and_without_a_picture_that_cannot_be_used() {
+        let out = Output::new();
+        let count = write_picture_display(&description(), &out.0).unwrap();
+        assert_eq!(count, 14 + 5 + 14);
+        let svg = r#"<img src="data:image/svg+xml;base64,"#;
+        let jpeg = r#"<img src="data:image/jpeg;base64,"#;
+        for look in LOOKS {
+            for suffix in ["", "-phone"] {
+                let deck = out.read(&format!("picture-display/deck-{look}{suffix}.html"));
+                assert!(deck.contains(&format!("data-look=\"{look}\"")), "{look}{suffix}");
+                assert_eq!((deck.matches(svg).count(), deck.matches(jpeg).count()), (2, 1), "{look}{suffix}");
+                assert_eq!(deck.matches("Minh họa do AI tạo</figcaption>").count(), 3, "{look}{suffix}");
+                let long = out.read(&format!("picture-display/overflow-{look}{suffix}.html"));
+                assert!(long.matches("</figcaption>").count() >= 9, "{look}{suffix}");
+            }
+        }
+        assert!(out.read("picture-display/deck-en.html").contains("AI-made illustration</figcaption>"));
+        assert!(out.read("picture-display/deck-edit-vi.html").contains("data-field=\"parts.0.slides.0.points.0\""));
+        for name in ["deck-hostile", "deck-missing"] {
+            assert!(!out.read(&format!("picture-display/{name}.html")).contains("__pwned"), "{name}");
+        }
+        assert!(!out.read("picture-display/deck-missing.html").contains("picture-label"));
+        // The hostile file made one slide plain; the other two keep their pictures. The missing folder made all plain.
+        let hostile = out.read("picture-display/deck-hostile.html");
+        assert_eq!(hostile.matches("<figcaption class=\"picture-label\"").count(), 2);
+        assert_eq!(out.read("picture-display/deck-missing.html").matches("<figcaption class=\"picture-label\"").count(), 0);
+        assert_eq!(out.read("picture-display/deck-missing.html").matches("kind-picture").count(), 0);
     }
 
     #[test]

@@ -1456,6 +1456,7 @@ mod tests {
             library_gate: Default::default(),
             token: String::new(),
             ytdlp_updating: Arc::new(AtomicBool::new(false)),
+            illustrations: Default::default(),
         };
         let worker = Worker {
             state,

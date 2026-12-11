@@ -26,11 +26,15 @@ mod ffmpeg;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod fixture_provider;
 mod figures;
+mod illustration;
 mod metrics;
 mod model_profiles;
 mod models;
 mod most_replayed;
 mod note_labels;
+mod picture_check;
+mod picture_slides;
+mod pictures;
 mod pipeline;
 mod process_guard;
 mod provider_config;
@@ -48,6 +52,7 @@ mod screen_read;
 mod share;
 mod skills;
 mod slide_export;
+mod slide_picture;
 mod source_card;
 mod storyboard;
 // A build with the test-fixtures feature refuses to start without two isolated folders (small-fixes, item D).
@@ -60,6 +65,8 @@ mod test_notes;
 #[cfg(feature = "test-fixtures")]
 mod test_pages;
 #[cfg(any(test, feature = "test-fixtures"))]
+mod test_picture_deck;
+#[cfg(any(test, feature = "test-fixtures"))]
 mod test_pictures;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod test_screen;
@@ -68,6 +75,8 @@ mod test_seed;
 mod worker;
 #[cfg(test)]
 mod api_tests;
+#[cfg(test)]
+mod renderer_golden;
 #[cfg(test)]
 mod security_tests;
 
@@ -79,6 +88,8 @@ struct AppState {
     library_gate: std::sync::Arc<tokio::sync::RwLock<()>>,
     token: String,
     ytdlp_updating: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The picture that the editor has made for each deck, running or last ended (change `ai-illustrations`, I3).
+    illustrations: slide_picture::Runs,
 }
 
 impl AppState {
@@ -1539,12 +1550,13 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
     let mut fields: Vec<String> = Vec::new();
     let mut preferences = Map::new();
     let mut reserved = false;
-    const PREF_KEYS: [&str; 22] = [
+    const PREF_KEYS: [&str; 24] = [
         "provider", "language", "output_language", "source_language", "knowledge_level",
         "learning_goal", "codex_model", "claude_code_model", "deepseek_model", "api_connections",
         "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
         "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
         "picture_provider", "picture_ask_before_send", "picture_price",
+        "illustration_style", "illustration_provider",
     ];
     for (key, item) in object {
         // Pydantic accepts null for every optional field; exclude_none then drops it.
@@ -1698,6 +1710,21 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
                     preferences.insert(key.clone(), price);
                 }
                 None => fields.push(field),
+            },
+            // Task I2: the style of the pictures that the illustration tool makes ("illustration" or
+            // "realistic"; the second is refused later while no image service exists) and the provider that
+            // makes them ("off" or an id).
+            "illustration_style" => match item {
+                Value::String(text) if pictures::Style::parse(text).is_some() => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "illustration_provider" => match item {
+                Value::String(text) if text == "off" || provider_id(text) => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
             },
             "groq_free_only" | "allow_paid_llm" | "retain_audio" => match as_bool(item) {
                 Some(value) => {
@@ -3483,6 +3510,9 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
         "storage": info,
         "looks": looks_value(state.pool().as_ref()).await,
         "picture_providers": picture_providers,
+        // Task I2: what Settings offers for the illustration tool (styles with their availability, providers).
+        "illustration_styles": illustration::style_options(),
+        "illustration_providers": illustration::provider_options(&preferences),
     }))
 }
 
@@ -3556,6 +3586,23 @@ async fn settings_put(State(state): State<AppState>, Json(body): Json<Value>) ->
                 "This provider or model cannot read pictures. Choose another provider or turn picture reading off.",
             );
         }
+    }
+    // Task I2: the same rule for the illustration tool. A style that has no service ("realistic") and a provider
+    // that cannot make illustrations (anything but Claude Code) cannot be chosen. The check runs when the choice
+    // changes, so a saved choice that later becomes unusable never blocks an unrelated save (the tool checks
+    // again at call time, and a "realistic" choice can never cause a call).
+    let (before, after) = (illustration::settings(&previous), illustration::settings(&merged));
+    if after.style != before.style && illustration::style_available(after.style).is_err() {
+        return detail_error(
+            StatusCode::CONFLICT,
+            "This illustration style needs an image service, which is not set up yet. Choose Illustration.",
+        );
+    }
+    if after.provider != before.provider && after.provider.as_deref().is_some_and(|id| !illustration::can_be_chosen(id)) {
+        return detail_error(
+            StatusCode::CONFLICT,
+            "This provider cannot make illustration pictures. Choose Claude Code or turn illustration pictures off.",
+        );
     }
     // "Do not ask again" is given for one provider, one model and one address: a save that changes any of
     // them puts the question back on, and a tick given now is recorded for the target it is given for.
@@ -5266,15 +5313,22 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
     };
     let mut fields = Vec::new();
     for key in map.keys() {
-        if !["type", "slide", "slides", "to", "part", "index", "layout"].contains(&key.as_str()) {
+        if !["type", "slide", "slides", "to", "part", "index", "layout", "picture"].contains(&key.as_str()) {
             fields.push(format!("body.op.{key}"));
         }
     }
     if map.get("type").and_then(Value::as_str).map_or(true, |kind| {
-        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo"]
+        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set", "picture_clear"]
             .contains(&kind)
     }) {
         fields.push("body.op.type".into());
+    }
+    // A picture is named by its id, and only to put it on a slide (change `ai-illustrations`, task I1).
+    let sets_picture = map.get("type").and_then(Value::as_str) == Some("picture_set");
+    match map.get("picture") {
+        Some(Value::String(id)) if sets_picture && models::is_picture_id(id) => {}
+        None if !sets_picture => {}
+        _ => fields.push("body.op.picture".into()),
     }
     for key in ["slide", "to"] {
         if let Some(value) = map.get(key) {
@@ -5299,7 +5353,7 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
     if let Some(value) = map.get("layout") {
         if !value.is_null()
             && !value.as_str().map_or(false, |layout| {
-                ["points", "steps", "compare", "columns", "table", "timeline", "pyramid", "funnel", "stats", "quote"]
+                ["points", "steps", "compare", "columns", "table", "timeline", "pyramid", "funnel", "stats", "quote", "picture"]
                     .contains(&layout)
             })
         {
@@ -5744,7 +5798,7 @@ async fn slide_layout_preview(
     };
     if ![
         "points", "steps", "compare", "columns", "table", "timeline", "pyramid", "funnel",
-        "stats", "quote",
+        "stats", "quote", "picture",
     ]
     .contains(&layout.as_str())
     {
@@ -6250,6 +6304,8 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}/slides", put(save_slides))
         .route("/api/generations/{id}/slides/structure", post(edit_structure))
         .route("/api/generations/{id}/slides/add", post(add_slides))
+        .route("/api/generations/{id}/slides/picture", get(slide_picture::picture_status).post(slide_picture::picture_make))
+        .route("/api/generations/{id}/slides/picture/cancel", post(slide_picture::picture_cancel))
         .route("/api/generations/{id}/look", get(deck_look_get).put(deck_look_put))
         .route("/api/generations/{id}/slides/layout-options", get(slide_layout_options))
         .route("/api/generations/{id}/slides/layout-preview", get(slide_layout_preview))
@@ -6268,7 +6324,9 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         // Task F4b: a YouTube job with its captions fixed, run through the real screen step with fake tools.
         .route("/api/_test/screen-job", post(test_hooks::create_screen_job))
         .route("/api/_test/screen-card", post(test_hooks::change_screen_card))
-        .route("/api/_test/screen-piece", post(test_hooks::create_screen_piece));
+        .route("/api/_test/screen-piece", post(test_hooks::create_screen_piece))
+        // Task I1 of change ai-illustrations: a lecture deck that holds picture slides, drawn by code.
+        .route("/api/_test/picture-piece", post(test_hooks::create_picture_piece));
     router
         .route(
             "/",
@@ -6374,6 +6432,7 @@ async fn main() {
         library_gate: Default::default(),
         token,
         ytdlp_updating: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        illustrations: Default::default(),
     };
     // The worker stays off until the analysis pipeline is ported; the desktop
     // shell turns it on when that ships.

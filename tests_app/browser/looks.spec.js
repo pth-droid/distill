@@ -7,8 +7,9 @@ const hex = (page, name) => page.getByRole('textbox', {name: `${name} hex code`,
 test('settings: linked sections, a save bar for unsaved defaults, and look cards that open the look editor', async ({page}) => {
   await page.goto('/#settings');
   await expect(page.locator('#storage-details')).not.toBeEmpty();
-  // Five sections, linked beside them; a link shows its section alone and the address names it.
-  await expect(page.locator('.settings-nav a')).toHaveText([/Defaults$/, /Slide looks$/, /AI providers$/, /Transcription$/, /Library and tools$/]);
+  // Six sections, linked beside them; a link shows its section alone and the address names it. The section of the AI
+  // illustrations (change ai-illustrations) is named in the language of the Settings.
+  await expect(page.locator('.settings-nav a')).toHaveText([/Defaults$/, /Slide looks$/, /(?:AI illustrations|Ảnh minh họa)$/, /AI providers$/, /Transcription$/, /Library and tools$/]);
   await page.locator('.settings-nav a[data-section="audio"]').click();
   await expect(page).toHaveURL(/#settings\/audio$/);
   await expect(page.locator('#settings-audio')).toBeVisible();

@@ -20,10 +20,11 @@ use crate::share;
 
 /// A saved part holds up to twelve slides once a presenter adds some; the AI's first draft keeps six.
 pub const PART_SLIDES: usize = crate::models::PART_CAP;
-const OPS: [&str; 9] = [
-    "hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo",
+const OPS: [&str; 11] = [
+    "hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set",
+    "picture_clear",
 ];
-const LABELS: [(&str, &str); 7] = [
+const LABELS: [(&str, &str); 9] = [
     ("hide", "Hide slide"),
     ("show", "Show slide"),
     ("delete", "Delete slide"),
@@ -31,6 +32,8 @@ const LABELS: [(&str, &str); 7] = [
     ("move", "Move slide"),
     ("add", "Add slide"),
     ("layout", "Change layout"),
+    ("picture_set", "Add picture"),
+    ("picture_clear", "Remove picture"),
 ];
 
 fn gone() -> EditError {
@@ -104,6 +107,86 @@ fn label(kind: &str) -> &'static str {
         .find(|(name, _)| *name == kind)
         .map(|(_, label)| *label)
         .unwrap_or("Edit slide")
+}
+
+/// Put a picture on a slide, or take it off (change `ai-illustrations`, task I1). The slide keeps only the id of
+/// the picture. A slide of points (points, steps or quote, or a picture slide that gets another picture) with one
+/// to four points takes a picture and becomes a picture slide; taking the picture off makes it a points slide.
+/// Figure, chart and screen slides are not slides of the plan, so no place names them and none can get a picture.
+/// The caller has checked that the picture is one this piece holds.
+fn picture_change(slide: &mut Map<String, Value>, set: Option<&str>) -> Result<(), EditError> {
+    let layout = slide.get("layout").and_then(Value::as_str).unwrap_or("points").to_string();
+    let Some(picture) = set else {
+        if layout != crate::models::PICTURE_LAYOUT {
+            return Err(EditError::new("This slide has no picture.", 422));
+        }
+        slide.shift_remove("picture");
+        slide.insert("layout".into(), json!("points"));
+        return Ok(());
+    };
+    picture_fit(slide)?;
+    slide.insert("layout".into(), json!(crate::models::PICTURE_LAYOUT));
+    slide.shift_remove("picture");
+    slide.insert("picture".into(), json!(picture));
+    Ok(())
+}
+
+/// The layouts of a slide that takes a picture: a slide of points in one of its forms, or a picture slide.
+fn takes_picture(layout: &str) -> bool {
+    ["points", "steps", "quote", crate::models::PICTURE_LAYOUT].contains(&layout)
+}
+
+/// Whether a slide of the plan can take a picture now, and why not when it cannot. The editor asks it before it
+/// calls the tool, so that a slide with more points than the picture slide holds is refused whole, with no call:
+/// no point is ever cut to make it fit.
+pub fn picture_fit(slide: &Map<String, Value>) -> Result<(), EditError> {
+    let layout = slide.get("layout").and_then(Value::as_str).unwrap_or("points");
+    if !takes_picture(layout) {
+        return Err(EditError::new(
+            "Only a slide of bullet points takes a picture. Change the layout of this slide to bullet points first.",
+            422,
+        ));
+    }
+    let points = slide.get("points").and_then(Value::as_array).map_or(0, Vec::len);
+    if points == 0 || points > crate::models::PICTURE_POINTS {
+        return Err(EditError::new(
+            format!(
+                "A picture slide holds at most {} points. Remove some points first.",
+                crate::models::PICTURE_POINTS
+            ),
+            422,
+        ));
+    }
+    Ok(())
+}
+
+/// The text of a slide that a picture is drawn for: its title and its points, as lines.
+pub fn picture_text(slide: &Map<String, Value>) -> String {
+    let title = slide.get("title").and_then(Value::as_str).unwrap_or_default().trim();
+    let points = slide.get("points").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let mut lines = vec![title.to_string()];
+    lines.extend(points.iter().filter_map(Value::as_str).map(|point| format!("- {}", point.trim())));
+    lines.join("\n")
+}
+
+/// The slides of the plan where the editor offers a picture command, by place "P.S" (from 0): the slides of a
+/// layout that takes a picture, each with whether it holds a picture now. A slide of another layout has no entry,
+/// and neither has a figure, chart or screen slide, which is no slide of the plan.
+pub fn picture_offers(lecture: &Value) -> Map<String, Value> {
+    let mut offers = Map::new();
+    let Some(parts) = lecture.get("parts").and_then(Value::as_array) else {
+        return offers;
+    };
+    for (part, entry) in parts.iter().enumerate() {
+        let slides = entry.get("slides").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+        for (place, slide) in slides.iter().enumerate() {
+            let layout = slide.get("layout").and_then(Value::as_str).unwrap_or("points");
+            if takes_picture(layout) {
+                offers.insert(format!("{part}.{place}"), json!({"has": layout == crate::models::PICTURE_LAYOUT}));
+            }
+        }
+    }
+    offers
 }
 
 /// Move several slides as one block (RM-D10). The gap is named in the deck as it is before the move,
@@ -221,6 +304,15 @@ fn change(
         return Ok((Some(move_block(parts, op)?), Vec::new()));
     }
     let (part, place) = locate(parts, op.get("slide"))?;
+    if kind == "picture_set" || kind == "picture_clear" {
+        let picture = (kind == "picture_set").then(|| op.get("picture").and_then(Value::as_str).unwrap_or_default());
+        let slide = slides_of_mut(parts, part)?
+            .get_mut(place)
+            .and_then(Value::as_object_mut)
+            .ok_or_else(gone)?;
+        picture_change(slide, picture)?;
+        return Ok((Some(format!("{part}.{place}")), Vec::new()));
+    }
     if kind == "hide" || kind == "show" {
         let slides = slides_of_mut(parts, part)?;
         if let Some(slide) = slides.get_mut(place).and_then(Value::as_object_mut) {
@@ -400,6 +492,19 @@ pub async fn structure(
         let mut records = json!({"lecture": lecture.clone(), "knowledge": knowledge.clone()});
         // Removals take blocks out of slides, never whole slides, so the op's places stay true.
         deck_edits::apply_all(&mut records, changes, pending).map_err(DeckFailure::Edit)?;
+        // A picture goes on a slide only when this piece holds it and it passes its check again (`pictures::load`).
+        if kind == "picture_set" {
+            let held = op
+                .get("picture")
+                .and_then(Value::as_str)
+                .is_some_and(|id| crate::pictures::load(folder, id).is_some());
+            if !held {
+                return Err(DeckFailure::Edit(EditError::new(
+                    "This picture is not in this piece.",
+                    422,
+                )));
+            }
+        }
         let (at, found) = change(&mut records["lecture"], &knowledge, op).map_err(DeckFailure::Edit)?;
         where_at = at;
         warnings = found;
@@ -702,6 +807,90 @@ mod tests {
         lecture["parts"][1]["slides"] = json!(vec![lecture["parts"][1]["slides"][0].clone(); 12]);
         let error = change(&mut lecture, &knowledge(), &json!({"type": "add", "layout": "points", "part": 1, "index": 0})).unwrap_err();
         assert!(error.message.starts_with("This part already holds 12 slides."));
+    }
+
+    /// Task I1 of change `ai-illustrations`: a picture is set on a slide of points and cleared again. The slide holds
+    /// the id of the picture and nothing else of it, and it stays a slide that a saved plan accepts.
+    #[test]
+    fn a_picture_is_set_on_a_slide_of_points_and_cleared_again() {
+        let mut lecture = plan();
+        let set = |lecture: &mut Value, picture: &str| change(lecture, &knowledge(), &json!({"type": "picture_set", "slide": [0, 1], "picture": picture}));
+        let (at, warnings) = set(&mut lecture, "pic-3").unwrap();
+        assert_eq!((at.as_deref(), warnings.len()), (Some("0.1"), 0));
+        let slide = &lecture["parts"][0]["slides"][1];
+        assert_eq!((slide["layout"].as_str(), slide["picture"].as_str(), slide["points"].clone()), (Some("picture"), Some("pic-3"), json!(["B"])));
+        let mut saved = lecture.clone();
+        crate::models::normalize_lecture_plan(&mut saved).expect("a saved plan accepts the picture slide");
+        assert_eq!(saved["parts"][0]["slides"][1]["picture"], "pic-3");
+        // The other slides did not change.
+        assert_eq!(lecture["parts"][0]["slides"][0], plan()["parts"][0]["slides"][0]);
+        // Another picture on the same slide replaces the first.
+        set(&mut lecture, "pic-4").unwrap();
+        assert_eq!(lecture["parts"][0]["slides"][1]["picture"], "pic-4");
+        // Steps and quote slides take a picture too: they are slides of points.
+        for layout in ["steps", "quote"] {
+            let mut lecture = plan();
+            lecture["parts"][0]["slides"][1]["layout"] = json!(layout);
+            set(&mut lecture, "pic-1").unwrap();
+            assert_eq!(lecture["parts"][0]["slides"][1]["layout"], "picture", "{layout}");
+        }
+        // Clearing makes a slide of points again.
+        let (at, _) = change(&mut lecture, &knowledge(), &json!({"type": "picture_clear", "slide": [0, 1]})).unwrap();
+        assert_eq!(at.as_deref(), Some("0.1"));
+        let slide = &lecture["parts"][0]["slides"][1];
+        assert_eq!((slide["layout"].as_str(), slide.get("picture")), (Some("points"), None));
+        assert_eq!(*slide, plan()["parts"][0]["slides"][1], "the slide is as it was");
+        let mut saved = lecture.clone();
+        crate::models::normalize_lecture_plan(&mut saved).unwrap();
+    }
+
+    /// Honesty rule 2: only a slide of points takes a picture; a refused edit leaves the plan as it was.
+    #[test]
+    fn a_picture_is_refused_for_every_slide_that_is_not_a_slide_of_points() {
+        let refused = |lecture: &mut Value, op: Value| {
+            let before = lecture.clone();
+            let error = change(lecture, &knowledge(), &op).unwrap_err();
+            assert_eq!(*lecture, before, "{op}");
+            error
+        };
+        for layout in ["compare", "columns", "table", "timeline", "pyramid", "funnel", "stats"] {
+            let mut lecture = plan();
+            lecture["parts"][0]["slides"][0]["layout"] = json!(layout);
+            let error = refused(&mut lecture, json!({"type": "picture_set", "slide": [0, 0], "picture": "pic-1"}));
+            assert_eq!(
+                (error.status, error.message.as_str()),
+                (422, "Only a slide of bullet points takes a picture. Change the layout of this slide to bullet points first."),
+                "{layout}"
+            );
+        }
+        // More points than the picture slide has room for.
+        let mut lecture = plan();
+        lecture["parts"][0]["slides"][0]["points"] = json!(["a", "b", "c", "d", "e"]);
+        let error = refused(&mut lecture, json!({"type": "picture_set", "slide": [0, 0], "picture": "pic-1"}));
+        assert_eq!((error.status, error.message.as_str()), (422, "A picture slide holds at most 4 points. Remove some points first."));
+        lecture["parts"][0]["slides"][0]["points"] = json!(["a", "b", "c", "d"]);
+        change(&mut lecture, &knowledge(), &json!({"type": "picture_set", "slide": [0, 0], "picture": "pic-1"})).unwrap();
+        // A slide with no points: nothing to put beside the picture.
+        let mut lecture = plan();
+        lecture["parts"][0]["slides"][0]["points"] = json!([]);
+        refused(&mut lecture, json!({"type": "picture_set", "slide": [0, 0], "picture": "pic-1"}));
+        // A place that is not a slide of the plan: figure, chart and screen slides are drawn between the slides of
+        // the plan, but they are no slide of it, so no operation can name them.
+        let mut lecture = plan();
+        for place in [json!([0, 2]), json!([0, 99]), json!([2, 0]), json!([0]), json!("0.0"), json!(null)] {
+            let error = refused(&mut lecture, json!({"type": "picture_set", "slide": place, "picture": "pic-1"}));
+            assert_eq!(error.status, 409, "{place}");
+        }
+        // Clearing a slide that holds none.
+        let error = refused(&mut lecture, json!({"type": "picture_clear", "slide": [0, 0]}));
+        assert_eq!((error.status, error.message.as_str()), (422, "This slide has no picture."));
+    }
+
+    /// The labels of the two operations are in the history, and the list of operations knows them.
+    #[test]
+    fn the_picture_operations_are_known_and_named() {
+        assert!(OPS.contains(&"picture_set") && OPS.contains(&"picture_clear"));
+        assert_eq!((label("picture_set"), label("picture_clear")), ("Add picture", "Remove picture"));
     }
 
     #[test]

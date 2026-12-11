@@ -200,6 +200,35 @@
             <p id="add-slides-error" class="form-error" role="alert" hidden></p>
             <div class="button-row"><button id="add-slides-cancel" type="button" class="button quiet">Cancel</button><button id="add-slides-submit" type="submit" class="button primary"><svg aria-hidden="true"><use href="#i-spark"/></svg>Add slides</button></div>
           </form>
+        </dialog>
+        <!-- A picture for one slide: the wish, the card of the gate (where the text goes, what it counts against), the progress with Stop, and plain errors. The words follow the language of the deck and are set by the page. -->
+        <dialog id="picture-dialog" class="share-dialog add-dialog picture-dialog" aria-labelledby="picture-title" aria-describedby="picture-lede">
+          <form id="picture-form" method="dialog" novalidate>
+            <h2 id="picture-title">Add illustration</h2>
+            <p id="picture-lede" class="share-lede"></p>
+            <div id="picture-wish-row">
+              <label for="picture-wish" id="picture-wish-label">What should the picture show? (optional)</label>
+              <textarea id="picture-wish" rows="3" maxlength="300" aria-describedby="picture-wish-count"></textarea>
+              <p id="picture-wish-count" class="hint" aria-live="polite"></p>
+            </div>
+            <section id="picture-card" class="picture-card" tabindex="-1" aria-labelledby="picture-card-title" hidden>
+              <h3 id="picture-card-title"></h3>
+              <p id="picture-card-lede"></p>
+              <dl id="picture-card-facts"></dl>
+              <p id="picture-card-note" class="hint" hidden></p>
+              <label id="picture-tick-row" class="check"><input id="picture-tick" type="checkbox"><span id="picture-tick-text"></span></label>
+            </section>
+            <div id="picture-progress" class="picture-wait" role="status" aria-live="polite" hidden><span class="picture-dot" aria-hidden="true"></span><p id="picture-progress-text"></p></div>
+            <p id="picture-error" class="form-error" role="alert" tabindex="-1" hidden></p>
+            <div class="button-row">
+              <button id="picture-close" type="button" class="button quiet">Cancel</button>
+              <button id="picture-stop" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-close"/></svg><span>Stop</span></button>
+              <button id="picture-no" type="button" class="button quiet" hidden>No</button>
+              <button id="picture-yes" type="button" class="button primary" hidden><svg aria-hidden="true"><use href="#i-spark"/></svg><span>Yes, make it</span></button>
+              <button id="picture-retry" type="button" class="button secondary" hidden>Try again</button>
+              <button id="picture-submit" type="submit" class="button primary"><svg aria-hidden="true"><use href="#i-spark"/></svg><span>Make the picture</span></button>
+            </div>
+          </form>
         </dialog><div class="frame-wrap"><iframe id="reader-frame" title="Interactive learning page" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" allow="fullscreen" referrerpolicy="no-referrer"></iframe></div></section>
 
       <section id="view-settings" class="view settings-view" aria-labelledby="settings-title" hidden>
@@ -208,6 +237,7 @@
           <nav class="settings-nav" aria-label="Settings sections">
             <a href="#settings/defaults" data-section="defaults"><svg aria-hidden="true"><use href="#i-target"/></svg>Defaults</a>
             <a href="#settings/looks" data-section="looks"><svg aria-hidden="true"><use href="#i-palette"/></svg>Slide looks</a>
+            <a href="#settings/illustrations" data-section="illustrations"><svg aria-hidden="true"><use href="#i-slides"/></svg><span data-it="nav">AI illustrations</span></a>
             <a href="#settings/ai" data-section="ai"><svg aria-hidden="true"><use href="#i-spark"/></svg>AI providers</a>
             <a href="#settings/audio" data-section="audio"><svg aria-hidden="true"><use href="#i-mic"/></svg>Transcription</a>
             <a href="#settings/library" data-section="library"><svg aria-hidden="true"><use href="#i-folder"/></svg>Library and tools</a>
@@ -238,6 +268,17 @@
             <section id="settings-looks" class="sheet settings-section" aria-labelledby="looks-heading">
               <div class="section-head"><h2 id="looks-heading">Slide looks</h2><p class="hint">Choose the look new slides are made in. Customize changes a look's colours and type, and every deck in that look shows the change.</p></div>
               <div id="settings-look-grid" class="look-cards" role="radiogroup" aria-labelledby="looks-heading"></div>
+            </section>
+
+            <!-- Pictures that the AI draws for slides (change ai-illustrations). The words follow the language of the Settings (app.js ILLUSTRATION_TEXT). -->
+            <section id="settings-illustrations" class="sheet settings-section" aria-labelledby="illustrations-heading">
+              <div class="section-head"><h2 id="illustrations-heading" data-it="title">AI illustrations</h2><p class="hint" data-it="lede">A slide can have an illustration that the AI draws. Choose the style and the service here; you make a picture from the slide editor.</p></div>
+              <fieldset class="segmented-field"><legend data-it="styleLegend">Picture style</legend><div class="segmented">
+                <label class="plain"><input type="radio" name="settings-illustration-style" value="illustration" form="settings-form" checked aria-describedby="settings-illustration-hint"><span><svg aria-hidden="true"><use href="#i-palette"/></svg><strong data-it="styleIllustration">Illustration</strong><small id="settings-illustration-hint" data-it="styleIllustrationHint">Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.</small></span></label>
+                <label class="plain"><input type="radio" name="settings-illustration-style" value="realistic" form="settings-form" disabled aria-describedby="settings-realistic-reason"><span><svg aria-hidden="true"><use href="#i-page"/></svg><strong data-it="styleRealistic">Realistic picture</strong><small id="settings-realistic-reason" data-it="styleRealisticReason">Needs an image service; none is set up.</small></span></label>
+              </div></fieldset>
+              <div class="field-grid"><div><label for="settings-illustration-provider" data-it="providerLabel">Picture service</label><select id="settings-illustration-provider" form="settings-form"><option value="off">Off (default)</option></select><p class="hint" id="settings-illustration-provider-hint" data-it="providerHint">When off, the app makes no pictures.</p></div></div>
+              <p class="hint" id="settings-illustration-leave" data-it="leaves">The text of a slide goes to the service you choose here, to draw its picture, and each picture counts against the usage limits of the subscription.</p>
             </section>
 
             <section id="settings-ai" class="sheet settings-section credentials-panel" aria-labelledby="provider-hub-title">

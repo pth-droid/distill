@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 
 use crate::{deck, models};
 
-const LAYOUTS: [(&str, &str, &str); 10] = [
+const LAYOUTS: [(&str, &str, &str); 11] = [
     ("points", "Bullet points", "Key ideas as short rows."),
     ("steps", "Steps", "An ordered procedure."),
     ("compare", "Compare two", "Two options side by side."),
@@ -36,7 +36,16 @@ const LAYOUTS: [(&str, &str, &str); 10] = [
         "Quote",
         "The source's own words, with your points beneath.",
     ),
+    (
+        models::PICTURE_LAYOUT,
+        "Picture beside text",
+        "Up to four points on one side, an AI-made picture on the other.",
+    ),
 ];
+
+/// Why no slide changes into a picture slide: a picture slide is a slide that holds a picture, and a layout change
+/// holds none (the picture is set by `deck_structure`'s `picture_set`).
+const NEEDS_PICTURE: &str = "A picture slide needs a picture. Add a picture to this slide first.";
 
 const TEXT: usize = 260;
 const LABEL: usize = 40;
@@ -58,7 +67,7 @@ impl std::error::Error for Unavailable {}
 
 fn family(layout: &str) -> Option<&'static str> {
     match layout {
-        "points" | "steps" | "quote" => Some("points"),
+        "points" | "steps" | "quote" | models::PICTURE_LAYOUT => Some("points"),
         "compare" | "columns" | "table" => Some("columns"),
         "timeline" | "pyramid" | "funnel" | "stats" => Some("entries"),
         _ => None,
@@ -438,9 +447,14 @@ fn candidate(slide: &Value, layout: &str, vi: bool) -> Result<(Value, Vec<String
     if family(layout).is_none() {
         return Err(Unavailable("This layout does not exist.".into()));
     }
+    if layout == models::PICTURE_LAYOUT {
+        return Err(Unavailable(NEEDS_PICTURE.into()));
+    }
     let mut warnings = Vec::new();
     let blocks = blocks_of(slide)?;
     let mut changed = slide.as_object().cloned().unwrap_or_default();
+    // A slide in another layout holds no picture: the key and the layout go together.
+    changed.shift_remove("picture");
     changed.insert("layout".into(), json!(layout));
     changed.insert("points".into(), json!([]));
     changed.insert("columns".into(), json!([]));
@@ -607,5 +621,57 @@ mod tests {
         let source = slide("points", &["one"], &[]);
         let error = convert(&knowledge(), &source, "points").unwrap_err();
         assert_eq!(error.0, "The slide already has this layout.");
+    }
+
+    fn picture_slide() -> Value {
+        let mut picture = slide("picture", &["one", "two"], &[]);
+        picture["picture"] = json!("pic-1");
+        picture
+    }
+
+    /// The layout list knows `picture` (change `ai-illustrations`, task I1), and no slide can take that layout by a
+    /// layout change: only a picture that the slide holds makes a picture slide.
+    #[test]
+    fn a_slide_cannot_change_into_a_picture_slide() {
+        for layout in ["points", "steps", "quote"] {
+            let source = slide(layout, &["one", "two", "three"], &[]);
+            let error = convert(&knowledge(), &source, "picture").unwrap_err();
+            assert_eq!(error.0, "A picture slide needs a picture. Add a picture to this slide first.", "{layout}");
+        }
+        for source in [slide("compare", &[], &[]), slide("timeline", &[], &[("a", "b"), ("c", "d")])] {
+            assert!(convert(&knowledge(), &source, "picture").is_err());
+        }
+        let options = options(&knowledge(), &slide("points", &["one", "two"], &[]));
+        assert_eq!(options.len(), 11);
+        let option = options.last().unwrap();
+        assert_eq!(option["layout"], "picture");
+        assert_eq!(option["name"], "Picture beside text");
+        assert_eq!((option["available"].clone(), option["current"].clone()), (json!(false), json!(false)));
+        assert_eq!(option["reason"], "A picture slide needs a picture. Add a picture to this slide first.");
+        assert!(options[..10].iter().map(|entry| entry["layout"].as_str().unwrap()).eq(
+            ["points", "steps", "compare", "columns", "table", "timeline", "pyramid", "funnel", "stats", "quote"]
+        ), "the other ten stay as they were");
+    }
+
+    #[test]
+    fn a_picture_slide_changes_into_any_layout_that_takes_its_points_and_loses_the_picture() {
+        let source = picture_slide();
+        let (changed, warnings) = convert(&knowledge(), &source, "points").unwrap();
+        assert_eq!(changed["layout"], "points");
+        assert_eq!(changed["points"], json!(["one", "two"]));
+        assert!(changed.get("picture").is_none(), "the slide drops its picture: {changed}");
+        assert!(warnings.is_empty());
+        let (changed, _) = convert(&knowledge(), &source, "steps").unwrap();
+        assert!(changed.get("picture").is_none());
+        // The same layout is refused, as for every layout.
+        assert_eq!(convert(&knowledge(), &source, "picture").unwrap_err().0, "The slide already has this layout.");
+        let options = options(&knowledge(), &source);
+        let picture = options.iter().find(|entry| entry["layout"] == "picture").unwrap();
+        assert_eq!(picture["current"], json!(true));
+        let points = options.iter().find(|entry| entry["layout"] == "points").unwrap();
+        assert_eq!(points["available"], json!(true));
+        // A converted slide is a saved slide: its picture key and its layout agree.
+        let mut plan = json!({"title": "x", "objectives": ["x", "x"], "takeaways": ["x", "x"], "parts": [{"chapter_id": "overview", "slides": [changed]}]});
+        assert!(models::normalize_lecture_plan(&mut plan).is_ok());
     }
 }

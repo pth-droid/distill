@@ -73,45 +73,15 @@ impl Refusal {
 
 /// The size of a JPEG, read from its markers: the file starts with SOI, ends with EOI, and a frame header
 /// (baseline, extended or progressive) comes before the scan. The check does not decode a picture.
+///
+/// The reader is shared with the realistic pictures of a slide (`picture_check`); only the limits are named here.
 pub fn jpeg_size(bytes: &[u8]) -> Result<(u32, u32), Refusal> {
-    if bytes.len() > MAX_KEPT_FRAME_BYTES {
-        return Err(Refusal::TooBig);
-    }
-    if bytes.len() < 4 || bytes[..2] != [0xFF, 0xD8] || bytes[bytes.len() - 2..] != [0xFF, 0xD9] {
-        return Err(Refusal::NotJpeg);
-    }
-    let mut at = 2;
-    while at + 4 <= bytes.len() {
-        if bytes[at] != 0xFF {
-            return Err(Refusal::NotJpeg);
-        }
-        let marker = bytes[at + 1];
-        match marker {
-            0xFF => at += 1,
-            0x01 | 0xD0..=0xD7 => at += 2,
-            0xD8 | 0xD9 | 0xDA => return Err(Refusal::NotJpeg),
-            _ => {
-                let length = usize::from(u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]));
-                if length < 2 || at + 2 + length > bytes.len() {
-                    return Err(Refusal::NotJpeg);
-                }
-                if matches!(marker, 0xC0..=0xC2) {
-                    if length < 8 || bytes[at + 4] != 8 {
-                        return Err(Refusal::NotJpeg);
-                    }
-                    let height = u32::from(u16::from_be_bytes([bytes[at + 5], bytes[at + 6]]));
-                    let width = u32::from(u16::from_be_bytes([bytes[at + 7], bytes[at + 8]]));
-                    return if width == 0 || height == 0 || width > MAX_WIDTH || height > MAX_HEIGHT {
-                        Err(Refusal::TooLarge)
-                    } else {
-                        Ok((width, height))
-                    };
-                }
-                at += 2 + length;
-            }
-        }
-    }
-    Err(Refusal::NotJpeg)
+    use crate::picture_check::{jpeg_dimensions, Fault};
+    jpeg_dimensions(bytes, MAX_KEPT_FRAME_BYTES, MAX_WIDTH, MAX_HEIGHT).map_err(|fault| match fault {
+        Fault::TooBig => Refusal::TooBig,
+        Fault::TooLarge => Refusal::TooLarge,
+        _ => Refusal::NotJpeg,
+    })
 }
 
 /// The file of a frame inside a piece. The name is the app's screen id; anything else has no file.
