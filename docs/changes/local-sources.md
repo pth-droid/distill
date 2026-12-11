@@ -148,7 +148,7 @@ Note on test media: FFmpeg can make real test files (a tone, a test picture, two
 | ID | Question | Status | Why |
 | --- | --- | --- | --- |
 | L1 | Order of the work | Decided 2026-12-11: R1 only ("Làm R1") | R1 changes one path that exists; R2 needs a new reader; R3 needs privacy and cost decisions |
-| L2 | How a file larger than 1 GB enters | Recommended, waiting for confirmation: B, read the original in place, read only (section 4a). Revision 1 recommended A (copy); the owner asked for in-place reading because a copy of a large file is slow | B makes no copy, needs no free space for the video and reads the file once instead of three times. Cost: a new private path between shell and engine, and the fallback upload for an ordinary browser |
+| L2 | How a file larger than 1 GB enters | Decided 2026-12-11 ("Chốt B, xây R1"): B, read the original in place, read only (section 4a). Revision 1 recommended A (copy); the owner asked for in-place reading because a copy of a large file is slow | B makes no copy, needs no free space for the video and reads the file once instead of three times. Cost: a new private path between shell and engine, and the fallback upload for an ordinary browser |
 | L3 | Audio track | Decided 2026-12-11 as recommended ("L3 ok") | A dubbed or commentary track is a real case; showing without a choice leaves the person stuck |
 
 ## Builder record (R1, builder session, 2026-12-11)
