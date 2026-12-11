@@ -198,31 +198,24 @@ function renderPictureSettings(result){
   $('settings-picture-ask').checked=prefs.picture_ask_before_send!==false;
   pictureHint();
 }
-// AI illustrations (change ai-illustrations, I3). The words of the Settings section follow the language of the Settings
-// (vi or en), as the picture reading above does; the editor's words follow the language of the deck (see ILLUSTRATION_EDITOR).
-const ILLUSTRATION_TEXT={
-  vi:{nav:'Ảnh minh họa',title:'Ảnh minh họa do AI tạo',lede:'Slide có thể có ảnh minh họa do AI vẽ. Bạn chọn kiểu ảnh và dịch vụ vẽ ở đây; ảnh được tạo từ trình soạn slide.',
-    styleLegend:'Kiểu ảnh',styleIllustration:'Ảnh minh họa',styleIllustrationHint:'Hình phẳng, đúng màu của bài. Dùng gói thuê bao, không tốn thêm tiền.',
-    styleRealistic:'Ảnh tả thực',styleRealisticReason:'Cần một dịch vụ tạo ảnh; chưa có dịch vụ nào được cài.',
-    providerLabel:'Dịch vụ vẽ ảnh',off:'Tắt (mặc định)',providerHint:'Khi tắt, ứng dụng không tạo ảnh nào.',toolMissing:' · không tìm thấy công cụ',
-    noTool:'Chưa tìm thấy Claude Code trên máy này. Hãy cài và đăng nhập bằng gói đăng ký của bạn để dùng.',
-    leaves:'Chữ của slide được gửi tới dịch vụ bạn chọn ở đây để vẽ ảnh, và mỗi ảnh tính vào giới hạn sử dụng của gói đăng ký.',
-    svgOnly:' (SVG only)',keyMissing:' · key missing',modelMissing:' · model missing',addressMissing:' · address missing',
-    styleRealisticSvgOnly:'Claude makes drawings (SVG) only.',styleRealisticHint:'A lifelike picture from the service you chose.',
-    noService:'No picture service is ready. Install Claude Code or Codex and sign in, or add a Gemini or OpenAI-compatible connection in AI Analyzer.',
-    billed:'Each picture is billed to your account at the service you chose. Set a price per picture in its connection to see it before a picture is made.'},
-  en:{nav:'Illustration Image',title:'Illustration Image',lede:'A slide can have an illustration that the AI draws. Choose the style and the service here; you make a picture from the slide editor.',
-    styleLegend:'Picture style',styleIllustration:'Illustration',styleIllustrationHint:'Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.',
-    styleRealistic:'Realistic picture',styleRealisticReason:'Needs an image service; none is set up.',
-    providerLabel:'Picture service',off:'Off (default)',providerHint:'When off, the app makes no pictures.',toolMissing:' · tool not found',
-    noTool:'Claude Code was not found on this computer. Install it and sign in with your subscription to use it.',
-    leaves:'The text of a slide goes to the service you choose here, to draw its picture, and each picture counts against the usage limits of the subscription.',
-    svgOnly:' (SVG only)',keyMissing:' · key missing',modelMissing:' · model missing',addressMissing:' · address missing',
-    styleRealisticSvgOnly:'Claude makes drawings (SVG) only.',styleRealisticHint:'A lifelike picture from the service you chose.',
-    noService:'No picture service is ready. Install Claude Code or Codex and sign in, or add a Gemini or OpenAI-compatible connection in AI Analyzer.',
-    billed:'Each picture is billed to your account at the service you chose. Set a price per picture in its connection to see it before a picture is made.'}
-};
-const illustrationText=key=>(ILLUSTRATION_TEXT[state.settings?.preferences?.language]||ILLUSTRATION_TEXT.vi)[key];
+// Illustration Image (change ai-illustrations, I3; names and words by the owner, 2026-12-11 and 2026-12-12). The words of this
+// Settings section are English whatever the language of the Settings, like the other tabs of Settings (AI Analyzer and the rest);
+// the words of the slide editor follow the language of the deck (see ILLUSTRATION_EDITOR).
+const ILLUSTRATION_TEXT={nav:'Illustration Image',title:'Illustration Image',lede:'A slide can have an illustration that the AI draws. Choose the style and the service here; you make a picture from the slide editor.',
+  styleLegend:'Picture style',styleIllustration:'Illustration',styleIllustrationHint:'Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.',
+  styleRealistic:'Realistic picture',styleRealisticReason:'Needs an image service; none is set up.',
+  styleRealisticSvgOnly:'Claude makes drawings (SVG) only.',styleRealisticHint:'A lifelike picture from the service you chose.',
+  providerLabel:'Picture service',off:'Off (default)',
+  providerHint:'When off, the app makes no pictures.',
+  hintClaude:'Claude Code draws the picture as an SVG drawing. It uses your Claude subscription.',
+  hintCodex:'Codex makes the picture with its image tool. It uses your Codex subscription.',
+  hintPaid:'The picture is made through the API of this connection, with the key saved in it.',
+  hintMissing:'This service cannot make pictures now. Fix what its name in the list marks, then choose it again.',
+  noService:'No picture service is ready. Install Claude Code or Codex and sign in, or add a Gemini or OpenAI-compatible connection in AI Analyzer.',
+  leaves:'The text of a slide goes to the service you choose here, to draw its picture, and each picture counts against the usage limits of the subscription.',
+  billed:'Each picture is billed to your account at the service you chose. Set a price per picture in its connection to see it before a picture is made.',
+  toolMissing:' · tool not found',svgOnly:' (SVG only)',keyMissing:' · key missing',modelMissing:' · model missing',addressMissing:' · address missing'};
+const illustrationText=key=>ILLUSTRATION_TEXT[key];
 // The name of the service that draws, as the person knows it: the tool, then its model when one is named.
 const illustrationService=option=>{const model=option.model&&option.model!=='CLI default'?` · ${option.model}`:'';
   if(option.id==='claude_code')return`Claude Code${model}${illustrationText('svgOnly')}`;
@@ -242,14 +235,14 @@ function renderIllustrationSettings(result){
   if(chosen!=='off'&&!services.some(option=>option.id===chosen))rows.push(`<option value="${escapeHTML(chosen)}">${escapeHTML(chosen)}${escapeHTML(illustrationText('toolMissing'))}</option>`);
   $('settings-illustration-provider').innerHTML=rows.join('');$('settings-illustration-provider').value=chosen;
   checkRadio('settings-illustration-style',prefs.illustration_style||'illustration');
-  $('settings-illustration-provider-hint').textContent=services.some(option=>option.can_make)?illustrationText('providerHint'):illustrationText('noService');
-  paintIllustrationStyles();
+  paintIllustrationChoice();
 }
-// The styles that the service chosen now can make: the realistic picture only with a service that makes pictures. When the
-// choice turns to a service that cannot make the checked style, the style turns back to Illustration (the engine refuses the
-// other combination), and the person sees why.
-function paintIllustrationStyles(){
-  const id=$('settings-illustration-provider').value,service=(state.illustrationServices||[]).find(option=>option.id===id);
+// What the service chosen now means, at once and before anything is saved: the hint under the list says what that service does;
+// the realistic picture can be chosen only with a service that makes pictures. When the choice turns to a service that cannot
+// make the checked style, the style turns back to Illustration (the engine refuses the other combination), and the person sees why.
+function paintIllustrationChoice(){
+  const id=$('settings-illustration-provider').value,services=state.illustrationServices||[],service=services.find(option=>option.id===id);
+  $('settings-illustration-provider-hint').textContent=illustrationText(id==='off'?(services.some(option=>option.can_make)?'providerHint':'noService'):!service||!service.can_make?'hintMissing':service.id==='claude_code'?'hintClaude':service.id==='codex'?'hintCodex':'hintPaid');
   const realistic=document.querySelector('input[name="settings-illustration-style"][value="realistic"]');
   const can=Boolean(service&&service.styles.includes('realistic'));
   realistic.disabled=!can;
@@ -300,7 +293,7 @@ $('new-form').addEventListener('input',renderDefaults);
 $('new-form').addEventListener('change',renderDefaults);
 $('reset-page-options').addEventListener('click',()=>{if(state.settings){$('new-paid').checked=false;applyDefaults(state.settings.preferences);$('page-options').open=false;}});
 $('backup-button').addEventListener('click',downloadBackup);
-$('settings-illustration-provider').addEventListener('change',paintIllustrationStyles);
+$('settings-illustration-provider').addEventListener('change',paintIllustrationChoice);
 $('view-settings').addEventListener('input',settingsChanged);
 $('view-settings').addEventListener('change',settingsChanged);
 $('settings-picture-provider').addEventListener('change',pictureHint);
@@ -496,7 +489,7 @@ const ILLUSTRATION_EDITOR={
       missing_dependency:'Không tìm thấy Claude Code trên máy này. Hãy cài Claude Code rồi thử lại.',
       timeout:'Việc vẽ mất quá lâu nên đã dừng. Hãy thử lại.',
       deck_changed:'Các slide đã đổi trong lúc vẽ nên ảnh không được đặt vào. Hãy mở lại trình soạn và thử lại.',
-      off:'Ảnh minh họa đang tắt. Hãy bật trong Cài đặt, mục Ảnh minh họa do AI tạo.',
+      off:'Ảnh minh họa đang tắt. Hãy bật trong Cài đặt, mục Illustration Image.',
       noService:'The service you chose cannot make pictures. Choose another one in Settings, section Illustration Image.',
       noStyle:'This picture style cannot be made with the service you chose. Change the style or the service in Settings, section Illustration Image.',
       busy:'Đang có một ảnh được tạo cho các slide này. Hãy đợi nó xong, hoặc dừng nó.',

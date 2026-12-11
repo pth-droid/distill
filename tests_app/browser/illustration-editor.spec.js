@@ -583,3 +583,20 @@ test('editor en: a service that sends no picture, a picture that is too small, a
     });
   }
 });
+
+// Owner, 2026-12-12: a message of the editor that names the Settings section names it "Illustration Image", in either language of the deck.
+for (const [language, expected] of [
+  ['vi', 'Ảnh minh họa đang tắt. Hãy bật trong Cài đặt, mục Illustration Image.'],
+  ['en', 'AI illustrations are turned off. Turn them on in Settings, section Illustration Image.'],
+]) {
+  test(`editor ${language}: with the service off, the message names the Settings section Illustration Image`, async ({page}) => {
+    await openEditor(page, language);
+    await api(page, 'PUT', '/api/settings', {illustration_provider: 'off'});
+    await select(page, '0.1');
+    await tool(page, 'picture').click();
+    const alert = dialog(page).getByRole('alert');
+    await expect(alert).toBeVisible({timeout: 15000});
+    await expect(alert).toHaveText(expected);
+    await expect(alert).not.toContainText('Ảnh minh họa do AI tạo');
+  });
+}

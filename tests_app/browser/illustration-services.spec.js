@@ -166,3 +166,34 @@ test('connection editor: the price per picture is an optional field of a Gemini 
     await api(page, 'PUT', '/api/settings', {provider: before.provider});
   }
 });
+
+// Owner, 2026-12-12 (the click path of the lead): the hint under the service list follows the service that is chosen, at once and
+// before anything is saved, in the English words of the section whatever the language of the Settings.
+const HINTS = {
+  off: 'When off, the app makes no pictures.',
+  claude_code: 'Claude Code draws the picture as an SVG drawing. It uses your Claude subscription.',
+  codex: 'Codex makes the picture with its image tool. It uses your Codex subscription.',
+  paid: 'The picture is made through the API of this connection, with the key saved in it.',
+};
+const VIETNAMESE_LETTER = /[ạảãàáâậầấẩẫăặằắẳẵẹẻẽèéêệềếểễịỉĩìíọỏõòóôộồốổỗơợờớởỡụủũùúưựừứửữỵỷỹỳýđ]/i;
+
+for (const language of ['vi', 'en']) {
+  test(`services ${language}: the hint under the list follows the chosen service at once, and is in English`, async ({page}) => {
+    await withConnections(page, async ids => {
+      await api(page, 'PUT', '/api/settings', {language});
+      await open(page);
+      const service = page.locator('#settings-illustration-provider');
+      const hint = page.locator('#settings-illustration-provider-hint');
+      await expect(service).toHaveValue('off');
+      await expect(hint).toHaveText(HINTS.off);
+      for (const [choice, expected] of [['claude_code', HINTS.claude_code], ['codex', HINTS.codex], [ids.gemini, HINTS.paid], [ids.images, HINTS.paid], ['off', HINTS.off], ['codex', HINTS.codex]]) {
+        await service.selectOption(choice);
+        // Nothing was saved: the hint is the one of the service now chosen.
+        await expect(hint, `${choice}`).toHaveText(expected);
+        expect(await hint.innerText()).not.toMatch(VIETNAMESE_LETTER);
+      }
+      await expect(page.locator('#settings-form')).toBeVisible();
+      expect((await saved(page)).illustration_provider ?? 'off').toBe('off');
+    });
+  });
+}

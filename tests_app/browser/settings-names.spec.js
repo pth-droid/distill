@@ -39,14 +39,22 @@ test('settings en: the menu and the sections are named AI Analyzer and Illustrat
   }
 });
 
-test('settings vi: the Vietnamese words of the illustration section stay as they are', async ({page}) => {
+test('settings vi: the illustration section is named Illustration Image and says its words in English, like the other tabs', async ({page}) => {
   await page.goto('/');
   const before = await saved(page);
   await put(page, {language: 'vi'});
   try {
     await open(page, 'illustrations');
-    await expect(page.locator('.settings-nav a[data-section="illustrations"]')).toContainText('Ảnh minh họa');
-    await expect(page.getByRole('heading', {name: 'Ảnh minh họa do AI tạo', level: 2})).toBeVisible();
+    await expect(page.locator('.settings-nav a[data-section="illustrations"]')).toHaveText(/Illustration Image$/);
+    await expect(page.getByRole('heading', {name: 'Illustration Image', exact: true, level: 2})).toBeVisible();
+    // The words of the whole section, and of the menu, are English: no Vietnamese letter, and none of the old Vietnamese names.
+    const section = await page.locator('#settings-illustrations').innerText();
+    const menu = await page.locator('.settings-nav').innerText();
+    for (const text of [section, menu]) {
+      expect(text).not.toMatch(/[ạảãàáâậầấẩẫăặằắẳẵẹẻẽèéêệềếểễịỉĩìíọỏõòóôộồốổỗơợờớởỡụủũùúưựừứửữỵỷỹỳýđ]/i);
+      expect(text).not.toMatch(/Ảnh minh họa|Ảnh tả thực/);
+    }
+    expect(menu).toContain('Illustration Image');
   } finally {
     await put(page, {language: before.language});
   }
