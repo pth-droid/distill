@@ -52,6 +52,7 @@ The person can make slide pictures with four services: Claude (SVG only), Codex,
 | B-D1 | Styles per service | A: as in 3.2 (Claude SVG only; the others make both styles). B: the others make "Realistic picture" only | A: the person keeps the flat style in the lesson colours with any service |
 | B-D2 | Asking before a paid picture | A: the card of today (once per piece, with the "do not ask again" tick). B: ask before every paid picture | A: the same rule as today; the card says it is billed |
 | B-D3 | Codex needs a way to save a picture | A: if the Codex tool can only make a picture by using its own image tool and writing a file, allow exactly that in a new empty folder per call, and nothing else. B: leave Codex closed if it needs any tool | A: it is the only way to connect Codex; the folder is new, empty and removed after the call |
+| B-D3a | Codex saves into its own home folder, not into ours (found in B3) | A: shell off, read-only sandbox; the app reads the new picture from `$CODEX_HOME\generated_images` (read only). B: shell on, write sandbox in the call folder (as built in `bf38f22`) | Owner, 2026-12-12: "Tắt shell (khuyến nghị)" = A. Codex may only use its image tool; a shell command ends the call |
 
 ## 7. Not verified
 
