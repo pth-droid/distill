@@ -210,3 +210,38 @@ test('AC-L1 and AC-L2 (ordinary browser): one dropped file is selected; two drop
   await expect(page.locator('#chosen-name')).toHaveText('notes.srt');
   await expect(page.locator('#new-error')).toBeHidden();
 });
+
+test('N-02: a drag over the window that leaves without a drop keeps the file already chosen', async ({page}) => {
+  await desktopPage(page);
+  await testRoute(page, '/api/_test/next-pick', {path: scratchFile('kept.srt', SRT)});
+  await page.locator('#drop-zone').click();
+  await expect(page.locator('#chosen-name')).toHaveText('kept.srt');
+  await page.evaluate(() => window.distillDrop({type: 'over', count: 1}));
+  await expect(page.locator('#drop-zone')).toBeVisible();
+  await expect(page.locator('#drop-zone')).toHaveClass(/is-over/);
+  await page.evaluate(() => window.distillDrop({type: 'leave'}));
+  await expect(page.locator('#chosen-file')).toBeVisible();
+  await expect(page.locator('#chosen-name')).toHaveText('kept.srt');
+  await expect(page.locator('#drop-zone')).toBeHidden();
+});
+
+test('N-04: a refused file is no longer shown as chosen and the message stays', async ({page}) => {
+  const silent = makeMedia('silent.mp4', ['-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=5', '-t', '2', '-c:v', 'mpeg4']);
+  // In the window (a handle).
+  await desktopPage(page);
+  await testRoute(page, '/api/_test/next-pick', {path: silent});
+  await page.locator('#drop-zone').click();
+  await expect(page.locator('#chosen-name')).toHaveText('silent.mp4');
+  await page.locator('#create-button').click();
+  await expect(page.locator('#new-error')).toContainText('no audio track');
+  await expect(page.locator('#chosen-file')).toBeHidden();
+  await expect(page.locator('#drop-zone')).toBeVisible();
+  // In an ordinary browser (the upload).
+  await page.goto('/');
+  await page.locator('[data-input="file"]').click();
+  await page.locator('#source-file').setInputFiles(silent);
+  await expect(page.locator('#chosen-name')).toHaveText('silent.mp4');
+  await page.locator('#create-button').click();
+  await expect(page.locator('#new-error')).toContainText('no audio track');
+  await expect(page.locator('#chosen-file')).toBeHidden();
+});
