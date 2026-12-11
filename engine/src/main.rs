@@ -21,6 +21,7 @@ mod deck;
 mod deck_convert;
 mod deck_edits;
 mod deck_structure;
+mod documents;
 mod downloader;
 mod ffmpeg;
 mod formats;
@@ -36,6 +37,7 @@ mod most_replayed;
 mod note_labels;
 mod picture_check;
 mod picture_slides;
+mod pdf_text;
 mod pictures;
 mod pipeline;
 mod process_guard;
@@ -2282,8 +2284,8 @@ async fn pick_local_file(State(state): State<AppState>) -> Response {
             let extensions: Vec<String> = formats::all().iter().map(|format| format.ext.trim_start_matches('.').to_string()).collect();
             tokio::task::spawn_blocking(move || {
                 rfd::FileDialog::new()
-                    .set_title("Choose an audio, video or transcript file")
-                    .add_filter("Audio, video and transcripts", &extensions)
+                    .set_title("Choose an audio, video, transcript or document file")
+                    .add_filter("Audio, video, transcripts and documents", &extensions)
                     .pick_file()
             })
             .await
@@ -2368,12 +2370,29 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
                 Err(_) => Err(detail_error(StatusCode::CONFLICT, local_files::CHANGED)),
             }
         }
+        Some(formats::DOCUMENT) => {
+            // The same check as before the one full read of a video: the file is as it was when it was chosen.
+            if local_files::unchanged(&local_files::record(&chosen)).is_err() {
+                Err(detail_error(StatusCode::CONFLICT, local_files::CHANGED))
+            } else {
+                let mut fields = Map::new();
+                for key in ["title", "language"] {
+                    if object.contains_key(key) {
+                        fields.insert(key.into(), json!(text(key)));
+                    }
+                }
+                fields.insert("preference_json".into(), json!(preference_json));
+                fields.insert("paid_usage_approved".into(), json!(paid_usage_approved.to_string()));
+                document_job(&state, pool, &fields, &chosen.name, DocumentInput::Path(chosen.path.clone())).await
+            }
+        }
         _ => Err(detail_error(
             StatusCode::UNPROCESSABLE_ENTITY,
             &format!(
-                "This kind of file is not supported. Choose one of these: {}, {}.",
+                "This kind of file is not supported. Choose one of these: {}, {}, {}.",
                 formats::accepted_text(formats::AUDIO).replace(" or ", ", "),
-                formats::accepted_text(formats::TRANSCRIPT)
+                formats::accepted_text(formats::TRANSCRIPT).replace(" or ", ", "),
+                formats::accepted_text(formats::DOCUMENT)
             ),
         )),
     };
@@ -3111,11 +3130,17 @@ fn parse_import(data: &[u8], filename: &str, mut meta: Map<String, Value>) -> Re
     if text.trim().is_empty() {
         return Err(());
     }
-    let extension = Path::new(filename)
-        .extension()
-        .and_then(|value| value.to_str())
-        .map(|value| format!(".{}", value.to_lowercase()))
-        .unwrap_or_default();
+    // A written document (change local-sources-r2) arrives as the text that its reader took out of it, with the key
+    // `document_kind` set by the engine (a file cannot set it): it follows the path of plain text.
+    let extension = if meta.contains_key("document_kind") {
+        ".txt".to_string()
+    } else {
+        Path::new(filename)
+            .extension()
+            .and_then(|value| value.to_str())
+            .map(|value| format!(".{}", value.to_lowercase()))
+            .unwrap_or_default()
+    };
     let mut video_id = match meta.get("video_id").and_then(Value::as_str) {
         Some(value) => Some(parse_youtube_id(value).map_err(|_| ())?),
         None => match meta.get("url").and_then(Value::as_str) {
@@ -3316,6 +3341,11 @@ async fn import_transcript(State(state): State<AppState>, UploadForm(multipart):
         Ok(form) => form,
         Err(response) => return response,
     };
+    if formats::of(&filename).is_some_and(|format| format.route == formats::DOCUMENT) {
+        return match document_job(&state, pool, &fields, &filename, DocumentInput::Bytes(data)).await {
+            Ok(response) | Err(response) => response,
+        };
+    }
     transcript_job(&state, pool, &fields, &filename, &data).await
 }
 
@@ -3352,7 +3382,64 @@ async fn transcript_job(state: &AppState, pool: &SqlitePool, fields: &Map<String
         Ok(source) => source,
         Err(_) => return server_error(),
     };
-    let values = match import_preferences(&form_text(&fields, "preference_json", "{}")) {
+    import_job(state, pool, &fields, paid_usage_approved, source).await
+}
+
+/// The refusal of a document as an answer: its status and its words.
+fn refusal_response(refusal: &documents::Refusal) -> Response {
+    detail_error(StatusCode::from_u16(refusal.status()).unwrap_or(StatusCode::UNPROCESSABLE_ENTITY), &refusal.message())
+}
+
+/// Where a document is read from: the bytes of an upload, or the original file in place.
+enum DocumentInput {
+    Bytes(Vec<u8>),
+    Path(PathBuf),
+}
+
+/// A written document (PDF, ...) as a source (change local-sources-r2). The document is read (a PDF by the child
+/// process), its text goes through the path of a `.txt` file, and the job is made as for a transcript. `Err` is a
+/// refusal of the file itself (the handle of a chosen file ends); `Ok` holds the job or a refusal of the form.
+async fn document_job(
+    state: &AppState,
+    pool: &SqlitePool,
+    fields: &Map<String, Value>,
+    filename: &str,
+    input: DocumentInput,
+) -> Result<Response, Response> {
+    let paid_usage_approved = match form_bool(fields, "paid_usage_approved") {
+        Ok(value) => value,
+        Err(response) => return Ok(response),
+    };
+    let name = filename.to_string();
+    let read = tokio::task::spawn_blocking(move || match input {
+        DocumentInput::Bytes(bytes) => documents::read_upload(&bytes, &name),
+        DocumentInput::Path(path) => documents::read_file(&path, &name),
+    })
+    .await;
+    let extracted = match read {
+        Ok(Ok(extracted)) => extracted,
+        // A missing reader is not the file's fault: the choice stays.
+        Ok(Err(refusal)) if refusal == documents::Refusal::ReaderMissing => return Ok(refusal_response(&refusal)),
+        Ok(Err(refusal)) => return Err(refusal_response(&refusal)),
+        Err(_) => return Ok(server_error()),
+    };
+    let mut metadata = Map::new();
+    metadata.insert("title".into(), json!(import_title(&form_text(fields, "title", ""), filename)));
+    metadata.insert("language".into(), json!(form_text(fields, "language", "unknown")));
+    metadata.insert("document_kind".into(), json!(extracted.kind));
+    if let Some(note) = &extracted.note {
+        metadata.insert("document_note".into(), json!(note));
+    }
+    let source = match parse_import(extracted.text.as_bytes(), filename, metadata) {
+        Ok(source) => source,
+        Err(_) => return Err(refusal_response(&documents::Refusal::Unreadable)),
+    };
+    Ok(import_job(state, pool, fields, paid_usage_approved, source).await)
+}
+
+/// The job of an imported source: its preferences, the job row, the source checkpoint and the saved copy.
+async fn import_job(state: &AppState, pool: &SqlitePool, fields: &Map<String, Value>, paid_usage_approved: bool, source: Value) -> Response {
+    let values = match import_preferences(&form_text(fields, "preference_json", "{}")) {
         Ok(values) => values,
         Err(response) => return response,
     };
@@ -6724,6 +6811,8 @@ fn take_stdin() -> Box<dyn std::io::Read + Send> {
 
 #[tokio::main]
 async fn main() {
+    // The PDF reader child process (change local-sources-r2): it opens no library, so it runs before everything else.
+    pdf_text::run_worker_if_requested();
     // First of all, before any folder or database is opened or created: a test build never runs on a real library.
     #[cfg(feature = "test-fixtures")]
     test_guard::enforce();

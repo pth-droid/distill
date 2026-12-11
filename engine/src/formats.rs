@@ -20,6 +20,7 @@ pub struct Format {
 
 pub const AUDIO: &str = "audio";
 pub const TRANSCRIPT: &str = "transcript";
+pub const DOCUMENT: &str = "document";
 
 fn raw() -> &'static str {
     include_str!("formats.json")
@@ -27,8 +28,8 @@ fn raw() -> &'static str {
 
 /// The list as the page reads it.
 pub fn document() -> &'static Value {
-    static DOCUMENT: OnceLock<Value> = OnceLock::new();
-    DOCUMENT.get_or_init(|| serde_json::from_str(raw()).expect("formats.json is valid JSON"))
+    static PARSED: OnceLock<Value> = OnceLock::new();
+    PARSED.get_or_init(|| serde_json::from_str(raw()).expect("formats.json is valid JSON"))
 }
 
 pub fn all() -> &'static [Format] {
@@ -93,8 +94,8 @@ mod tests {
         };
         assert_eq!(column("audio"), [".wav", ".mp3", ".m4a", ".ogg", ".opus", ".flac"]);
         assert_eq!(column("video"), [".mp4", ".webm", ".mov", ".mkv"]);
-        assert_eq!(column("document"), [".txt", ".srt", ".vtt", ".json"]);
-        assert_eq!(all().len(), 14, "no other kind is listed");
+        assert_eq!(column("document"), [".txt", ".srt", ".vtt", ".json", ".pdf"]);
+        assert_eq!(all().len(), 15, "no other kind is listed");
     }
 
     #[test]
