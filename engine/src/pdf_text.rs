@@ -885,10 +885,6 @@ mod tests {
 
     /// D5 = A keeps only short pages that are real words. An empty page, a page of signs, a short page of letters that
     /// are not words, a page with only numbers ("12": no word to count, so no proof of text) and a page with no word
-    /// token at all stay failed, are left out and are counted in the note.
-    #[test]
-    /// D5 = A keeps only short pages that are real words. An empty page, a page of signs, a short page of letters that
-    /// are not words, a page with only numbers ("12": no word to count, so no proof of text) and a page with no word
     /// token at all stay failed, are left out and are counted in the note. (Five pages of ten fail by the whole-file
     /// rule, the short real-word page among them: that is half, not more than half.)
     #[test]
