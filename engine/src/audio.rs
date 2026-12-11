@@ -2793,7 +2793,9 @@ pub async fn transcribe_youtube(
     let approved = validate_approval(approval, &video_id)?;
     // Check the key or local engine before any media download.
     if approved.provider == "local" {
-        ensure_engine(ctx).await?;
+        if !fixture_asr() {
+            ensure_engine(ctx).await?;
+        }
     } else if crate::credentials::get(&approved.provider).is_none() {
         let label = if approved.provider == "soniox" { "Soniox" } else { "Groq" };
         return Err(AudioError::new(

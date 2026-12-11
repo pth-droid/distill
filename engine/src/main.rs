@@ -975,15 +975,7 @@ async fn approve_job(
     };
     // Change local-sources, spec 4a point 5: a file read in place must be as it was chosen. If it changed or
     // moved, the job stops here with the message and nothing runs on it.
-    // Once the audio is read (a transcript exists, or the extracted audio is in the job folder), the original is
-    // not needed again and is not checked.
-    let folder = artifact_dir(&state.storage(), &id);
-    let read_already = load_checkpoint_value(pool, &id, "source").await.is_some()
-        || folder.as_ref().map_or(false, |folder| {
-            let track = job_input.get("audio_track").and_then(Value::as_u64).unwrap_or(0) as usize;
-            folder.join(audio::extracted_name(track)).is_file()
-        });
-    if let Some(record) = folder.as_deref().and_then(local_files::read_record).filter(|_| !read_already) {
+    if let Some(record) = artifact_dir(&state.storage(), &id).and_then(|folder| local_files::read_record(&folder)) {
         if local_files::unchanged(&record).is_err() {
             let error = json!({"code": "local_file_changed", "message": local_files::CHANGED});
             let progress = json!({"stage": "failed", "message": local_files::CHANGED});

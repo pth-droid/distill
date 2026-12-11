@@ -32,12 +32,18 @@ impl Media {
         path
     }
 
-    /// A short video with a test picture and one tone.
+    /// A short video (6 s) with a test picture and one tone.
     pub fn video(&self, name: &str, hertz: u32) -> PathBuf {
+        self.video_of(name, hertz, 6)
+    }
+
+    /// The same with its own length, so its size differs from the files that parallel tests upload.
+    pub fn video_of(&self, name: &str, hertz: u32, seconds: u32) -> PathBuf {
         let tone = format!("sine=frequency={hertz}:sample_rate=16000");
+        let length = seconds.to_string();
         self.make(
             name,
-            &["-f", "lavfi", "-i", "testsrc=size=160x120:rate=5", "-f", "lavfi", "-i", &tone, "-t", "6", "-c:v", "mpeg4", "-c:a", "aac"],
+            &["-f", "lavfi", "-i", "testsrc=size=160x120:rate=5", "-f", "lavfi", "-i", &tone, "-t", &length, "-c:v", "mpeg4", "-c:a", "aac"],
         )
     }
 }
@@ -398,7 +404,7 @@ async fn a_chosen_video_is_read_in_place_and_left_as_it_was() {
         library.state.local_files.set_desktop(true);
         let http = Http::start(&library);
         let pool = library.state.pool().unwrap();
-        let path = media.video(&format!("in-place-{read_only}.mkv"), 660);
+        let path = media.video_of(&format!("in-place-{read_only}.mkv"), 660, 7);
         let size = std::fs::metadata(&path).unwrap().len();
         if read_only {
             let mut permissions = std::fs::metadata(&path).unwrap().permissions();
@@ -538,11 +544,37 @@ async fn outside_the_window_the_upload_keeps_its_one_gigabyte_limit() {
     assert_eq!((status, value["detail"].as_str()), (409, Some(crate::local_files::DESKTOP_ONLY)));
 }
 
-/// Spec 4a point 4: once the audio is read, nothing needs the original again. Today an audio import goes back to
-/// "awaiting approval" after its transcript (behaviour of the base, not of this change); approving it again must
-/// work even when the original was moved away meanwhile.
+/// AC-L14: after an approved transcription the job goes on to the analysis with the transcript it made; there is
+/// no second approval card. For an uploaded file and for a file read in place.
 #[tokio::test(flavor = "multi_thread")]
-async fn after_the_transcript_the_original_is_not_needed_again() {
+async fn one_approval_takes_an_audio_import_to_the_finished_page() {
+    let media = Media::new();
+    let library = local_library().await;
+    library.state.local_files.set_desktop(true);
+    let http = Http::start(&library);
+    let pool = library.state.pool().unwrap();
+    let uploaded = media.video("uploaded.mkv", 440);
+    let (status, value) = upload_audio(&library, "uploaded.mkv", &std::fs::read(&uploaded).unwrap(), &[("recording_type", "meeting")]).await;
+    assert_eq!(status, StatusCode::CREATED, "{value}");
+    let upload_job = value["job"]["id"].as_str().unwrap().to_string();
+    let in_place = media.video("in-place.mkv", 660);
+    let id = choose(&library, &in_place);
+    let (status, value) = http.post_json("/api/local-import", json!({"handle": id, "recording_type": "meeting"})).await;
+    assert_eq!(status, 201, "{value}");
+    let place_job = value["job"]["id"].as_str().unwrap().to_string();
+    for job_id in [&upload_job, &place_job] {
+        assert_eq!(approve(&library, job_id, json!({"approved": true})).await.0, StatusCode::OK);
+        assert!(worker::run_next_job(library.state.clone()).await);
+        let job = job_row(&pool, job_id).await.unwrap().unwrap();
+        assert_eq!(job["state"], "complete", "one approval is enough: {job}");
+        assert!(load_checkpoint_value(&pool, job_id, "source").await.is_some());
+    }
+}
+
+/// AC-L14: a retry of a job whose transcript is saved does not ask for approval again and does not read the
+/// original again (it was moved away meanwhile).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_retry_after_a_saved_transcript_does_not_ask_again() {
     let media = Media::new();
     let library = local_library().await;
     library.state.local_files.set_desktop(true);
@@ -556,11 +588,46 @@ async fn after_the_transcript_the_original_is_not_needed_again() {
     assert_eq!(approve(&library, &job_id, json!({"approved": true})).await.0, StatusCode::OK);
     assert!(worker::run_next_job(library.state.clone()).await);
     assert!(load_checkpoint_value(&pool, &job_id, "source").await.is_some());
+    // The analysis failed after the transcript: only the transcript is kept (no page, no later checkpoint); the
+    // original is then moved away.
+    sqlx::query("DELETE FROM generations WHERE job_id=?").bind(&job_id).execute(&pool).await.unwrap();
+    sqlx::query("DELETE FROM checkpoints WHERE job_id=? AND name<>'source'").bind(&job_id).execute(&pool).await.unwrap();
+    sqlx::query("UPDATE jobs SET state='failed', generation_id=NULL WHERE id=?").bind(&job_id).execute(&pool).await.unwrap();
     std::fs::rename(&path, path.with_file_name("moved-after.mkv")).unwrap();
+    let (status, value) = body_of(retry_job(State(library.state.clone()), RoutePath(job_id.clone()), Json(json!({}))).await).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert!(worker::run_next_job(library.state.clone()).await);
     let job = job_row(&pool, &job_id).await.unwrap().unwrap();
-    assert_eq!(job["state"], "awaiting_approval", "{job}");
+    assert_eq!(job["state"], "complete", "the retry does not ask again: {job}");
+}
+
+/// AC-L14: a YouTube video transcribed from its audio goes on to the analysis; its captions are not fetched a
+/// second time. Unit tests never reach the network: the caption step fails at once and is counted. The audio the
+/// download would give is put in the job folder by the test (`source-audio.wav`, a tone made by FFmpeg).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_youtube_video_transcribed_from_its_audio_is_not_sent_back_to_captions() {
+    let media = Media::new();
+    let library = local_library().await;
+    let pool = library.state.pool().unwrap();
+    let (status, value) = body_of(new_job(State(library.state.clone()), Json(json!({"url": "https://www.youtube.com/watch?v=abcdefghijk"}))).await).await;
+    assert_eq!(status, StatusCode::CREATED, "{value}");
+    let job_id = value["job"]["id"].as_str().unwrap().to_string();
+    assert!(worker::run_next_job(library.state.clone()).await);
+    assert_eq!(worker::caption_fetches(&job_id), 1);
+    let job = job_row(&pool, &job_id).await.unwrap().unwrap();
+    assert_eq!(job["state"], "awaiting_approval", "not approved yet: it waits as today: {job}");
+    let tone = media.make("tone.wav", &["-f", "lavfi", "-i", "sine=frequency=330:sample_rate=16000", "-t", "6"]);
+    let folder = library.root.join("jobs").join(&job_id);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::copy(&tone, folder.join("source-audio.wav")).unwrap();
     let (status, value) = approve(&library, &job_id, json!({"approved": true})).await;
     assert_eq!(status, StatusCode::OK, "{value}");
+    assert!(worker::run_next_job(library.state.clone()).await);
+    let source = load_checkpoint_value(&pool, &job_id, "source").await.unwrap_or_else(|| panic!("no transcript: {:?}", futures_job(&pool, &job_id)));
+    assert_eq!(source["snippets"][0]["text"], "A steady tone at about 330 hertz.");
+    assert_eq!(worker::caption_fetches(&job_id), 1, "no second caption fetch");
+    let job = job_row(&pool, &job_id).await.unwrap().unwrap();
+    assert_eq!(job["state"], "complete", "no second approval card: {job}");
 }
 
 /// "Delete temporary audio" removes the extracted audio of the job folder and never touches an original read in
