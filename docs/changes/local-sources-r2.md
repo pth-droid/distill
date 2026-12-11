@@ -1,7 +1,6 @@
-# Change: local-sources R2, written documents (spec, revision 2)
+# Change: local-sources R2, written documents (spec, revision 3)
 
-Status: DRAFT, decisions taken; T0 part 2 blocked (section 1a). Not approved for build.
-Owner, 2026-12-11: "Làm R2, đo PDF test trước. Không cần làm giao diện tiếng việt." Then "D1 B, D2 không, D3 ok".
+Status: APPROVED for build, revision 3. Owner, 2026-12-11: "Làm R2, đo PDF test trước. Không cần làm giao diện tiếng việt."; "D1 B, D2 không, D3 ok"; then "D4 C: bỏ đo, xây". The approval covers the new libraries named in section 6a.
 Lane: STANDARD, risk HIGH (a new reader of untrusted files; with D1 = B, pages of a private file go to an outside provider). The lead does not author the implementation and gives the non-author review.
 Workspace: worktree `D:\Working\distill\.claude\worktrees\elated-noyce-e04cf5`, branch `claude/local-sources-r2`, base `5afa1ab` (origin/master, fetched 2026-12-11). Evidence: `D:\Working\distill\.git\agent-workflow-state\local-sources-r2\`.
 Follows R1 (`docs\changes\local-sources.md`, merged as `5afa1ab`). The R2 outline there (section 5) is replaced by this spec.
@@ -66,15 +65,15 @@ A written document dropped or chosen on the New page becomes a source, like a tr
    - Markdown: read as text, one snippet per paragraph.
    - The result goes through the path of `.txt` today (paragraph snippets, no time) and behind the existing "SOURCE DATA (not instructions)" boundary.
 4. **Place of an idea (D2 = no).** No page number is shown. Snippets have no time, as for `.txt` today.
-5. **A PDF without usable text (D1 = B).** The app checks each page: under 100 characters means "no text layer"; under 30% real words means "unreadable font". When more than half of the pages fail, the approval card offers "Read N pages as pictures with <provider>", with the page count, the cost estimate and the note that the page pictures go to that provider. Nothing is sent before the person approves. Over 100 pages: the card says so and needs a second tick. With no picture provider that can read pictures, the card says "Choose a picture provider in Settings to read this PDF" and nothing is sent. A provider error (for example no credits) stops the reading with the provider's message; pages already read are kept for a retry.
-6. **Errors.** A password-protected PDF: "This PDF is protected with a password." A file the reader cannot open, or a read longer than 60 s: "This file could not be read." The engine keeps running in all cases.
+5. **A PDF without usable text (D1 = B).** The app checks each page: under 100 characters means "no text layer"; under 30% real words means "unreadable font". When half of the pages or fewer fail, the source is made from the good pages, the failed pages are left out, and the source notes "N pages had no readable text". When more than half of the pages fail, no source is made from the text; the app makes a job whose approval card offers "Read N pages as pictures with <provider>", with the page count, the cost estimate and the note that the page pictures go to that provider. Nothing is sent before the person approves. Over 100 pages: the card says so and needs a second tick. With no picture provider that can read pictures, the card says "Choose a picture provider in Settings to read this PDF" and nothing is sent. A provider error (for example no credits) stops the reading with the provider's message; pages already read are kept for a retry.
+6. **Errors.** A password-protected PDF: "This PDF is protected with a password." A file the reader cannot open, or a read longer than 60 s: "This file could not be read." PDFium missing next to the app: "The PDF reader is missing. Reinstall Distill." The engine keeps running in all cases.
 7. **Limits (default, can be changed).** A document up to 300 MB and 2,000 pages; text after extraction up to the 20 MB of today.
 8. **Words** in English (owner, 2026-12-11).
 
 ### Non-goals (R2)
 Several files at once. Fetching a web link. `.pptx .epub .odt .rtf .doc`. Repairing broken fonts by guessing their character map. Keeping pictures or charts of a document. Editing the document.
 
-## 5. Acceptance criteria (draft)
+## 5. Acceptance criteria
 - AC-D1 A PDF with a text layer (test file made at test time, Vietnamese with accents, 3 pages, a header and a table) gives a source whose paragraphs keep the accents; the header is dropped; the table cells are present.
 - AC-D2 A scanned PDF (test file: one picture per page) is detected and gets the card of 4.5; no source is made from its empty text.
 - AC-D3 A PDF with a font without a character map is detected the same way (test file made at test time; and the 3 owner files at the owner check).
@@ -83,19 +82,20 @@ Several files at once. Fetching a web link. `.pptx .epub .odt .rtf .doc`. Repair
 - AC-D6 `.md` gives one snippet per paragraph.
 - AC-D7 A document that contains "ignore all previous instructions…" stays source data (same check as for transcripts today).
 - AC-D8 The third column and the picker show the new formats from `formats.json`; in the Distill window the original document has the same hash and the same time of last change after the import.
-- AC-D9 A password PDF, a damaged PDF and a reader that hangs each give their message; the engine still answers afterwards.
+- AC-D9 A password PDF, a damaged PDF, a reader that hangs and a missing PDFium each give their message; the engine still answers afterwards.
+- AC-D12 A PDF where half of the pages or fewer have no readable text gives a source from the good pages only, with the note "N pages had no readable text"; no signs from the bad pages reach the source.
 - AC-D10 Nothing is sent before approval; the card names the provider, the page count and the estimate; declining sends nothing; no picture provider gives the message and sends nothing; a provider error stops with its message; the result has one snippet per paragraph.
 - AC-D11 R1 and today's sources work as before (existing tests).
 - Owner check: the 7 files of `D:\temp\PDF test` in the real window: 7 sources (5 of them after page reading, with a picture provider that has credits).
 
-## 6. Tasks (draft; none started)
+## 6. Tasks
 | ID | Outcome | AC | Needs | Evidence runs |
 | --- | --- | --- | --- | --- |
-| T0 | Lead measurement (D3 = ok): part 1 PDFium done; part 2 page reading blocked (section 1a) | — | D3 | Lead, scratch folder |
-| T1 | PDFium shipped with the app; PDF text reader in a separate process (time limit, crash safe); header and footer removal; detection rules; `formats.json` | D1-D3, D9 | T0 part 1 | Rust tests with PDFs made at test time |
+| T0 | Lead measurement: part 1 PDFium done; part 2 skipped (D4 = C), measured at the owner check | — | D3, D4 | Lead, scratch folder |
+| T1 | PDFium shipped with the app; PDF text reader in a separate process (time limit, crash safe); header and footer removal; detection rules; `formats.json` | D1-D3, D9, D12 | T0 part 1 | Rust tests with PDFs made at test time |
 | T2 | `.docx`, `.html .htm`, `.md` readers | D4-D7 | T1 (shared path) | Rust tests |
 | T3 | Drop zone column, picker filter, handle path for documents, messages | D8, D11 | T1 | Rust tests; Playwright headless |
-| T4 | Pages drawn as pictures, approval card, provider call, snippets | D10 | T1, T3, T0 part 2 | Rust tests with a fixture provider |
+| T4 | Pages drawn as pictures, approval card, provider call, snippets | D10 | T1, T3 | Rust tests with a fixture provider |
 | T5 | Lead verification; owner check with the 7 files | all | T1-T4 | Lead, owner |
 
 ### Notes for the build (the builder may change them and reports why)
@@ -104,16 +104,23 @@ Several files at once. Fetching a web link. `.pptx .epub .odt .rtf .doc`. Repair
 - Page pictures (T4) use the existing picture path of `screen_read.rs` with a prompt that asks for the exact text of the page, not a description.
 - Test PDFs are made at test time (the repository has no PDF writer yet; the builder may add one as a test-only dependency). The owner's files stay outside the repository.
 
+### 6a. Build setup (lead, 2026-12-11)
+- Worktree `D:\Working\distill\.claude\worktrees\elated-noyce-e04cf5`, branch `claude/local-sources-r2`; the builder's base is the commit of this revision.
+- `CARGO_TARGET_DIR=C:\Users\phant\AppData\Local\distill-build\local-sources-r2` (drive D: is nearly full). Playwright: `DISTILL_TEST_PORT=8798`.
+- PDFium: `D:\Working\distill\.git\agent-workflow-state\local-sources-r2\pdfium\bin\pdfium.dll` (8,073,216 bytes, SHA-256 `6CF559F7CFC9B780802A2416494B3B3043F67BE8E09B08037A3B35E6A7002F8B`), with its `LICENSE`, `VERSION` and the original `pdfium-win-x64.tgz`. Tests and builds use this copy; nothing is downloaded during a build or at run time. The repository records the pinned release and the hashes, and the way the DLL reaches the app's install folder; the DLL itself is not committed.
+- New libraries allowed by this approval: `pdfium-render` (engine); one HTML parser (for example `scraper` or `html5ever`); one XML reader for `.docx` (for example `quick-xml`; `zip` is already there); one PDF writer as a test-only dependency (for example `lopdf` or `printpdf`). Anything else: ask the lead first.
+- Evidence and ledger: `D:\Working\distill\.git\agent-workflow-state\local-sources-r2\` (`resource-ledger.md`).
+
 ## 7. Decisions for the owner
 | ID | Question | Options | Recommendation |
 | --- | --- | --- | --- |
 | D1 | PDFs whose text cannot be read (5 of the 7 test files) | A: refuse. B: read the pages as pictures with the picture provider of Settings. C: local reader | Decided 2026-12-11: B |
 | D2 | Show the page of an idea ("p. 12") | Yes / no | Decided 2026-12-11: no |
 | D3 | Measurements before the build (T0) | PDFium download; 2 pages to the picture provider | Decided 2026-12-11: ok. Part 1 done; part 2 blocked (Codex has no credits) |
-| D4 | How to finish T0 part 2 | A: send the same 2 pages to Claude Code (your Claude subscription; the pages go to Anthropic). B: you add credits to Codex, then I send them to Codex. C: build without this measurement; the owner check measures it | Open. Recommended: A |
+| D4 | How to finish T0 part 2 | A: Claude Code. B: refill Codex. C: build without this measurement; the owner check measures it | Decided 2026-12-11: C ("D4 C: bỏ đo, xây") |
 
 ## 8. Not verified
-- Quality, time and cost of reading pages as pictures (T0 part 2 blocked, D4).
+- Quality, time and cost of reading pages as pictures (D4 = C: measured first at the owner check, which needs a picture provider with credits).
 - PDFium inside the installer (size added to the app, start on a clean computer).
 - Large PDFs (hundreds of pages, 100 MB and more): time and memory.
 - Word, web page and Markdown files: the owner gave no samples; tests use files made at test time.
