@@ -71,9 +71,11 @@ for (const language of ['vi', 'en']) {
       const service = page.locator('#settings-illustration-provider');
       const options = await service.locator('option').allTextContents();
       expect(options[0]).toBe(words.off);
-      expect(options.length).toBe(3);
+      // No connection is saved: after the two tools come the hint rows of Gemini and OpenAI compatible (owner, 2026-12-12).
+      expect(options.length).toBe(5);
       expect(options[1]).toMatch(/^Claude Code/);
       expect(options[2]).toMatch(/^Codex/);
+      expect(options.slice(3)).toEqual(['Gemini – add a connection in AI Analyzer', 'OpenAI compatible – add a connection in AI Analyzer']);
       await expect(service).toHaveValue('off');
       await expect(page.locator('#settings-illustration-leave')).toHaveText(words.leaves);
       // No file-format word anywhere in the section, except the two phrases that the owner approved for Claude (part B of

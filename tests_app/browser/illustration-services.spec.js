@@ -66,7 +66,7 @@ test('services: Claude (SVG only), Codex and each saved Gemini and OpenAI-compat
     expect(by('claude_code').disabled || by('codex').disabled).toBe(false);
     // The saved connections that make pictures: a Gemini one by its name, an OpenAI-compatible one as such; a key that is
     // not saved is marked, and that service cannot be chosen.
-    expect(by(ids.gemini)).toMatchObject({text: 'Gemini Test · image-model', disabled: false});
+    expect(by(ids.gemini)).toMatchObject({text: 'Gemini · Gemini Test · image-model', disabled: false});
     expect(by(ids.images)).toMatchObject({text: 'OpenAI compatible · Images Test · image-model', disabled: false});
     expect(by(ids.keyless)).toMatchObject({text: 'OpenAI compatible · No Key Test · image-model · key missing', disabled: true});
     // A connection of the Anthropic protocol is not a service that makes pictures.
@@ -194,6 +194,152 @@ for (const language of ['vi', 'en']) {
       }
       await expect(page.locator('#settings-form')).toBeVisible();
       expect((await saved(page)).illustration_provider ?? 'off').toBe('off');
+    });
+  });
+}
+
+// Owner, 2026-12-12 ("Có, thêm gợi ý"): the list always shows Gemini and OpenAI compatible. With no saved connection of a protocol
+// there is one hint row for it, disabled, that says where to add one; with one or more, the hint row is gone and the real
+// connections are listed. The order is Off, Claude Code, Codex, the Gemini rows, the OpenAI-compatible rows. The words are English
+// whatever the language of the Settings.
+const GEMINI_HINT = 'Gemini – add a connection in AI Analyzer';
+const OPENAI_HINT = 'OpenAI compatible – add a connection in AI Analyzer';
+
+// A library with only these connections (in this order), and the Settings in this language.
+async function withSaved(page, language, definitions, use) {
+  await page.goto('/');
+  const before = await saved(page);
+  const ids = {};
+  try {
+    for (const [key, body] of definitions) {
+      const created = await api(page, 'POST', '/api/connections', body);
+      expect(created.status, JSON.stringify(created.body)).toBe(201);
+      ids[key] = created.body.id;
+    }
+    expect((await api(page, 'PUT', '/api/settings', {language})).ok).toBe(true);
+    await use(ids);
+  } finally {
+    await page.goto('/');
+    await api(page, 'PUT', '/api/settings', {illustration_provider: 'off', illustration_style: 'illustration', language: before.language});
+    for (const id of Object.values(ids)) await api(page, 'DELETE', `/api/connections/${id}`);
+  }
+}
+
+for (const language of ['vi', 'en']) {
+  test(`services ${language}: with no saved Gemini or OpenAI-compatible connection, the list shows one disabled hint row for each`, async ({page}) => {
+    await withSaved(page, language, [], async () => {
+      await open(page);
+      const options = await optionsOf(page);
+      expect(options.map(option => option.text)).toEqual([
+        'Off (default)', expect.stringMatching(/^Claude Code/), expect.stringMatching(/^Codex/), GEMINI_HINT, OPENAI_HINT,
+      ]);
+      expect(options.map(option => option.disabled)).toEqual([false, false, false, true, true]);
+      const [gemini, openai] = options.slice(3);
+      // The hint rows are not connections: no row has the value of a service that could be saved.
+      expect([gemini.value, openai.value].every(value => /^hint:/.test(value))).toBe(true);
+      await expect(page.locator('#settings-illustration-provider')).toHaveValue('off');
+      // The hint rows cannot be chosen by a click or the keyboard: a choice forced by a script is put back at once.
+      const service = page.locator('#settings-illustration-provider');
+      await service.evaluate((select, value) => { select.value = value; select.dispatchEvent(new Event('change', {bubbles: true})); }, gemini.value);
+      await expect(service).toHaveValue('off');
+      await expect(page.locator('#settings-illustration-provider-hint')).toHaveText('When off, the app makes no pictures.');
+      await expect(page.locator('#settings-form')).toBeHidden();
+      // And the engine does not take such a value, nor the name of a protocol, as the service.
+      for (const value of [gemini.value, openai.value, 'gemini', 'openai']) {
+        const response = await api(page, 'PUT', '/api/settings', {illustration_provider: value});
+        expect([409, 422], `${value}: ${JSON.stringify(response.body)}`).toContain(response.status);
+      }
+      expect((await saved(page)).illustration_provider ?? 'off').toBe('off');
+      expect(await page.locator('#settings-illustrations').innerText()).not.toMatch(VIETNAMESE_LETTER);
+    });
+  });
+}
+
+test('services: a saved connection of a protocol takes the place of its hint row, and the rows keep the order Gemini then OpenAI compatible', async ({page}) => {
+  // The OpenAI-compatible connection is saved first: the list still puts the Gemini rows before it.
+  await withSaved(page, 'en', [['images', connection('Images Test', 'openai', {api_key: 'k1'})], ['gemini', connection('Gemini Test', 'gemini', {api_key: 'k2'})]], async ids => {
+    await open(page);
+    expect((await optionsOf(page)).map(option => option.value)).toEqual(['off', 'claude_code', 'codex', ids.gemini, ids.images]);
+    expect((await optionsOf(page)).map(option => option.text).join('|')).not.toContain('add a connection in AI Analyzer');
+  });
+  // Only a Gemini connection: the OpenAI hint row stays, after it.
+  await withSaved(page, 'en', [['gemini', connection('Gemini Test', 'gemini', {api_key: 'k2'})]], async ids => {
+    await open(page);
+    const options = await optionsOf(page);
+    expect(options.map(option => option.text.replace(/ · .*/, ''))).toEqual(['Off (default)', 'Claude Code', 'Codex', 'Gemini', OPENAI_HINT]);
+    expect(options[3]).toMatchObject({value: ids.gemini, disabled: false});
+    expect(options[4].disabled).toBe(true);
+  });
+  // Only an OpenAI-compatible connection (two of them) and one of the Anthropic protocol (no service): the Gemini hint row stays.
+  await withSaved(page, 'en', [['claude', connection('Anthropic Test', 'anthropic', {api_key: 'k3'})], ['one', connection('One', 'openai', {api_key: 'k4'})], ['two', connection('Two', 'openai', {api_key: 'k5'})]], async ids => {
+    await open(page);
+    const options = await optionsOf(page);
+    expect(options.map(option => option.text.replace(/ · .*/, ''))).toEqual(['Off (default)', 'Claude Code', 'Codex', GEMINI_HINT, 'OpenAI compatible', 'OpenAI compatible']);
+    expect(options.map(option => option.value).slice(4)).toEqual([ids.one, ids.two]);
+    expect(options[3].disabled).toBe(true);
+  });
+});
+
+test('services: a hint row is no ready service, so the hint under the list still says that none is ready', async ({page}) => {
+  await withSaved(page, 'en', [], async () => {
+    await open(page);
+    // The two tools are not found (a list made by hand, as the engine makes it when they are missing).
+    await page.evaluate(() => {
+      const tool = (id, label) => ({id, kind: id, label, model: 'm', can_make: false, reason: 'tool_missing', styles: ['illustration'], billed: false, price_per_picture: null});
+      renderIllustrationSettings({preferences: {...state.settings.preferences, illustration_provider: 'off'}, illustration_providers: [tool('claude_code', 'Claude'), tool('codex', 'Codex')]});
+    });
+    const options = await optionsOf(page);
+    expect(options.map(option => option.text).slice(-2)).toEqual([GEMINI_HINT, OPENAI_HINT]);
+    await expect(page.locator('#settings-illustration-provider-hint')).toHaveText(/^No picture service is ready\./);
+  });
+});
+
+// Owner, 2026-12-12: a Gemini or OpenAI-compatible connection that is saved in AI Analyzer is in the list of Illustration Image at
+// once, without a reload of the page; a connection that is removed is gone from it, and its hint row is back.
+for (const [protocol, kindButton, label, hint] of [
+  ['gemini', 'Google Gemini', 'Gemini · Live Gemini · image-model', GEMINI_HINT],
+  ['openai', 'OpenAI-compatible', 'OpenAI compatible · Live Images · image-model', OPENAI_HINT],
+]) {
+  test(`services: a ${protocol} connection saved in AI Analyzer is listed in Illustration Image without a reload, and removed from it when it is removed`, async ({page}) => {
+    await withSaved(page, 'en', [], async () => {
+      await page.goto('/#settings/ai');
+      await page.reload();
+      await expect(page.getByRole('heading', {name: 'AI Analyzer', exact: true})).toBeVisible();
+      await expect(page.locator('#storage-details')).not.toBeEmpty();
+      const service = page.locator('#settings-illustration-provider');
+      // Before: the hint row of this protocol, disabled.
+      expect((await optionsOf(page)).map(option => option.text)).toContain(hint);
+      await page.getByRole('button', {name: 'Add connection'}).click();
+      await page.getByRole('group', {name: 'Connection type'}).getByRole('button', {name: kindButton}).click();
+      await page.locator('#connection-name').fill(protocol === 'gemini' ? 'Live Gemini' : 'Live Images');
+      await page.locator('#connection-endpoint').fill('http://127.0.0.1:9/v1');
+      await page.locator('#connection-model').fill('image-model');
+      await page.locator('#connection-key').fill('test-key-live');
+      await page.getByRole('button', {name: 'Save connection', exact: true}).click();
+      await expect(page.locator('#connection-editor')).toBeHidden();
+      // The other tab, by its link and with no reload: the connection is listed and can be chosen, and its hint row is gone.
+      await page.locator('.settings-nav a[data-section="illustrations"]').click();
+      await expect(page.locator('#settings-illustrations')).toBeVisible();
+      await expect(service.locator('option', {hasText: label})).toBeEnabled();
+      const listed = await optionsOf(page);
+      expect(listed.map(option => option.text)).not.toContain(hint);
+      const id = listed.find(option => option.text === label).value;
+      await service.selectOption(id);
+      await expect(service).toHaveValue(id);
+      await expect(page.locator('#settings-illustration-provider-hint')).toHaveText('The picture is made through the API of this connection, with the key saved in it.');
+      // Remove it in AI Analyzer (the choice that was not saved is put back to Off), and look again, with no reload.
+      await page.locator('.settings-nav a[data-section="ai"]').click();
+      const card = page.locator('.api-connection').filter({hasText: protocol === 'gemini' ? 'Live Gemini' : 'Live Images'});
+      await card.locator('summary').click();
+      page.once('dialog', dialog => dialog.accept());
+      await card.getByRole('button', {name: 'Remove connection', exact: true}).click();
+      await expect(card).toHaveCount(0);
+      await page.locator('.settings-nav a[data-section="illustrations"]').click();
+      await expect(page.locator('#settings-illustrations')).toBeVisible();
+      const after = await optionsOf(page);
+      expect(after.map(option => option.text)).toContain(hint);
+      expect(after.map(option => option.text).join('|')).not.toContain('Live');
+      expect(after.find(option => option.text === hint).disabled).toBe(true);
     });
   });
 }

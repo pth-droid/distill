@@ -214,24 +214,31 @@ const ILLUSTRATION_TEXT={nav:'Illustration Image',title:'Illustration Image',led
   noService:'No picture service is ready. Install Claude Code or Codex and sign in, or add a Gemini or OpenAI-compatible connection in AI Analyzer.',
   leaves:'The text of a slide goes to the service you choose here, to draw its picture, and each picture counts against the usage limits of the subscription.',
   billed:'Each picture is billed to your account at the service you chose. Set a price per picture in its connection to see it before a picture is made.',
+  addGemini:'Gemini – add a connection in AI Analyzer',addOpenAi:'OpenAI compatible – add a connection in AI Analyzer',
   toolMissing:' · tool not found',svgOnly:' (SVG only)',keyMissing:' · key missing',modelMissing:' · model missing',addressMissing:' · address missing'};
 const illustrationText=key=>ILLUSTRATION_TEXT[key];
 // The name of the service that draws, as the person knows it: the tool, then its model when one is named.
 const illustrationService=option=>{const model=option.model&&option.model!=='CLI default'?` · ${option.model}`:'';
   if(option.id==='claude_code')return`Claude Code${model}${illustrationText('svgOnly')}`;
   if(option.id==='codex')return`Codex${model}`;
-  return`${option.kind==='openai'?'OpenAI compatible · ':''}${option.label}${model}`;};
+  return`${option.kind==='openai'?'OpenAI compatible':'Gemini'} · ${option.label}${model}`;};
 // Why a service in the list cannot make a picture yet, as a suffix of its line.
 const ILLUSTRATION_MISSING={tool_missing:'toolMissing',key_missing:'keyMissing',model_missing:'modelMissing',address_missing:'addressMissing'};
-// The service choice lists every service (Claude Code, Codex, each saved Gemini and OpenAI-compatible connection); one whose
-// tool or key is missing is listed, marked, and cannot be chosen. A saved choice that is no longer a service is kept, marked.
+// The service choice lists every service in this order: Off, Claude Code, Codex, the Gemini connections, the OpenAI-compatible
+// connections. When no connection of a protocol is saved, one disabled hint row stands in its place (it says where to add one, it
+// is no service, and it can never be the choice). A service whose tool or key is missing is listed, marked, and cannot be chosen.
+// A saved choice that is no longer a service is kept, marked.
 // The style "Realistic picture" can be chosen only with a service that makes pictures (not with Claude, which draws only).
 function renderIllustrationSettings(result){
   const prefs=result.preferences;const chosen=prefs.illustration_provider||'off';const services=result.illustration_providers||[];
   state.illustrationServices=services;
   document.querySelectorAll('[data-it]').forEach(element=>{element.textContent=illustrationText(element.dataset.it);});
   const mark=option=>option.can_make?'':illustrationText(ILLUSTRATION_MISSING[option.reason]||'toolMissing');
-  const rows=[`<option value="off">${escapeHTML(illustrationText('off'))}</option>`,...services.map(option=>`<option value="${escapeHTML(option.id)}"${option.can_make||option.id===chosen?'':' disabled'}>${escapeHTML(illustrationService(option)+mark(option))}</option>`)];
+  const row=option=>`<option value="${escapeHTML(option.id)}"${option.can_make||option.id===chosen?'':' disabled'}>${escapeHTML(illustrationService(option)+mark(option))}</option>`;
+  const hintRow=(kind,key)=>`<option value="hint:${kind}" disabled>${escapeHTML(illustrationText(key))}</option>`;
+  const ofKind=kind=>services.filter(option=>option.kind===kind);
+  const paid=(kind,key)=>ofKind(kind).length?ofKind(kind).map(row):[hintRow(kind,key)];
+  const rows=[`<option value="off">${escapeHTML(illustrationText('off'))}</option>`,...services.filter(option=>option.kind!=='gemini'&&option.kind!=='openai').map(row),...paid('gemini','addGemini'),...paid('openai','addOpenAi')];
   if(chosen!=='off'&&!services.some(option=>option.id===chosen))rows.push(`<option value="${escapeHTML(chosen)}">${escapeHTML(chosen)}${escapeHTML(illustrationText('toolMissing'))}</option>`);
   $('settings-illustration-provider').innerHTML=rows.join('');$('settings-illustration-provider').value=chosen;
   checkRadio('settings-illustration-style',prefs.illustration_style||'illustration');
@@ -241,6 +248,8 @@ function renderIllustrationSettings(result){
 // the realistic picture can be chosen only with a service that makes pictures. When the choice turns to a service that cannot
 // make the checked style, the style turns back to Illustration (the engine refuses the other combination), and the person sees why.
 function paintIllustrationChoice(){
+  // A hint row is not a service. It cannot be clicked, and a choice that a script forces on it is put back to the saved choice.
+  if($('settings-illustration-provider').value.startsWith('hint:'))$('settings-illustration-provider').value=state.settings?.preferences?.illustration_provider||'off';
   const id=$('settings-illustration-provider').value,services=state.illustrationServices||[],service=services.find(option=>option.id===id);
   $('settings-illustration-provider-hint').textContent=illustrationText(id==='off'?(services.some(option=>option.can_make)?'providerHint':'noService'):!service||!service.can_make?'hintMissing':service.id==='claude_code'?'hintClaude':service.id==='codex'?'hintCodex':'hintPaid');
   const realistic=document.querySelector('input[name="settings-illustration-style"][value="realistic"]');
