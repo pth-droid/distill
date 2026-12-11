@@ -498,13 +498,13 @@ fn raster_message(style: Style, request: &Request) -> String {
     lines.join("\n")
 }
 
-/// The fixed rule that is added for Codex, which leaves its picture in a file: where to put it, and that nothing else is
-/// to be used or written. The folder is new and empty, and it is the folder the tool works in.
-pub const CODEX_SAVE_RULE: &str = "5. Make the picture with your image tool, then copy the file that the tool made into the current folder under the name picture.png. Use no other tool, run no other command, and write no other file.";
+/// The fixed rule that is added for Codex since the owner's decision B-D3a (Codex has no shell): it makes the picture with its
+/// image tool, and nothing else.
+pub const CODEX_TOOL_RULE: &str = "5. Make the picture with your image tool and use no other tool. Run no command and write no file.";
 
-/// The prompt of Codex: the instruction of the style, the rule of where the picture goes, then the message.
+/// The prompt of Codex: the instruction of the style, the rule that it has only its image tool, then the message.
 pub fn codex_prompt(style: Style, request: &Request) -> String {
-    format!("{}\n{}\n\n{}", raster_instruction(style), CODEX_SAVE_RULE, raster_message(style, request))
+    format!("{}\n{}\n\n{}", raster_instruction(style), CODEX_TOOL_RULE, raster_message(style, request))
 }
 
 /// The whole prompt of a picture service: the fixed instruction of the style, then the message. A service that takes

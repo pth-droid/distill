@@ -10,9 +10,11 @@
 //!
 //! `cli_illustration_call` is the call of Claude Code, which draws. It never starts Codex, however it is called.
 //!
-//! Codex makes a picture in another way (part B of change `local-sources-r2`, decision B-D3 = A of the owner): it may use
-//! only its own image tool and leave a file in a new empty folder, made for the call and removed after it; nothing else
-//! (`codex_image_call`). Codex stays closed for READING pictures (`CODEX_PICTURES_REASON`); that is not part of this.
+//! Codex makes a picture in another way (part B of change `local-sources-r2`; the owner's decision B-D3a = A): it may use only
+//! its own image tool. Its shell is off and its sandbox is read-only, as in every call of it, so it cannot write a file. Its image
+//! tool saves the picture in its own home folder, `$CODEX_HOME\generated_images`, and the app READS it there: it never writes,
+//! moves or deletes anything in that folder (`codex_image_call`). Codex stays closed for READING pictures
+//! (`CODEX_PICTURES_REASON`); that is not part of this.
 
 use super::*;
 use crate::picture_check::MAX_SERVICE_PICTURE_BYTES;
@@ -88,17 +90,46 @@ impl Provider {
     }
 }
 
-/// The file that Codex leaves its picture in, in the folder of the call. Only these names are looked at.
-const CODEX_PICTURE_FILES: [&str; 2] = ["picture.png", "picture.jpg"];
+/// The home folder of Codex, resolved as Codex resolves it: the variable `CODEX_HOME` when it is set and not empty,
+/// otherwise `.codex` in the home folder of the person. `env` is the value of the variable, `home` the home folder.
+pub(crate) fn resolve_codex_home(env: Option<std::ffi::OsString>, home: Option<PathBuf>) -> Option<PathBuf> {
+    match env.filter(|value| !value.is_empty()) {
+        Some(value) => Some(PathBuf::from(value)),
+        None => home.map(|home| home.join(".codex")),
+    }
+}
+
+/// The home folder of Codex for this call. A test never looks in the home folder of the person: it uses the folder that it
+/// placed (`tool_seam::place_codex_home`), or has none.
+pub(crate) fn codex_home() -> Option<PathBuf> {
+    #[cfg(test)]
+    {
+        tool_seam::codex_home()
+    }
+    #[cfg(not(test))]
+    {
+        resolve_codex_home(std::env::var_os("CODEX_HOME"), crate::home_dir())
+    }
+}
+
+/// The folder of Codex where its image tool saves its pictures, below its home folder.
+const GENERATED_IMAGES: &str = "generated_images";
+/// The file types that are taken, by the name of the file.
+const PICTURE_EXTENSIONS: [&str; 3] = ["png", "jpg", "jpeg"];
+/// The deepest the app looks below `generated_images` (the tool keeps a folder for each thread: `<thread>/<picture>`).
+const LOOK_DEPTH: usize = 4;
+/// The most entries that the app looks at for one call. A folder with more is not looked through any further.
+const LOOK_ENTRIES: usize = 50_000;
+
+/// Two calls of Codex that make a picture never run at the same time. A call takes the picture that was made after it started,
+/// so a second call that ran together with it could take the picture of the first.
+static CODEX_IMAGE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 impl Provider {
-    /// The command line of the Codex call that makes a picture: the flags of every `codex exec` call (`codex_exec_args`), with
-    /// the three differences that the owner's decision needs, and nothing else changed:
-    /// - the sandbox may write, in the folder of the call only (`workspace-write`; the folders of temporary files and the
-    ///   network are shut), because the picture is a file that must be left there;
-    /// - the tool has a shell, which it needs to copy the picture that its image tool made into that folder;
-    /// - its image tool is on.
-    /// There is no output schema: the answer is the file. The prompt comes on standard input (the last argument, `-`).
+    /// The command line of the Codex call that makes a picture: the flags of every `codex exec` call (`codex_exec_args`),
+    /// unchanged, with one addition: the image tool is on (`features.image_generation=true`). The sandbox stays read-only and
+    /// the shell stays off. There is no output schema: the answer is a picture that the tool saves in its own folder. The prompt
+    /// comes on standard input (the last argument, `-`).
     pub(crate) fn codex_image_args(&self, prefix: &[String], call_dir: &Path, output_path: &Path) -> Vec<String> {
         let mut args: Vec<String> = prefix.to_vec();
         let mut skip_value = false;
@@ -106,22 +137,14 @@ impl Provider {
             if std::mem::take(&mut skip_value) {
                 continue;
             }
-            match flag.as_str() {
-                "--output-schema" => skip_value = true,
-                "read-only" => args.push("workspace-write".into()),
-                "features.shell_tool=false" => args.push("features.shell_tool=true".into()),
-                _ => args.push(flag),
+            if flag == "--output-schema" {
+                skip_value = true;
+            } else {
+                args.push(flag);
             }
         }
-        for setting in [
-            "features.image_generation=true",
-            "sandbox_workspace_write.network_access=false",
-            "sandbox_workspace_write.exclude_tmpdir_env_var=true",
-            "sandbox_workspace_write.exclude_slash_tmp=true",
-        ] {
-            args.push("-c".into());
-            args.push(setting.into());
-        }
+        args.push("-c".into());
+        args.push("features.image_generation=true".into());
         if self.model != CLI_DEFAULT_MODEL {
             args.push("--model".into());
             args.push(self.model.clone());
@@ -132,15 +155,18 @@ impl Provider {
         args
     }
 
-    /// One picture from Codex. The call runs on a thread of its own and ends there, with its process stopped and its
-    /// folder removed, before this function returns. `sent` is set once the process has started: from then on the text
-    /// of the slide has left this computer.
+    /// One picture from Codex. The call runs on a thread of its own and ends there, with its process stopped and its folder
+    /// removed, before this function returns. `sent` is set once the process has started: from then on the text of the slide
+    /// has left this computer. Only one such call runs at a time in the whole app.
     pub(crate) async fn codex_image_call(&self, prompt: &str, limits: &PictureLimits, sent: &AtomicBool) -> Result<ImageReply, ProviderError> {
         self.check_cancelled()?;
         if self.illustration_capability() != PictureCapability::Yes {
             // The name is not echoed: it is a setting that a person typed, and it never goes on a command line.
             return Err(ProviderError::new("configuration", "The model name chosen for this tool is not a valid model name."));
         }
+        let Some(home) = codex_home() else {
+            return Err(ProviderError::new("configuration", "The home folder of Codex was not found, so the picture could not be taken from it."));
+        };
         let program = codex_command()?;
         if runs_through_cmd(&program.0) {
             return Err(ProviderError::new(
@@ -148,9 +174,11 @@ impl Provider {
                 "The launcher of this tool is a command script, which the picture call does not run. Install the tool so that it starts as a program.",
             ));
         }
+        let _one_at_a_time = CODEX_IMAGE_LOCK.lock().await;
+        self.check_cancelled()?;
         let started = Arc::new(AtomicBool::new(false));
         let (provider, prompt, limits, flag) = (self.clone(), prompt.to_string(), limits.clone(), started.clone());
-        let result = tokio::task::spawn_blocking(move || provider.codex_image_blocking(&program, &prompt, &limits, &flag))
+        let result = tokio::task::spawn_blocking(move || provider.codex_image_blocking(&program, &home, &prompt, &limits, &flag))
             .await
             .map_err(|_| ProviderError::new("provider_failed", "The AI connector stopped."))?;
         if started.load(Ordering::SeqCst) {
@@ -159,11 +187,18 @@ impl Provider {
         result
     }
 
-    fn codex_image_blocking(&self, program: &(PathBuf, Vec<String>), prompt: &str, limits: &PictureLimits, started: &AtomicBool) -> Result<ImageReply, ProviderError> {
+    fn codex_image_blocking(
+        &self,
+        program: &(PathBuf, Vec<String>),
+        home: &Path,
+        prompt: &str,
+        limits: &PictureLimits,
+        started: &AtomicBool,
+    ) -> Result<ImageReply, ProviderError> {
         self.check_cancelled()?;
         let temp = TempCall::create()?;
-        // The folder the tool works in is new and empty, and it is the only one it may write in. The file of its last
-        // message is in another folder of the same call; all of it goes when the call ends.
+        // The folder the tool works in is new and empty (the sandbox is read-only, so nothing can be written in it). The file of
+        // its last message is in another folder of the same call; all of it goes when the call ends.
         let call_dir = temp.folder("call")?;
         let files = temp.folder(FILES_FOLDER)?;
         let output_path = files.join("answer.txt");
@@ -175,27 +210,30 @@ impl Provider {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         configure_child(&mut command);
+        // The tool finds its home folder as the app does (the variable, or `.codex`); a test gives it the folder it placed.
+        #[cfg(test)]
+        command.env("CODEX_HOME", home);
         let mut stream = CodexStream { image: true, ..CodexStream::default() };
+        let began = std::time::SystemTime::now();
         let ended = run_tool(&mut command, "Codex", prompt.to_string(), limits, self.cancelled.as_ref(), started, &mut |line| stream.line(line, self))?;
-        let picture = stream.image_answer(self, &ended, &call_dir);
+        let picture = stream.image_answer(self, &ended, home, began);
         drop(temp);
         picture
     }
 }
 
 impl CodexStream {
-    /// The picture of a finished call: the file that Codex left in the folder of the call, and the usage it reported. A
-    /// failure of the tool is read as the text call reads it (a spent limit, a missing sign-in). Only a plain file with one
-    /// of the two names is taken, never a folder or a link, and never more than a picture may hold.
-    fn image_answer(self, provider: &Provider, ended: &Ended, folder: &Path) -> Result<ImageReply, ProviderError> {
+    /// The picture of a finished call (`picture_of_call`), and the usage that the tool reported. A failure of the tool is read
+    /// as the text call reads it (a spent limit, a missing sign-in).
+    fn image_answer(self, provider: &Provider, ended: &Ended, home: &Path, began: std::time::SystemTime) -> Result<ImageReply, ProviderError> {
         if ended.exit_code == 0 {
-            if let Some(bytes) = picture_file(folder)? {
+            if let Some(bytes) = picture_of_call(home, began, &self.saved_paths)? {
                 return Ok(ImageReply { bytes, model: provider.model.clone(), usage: self.usage });
             }
         }
         Err(self.failure(provider, ended).unwrap_or_else(|| {
             if ended.exit_code == 0 {
-                ProviderError::new("no_picture", "Codex did not leave a picture. Try again, or change your wish.")
+                ProviderError::new("no_picture", "Codex did not make a picture. Try again, or change your wish.")
             } else {
                 ProviderError::new("provider_failed", "Codex could not complete this picture. Check CLI access and the selected model, then retry.")
             }
@@ -207,25 +245,88 @@ impl CodexStream {
     }
 }
 
-/// The bytes of the picture that is in the folder, or `None` when there is none: a plain file (not a folder, not a link)
-/// named `picture.png` or `picture.jpg`. A file larger than a picture may be is not read.
-fn picture_file(folder: &Path) -> Result<Option<Vec<u8>>, ProviderError> {
-    for name in CODEX_PICTURE_FILES {
-        let path = folder.join(name);
-        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
-        if !meta.file_type().is_file() {
-            continue;
+fn more_than_one_picture() -> ProviderError {
+    ProviderError::new("more_than_one_picture", "Codex left more than one picture, so none was taken. Try again.")
+}
+
+/// The one picture that belongs to a call of Codex, read from `$CODEX_HOME\generated_images`: the app only READS there, it never
+/// writes, moves or deletes anything in that folder.
+/// - The path that an image item of the stream reported, when it is inside `generated_images` once the path is made
+///   absolute and every `..` and link is resolved, and it is a plain picture file.
+/// - Otherwise the picture files that were made after the process started (their creation time is not before `began`): if
+///   there is exactly one, it is the picture; if there is none, there is no picture (`None`); if there are more, the answer is an
+///   error, never a guess.
+/// A picture file is a plain file (not a folder, not a link) of the type png, jpg or jpeg, of at most 10 MB.
+fn picture_of_call(home: &Path, began: std::time::SystemTime, reported: &[String]) -> Result<Option<Vec<u8>>, ProviderError> {
+    let Ok(images) = std::fs::canonicalize(home.join(GENERATED_IMAGES)) else { return Ok(None) };
+    let mut inside: Vec<PathBuf> = Vec::new();
+    for path in reported {
+        if let Ok(real) = std::fs::canonicalize(path) {
+            if real.starts_with(&images) && !inside.contains(&real) {
+                inside.push(real);
+            }
         }
-        if meta.len() > MAX_SERVICE_PICTURE_BYTES as u64 {
-            return Err(too_large());
-        }
-        let mut bytes = Vec::new();
-        let read = std::fs::File::open(&path).and_then(|file| file.take(MAX_SERVICE_PICTURE_BYTES as u64 + 1).read_to_end(&mut bytes));
-        return match read {
-            Ok(_) if bytes.len() <= MAX_SERVICE_PICTURE_BYTES => Ok(Some(bytes)),
-            Ok(_) => Err(too_large()),
-            Err(_) => Err(ProviderError::new("provider_failed", "The picture that Codex left could not be read.")),
-        };
     }
-    Ok(None)
+    match inside.as_slice() {
+        [] => {}
+        [path] => {
+            if let Some(bytes) = plain_picture(path)? {
+                return Ok(Some(bytes));
+            }
+        }
+        _ => return Err(more_than_one_picture()),
+    }
+    let (mut found, mut looked) = (Vec::new(), 0usize);
+    pictures_since(&images, began, 0, &mut looked, &mut found);
+    match found.as_slice() {
+        [] => Ok(None),
+        [path] => plain_picture(path),
+        _ => Err(more_than_one_picture()),
+    }
+}
+
+fn is_picture_name(path: &Path) -> bool {
+    path.extension().and_then(|extension| extension.to_str()).is_some_and(|extension| PICTURE_EXTENSIONS.contains(&extension.to_ascii_lowercase().as_str()))
+}
+
+/// The picture files below `folder` that were made at `since` or later. Links are not followed.
+fn pictures_since(folder: &Path, since: std::time::SystemTime, depth: usize, looked: &mut usize, found: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        *looked += 1;
+        if *looked > LOOK_ENTRIES {
+            return;
+        }
+        let path = entry.path();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+        let kind = meta.file_type();
+        if kind.is_dir() {
+            if depth < LOOK_DEPTH {
+                pictures_since(&path, since, depth + 1, looked, found);
+            }
+        } else if kind.is_file() && is_picture_name(&path) {
+            // The time that the file was made; where the system does not tell it, the time that it was last changed.
+            if meta.created().or_else(|_| meta.modified()).is_ok_and(|made| made >= since) {
+                found.push(path);
+            }
+        }
+    }
+}
+
+/// The bytes of a picture file: a plain file (not a folder, not a link) with the name of a picture, of at most 10 MB. `None`
+/// when the path is not such a file.
+fn plain_picture(path: &Path) -> Result<Option<Vec<u8>>, ProviderError> {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return Ok(None) };
+    if !meta.file_type().is_file() || !is_picture_name(path) {
+        return Ok(None);
+    }
+    if meta.len() > MAX_SERVICE_PICTURE_BYTES as u64 {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    let read = std::fs::File::open(path).and_then(|file| file.take(MAX_SERVICE_PICTURE_BYTES as u64 + 1).read_to_end(&mut bytes));
+    match read {
+        Ok(_) if bytes.len() <= MAX_SERVICE_PICTURE_BYTES => Ok(Some(bytes)),
+        Ok(_) => Err(too_large()),
+        Err(_) => Err(ProviderError::new("provider_failed", "The picture that Codex made could not be read.")),
+    }
 }

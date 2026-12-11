@@ -772,15 +772,19 @@ const CODEX_EVENTS: [&str; 8] =
 /// type needs one of these; any other kind of item, or an item with no kind, is refused.
 const CODEX_ALLOWED_ITEMS: [&str; 3] = ["agent_message", "reasoning", "error"];
 
-/// The item kinds of a Codex call that makes a picture (part B of change `local-sources-r2`): the same, and the two that
-/// the owner allowed for it, its image tool and a command (which it needs to leave the picture in the folder of the call).
-const CODEX_IMAGE_ITEMS: [&str; 5] = ["agent_message", "reasoning", "error", "command_execution", "image_generation"];
+/// The item kinds of a Codex call that makes a picture (part B of change `local-sources-r2`, decision B-D3a): the same, and the
+/// one that the owner allowed for it, its image tool. A command (it has no shell), a file change, a search and every other kind of
+/// item, and an item of no kind, end the call.
+const CODEX_IMAGE_ITEMS: [&str; 4] = ["agent_message", "reasoning", "error", "image_generation"];
 
 /// What the stream of a Codex call has shown so far.
 #[derive(Default)]
 struct CodexStream {
-    /// The call makes a picture: the items of `CODEX_IMAGE_ITEMS` are allowed, and the answer is a file, not text.
+    /// The call makes a picture: the items of `CODEX_IMAGE_ITEMS` are allowed, and the answer is a file that the tool saved, not text.
     image: bool,
+    /// The paths that the image items of the stream reported for the file of the picture (`saved_path`). They are only
+    /// candidates: `picture_of_call` takes one only when it is inside the image folder of Codex.
+    saved_paths: Vec<String>,
     usage: Value,
     /// The text of the error events, lower case, bounded: only read for the words of a spent limit or a missing
     /// sign-in, never shown.
@@ -803,6 +807,14 @@ impl CodexStream {
             let allowed: &[&str] = if self.image { &CODEX_IMAGE_ITEMS } else { &CODEX_ALLOWED_ITEMS };
             if !allowed.contains(&item_kind) {
                 return Err(lockdown_failed(provider, "unknown_item"));
+            }
+            if item_kind == "image_generation" {
+                let path = event.get("item").and_then(|item| item.get("saved_path").or_else(|| item.get("savedPath"))).and_then(Value::as_str);
+                if let Some(path) = path.filter(|path| !path.is_empty() && path.len() <= 4096) {
+                    if self.saved_paths.len() < 16 && !self.saved_paths.iter().any(|known| known == path) {
+                        self.saved_paths.push(path.to_string());
+                    }
+                }
             }
         }
         match kind {

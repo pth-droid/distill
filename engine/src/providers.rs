@@ -1772,6 +1772,7 @@ pub(crate) mod tool_seam {
 
     thread_local! {
         static KEYS: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
+        static CODEX_HOME: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
         static CODEX: RefCell<Option<Command>> = const { RefCell::new(None) };
         static CLAUDE: RefCell<Option<Command>> = const { RefCell::new(None) };
         static CODEX_PICTURES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1800,6 +1801,27 @@ pub(crate) mod tool_seam {
     /// The key of a saved connection that this thread's test placed (see `place_key`).
     pub fn key(connection: &str) -> Option<String> {
         KEYS.with(|keys| keys.borrow().iter().rev().find(|(name, _)| name == connection).map(|(_, key)| key.clone()))
+    }
+
+    /// The home folder of Codex that this thread's test placed (see `place_codex_home`). A test never reads the
+    /// home folder of the person: a test that places none has none.
+    pub fn codex_home() -> Option<PathBuf> {
+        CODEX_HOME.with(|cell| cell.borrow().clone())
+    }
+
+    pub struct CodexHomeGuard;
+
+    /// A home folder of Codex (`CODEX_HOME`) for the picture call of this thread, until the guard is dropped. The call
+    /// gives it to the stand-in tool as its `CODEX_HOME`, and reads the pictures of the tool there.
+    pub fn place_codex_home(path: &std::path::Path) -> CodexHomeGuard {
+        CODEX_HOME.with(|cell| *cell.borrow_mut() = Some(path.to_path_buf()));
+        CodexHomeGuard
+    }
+
+    impl Drop for CodexHomeGuard {
+        fn drop(&mut self) {
+            CODEX_HOME.with(|cell| *cell.borrow_mut() = None);
+        }
     }
 
     /// A key for a saved connection, on this thread until the guard is dropped. A test never reads the credential

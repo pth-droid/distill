@@ -357,15 +357,19 @@ fn the_prompt_of_a_picture_service_is_one_fixed_instruction_per_style_and_the_te
 }
 
 #[test]
-fn the_prompt_of_codex_is_the_prompt_of_the_style_with_one_fixed_rule_about_where_the_picture_goes() {
+fn the_prompt_of_codex_is_the_prompt_of_the_style_with_one_fixed_rule_that_it_has_only_its_image_tool() {
     for style in [Style::Illustration, Style::Realistic] {
         let mut asked = request(HOSTILE);
         asked.instruction = Some(HOSTILE.chars().take(MAX_INSTRUCTION_CHARS).collect());
         let prompt = codex_prompt(style, &asked);
-        let fixed = format!("{}\n{}", raster_instruction(style), CODEX_SAVE_RULE);
-        // The fixed text opens the prompt, whole and once; the rule names the file and allows nothing else.
-        assert!(prompt.starts_with(&fixed) && prompt.matches(CODEX_SAVE_RULE).count() == 1, "{style:?}");
-        assert!(CODEX_SAVE_RULE.contains("picture.png") && CODEX_SAVE_RULE.contains("no other tool") && CODEX_SAVE_RULE.contains("no other file"));
+        let fixed = format!("{}\n{}", raster_instruction(style), CODEX_TOOL_RULE);
+        // The fixed text opens the prompt, whole and once; the rule says that the image tool is all that Codex has: no other
+        // tool, no command, no file (it has no shell, and the app reads the picture where the tool saves it).
+        assert!(prompt.starts_with(&fixed) && prompt.matches(CODEX_TOOL_RULE).count() == 1, "{style:?}");
+        for phrase in ["image tool", "use no other tool", "Run no command", "write no file"] {
+            assert!(CODEX_TOOL_RULE.contains(phrase), "{phrase}");
+        }
+        assert!(!prompt.contains("picture.png") && !prompt.contains("copy"), "{prompt}");
         // The message after it is the message of the other picture services: the hostile text is two JSON strings.
         let message = prompt[fixed.len()..].trim_start();
         assert_eq!(message, raster_prompt(style, &asked)[raster_instruction(style).len()..].trim_start());
