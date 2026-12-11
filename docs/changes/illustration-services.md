@@ -1,6 +1,6 @@
 # Illustration services (part B of R2)
 
-Status: DRAFT, waiting for the owner's "chốt". Owner, 2026-12-11: "Làm gộp với R2 sau đó phát hành"; "B thì cứ làm hookup thôi không cần đo nữa" (B: connect the services only, no measurement). Built on branch `claude/local-sources-r2` after part A (Settings names and model defaults).
+Status: APPROVED. Owner, 2026-12-11: "Chốt cả ba A" (B-D1 = A, B-D2 = A, B-D3 = A). Owner, 2026-12-11: "Làm gộp với R2 sau đó phát hành"; "B thì cứ làm hookup thôi không cần đo nữa" (B: connect the services only, no measurement). Built on branch `claude/local-sources-r2` after part A (Settings names and model defaults).
 
 ## 1. What runs today (sources)
 
