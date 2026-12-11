@@ -225,3 +225,13 @@ Task I3 is built on branch `claude/ai-illustrations`: the Settings section, the 
 - Only one real drawing, with Claude Sonnet; no other look, and no real run of the errors (spent limit, no sign-in).
 - A page that is reloaded during a make shows the progress only when the editor form is opened again.
 - Open for the owner: Q2 (picture slides show all points at once).
+
+
+## Lead record and release decision (2026-12-11)
+- Owner: spec approved with the names "Ảnh minh họa" and "Ảnh tả thực" (2026-12-10); "chờ công cụ tạo ảnh minh hoạ rồi build bản đầy đủ luôn" (full build with the tool); then "Phát hành" (release) after the owner was offered the installer built from this branch. The owner try-out of the installer is not recorded: release is by the owner's word, not by a recorded try-out.
+- Scope released: I1 (deck picture support), I2 (the illustration tool, Claude Code only), I3 (Settings section and slide-editor commands). NOT released and still open: I4 (object pictures), I5 (creation-time pictures), style "Ảnh tả thực" (no image service), Codex as a provider (closed, `not_verified`), AC-I1..AC-I15 are met only for the parts built; the owner points Q2 (picture slides show all points at once) and the mixed language of the two new editor tools.
+- Lead checks on `47ff270` (`origin/master` `089b57c` already merged; no conflict): `cargo test`: "test result: ok. 684 passed; 0 failed; 16 ignored"; `cargo test --features test-fixtures`: "test result: ok. 715 passed; 0 failed; 20 ignored" and test_build_guard "5 passed; 0 failed"; whole Playwright suite headless: "1 skipped", "365 passed (9.6m)", no failure.
+- Real calls (owner-approved probes): 2 in I2 and 1 in I3 through the built code with invented text, plus the earlier drawing probe; all drawings viewed, none committed. No third-party text or picture in the change; no binary file.
+- No independent security review of I1 to I3 was run (the picture check and the lock-down are the ones reviewed for subscription-pictures; the SVG allow-list and the routes were reviewed by the lead only). This is a gap and a follow-up.
+- Not verified: owner try-out on the installed app; dialog on a phone; usage-limit and sign-in errors through a real tool; PDF pages seen by eye; a real library piece.
+- No deploy, no migration (desktop app).
