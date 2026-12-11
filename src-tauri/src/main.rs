@@ -103,20 +103,18 @@ fn js_string(text: &str) -> String {
     literal
 }
 
-/// What the shell does for one drag-and-drop event of the window (change local-sources, spec 4a points 1 and 7):
-/// the line for the engine's private pipe, if any, and the script that tells the page. Pure, so it is tested
-/// without a window. `new_id` gives the random id of a dropped file.
-/// A random 128-bit id for a dropped file, as 32 lower-case hex digits (Windows' system random generator).
-fn random_id() -> String {
+/// A random 128-bit id for a dropped file, as 32 lower-case hex digits (Windows' system random generator), or
+/// `None` when the generator fails.
+fn random_id() -> Option<String> {
     let mut bytes = [0u8; 16];
     #[cfg(windows)]
     unsafe {
         use windows_sys::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
         if BCryptGenRandom(std::ptr::null_mut(), bytes.as_mut_ptr(), bytes.len() as u32, BCRYPT_USE_SYSTEM_PREFERRED_RNG) != 0 {
-            bytes = [0u8; 16];
+            return None;
         }
     }
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    Some(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
 }
 
 fn tell_page(message: &str) -> String {
@@ -127,17 +125,18 @@ fn tell_page(message: &str) -> String {
 /// the line for the engine's private pipe, if any, and the script that tells the page. The page gets the id of a
 /// dropped file, never its path; two or more files send nothing (the page says "one file at a time"). Pure, so it
 /// is tested without a window. `new_id` gives the random id of a dropped file.
-fn drop_actions(event: &DragDropEvent, new_id: impl FnOnce() -> String) -> (Option<String>, Option<String>) {
+fn drop_actions(event: &DragDropEvent, new_id: impl FnOnce() -> Option<String>) -> (Option<String>, Option<String>) {
     match event {
         DragDropEvent::Enter { paths, .. } => (None, Some(tell_page(&format!(r#"{{"type":"over","count":{}}}"#, paths.len())))),
         DragDropEvent::Leave => (None, Some(tell_page(r#"{"type":"leave"}"#))),
         DragDropEvent::Drop { paths, .. } if paths.len() == 1 => {
             // One pipe line per file: a path that is not text, or holds a line break, cannot be sent.
             match paths[0].to_str().filter(|text| !text.contains(['\n', '\r'])) {
-                Some(text) => {
-                    let id = new_id();
-                    (Some(format!("LOCAL-FILE {id} {text}\n")), Some(tell_page(&format!(r#"{{"type":"drop","id":{}}}"#, js_string(&id)))))
-                }
+                // Without a random id nothing is sent: an all-zero id could reuse an earlier handle (N-01).
+                Some(text) => match new_id() {
+                    Some(id) => (Some(format!("LOCAL-FILE {id} {text}\n")), Some(tell_page(&format!(r#"{{"type":"drop","id":{}}}"#, js_string(&id))))),
+                    None => (None, Some(tell_page(r#"{"type":"drop","error":"engine"}"#))),
+                },
                 None => (None, Some(tell_page(r#"{"type":"drop","error":"unreadable"}"#))),
             }
         }
@@ -329,7 +328,7 @@ mod tests {
     fn one_dropped_file_goes_to_the_engine_by_its_pipe_and_the_page_gets_its_id() {
         let id = "0123456789abcdef0123456789abcdef";
         let drop = DragDropEvent::Drop { paths: vec![path(r"C:\Videos\My talk.mkv")], position: Default::default() };
-        let (line, script) = drop_actions(&drop, || id.to_string());
+        let (line, script) = drop_actions(&drop, || Some(id.to_string()));
         assert_eq!(line.as_deref(), Some("LOCAL-FILE 0123456789abcdef0123456789abcdef C:\\Videos\\My talk.mkv\n"));
         let script = script.unwrap();
         assert_eq!(script, format!("typeof distillDrop==='function'&&distillDrop({{\"type\":\"drop\",\"id\":\"{id}\"}})"));
@@ -343,19 +342,29 @@ mod tests {
         assert_eq!(line, None);
         assert_eq!(script.as_deref(), Some(r#"typeof distillDrop==='function'&&distillDrop({"type":"drop","count":2})"#));
         let enter = DragDropEvent::Enter { paths: vec![path(r"C:\a.mkv")], position: Default::default() };
-        assert_eq!(drop_actions(&enter, String::new), (None, Some(r#"typeof distillDrop==='function'&&distillDrop({"type":"over","count":1})"#.to_string())));
-        assert_eq!(drop_actions(&DragDropEvent::Leave, String::new), (None, Some(r#"typeof distillDrop==='function'&&distillDrop({"type":"leave"})"#.to_string())));
-        assert_eq!(drop_actions(&DragDropEvent::Over { position: Default::default() }, String::new), (None, None));
+        assert_eq!(drop_actions(&enter, || None), (None, Some(r#"typeof distillDrop==='function'&&distillDrop({"type":"over","count":1})"#.to_string())));
+        assert_eq!(drop_actions(&DragDropEvent::Leave, || None), (None, Some(r#"typeof distillDrop==='function'&&distillDrop({"type":"leave"})"#.to_string())));
+        assert_eq!(drop_actions(&DragDropEvent::Over { position: Default::default() }, || None), (None, None));
         // A path that cannot be one pipe line is not sent; the page is told the drop failed.
         let broken = DragDropEvent::Drop { paths: vec![path("C:\\new\nline.mkv")], position: Default::default() };
-        let (line, script) = drop_actions(&broken, || "0123456789abcdef0123456789abcdef".into());
+        let (line, script) = drop_actions(&broken, || Some("0123456789abcdef0123456789abcdef".into()));
         assert_eq!(line, None);
         assert_eq!(script.as_deref(), Some(r#"typeof distillDrop==='function'&&distillDrop({"type":"drop","error":"unreadable"})"#));
     }
 
+    /// N-01: without a random id nothing is sent to the engine (an all-zero id could reuse an earlier handle); the
+    /// page is told the drop failed.
+    #[test]
+    fn without_a_random_id_nothing_is_sent_and_the_page_is_told() {
+        let drop = DragDropEvent::Drop { paths: vec![path(r"C:\Videos\talk.mkv")], position: Default::default() };
+        let (line, script) = drop_actions(&drop, || None);
+        assert_eq!(line, None);
+        assert_eq!(script.as_deref(), Some(r#"typeof distillDrop==='function'&&distillDrop({"type":"drop","error":"engine"})"#));
+    }
+
     #[test]
     fn a_dropped_file_id_is_128_random_bits() {
-        let (first, second) = (random_id(), random_id());
+        let (first, second) = (random_id().unwrap(), random_id().unwrap());
         assert_eq!(first.len(), 32);
         assert!(first.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)), "{first}");
         assert_ne!(first, second);
