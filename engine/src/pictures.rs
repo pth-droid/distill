@@ -32,7 +32,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 
 use crate::models::{is_picture_id, lecture_picture_ids};
-use crate::picture_check::{check_jpeg, check_svg, Fault, MAX_SVG_BYTES};
+use crate::picture_check::{check_jpeg, check_service_picture, check_svg, Fault, PictureFormat, MAX_SERVICE_PICTURE_BYTES, MAX_SVG_BYTES};
 use crate::screen_frames::MAX_KEPT_FRAME_BYTES;
 
 /// The folder of the pictures inside the piece.
@@ -121,11 +121,33 @@ impl StoreError {
     }
 }
 
-/// A picture as a page carries it.
+/// A picture as a page carries it. `format` is the file format: `svg`, `png` or `jpg`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Loaded {
     pub style: Style,
+    pub format: &'static str,
     pub uri: String,
+}
+
+impl PictureFormat {
+    /// The word of the saved record, and the extension of the file.
+    fn extension(self) -> &'static str {
+        match self {
+            PictureFormat::Png => "png",
+            PictureFormat::Jpeg => "jpg",
+        }
+    }
+
+    fn mime(self) -> &'static str {
+        match self {
+            PictureFormat::Png => "image/png",
+            PictureFormat::Jpeg => "image/jpeg",
+        }
+    }
+
+    fn parse(name: &str) -> Option<PictureFormat> {
+        [PictureFormat::Png, PictureFormat::Jpeg].into_iter().find(|format| format.extension() == name)
+    }
 }
 
 /// The check of a picture of one style.
@@ -184,6 +206,22 @@ fn stored_ids(piece: &Path) -> BTreeSet<String> {
 /// stored for a picture that is refused. Two calls at the same time get two ids: the record file is the claim.
 pub fn store(piece: &Path, style: Style, bytes: &[u8], meta: &Meta) -> Result<String, StoreError> {
     check(style, bytes).map_err(StoreError::Refused)?;
+    store_checked(piece, style, style.extension(), None, bytes, meta)
+}
+
+/// Checks a picture that a service made (part B of change `local-sources-r2`: Codex, Gemini, an OpenAI-compatible
+/// service) and keeps it in the piece, with its record. It is a PNG or a JPEG, in either style: the style is what was
+/// asked for and the format is what came back, and the record holds both. The limits are those of
+/// `picture_check::check_service_picture` (at most 10 MB, at least 256 pixels on each side). Nothing is stored for a
+/// picture that is refused.
+pub fn store_service_picture(piece: &Path, style: Style, bytes: &[u8], meta: &Meta) -> Result<String, StoreError> {
+    let picture = check_service_picture(bytes).map_err(StoreError::Refused)?;
+    store_checked(piece, style, picture.format.extension(), Some(picture.format), bytes, meta)
+}
+
+/// The store of a picture that passed its check. `format` is recorded only for a picture of a service: a record
+/// without it is a picture of the first kind, whose file format follows from its style.
+fn store_checked(piece: &Path, style: Style, extension: &str, format: Option<PictureFormat>, bytes: &[u8], meta: &Meta) -> Result<String, StoreError> {
     let dir = folder(piece);
     std::fs::create_dir_all(&dir).map_err(|_| StoreError::Disk)?;
     let mut number = stored_ids(piece)
@@ -204,8 +242,8 @@ pub fn store(piece: &Path, style: Style, bytes: &[u8], meta: &Meta) -> Result<St
             Err(_) => return Err(StoreError::Disk),
         }
     };
-    let file = dir.join(format!("{id}.{}", style.extension()));
-    let record = json!({
+    let file = dir.join(format!("{id}.{extension}"));
+    let mut record = json!({
         "id": id,
         "style": style.name(),
         "provider": clipped(&meta.provider, 80),
@@ -214,6 +252,9 @@ pub fn store(piece: &Path, style: Style, bytes: &[u8], meta: &Meta) -> Result<St
         "made_at": clipped(&meta.made_at, 40),
         "cost": meta.cost.filter(|cost| cost.is_finite() && *cost >= 0.0),
     });
+    if let Some(format) = format {
+        record["format"] = json!(format.extension());
+    }
     let written = write_whole(&file, bytes)
         .and_then(|_| write_whole(&record_path, record.to_string().as_bytes()));
     if let Err(error) = written {
@@ -240,10 +281,19 @@ pub fn record(piece: &Path, id: &str) -> Option<Value> {
 /// The picture as a page carries it, or `None` when the piece has no usable picture of that id: no record, no
 /// file, a file of the wrong kind or one that fails the check now.
 pub fn load(piece: &Path, id: &str) -> Option<Loaded> {
-    let style = Style::parse(record(piece, id)?.get("style")?.as_str()?)?;
+    let record = record(piece, id)?;
+    let style = Style::parse(record.get("style")?.as_str()?)?;
+    if let Some(name) = record.get("format") {
+        // A picture of a service: the file is the format that the record names, and it passes the check of a service
+        // picture again, as the same format.
+        let format = PictureFormat::parse(name.as_str()?)?;
+        let bytes = read_capped(&file_path(piece, id, format.extension())?, MAX_SERVICE_PICTURE_BYTES)?;
+        (check_service_picture(&bytes).ok()?.format == format).then_some(())?;
+        return Some(Loaded { style, format: format.extension(), uri: format!("data:{};base64,{}", format.mime(), crate::renderer::base64(&bytes)) });
+    }
     let bytes = read_capped(&file_path(piece, id, style.extension())?, style.limit())?;
     check(style, &bytes).ok()?;
-    Some(Loaded { style, uri: format!("data:{};base64,{}", style.mime(), crate::renderer::base64(&bytes)) })
+    Some(Loaded { style, format: style.extension(), uri: format!("data:{};base64,{}", style.mime(), crate::renderer::base64(&bytes)) })
 }
 
 /// Puts the pictures that the slides of `lecture` name on the source record, for the renderer. Nothing is put
@@ -253,7 +303,7 @@ pub fn attach(source: &mut Value, piece: &Path, lecture: &Value) {
     let mut found = serde_json::Map::new();
     for id in lecture_picture_ids(lecture) {
         if let Some(loaded) = load(piece, &id) {
-            found.insert(id, json!({"style": loaded.style.name(), "uri": loaded.uri}));
+            found.insert(id, json!({"style": loaded.style.name(), "format": loaded.format, "uri": loaded.uri}));
         }
     }
     if found.is_empty() {

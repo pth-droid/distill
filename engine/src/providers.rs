@@ -14,6 +14,7 @@ use crate::provider_config::{is_api_provider, validate_endpoint};
 use crate::pyjson;
 
 mod cli_picture;
+mod image_call;
 pub(crate) use cli_picture::sweep_left_over_calls;
 
 pub type Cancelled = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -565,6 +566,18 @@ impl Provider {
         limits: &PictureLimits,
         sent: &std::sync::atomic::AtomicBool,
     ) -> Result<Value, ProviderError> {
+        let cap = limits.max_answer_bytes.saturating_mul(4).saturating_add(16 * 1024);
+        self.picture_envelope_capped(request, payload, cap, sent).await
+    }
+
+    /// The same, with the most bytes of the reply given: the reply of a service that makes a picture holds the picture.
+    async fn picture_envelope_capped(
+        &self,
+        request: reqwest::RequestBuilder,
+        payload: &Value,
+        cap: usize,
+        sent: &std::sync::atomic::AtomicBool,
+    ) -> Result<Value, ProviderError> {
         sent.store(true, Ordering::SeqCst);
         let response = request.json(payload).send().await.map_err(|error| {
             if error.is_connect() {
@@ -584,7 +597,7 @@ impl Provider {
         if !response.status().is_success() {
             return Err(http_error(response).await);
         }
-        let bytes = read_limited(response, limits.max_answer_bytes.saturating_mul(4).saturating_add(16 * 1024)).await?;
+        let bytes = read_limited(response, cap).await?;
         serde_json::from_slice::<Value>(&bytes).map_err(|_| {
             ProviderError::new("invalid_output", "The model did not return a valid JSON object.")
                 .with_diagnostics(json!({"provider": self.name, "model": self.model, "failure": "invalid_json"}))
@@ -1757,6 +1770,7 @@ pub(crate) mod tool_seam {
     pub type Command = (PathBuf, Vec<String>);
 
     thread_local! {
+        static KEYS: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
         static CODEX: RefCell<Option<Command>> = const { RefCell::new(None) };
         static CLAUDE: RefCell<Option<Command>> = const { RefCell::new(None) };
         static CODEX_PICTURES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1779,6 +1793,28 @@ pub(crate) mod tool_seam {
     impl Drop for CodexPicturesGuard {
         fn drop(&mut self) {
             CODEX_PICTURES.with(|cell| cell.set(false));
+        }
+    }
+
+    /// The key of a saved connection that this thread's test placed (see `place_key`).
+    pub fn key(connection: &str) -> Option<String> {
+        KEYS.with(|keys| keys.borrow().iter().rev().find(|(name, _)| name == connection).map(|(_, key)| key.clone()))
+    }
+
+    /// A key for a saved connection, on this thread until the guard is dropped. A test never reads the credential
+    /// store: a call of a saved connection finds the key that the test placed, and no other.
+    pub struct KeyGuard;
+
+    pub fn place_key(connection: &str, key: &str) -> KeyGuard {
+        KEYS.with(|keys| keys.borrow_mut().push((connection.to_string(), key.to_string())));
+        KeyGuard
+    }
+
+    impl Drop for KeyGuard {
+        fn drop(&mut self) {
+            KEYS.with(|keys| {
+                keys.borrow_mut().pop();
+            });
         }
     }
 

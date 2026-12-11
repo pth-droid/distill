@@ -8,7 +8,8 @@
 //! - The picture is the `src` of an `img`, as a `data:` URI, and nothing else: never markup in the page, never an
 //!   `object`, `embed`, `iframe` or `use`. The reader's policy allows `img-src data:` only, and an image shown
 //!   through `img` runs no script and loads nothing.
-//! - The URI is checked once more here: the kind of picture must match its style and the body must be the base64
+//! - The URI is checked once more here: the kind of picture must match its format (a drawing is SVG; a picture of a service
+//!   is PNG or JPEG, and the entry names which) and the body must be the base64
 //!   alphabet, so no quote or tag can leave the attribute whatever the source record holds.
 //! - Every picture carries its label, a visible line under it, in the language of the deck: "Minh họa do AI tạo"
 //!   or "AI-made illustration". It is part of the slide, so a page, a PDF, a PNG and a phone copy all show it.
@@ -23,9 +24,14 @@ use crate::pictures::PICTURES_KEY;
 pub fn uri<'a>(source: &'a Value, id: &str) -> Option<&'a str> {
     let entry = source.get(PICTURES_KEY)?.get(id)?;
     let uri = entry.get("uri")?.as_str()?;
-    let prefix = match entry.get("style")?.as_str()? {
-        "illustration" => "data:image/svg+xml;base64,",
-        "realistic" => "data:image/jpeg;base64,",
+    // The format of the picture decides what its URI may be: a drawing is SVG, a picture of a service is PNG or JPEG. An
+    // entry with no format is a picture of the first kind, and its style decides.
+    let style = entry.get("style")?.as_str()?;
+    let prefix = match (style, entry.get("format").map(Value::as_str)) {
+        ("illustration", None | Some(Some("svg"))) => "data:image/svg+xml;base64,",
+        ("realistic", None) => "data:image/jpeg;base64,",
+        ("illustration" | "realistic", Some(Some("png"))) => "data:image/png;base64,",
+        ("illustration" | "realistic", Some(Some("jpg"))) => "data:image/jpeg;base64,",
         _ => return None,
     };
     let body = uri.strip_prefix(prefix)?;

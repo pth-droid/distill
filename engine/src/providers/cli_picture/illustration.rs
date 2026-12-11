@@ -22,13 +22,18 @@ pub(crate) fn claude_text_message(text: &str) -> String {
 }
 
 impl Provider {
-    /// Whether this provider can make an illustration: Claude Code with a model name that may go on a command line.
-    /// Codex is closed (`not_verified`) and every other provider has no lock-down that the app can check.
+    /// Whether this provider can make a picture: Claude Code with a model name that may go on a command line (it draws),
+    /// and a saved connection of the Gemini or the OpenAI-compatible protocol (it makes a picture through its API,
+    /// `image_call`). Codex is closed until its call is built, and every other provider has no lock-down that the app
+    /// can check.
     pub(crate) fn illustration_capability(&self) -> PictureCapability {
-        match self.kind {
+        match &self.kind {
             Kind::ClaudeCode if cli_model_is_valid(&self.model) => PictureCapability::Yes,
             Kind::ClaudeCode => PictureCapability::No("model_not_valid"),
             Kind::Codex => PictureCapability::No(CODEX_PICTURES_REASON),
+            Kind::Api { connection, .. } if matches!(connection.get("protocol").and_then(Value::as_str).unwrap_or("openai"), "gemini" | "openai") => {
+                PictureCapability::Yes
+            }
             _ => PictureCapability::No("provider_not_available"),
         }
     }
@@ -45,6 +50,11 @@ impl Provider {
         limits: &PictureLimits,
     ) -> Result<ProviderResult, ProviderError> {
         self.check_cancelled()?;
+        // This call is the call of the Claude Code tool: the other kinds that can make pictures have calls of their own.
+        if !matches!(self.kind, Kind::ClaudeCode) {
+            return Err(ProviderError::new("cannot_make_illustrations", "This provider cannot make illustrations.")
+                .with_diagnostics(json!({"reason": "provider_not_available", "provider": self.name, "model": self.model})));
+        }
         match self.illustration_capability() {
             PictureCapability::Yes => {}
             PictureCapability::No("model_not_valid") => {

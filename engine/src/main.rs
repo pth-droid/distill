@@ -72,6 +72,8 @@ mod test_guard;
 mod test_hooks;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod test_notes;
+#[cfg(test)]
+mod test_image_service;
 #[cfg(feature = "test-fixtures")]
 mod test_pages;
 #[cfg(any(test, feature = "test-fixtures"))]

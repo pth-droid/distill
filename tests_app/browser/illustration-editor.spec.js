@@ -441,3 +441,145 @@ for (const [protocol, name, price, sentence] of [
     }
   });
 }
+
+// Part B of change local-sources-r2 (B2, AC-B3, AC-B4, AC-B6): a saved Gemini or OpenAI-compatible connection makes the picture
+// through the editor. The service is a small server of this test (no real service, key or network): it records what it
+// receives and answers with a PNG drawn by code, or with an error.
+const http = require('node:http');
+const zlib = require('node:zlib');
+
+function pngBytes(width, height, [red, green, blue]) {
+  const row = Buffer.alloc(1 + width * 3);
+  for (let x = 0; x < width; x += 1) row.set([red, green, blue], 1 + x * 3);
+  const raw = Buffer.concat(Array.from({length: height}, () => row));
+  const chunk = (kind, data) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length, 0);
+    head.write(kind, 4, 'latin1');
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(Buffer.concat([head.subarray(4), data])), 0);
+    return Buffer.concat([head, data, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+async function fakeService(replyFor) {
+  const requests = [];
+  const server = http.createServer((request, response) => {
+    let text = '';
+    request.on('data', piece => { text += piece; });
+    request.on('end', () => {
+      let body = {};
+      try { body = JSON.parse(text); } catch { body = {}; }
+      requests.push({url: request.url, headers: request.headers, body});
+      const reply = replyFor(requests.length);
+      response.writeHead(reply.status || 200, {'content-type': 'application/json'});
+      response.end(JSON.stringify(reply.json || {}));
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return {port: server.address().port, requests, close: () => new Promise(resolve => server.close(resolve))};
+}
+
+const answerOf = {
+  gemini: bytes => ({candidates: [{content: {parts: [{text: 'Done.'}, {inlineData: {mimeType: 'image/png', data: bytes.toString('base64')}}]}, finishReason: 'STOP'}], modelVersion: 'gemini-fixture-1'}),
+  openai: bytes => ({data: [{b64_json: bytes.toString('base64')}]}),
+};
+const promptOf = (protocol, request) => protocol === 'gemini' ? request.body.contents[0].parts[0].text : request.body.prompt;
+
+// Runs `body` with a saved connection of this protocol that points at the service, chosen as the illustration service.
+async function withService(page, protocol, style, replyFor, body) {
+  await page.goto('/');
+  const service = await fakeService(replyFor);
+  const name = protocol === 'gemini' ? 'Gemini Fixture' : 'Images Fixture';
+  const price = protocol === 'gemini' ? 0.04 : null;
+  const created = await api(page, 'POST', '/api/connections', {
+    name, endpoint: `http://127.0.0.1:${service.port}/${protocol === 'gemini' ? 'v1beta' : 'v1'}`, model: 'image-fixture', protocol, api_key: 'test-key-fixture', price_per_picture: price,
+  });
+  expect(created.status, JSON.stringify(created.body)).toBe(201);
+  const id = created.body.id;
+  try {
+    expect((await api(page, 'PUT', '/api/settings', {illustration_provider: id, illustration_style: style})).ok).toBe(true);
+    await page.setViewportSize({width: 1280, height: 900});
+    await openEditor(page, 'en');
+    await select(page, '0.1');
+    await body(service, name);
+  } finally {
+    await page.goto('/');
+    await api(page, 'PUT', '/api/settings', {illustration_provider: 'off', illustration_style: 'illustration'});
+    await api(page, 'DELETE', `/api/connections/${id}`);
+    await service.close();
+  }
+}
+
+for (const protocol of ['gemini', 'openai']) {
+  for (const style of ['illustration', 'realistic']) {
+    test(`editor en: a ${protocol} connection makes a picture in the style ${style}: nothing is sent before the yes, and the slide shows a PNG`, async ({page}) => {
+      const words = WORDS.en;
+      const bytes = pngBytes(320, 256, [32, 94, 91]);
+      await withService(page, protocol, style, () => ({json: answerOf[protocol](bytes)}), async (service, name) => {
+        await ask(page, words, 'a tree with branches');
+        await expect(dialog(page).locator('#picture-card')).toBeVisible();
+        await expect(dialog(page).locator('#picture-card-facts')).toContainText(`Each picture is billed to your ${name} account.`);
+        await expect(dialog(page).locator('#picture-card-facts')).toContainText(protocol === 'gemini' ? 'Price per picture: USD 0.04.' : 'Price not set.');
+        // A no sends nothing.
+        await dialog(page).getByRole('button', {name: words.no}).click();
+        await expect(dialog(page)).toBeHidden();
+        expect(service.requests).toHaveLength(0);
+        // A yes makes the picture.
+        await tool(page, 'picture').click();
+        await dialog(page).getByLabel(words.wishLabel).fill('a tree with branches');
+        await dialog(page).getByRole('button', {name: words.submit}).click();
+        expect(service.requests).toHaveLength(0);
+        await dialog(page).getByRole('button', {name: words.yes}).click();
+        await expect(dialog(page)).toBeHidden({timeout: 30000});
+        await expect(page.locator('#notice')).toContainText(words.done);
+        const picture = pictureOf(page, '0.1');
+        await expect(picture).toHaveCount(1);
+        expect(await sourceOf(page, '0.1')).toMatch(/^data:image\/png;base64,/);
+        expect(await decoded(picture)).toBe(true);
+        await expect(slideOf(page, '0.1').locator('.picture-label')).toHaveText('AI-made illustration');
+        // One request, with the key in a header, and the prompt that holds the slide's text and the wish as data.
+        expect(service.requests).toHaveLength(1);
+        const request = service.requests[0];
+        expect(request.headers[protocol === 'gemini' ? 'x-goog-api-key' : 'authorization']).toBe(protocol === 'gemini' ? 'test-key-fixture' : 'Bearer test-key-fixture');
+        expect(request.url).toBe(protocol === 'gemini' ? '/v1beta/models/image-fixture:generateContent' : '/v1/images/generations');
+        const prompt = promptOf(protocol, request);
+        expect(prompt).toContain('a tree with branches');
+        expect(prompt).toContain(style === 'illustration' ? 'Make one flat illustration' : 'Make one lifelike picture');
+        expect(JSON.stringify(request.body)).not.toContain('test-key-fixture');
+        await shoot(page, `editor-${protocol}-${style}`);
+      });
+    });
+  }
+}
+
+test('editor en: a service that sends no picture, a picture that is too small, and a service error keep nothing and say so; none is tried again', async ({page}) => {
+  const words = WORDS.en;
+  const cases = [
+    ['a service error', () => ({status: 500, json: {}}), 'temporarily unavailable'],
+    ['a refused key', () => ({status: 401, json: {}}), 'API key'],
+    ['no picture in the reply', () => ({json: {candidates: [{content: {parts: [{text: 'I cannot draw that.'}]}, finishReason: 'STOP'}]}}), 'did not send a picture'],
+    ['a picture that is too small', () => ({json: answerOf.gemini(pngBytes(64, 64, [1, 2, 3]))}), 'smaller than 256 pixels'],
+  ];
+  for (const [label, reply, text] of cases) {
+    await withService(page, 'gemini', 'illustration', reply, async (service, name) => {
+      await ask(page, words, 'wish');
+      await dialog(page).getByRole('button', {name: words.yes}).click();
+      const alert = dialog(page).getByRole('alert');
+      await expect(alert, label).toBeVisible({timeout: 30000});
+      await expect(alert, label).toContainText(`${name}`);
+      await expect(alert, label).toContainText(text);
+      await expect(pictureOf(page, '0.1'), label).toHaveCount(0);
+      expect(service.requests, label).toHaveLength(1);
+      // Try again goes back to the form: nothing is sent by itself.
+      await dialog(page).getByRole('button', {name: words.retry}).click();
+      await expect(dialog(page).getByLabel(words.wishLabel)).toHaveValue('wish');
+      expect(service.requests, label).toHaveLength(1);
+    });
+  }
+});

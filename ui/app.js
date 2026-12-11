@@ -497,6 +497,8 @@ const ILLUSTRATION_EDITOR={
       timeout:'Việc vẽ mất quá lâu nên đã dừng. Hãy thử lại.',
       deck_changed:'Các slide đã đổi trong lúc vẽ nên ảnh không được đặt vào. Hãy mở lại trình soạn và thử lại.',
       off:'Ảnh minh họa đang tắt. Hãy bật trong Cài đặt, mục Ảnh minh họa do AI tạo.',
+      noService:'The service you chose cannot make pictures. Choose another one in Settings, section Illustration Image.',
+      noStyle:'This picture style cannot be made with the service you chose. Change the style or the service in Settings, section Illustration Image.',
       busy:'Đang có một ảnh được tạo cho các slide này. Hãy đợi nó xong, hoặc dừng nó.',
       changed:'Các slide đã đổi ở một cửa sổ khác. Hãy tải lại trình soạn rồi thử lại.',
       tooMany:'Slide này có hơn 4 ý nên chưa thể có ảnh. Hãy bỏ bớt ý rồi thử lại. Không ý nào bị cắt tự động.',
@@ -527,6 +529,8 @@ const ILLUSTRATION_EDITOR={
       timeout:'The drawing took too long and was stopped. Try again.',
       deck_changed:'The slides changed while the picture was drawn, so it was not put in. Open the editor again and try again.',
       off:'AI illustrations are turned off. Turn them on in Settings, section Illustration Image.',
+      noService:'The service you chose cannot make pictures. Choose another one in Settings, section Illustration Image.',
+      noStyle:'This picture style cannot be made with the service you chose. Change the style or the service in Settings, section Illustration Image.',
       busy:'A picture is already being made for these slides. Wait for it, or stop it.',
       changed:'The slides changed in another window. Reload the editor, then try again.',
       tooMany:'This slide has more than 4 points, so it cannot have a picture yet. Remove some points, then try again. No point is cut for you.',
@@ -545,10 +549,13 @@ async function pictureCall(path,options={}){
   return{status:response.status,body};}
 // A code from the engine becomes a plain sentence in the language of the deck. The engine's own sentence is English, so it
 // is shown only for a deck in English, and only for a code this page has no sentence for.
-function pictureError(code,message){
+function pictureError(code,message,provider){
   const text=pictureWords().errors;
+  // A service that is not Claude Code made the call: the sentences below are about Claude Code and its subscription, so the
+  // engine's own sentence is shown as it is. It names the service, says what happened, and holds no word of the service's reply.
+  if(provider&&provider!=='claude_code'&&message&&code!=='subscription_limit')return message;
   if(code==='does_not_fit')return/at most/.test(message||'')?text.tooMany:text.layout;
-  const key={provider_off:'off',provider_not_available:'off',style_not_available:'off',stale:'changed',gone:'changed',no_text:'noText',unreachable:'lost'}[code]||code;
+  const key={provider_off:'off',provider_not_available:'noService',style_not_available:'noStyle',stale:'changed',gone:'changed',no_text:'noText',unreachable:'lost'}[code]||code;
   return Object.hasOwn(text,key)?text[key]:(!pic.vi&&message)||text.other;}
 function paintPicture(){
   const w=pictureWords(),phase=pic.phase,form=phase==='form',card=phase==='card',run=phase==='running',failed=phase==='error';
@@ -584,7 +591,7 @@ async function resumePicture(){
 function startPictureRun(id){pic.runId=id;pic.phase='running';pic.stopping=false;pic.failures=0;paintPicture();$('picture-stop').focus();pollPicture();}
 function showPictureCard(card,note){pic.card=card;pic.phase='card';pic.note=note;pic.sending=false;$('picture-tick').checked=false;paintPicture();$('picture-card').focus();}
 function failPicture(error){const code=error?.code||'other';
-  pic.phase='error';pic.sending=false;pic.error=pictureError(code,error?.message);
+  pic.phase='error';pic.sending=false;pic.error=pictureError(code,error?.message,error?.provider);
   pic.retry=!['provider_off','provider_not_available','style_not_available','stale','gone','deck_changed'].includes(code);
   if(code==='deck_changed')pic.reload=true;
   paintPicture();$('picture-error').focus();}

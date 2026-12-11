@@ -277,6 +277,70 @@ pub fn slide_jpeg(width: usize, height: usize, seed: u64, rows: &[Row], marker: 
     encode(&drawn_slide(width, height, seed, "2026", rows), marker)
 }
 
+
+// ---- A PNG, for the tests of the picture services (part B of change `local-sources-r2`) ----
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut crc = 0xFFFF_FFFFu32;
+    for &byte in bytes {
+        crc ^= u32::from(byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 { (crc >> 1) ^ 0xEDB8_8320 } else { crc >> 1 };
+        }
+    }
+    !crc
+}
+
+fn adler32(bytes: &[u8]) -> u32 {
+    let (mut a, mut b) = (1u32, 0u32);
+    for &byte in bytes {
+        a = (a + u32::from(byte)) % 65521;
+        b = (b + a) % 65521;
+    }
+    b << 16 | a
+}
+
+/// One chunk of a PNG: length, type, data and the CRC of type and data.
+pub fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    let mut chunk = (data.len() as u32).to_be_bytes().to_vec();
+    chunk.extend_from_slice(kind);
+    chunk.extend_from_slice(data);
+    let mut covered = kind.to_vec();
+    covered.extend_from_slice(data);
+    chunk.extend_from_slice(&crc32(&covered).to_be_bytes());
+    chunk
+}
+
+/// A real PNG of the size that was asked for: 8 bits, RGB, one flat colour that `seed` picks, written with stored
+/// (uncompressed) blocks, so that no compressor is needed. Chromium and every other decoder read it.
+pub fn png(width: usize, height: usize, seed: u64) -> Vec<u8> {
+    let colour = [(seed % 200) as u8 + 30, (seed / 7 % 200) as u8 + 30, (seed / 49 % 200) as u8 + 30];
+    let mut raw = Vec::with_capacity(height * (width * 3 + 1));
+    for _ in 0..height {
+        raw.push(0);
+        for _ in 0..width {
+            raw.extend_from_slice(&colour);
+        }
+    }
+    let mut zlib = vec![0x78, 0x01];
+    let mut blocks = raw.chunks(65535).peekable();
+    while let Some(block) = blocks.next() {
+        zlib.push(u8::from(blocks.peek().is_none()));
+        zlib.extend_from_slice(&(block.len() as u16).to_le_bytes());
+        zlib.extend_from_slice(&(!(block.len() as u16)).to_le_bytes());
+        zlib.extend_from_slice(block);
+    }
+    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+    let mut header = (width as u32).to_be_bytes().to_vec();
+    header.extend_from_slice(&(height as u32).to_be_bytes());
+    header.extend_from_slice(&[8, 2, 0, 0, 0]);
+    let mut file = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    file.extend(png_chunk(b"IHDR", &header));
+    file.extend(png_chunk(b"IDAT", &zlib));
+    file.extend(png_chunk(b"IEND", &[]));
+    file
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
