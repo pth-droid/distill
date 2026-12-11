@@ -240,3 +240,9 @@ State: OWNER_CHECK on `67724bb`. Open for the owner: the owner check itself, and
 Owner, 2026-12-11: "Chọn A". The new words of R1 are shown in English, like the rest of the interface; the Settings language stays the language of the explanations. The vi words stay in `LOCAL_TEXT` for a later interface-language change (not approved yet). AC-L11 now reads: the new words exist in vi and en, and are shown in English.
 - Edit by the lead (labelled: lead-authored, low risk, wording only): `ui\app.js` (`INTERFACE_LANGUAGE = 'en'` for `localText` and the track labels) and the AC-L11 browser test (English in both explanation languages; vi keys equal to en keys). Check: Playwright `local-sources.spec.js`, `start.spec.js`, `lecture.spec.js`: 24 passed (`lead-playwright-q01.txt`).
 - Unchanged by this decision: the picture and illustration cards still follow the explanation language (outside R1).
+
+## Owner check and gate (R1, 2026-12-11)
+- Owner check on candidate `7c1a411` in the real Distill window (test engine, temporary library, launcher `owner-check.ps1`): owner, 2026-12-11, "đã xem ok".
+- Gate: every AC of R1 (L1 to L14) VERIFIED as recorded above; repository checks with a recorded run on the candidate line: engine and shell `cargo test` (on `67724bb`; `7c1a411` changes only the page and one browser test), Playwright full run on `67724bb` plus the affected specs on `7c1a411`, `verify-child-stdin` and `verify-lifecycle` on the shell and stdin code of `4eba43b` (not changed since). Non-author review: the lead, for all builder code; the lead's own edit of Q-01 is wording only.
+- Residual risks, not blocking: R-01 (trust in `local-source.json`); one unexplained kill-mode failure of `verify-lifecycle` in 5 runs; the time of the one full read of a long file on a slow drive not measured; YouTube part of AC-L14 checked with a caption stub only.
+- State: READY_FOR_PR. Not pushed; no PR. Release needs the owner's separate request.
