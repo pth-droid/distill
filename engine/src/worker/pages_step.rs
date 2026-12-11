@@ -107,7 +107,7 @@ impl Worker {
         let picture = screen_read::picture_settings(&settings);
         let cancelled = self.cancel_check(pool, job_id);
         let setup = || async {
-            let card = pdf_pages::setup_card(job_id, pages, record.total, &record.name);
+            let card = pdf_pages::setup_card(job_id, pages, record.total, &record.name, record.headline());
             screen_read::hold_for_card(pool, job_id, Some(&self.owner), &card).await;
             Gate::Wait
         };
@@ -129,7 +129,7 @@ impl Worker {
         let ask = pages > pdf_pages::MANY_PAGES || picture.must_ask_for(&target);
         match screen_read::decide(ask, &approval, job_id, &target, pages, price) {
             Decision::Ask(_) => {
-                let card = pdf_pages::card(job_id, &target, pages, record.total, &record.name, price);
+                let card = pdf_pages::card(job_id, &target, pages, record.total, &record.name, record.headline(), price);
                 screen_read::hold_for_card(pool, job_id, Some(&self.owner), &card).await;
                 Gate::Wait
             }

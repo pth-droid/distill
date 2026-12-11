@@ -3414,7 +3414,7 @@ async fn transcript_job(state: &AppState, pool: &SqlitePool, fields: &Map<String
         Ok(source) => source,
         Err(_) => return server_error(),
     };
-    import_job(state, pool, &fields, paid_usage_approved, source).await
+    import_job(state, pool, &fields, paid_usage_approved, source, None).await
 }
 
 /// The refusal of a document as an answer: its status and its words.
@@ -3474,7 +3474,7 @@ async fn document_job(
         Ok(source) => source,
         Err(_) => return Err(refusal_response(&documents::Refusal::Unreadable)),
     };
-    Ok(import_job(state, pool, fields, paid_usage_approved, source).await)
+    Ok(import_job(state, pool, fields, paid_usage_approved, source, Some(extracted.kind)).await)
 }
 
 /// The job of a PDF whose pages mostly have no usable text (T4): the good pages and the failed pages are kept in its
@@ -3500,6 +3500,7 @@ async fn pdf_pages_job(
     let record = pdf_pages::Record::new(filename, unreadable);
     let mut input = Map::new();
     input.insert("kind".into(), json!("pdf_pages"));
+    input.insert("document_kind".into(), json!("pdf"));
     input.insert("video_id".into(), Value::Null);
     input.insert("url".into(), Value::Null);
     input.insert("preferences".into(), Value::Object(selected));
@@ -3543,7 +3544,9 @@ async fn pdf_pages_job(
 }
 
 /// The job of an imported source: its preferences, the job row, the source checkpoint and the saved copy.
-async fn import_job(state: &AppState, pool: &SqlitePool, fields: &Map<String, Value>, paid_usage_approved: bool, source: Value) -> Response {
+/// `document_kind` is set for a written document (`pdf`, `docx`, `html`, `md`): the job says so, and the job view names
+/// its first stop "Document".
+async fn import_job(state: &AppState, pool: &SqlitePool, fields: &Map<String, Value>, paid_usage_approved: bool, source: Value, document_kind: Option<&str>) -> Response {
     let values = match import_preferences(&form_text(fields, "preference_json", "{}")) {
         Ok(values) => values,
         Err(response) => return response,
@@ -3554,6 +3557,9 @@ async fn import_job(state: &AppState, pool: &SqlitePool, fields: &Map<String, Va
     };
     let mut input = Map::new();
     input.insert("kind".into(), json!("import"));
+    if let Some(kind) = document_kind {
+        input.insert("document_kind".into(), json!(kind));
+    }
     input.insert(
         "video_id".into(),
         source.get("video_id").cloned().unwrap_or(Value::Null),

@@ -318,3 +318,24 @@ async fn a_reader_that_hangs_gives_its_message_and_the_engine_goes_on() {
     drop(reader);
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// The job of a document says so in its input, so that the job view names its first stop "Document" (not "Captions").
+/// A transcript, which is not a document, does not.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_job_of_a_document_says_what_kind_of_document_it_is() {
+    use crate::docx_maker::{docx, p};
+    let library = library().await;
+    let cases: Vec<(&str, Vec<u8>, &str)> = vec![
+        ("a.md", b"# Title\n\nA paragraph.\n".to_vec(), "md"),
+        ("a.html", b"<body><p>A paragraph.</p></body>".to_vec(), "html"),
+        ("a.docx", docx(&p("A paragraph.")), "docx"),
+    ];
+    for (name, bytes, kind) in cases {
+        let (status, answer) = import(&library, name, &bytes).await;
+        assert_eq!(status, 201, "{name}: {answer}");
+        assert_eq!(answer["job"]["input"]["document_kind"], kind, "{name}");
+    }
+    let (status, answer) = import(&library, "talk.txt", b"Plain words of a talk.\n").await;
+    assert_eq!(status, 201, "{answer}");
+    assert!(answer["job"]["input"].get("document_kind").is_none(), "a transcript is not a document: {answer}");
+}

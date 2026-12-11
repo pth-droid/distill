@@ -67,12 +67,15 @@ test('AC-D10: the card names the provider, the page count and the estimate, says
   // The words are English whatever the explanation language is (the new words of this change).
   await lab.prepare('vi');
   await lab.choose(CLAUDE);
-  const id = await lab.newJob({total: 6, failed: [0, 2, 4, 5], name: 'bản quét.pdf'});
+  const id = await lab.newJob({total: 6, failed: [0, 2, 4, 5], name: 'bản quét.pdf', faults: 'scan'});
   await lab.waitFor(id, 'awaiting_approval');
   await lab.openJob(page, id);
   const card = page.locator('#screen-approval');
   await expect(card).toBeVisible();
   await expect(page.locator('#pdf-card-title')).toHaveText('Read 4 pages as pictures with Claude Vision?');
+  // Why: the failed pages are scans. And the first stop of the step line is the document, not captions.
+  await expect(page.locator('#pdf-card-headline')).toHaveText('This PDF is a scan: its pages are pictures, not text.');
+  await expect(page.locator('#job-detail .stop-name').first()).toHaveText('Document');
   await expect(page.locator('#screen-leave')).toContainText('The pictures of 4 pages of bản quét.pdf leave this computer and go to Claude Vision.');
   await expect(page.locator('#screen-leave')).toContainText('The other 2 pages keep the text that was read from the file.');
   await expect(page.locator('#screen-frames')).toHaveText('4 of 6');
@@ -133,4 +136,56 @@ test('AC-D10: with no picture provider the card says to choose one, and nothing 
   expect((await lab.job(id)).approval).toMatchObject({kind: 'screen_pictures', approved: false});
   await page.locator('#decline-pictures').click();
   await lab.waitFor(id, 'cancelled');
+});
+
+test('the cards say why by the faults of the pages: scans, an unreadable font, both, and a record that does not know', async ({page, lab}) => {
+  await lab.prepare('en');
+  await lab.choose(CLAUDE);
+  const cases = [
+    ['scan', 'This PDF is a scan: its pages are pictures, not text.'],
+    ['font', 'This PDF has text, but its font cannot be read (the font has no character map).'],
+    ['mixed', 'Some pages of this PDF are scans, and some use a font that cannot be read.'],
+    [undefined, 'This PDF has no readable text.'],
+  ];
+  for (const [faults, headline] of cases) {
+    const id = await lab.newJob({total: 4, failed: [0, 1, 2], name: 'a.pdf', faults});
+    await lab.waitFor(id, 'awaiting_approval');
+    await lab.openJob(page, id);
+    await expect(page.locator('#pdf-card-headline'), String(faults)).toHaveText(headline);
+    expect((await lab.job(id)).approval.headline).toBe(headline);
+    await page.locator('#decline-pictures').click();
+    await lab.waitFor(id, 'cancelled');
+  }
+  // The card that says to choose a provider has the same headline, as its title.
+  await lab.choose('off');
+  const id = await lab.newJob({total: 4, failed: [0, 1, 2], name: 'a.pdf', faults: 'font'});
+  await lab.waitFor(id, 'awaiting_approval');
+  await lab.openJob(page, id);
+  await expect(page.locator('#pdf-setup h3')).toHaveText('This PDF has text, but its font cannot be read (the font has no character map).');
+  await expect(page.locator('#pdf-setup-message')).toHaveText('Choose a picture provider in Settings to read this PDF.');
+  await expect(page.locator('#pdf-setup .hint')).toContainText('Nothing is sent until you approve it.');
+});
+
+test('the first stop of a document job is "Document"; the job of a transcript keeps its own', async ({page, lab}) => {
+  await lab.prepare('en');
+  await page.goto('/');
+  const made = [];
+  for (const [name, text] of [['notes.md', '# Title\n\nA paragraph of a document.\n'], ['talk.txt', 'A paragraph of a talk.\n']]) {
+    const response = await page.evaluate(async ([name, text]) => {
+      const token = document.querySelector('meta[name="distill-token"]').content;
+      const body = new FormData();
+      body.append('file', new Blob([text]), name);
+      const answer = await fetch('/api/import', {method: 'POST', headers: {'x-distill': token}, body});
+      return {status: answer.status, body: await answer.json()};
+    }, [name, text]);
+    expect(response.status).toBe(201);
+    made.push(response.body.job.id);
+  }
+  await page.goto('about:blank');
+  await page.goto('/#jobs');
+  await page.locator(`[data-job="${made[0]}"]`).click();
+  await expect(page.locator('#job-detail .stop-name').first()).toHaveText('Document');
+  await page.locator(`[data-job="${made[1]}"]`).click();
+  await expect(page.locator('#job-detail .stop-name').first()).toHaveText('Captions');
+  for (const id of made) await lab.api('POST', `/api/jobs/${id}/cancel`, {});
 });

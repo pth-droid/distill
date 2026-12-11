@@ -16,6 +16,24 @@ pub enum Fault {
     UnreadableFont,
 }
 
+impl Fault {
+    /// The word a job keeps for the fault of a page.
+    pub fn code(self) -> &'static str {
+        match self {
+            Fault::NoTextLayer => "no_text_layer",
+            Fault::UnreadableFont => "unreadable_font",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Fault> {
+        match code {
+            "no_text_layer" => Some(Fault::NoTextLayer),
+            "unreadable_font" => Some(Fault::UnreadableFont),
+            _ => None,
+        }
+    }
+}
+
 /// A page with fewer characters than this has no text layer (spec 4 point 5).
 const MIN_CHARACTERS: usize = 100;
 /// A page with a smaller share of real words than this has an unreadable font (spec 4 point 5).

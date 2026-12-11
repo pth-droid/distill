@@ -218,13 +218,28 @@ pub async fn create_pdf_pages_job(State(state): State<crate::AppState>, Json(bod
     let record = crate::pdf_pages::Record {
         name: name.clone(),
         total,
+        // "faults": "scan", "font" or "mixed" names why the failed pages failed; without it the record knows no fault, like
+        // a record made before the faults were kept.
+        faults: failed
+            .iter()
+            .enumerate()
+            .filter_map(|(index, page)| {
+                use crate::pdf_text::Fault;
+                match body.get("faults").and_then(Value::as_str) {
+                    Some("scan") => Some((*page, Fault::NoTextLayer)),
+                    Some("font") => Some((*page, Fault::UnreadableFont)),
+                    Some("mixed") => Some((*page, if index % 2 == 0 { Fault::NoTextLayer } else { Fault::UnreadableFont })),
+                    _ => None,
+                }
+            })
+            .collect(),
         good: (0..total).filter(|page| !failed.contains(page)).map(|page| (page, vec![format!("Text of good page {}.", page + 1)])).collect(),
         failed,
         read: std::collections::BTreeMap::new(),
         read_by: None,
     };
     let input = json!({
-        "kind": "pdf_pages", "video_id": null, "url": null, "title": "PDF pages test",
+        "kind": "pdf_pages", "document_kind": "pdf", "video_id": null, "url": null, "title": "PDF pages test",
         "preferences": crate::load_settings(Some(pool)).await,
         "pdf": {"name": name, "pages": total, "to_read": record.failed.len()},
     });

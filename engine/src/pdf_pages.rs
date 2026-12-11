@@ -12,7 +12,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{json, Value};
 
-use crate::pdf_text::Unreadable;
+use crate::pdf_text::{Fault, Unreadable};
 use crate::screen_read::{self, Target};
 
 /// The checkpoint that holds what the job knows of the file and what has been read.
@@ -25,6 +25,13 @@ pub const SETUP_KIND: &str = "pdf_pages_setup";
 pub const MANY_PAGES: usize = 100;
 /// How many pages are drawn in one call of the child (their pictures wait on disk only until they are read).
 pub const CHUNK: usize = 8;
+/// What a card says about why the pages are read as pictures, by the faults of the pages to read. The general sentence is
+/// for a record that does not know the faults.
+pub const HEADLINE_SCAN: &str = "This PDF is a scan: its pages are pictures, not text.";
+pub const HEADLINE_FONT: &str = "This PDF has text, but its font cannot be read (the font has no character map).";
+pub const HEADLINE_MIXED: &str = "Some pages of this PDF are scans, and some use a font that cannot be read.";
+pub const HEADLINE_UNKNOWN: &str = "This PDF has no readable text.";
+
 /// What the card says when no provider that reads pictures is chosen (spec 4 point 5).
 pub const NO_PROVIDER: &str = "Choose a picture provider in Settings to read this PDF";
 
@@ -57,6 +64,9 @@ pub struct Record {
     pub total: usize,
     /// The pages that have no usable text, in order.
     pub failed: Vec<usize>,
+    /// Why each failed page failed (a scan, a font that cannot be read). A record made before the faults were kept has
+    /// none: its headline is the general one.
+    pub faults: BTreeMap<usize, Fault>,
     /// The paragraphs of the pages that are good.
     pub good: Vec<(usize, Vec<String>)>,
     /// The paragraphs read from the picture of a failed page (an empty list: the picture had no text).
@@ -71,6 +81,7 @@ impl Record {
             name: name.to_string(),
             total: unreadable.detection.pages,
             failed: unreadable.detection.failed.iter().map(|(page, _)| *page).collect(),
+            faults: unreadable.detection.failed.iter().cloned().collect(),
             good: unreadable.good.clone(),
             read: BTreeMap::new(),
             read_by: None,
@@ -83,6 +94,7 @@ impl Record {
             "name": self.name,
             "total": self.total,
             "failed": self.failed,
+            "faults": self.faults.iter().map(|(page, fault)| (page.to_string(), json!(fault.code()))).collect::<serde_json::Map<_, _>>(),
             "good": self.good.iter().map(|(page, paragraphs)| json!({"page": page, "paragraphs": paragraphs})).collect::<Vec<_>>(),
             "read": self.read.iter().map(|(page, paragraphs)| (page.to_string(), json!(paragraphs))).collect::<serde_json::Map<_, _>>(),
             "read_by": self.read_by,
@@ -98,6 +110,12 @@ impl Record {
             .iter()
             .map(|item| Some((item.get("page")?.as_u64()? as usize, strings(item.get("paragraphs")?)?)))
             .collect::<Option<Vec<_>>>()?;
+        // Absent in a record made before the faults were kept; a fault that is not known is left out.
+        let faults = value
+            .get("faults")
+            .and_then(Value::as_object)
+            .map(|faults| faults.iter().filter_map(|(page, code)| Some((page.parse().ok()?, Fault::from_code(code.as_str()?)?))).collect::<BTreeMap<usize, Fault>>())
+            .unwrap_or_default();
         let read = value
             .get("read")?
             .as_object()?
@@ -108,10 +126,23 @@ impl Record {
             name: value.get("name")?.as_str()?.to_string(),
             total: value.get("total")?.as_u64()? as usize,
             failed,
+            faults,
             good,
             read,
             read_by: value.get("read_by").and_then(Value::as_str).map(str::to_string),
         })
+    }
+
+    /// What the card says about why the pages to read now are read as pictures: all scans, all unreadable font, or both.
+    /// A page whose fault is not known (an old record) gives the general sentence.
+    pub fn headline(&self) -> &'static str {
+        let faults: Option<Vec<Fault>> = self.missing().iter().map(|page| self.faults.get(page).copied()).collect();
+        match faults {
+            Some(faults) if faults.iter().all(|fault| *fault == Fault::NoTextLayer) && !faults.is_empty() => HEADLINE_SCAN,
+            Some(faults) if faults.iter().all(|fault| *fault == Fault::UnreadableFont) && !faults.is_empty() => HEADLINE_FONT,
+            Some(faults) if !faults.is_empty() => HEADLINE_MIXED,
+            _ => HEADLINE_UNKNOWN,
+        }
     }
 
     /// The failed pages that no picture has been read for yet, in order.
@@ -186,10 +217,10 @@ pub fn pages_word(count: usize) -> String {
 /// (`screen_read::card`, the same gate), with what is true of pages: how many are read (`pages`, also in `frames`,
 /// the number the answer must name), how many the file has, the name of the file, and the second tick that more than
 /// 100 pages need.
-pub fn card(job_id: &str, target: &Target, pages: usize, total: usize, name: &str, price: Option<(f64, f64)>) -> Value {
+pub fn card(job_id: &str, target: &Target, pages: usize, total: usize, name: &str, headline: &str, price: Option<(f64, f64)>) -> Value {
     let mut card = screen_read::card(job_id, target, pages, price);
     let many = pages > MANY_PAGES;
-    let mut reason = format!("The pictures of {} of this PDF leave this computer and go to {}.", pages_word(pages), target.label);
+    let mut reason = format!("{headline} The pictures of {} of this PDF leave this computer and go to {}.", pages_word(pages), target.label);
     if card.get("subscription").and_then(Value::as_bool) == Some(true) {
         reason.push_str(&format!(" Each picture is one call, and the calls count against the usage limits of your {} subscription.", target.label));
     }
@@ -200,6 +231,7 @@ pub fn card(job_id: &str, target: &Target, pages: usize, total: usize, name: &st
     card["pages"] = json!(pages);
     card["total_pages"] = json!(total);
     card["file_name"] = json!(name);
+    card["headline"] = json!(headline);
     card["over_many_pages"] = json!(many);
     card["needs_second_tick"] = json!(many);
     card["reason"] = json!(reason);
@@ -208,7 +240,7 @@ pub fn card(job_id: &str, target: &Target, pages: usize, total: usize, name: &st
 
 /// The card of a job that cannot ask yet: no provider that reads pictures is chosen. It has nothing to answer; the
 /// person chooses a provider in Settings and tries the job again.
-pub fn setup_card(job_id: &str, pages: usize, total: usize, name: &str) -> Value {
+pub fn setup_card(job_id: &str, pages: usize, total: usize, name: &str, headline: &str) -> Value {
     json!({
         "kind": SETUP_KIND,
         "job_id": job_id,
@@ -216,6 +248,7 @@ pub fn setup_card(job_id: &str, pages: usize, total: usize, name: &str) -> Value
         "pages": pages,
         "total_pages": total,
         "file_name": name,
+        "headline": headline,
         "message": NO_PROVIDER,
         "reason": NO_PROVIDER,
     })
@@ -232,4 +265,45 @@ pub fn read_picture(path: &std::path::Path) -> Result<Vec<u8>, &'static str> {
         return Err("The picture of the page is not a JPEG.");
     }
     Ok(bytes)
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pdf_text::Detection;
+
+    fn record(faults: &[Fault]) -> Record {
+        let failed: Vec<(usize, Fault)> = faults.iter().copied().enumerate().collect();
+        Record::new("a.pdf", &Unreadable { detection: Detection { pages: faults.len() + 1, failed }, good: vec![(faults.len(), vec!["Good.".to_string()])] })
+    }
+
+    /// The headline of the cards follows the faults of the pages that are to be read: scans, a font that cannot be read,
+    /// or both. (The owner read "no readable text" as "no text": a scan has pictures and a broken font has text.)
+    #[test]
+    fn the_headline_follows_the_faults_of_the_pages_to_read() {
+        use Fault::{NoTextLayer as Scan, UnreadableFont as Font};
+        assert_eq!(record(&[Scan, Scan, Scan]).headline(), "This PDF is a scan: its pages are pictures, not text.");
+        assert_eq!(record(&[Font, Font]).headline(), "This PDF has text, but its font cannot be read (the font has no character map).");
+        assert_eq!(record(&[Scan, Font, Scan]).headline(), "Some pages of this PDF are scans, and some use a font that cannot be read.");
+        // After a page is read, the pages still to read are the ones that the card is about.
+        let mut mixed = record(&[Scan, Font, Font]);
+        mixed.read.insert(0, vec!["Text.".into()]);
+        assert_eq!(mixed.headline(), HEADLINE_FONT);
+        // The faults are kept with the record.
+        let kept = Record::from_value(&record(&[Scan, Font]).to_value()).unwrap();
+        assert_eq!(kept.faults, BTreeMap::from([(0, Scan), (1, Font)]));
+        assert_eq!(kept.headline(), HEADLINE_MIXED);
+    }
+
+    /// A record made before the faults were kept is still read; its headline is the general one. So is a record whose
+    /// faults are not known for every page that is to be read.
+    #[test]
+    fn an_old_record_without_faults_is_read_and_has_the_general_headline() {
+        let old = json!({"version": 1, "name": "old.pdf", "total": 3, "failed": [0, 2], "good": [{"page": 1, "paragraphs": ["Good."]}], "read": {}, "read_by": null});
+        let record = Record::from_value(&old).expect("an old record is still read");
+        assert_eq!((record.failed.clone(), record.faults.len()), (vec![0, 2], 0));
+        assert_eq!(record.headline(), "This PDF has no readable text.");
+        let mut partial = record.clone();
+        partial.faults.insert(0, Fault::NoTextLayer);
+        assert_eq!(partial.headline(), HEADLINE_UNKNOWN, "page 2 has no known fault");
+    }
 }

@@ -235,7 +235,10 @@ async fn the_job_waits_with_a_card_that_names_the_provider_the_pages_and_the_est
     let amount = (4.0 * (1459.0 * 1.0 + 1611.0 * 5.0)) / 1_000_000.0;
     assert_eq!(card["estimate"]["known"], true);
     assert!((card["estimate"]["amount"].as_f64().unwrap() - amount).abs() < 1e-9, "{}", card["estimate"]);
+    // Why the pages are read as pictures: the four failed pages have no text layer, so they are scans.
+    assert_eq!(card["headline"], "This PDF is a scan: its pages are pictures, not text.");
     let reason = card["reason"].as_str().unwrap();
+    assert!(reason.starts_with("This PDF is a scan: its pages are pictures, not text. The pictures of 4 pages"), "{reason}");
     assert!(reason.contains("4 pages") && reason.contains("picture fixture") && reason.contains("leave this computer"), "{reason}");
     assert_eq!(job["progress"]["message"], card["reason"]);
     assert_eq!(pages.probe.approved_builds.load(Ordering::SeqCst), 0, "the provider with the paid approval is never built before the yes");
@@ -610,4 +613,50 @@ async fn an_upload_that_was_refused_cannot_be_tried_again_and_says_to_import_it_
     let job = pages.job(&id).await;
     assert_eq!((job["state"].as_str(), job["error"]["message"].as_str()), (Some("failed"), Some("The PDF of this job is not available. Import it again.")), "{job}");
     assert_eq!(pages.probe.calls.load(Ordering::SeqCst), 0);
+}
+
+/// Signs instead of letters, as a font without a character map gives them (no letter, no digit, nothing that the batch
+/// file of the reader or JSON would take for something else).
+fn signs_page() -> String {
+    "!#$'()*+,-./:;=?@[]_~ ".repeat(6)
+}
+
+/// The card says why the pages are read as pictures, from the faults kept in the record: scans, an unreadable font, or
+/// both; on the card that asks and on the card that says to choose a provider.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_cards_say_why_by_the_faults_of_the_pages() {
+    let cases: Vec<(&str, Vec<String>, &str)> = vec![
+        ("scans", vec![String::new(), String::new(), good_text("heat")], "This PDF is a scan: its pages are pictures, not text."),
+        ("font", vec![signs_page(), signs_page(), good_text("heat")], "This PDF has text, but its font cannot be read (the font has no character map)."),
+        ("mixed", vec![String::new(), signs_page(), good_text("heat")], "Some pages of this PDF are scans, and some use a font that cannot be read."),
+    ];
+    for (name, texts, headline) in cases {
+        let pages = Pages::new().await;
+        pages.reader_gives(&texts);
+        let (status, answer) = pages.upload("file.pdf").await;
+        assert_eq!(status, 201, "{name}: {answer}");
+        let id = answer["job"]["id"].as_str().unwrap().to_string();
+        // The provider is not chosen yet: the card that says to choose one has the headline too.
+        pages.set("picture_provider", json!("off")).await;
+        assert!(pages.run().await);
+        let setup = pages.job(&id).await["approval"].clone();
+        assert_eq!((setup["kind"].as_str(), setup["headline"].as_str()), (Some("pdf_pages_setup"), Some(headline)), "{name}: {setup}");
+        assert_eq!(setup["message"], "Choose a picture provider in Settings to read this PDF", "{name}: the rest of the card is as it was");
+        pages.set("picture_provider", json!("picture_fixture")).await;
+        let (status, _) = Http::start(&pages.library).post_json(&format!("/api/jobs/{id}/retry"), json!({})).await;
+        assert_eq!(status, 200, "{name}");
+        assert!(pages.run().await);
+        let card = pages.job(&id).await["approval"].clone();
+        assert_eq!((card["kind"].as_str(), card["headline"].as_str(), card["pages"].as_u64()), (Some("screen_pictures"), Some(headline), Some(2)), "{name}: {card}");
+        assert!(card["reason"].as_str().unwrap().starts_with(headline), "{name}: {card}");
+        assert_eq!(pages.probe.calls.load(Ordering::SeqCst), 0, "{name}: nothing is sent");
+    }
+}
+/// The job of a PDF that is read as pictures says it is a document too (its first stop is "Document").
+#[tokio::test(flavor = "multi_thread")]
+async fn the_job_of_a_pdf_read_as_pictures_is_a_pdf_document() {
+    let pages = Pages::new().await;
+    pages.reader_gives(&six_pages());
+    let (_, answer) = pages.upload("scan.pdf").await;
+    assert_eq!((answer["job"]["input"]["kind"].as_str(), answer["job"]["input"]["document_kind"].as_str()), (Some("pdf_pages"), Some("pdf")));
 }
