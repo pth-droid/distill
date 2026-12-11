@@ -172,3 +172,41 @@ Existing tests changed: 13 browser specs click the merged File tab (`[data-input
 
 ### Found, not changed (base behaviour)
 After a successful transcription, an audio import job goes back to "Needs approval" ("Approve sending this audio for transcription, or import a transcript.") and needs a second approval before the analysis (`engine\src\worker.rs`, same code at `54fdb05`). The AC-L4 run gives the second approval.
+
+## Lead review (R1, 2026-12-11)
+
+Candidate `4eba43b` (base `cc122b2`). Author: builder sub-agent (Claude Opus, medium effort). Reviewer: the lead (Claude Opus 5.5), not an author of the implementation. Raw outputs: `D:\Working\distill\.git\agent-workflow-state\local-sources\`.
+
+### What the lead did
+- Read the diff of the security path: `local_files.rs` (handle store, pipe parser), the routes `pick_local_file`, `local_file_info`, `local_import`, `local_audio_job` in `main.rs`, the shell drop handler, `audio::extract_track`, the test hooks. Paths reach the engine only from its picker or the pipe; the page gets an id; `local_import` refuses any field outside a fixed list; `/share/` requests cannot reach these routes (`local_check`); the test hooks exist only in a `test-fixtures` build with its switch on; FFmpeg gets the original only after `-i`, the output is in the job folder.
+- Read the assertions of the key tests against AC-L4, L5, L12, L13 (`api_tests\local_sources.rs`).
+- Mutation checks (`lead-mutations.txt`): M1 change check ignores size and time, M2 `local-import` accepts unknown fields, M3 picker and handle routes open outside the window. Each made its focused test fail; each was reverted (`git status` clean).
+- Lifecycle: the builder's first `--mode all` failed once in kill mode (YouTube stub timing); the lead ran `--mode kill` twice more on binaries built after `4eba43b`: both PASS (`lead-verify-lifecycle-kill.txt`). Kill mode on the candidate: 4 PASS of 5 runs. The one failure is not explained.
+- Click path on a fixture engine in the in-app browser, with `window.distillDesktop=true` set by hand (the flag the shell sets), temporary library: File tab, three columns, picker (test hook) on a two-track `.mkv`, chosen file shown, card lists "Bản 1 · Tiếng Việt (vie) … mặc định" and "Bản 2 · Tiếng Anh (eng)", track 2 chosen, transcript "A steady tone at about 880 hertz." (track 2); a video without audio gives "This file has no audio track…"; an `.avi` gives the unsupported message in vi. Not walked in the real Distill window (the lead cannot drag a file from File Explorer).
+
+### AC ledger
+| AC | Status | Evidence |
+| --- | --- | --- |
+| L1 | VERIFIED (browser; real window drag not checked) | Playwright `local-sources.spec.js`; lead walk |
+| L2 | VERIFIED | Playwright; lead walk (`.avi`) |
+| L3 | VERIFIED (fixture speech reader) | Rust test |
+| L4 | VERIFIED (1.25 GB file of 40 s; full-read time of a long file not measured) | `l4-in-place-1gb.txt`, Rust test |
+| L5 | VERIFIED | Rust test; mutation M1 |
+| L6, L9 | VERIFIED | Rust tests; lead walk (L6) |
+| L7 | VERIFIED | Rust test; lead walk (880 Hz) |
+| L8 | VERIFIED | Rust and Playwright tests |
+| L10 | VERIFIED | `final-cargo-test*.txt`, `playwright-t4.txt` (374 passed, 0 failed; full run before `706c6d3`, affected specs rerun on `4eba43b`) |
+| L11 | VERIFIED | Playwright |
+| L12 | VERIFIED | Rust tests; mutation M2 |
+| L13 | VERIFIED | Rust test; mutation M3 |
+
+### Findings (none blocking)
+- N-01 (nit) Shell `random_id`: if `BCryptGenRandom` fails, the id is all zeros, and a second such drop would reuse the first handle. Practically unreachable.
+- N-02 (nit) Dragging a file over the window clears a file already chosen, even when the drag leaves without a drop.
+- N-03 (nit) A doc comment in `src-tauri\src\main.rs` is written twice above `random_id`.
+- N-04 (nit) After a refused file (for example no audio track) the chosen file stays shown; pressing Create again says the choice has ended.
+- P-01 (base behaviour, owner decision) After the transcript, an audio import asks for approval a second time; the second card shows the track list again, where a change does nothing. Seen in the lead walk.
+- Q-01 (owner decision) New words follow the Settings language; older English sentences stay, so a vi user sees two languages on the New page and on the card.
+- R-01 (residual risk, accepted by the lead) The worker trusts `jobs\<id>\local-source.json` in the library. No route lets the page write it; a person who can write the library folder already has local access.
+
+State: OWNER_CHECK. Waiting for the owner's answer and the decisions on P-01 and Q-01.
