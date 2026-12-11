@@ -168,7 +168,7 @@ test('AC-L2: an unsupported kind or two files at once give the message and send 
   expect(sent).toEqual([]);
 });
 
-test('AC-L11: the drop zone is a keyboard button with a name for screen readers, and its words exist in vi and en', async ({page}) => {
+test('AC-L11 and Q-01: the drop zone is a keyboard button with a name for screen readers; its words are English whatever the explanation language, and the vi words stay complete', async ({page}) => {
   const words = {};
   try {
     for (const language of ['en', 'vi']) {
@@ -178,7 +178,7 @@ test('AC-L11: the drop zone is a keyboard button with a name for screen readers,
       await page.goto('/');
       await expect(page.locator('#defaults-label')).not.toHaveText(/Loading/);
       await page.locator('[data-input="file"]').click();
-      const zone = page.getByRole('button', {name: language === 'en' ? 'Drop a file here, or choose one' : 'Thả tệp vào đây, hoặc bấm để chọn'});
+      const zone = page.getByRole('button', {name: 'Drop a file here, or choose one'});
       await expect(zone).toBeVisible();
       await expect(zone).toHaveAttribute('id', 'drop-zone');
       await zone.focus();
@@ -186,9 +186,10 @@ test('AC-L11: the drop zone is a keyboard button with a name for screen readers,
       words[language] = await page.evaluate(() => [...document.querySelectorAll('[data-local-text], .drop-column-name, #drop-zone-limit')].map(item => item.textContent.trim()));
       expect(words[language].every(Boolean)).toBe(true);
     }
-    expect(words.en).not.toEqual(words.vi);
-    expect(words.vi).toContain('Tệp');
+    expect(words.vi).toEqual(words.en);
     expect(words.en).toContain('File');
+    const keys = await page.evaluate(() => [Object.keys(LOCAL_TEXT.en).sort(), Object.keys(LOCAL_TEXT.vi).sort()]);
+    expect(keys[1]).toEqual(keys[0]);
   } finally {
     await page.evaluate(() => fetch('/api/settings', {method: 'PUT', headers: {'x-distill': document.querySelector('meta[name="distill-token"]').content, 'Content-Type': 'application/json'}, body: JSON.stringify({language: 'vi'})}));
   }

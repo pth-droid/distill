@@ -235,3 +235,8 @@ Candidate `67724bb` (repair commits `797acce`, `9828cdc`, `5560f40`, record `677
 - Release binaries for the owner check rebuilt on `67724bb` (`lead-release-builds-r1.txt`).
 
 State: OWNER_CHECK on `67724bb`. Open for the owner: the owner check itself, and Q-01 (two languages on one screen).
+
+### Q-01 decided (2026-12-11)
+Owner, 2026-12-11: "Chọn A". The new words of R1 are shown in English, like the rest of the interface; the Settings language stays the language of the explanations. The vi words stay in `LOCAL_TEXT` for a later interface-language change (not approved yet). AC-L11 now reads: the new words exist in vi and en, and are shown in English.
+- Edit by the lead (labelled: lead-authored, low risk, wording only): `ui\app.js` (`INTERFACE_LANGUAGE = 'en'` for `localText` and the track labels) and the AC-L11 browser test (English in both explanation languages; vi keys equal to en keys). Check: Playwright `local-sources.spec.js`, `start.spec.js`, `lecture.spec.js`: 24 passed (`lead-playwright-q01.txt`).
+- Unchanged by this decision: the picture and illustration cards still follow the explanation language (outside R1).
