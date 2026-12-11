@@ -30,7 +30,7 @@ test('change library folder preserves saved pages and worker processing', async 
   expect(exported.ok()).toBeTruthy();
   expect(await exported.text()).toContain('<html');
   await page.locator('.nav-item[data-view="new"]').click();
-  await page.getByRole('button', {name: 'Transcript file', exact: true}).click();
+  await page.locator('[data-input="file"]').click();
   await page.locator('#source-file').setInputFiles({name: 'relocated.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:10,000 --> 00:00:15,000\nHeating affects reaction speed.\n\n2\n00:00:20,000 --> 00:00:25,000\nDevelopment time changes aroma.\n')});
   await page.locator('#import-title').fill('After library folder change');
   await page.getByRole('button', {name: 'Create interactive page'}).click();
@@ -84,7 +84,7 @@ test('saved visual reader has evidence, branches, timeline and offline HTML expo
 
 test('import source through the form, process it in the worker and save to the library', async ({page}) => {
   await page.locator('.nav-item[data-view="new"]').click();
-  await page.getByRole('button', {name: 'Transcript file', exact: true}).click();
+  await page.locator('[data-input="file"]').click();
   await page.locator('#source-file').setInputFiles({name: 'source.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:10,000 --> 00:00:15,000\nHeating affects reaction speed.\n\n2\n00:00:20,000 --> 00:00:25,000\nDevelopment time changes aroma.\n')});
   await page.locator('#import-title').fill('Browser import contract');
   await page.getByText('Options for this page', {exact: true}).click();

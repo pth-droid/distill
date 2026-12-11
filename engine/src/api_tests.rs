@@ -48,6 +48,7 @@ async fn library() -> Library {
         ytdlp_updating: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         library_gate: Default::default(),
         illustrations: Default::default(),
+        local_files: Default::default(),
     };
     Library { state, root }
 }
@@ -802,3 +803,5 @@ mod picture_deck;
 mod picture_make;
 
 mod screen_wiring;
+
+mod local_sources;

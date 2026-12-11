@@ -185,7 +185,7 @@ test('the worker builds a Vietnamese chart and opens it in the app reader', asyn
   ].join('\n\n');
   await page.goto('/#library');
   await page.locator('.nav-item[data-view="new"]').click();
-  await page.getByRole('button', {name: 'Transcript file', exact: true}).click();
+  await page.locator('[data-input="file"]').click();
   await page.locator('#source-file').setInputFiles({
     name: 'counter-rates.srt', mimeType: 'text/plain', buffer: Buffer.from(transcript),
   });

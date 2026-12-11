@@ -1,5 +1,16 @@
 const {test, expect} = require('@playwright/test');
 
+// One second of a 440 Hz tone as a 16 kHz mono 16-bit WAV file.
+function toneWav() {
+  const rate = 16000, samples = rate, data = Buffer.alloc(samples * 2);
+  for (let i = 0; i < samples; i++) data.writeInt16LE(Math.round(8000 * Math.sin(2 * Math.PI * 440 * i / rate)), i * 2);
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVE', 8); head.write('fmt ', 12);
+  head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate * 2, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
+
 const srt = '1\n00:00:10,000 --> 00:00:15,000\nHeating affects reaction speed.\n\n2\n00:01:20,000 --> 00:01:25,000\nDevelopment time changes aroma.\n';
 
 test('lecture slides: choose the output, present and take notes', async ({page, request}) => {
@@ -16,7 +27,7 @@ test('lecture slides: choose the output, present and take notes', async ({page, 
   await expect(page.locator('#make-page-default')).toBeVisible();
   await expect(page.locator('#make-lecture-default')).toBeHidden();
   await expect(page.locator('#defaults-label')).toHaveText('Using options for this page');
-  await page.getByRole('button', {name: 'Transcript file', exact: true}).click();
+  await page.locator('[data-input="file"]').click();
   await page.locator('#source-file').setInputFiles({name: 'roasting.srt', mimeType: 'text/plain', buffer: Buffer.from(srt)});
   await page.locator('#import-title').fill(title);
   await page.getByRole('button', {name: 'Create lecture slides'}).click();
@@ -180,7 +191,7 @@ test('slide look: choose maroon and beige on the start view, and keep a default 
     await expect(maroon).toHaveAttribute('aria-pressed', 'true');
     await expect(forest).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('#defaults-summary')).toContainText('Maroon and beige slides');
-    await page.getByRole('button', {name: 'Transcript file', exact: true}).click();
+    await page.locator('[data-input="file"]').click();
     // Its own words, so the library does not offer the deck made by the first test.
     const words = srt.replace('Heating affects reaction speed.', `Heat moves into the beans (${title}).`);
     await page.locator('#source-file').setInputFiles({name: 'maroon.srt', mimeType: 'text/plain', buffer: Buffer.from(words)});
@@ -255,12 +266,13 @@ test('settings choose a transcription service for each kind of recording', async
     await expect(page.getByRole('button', {name: 'Create lecture slides'})).toBeVisible();
     await expect(page.locator('#make-lecture-default')).toBeVisible();
     await expect(page.locator('#make-page-default')).toBeHidden();
-    await page.getByRole('button', {name: 'Audio file', exact: true}).click();
+    await page.locator('[data-input="file"]').click();
     await expect(page.locator('#recording-row')).toBeVisible();
     await expect(page.locator('#import-help')).toContainText('approve sending it to Soniox');
     await page.getByRole('button', {name: 'Lecture or talk', exact: true}).click();
     await expect(page.locator('#import-help')).toContainText('approve sending it to Groq');
-    await page.locator('#source-file').setInputFiles({name: 'talk.wav', mimeType: 'audio/wav', buffer: Buffer.from('AUTHORED TEST NOT REAL AUDIO')});
+    // A real one-second tone: the import now checks the file with FFprobe (change local-sources), so text bytes are refused.
+    await page.locator('#source-file').setInputFiles({name: 'talk.wav', mimeType: 'audio/wav', buffer: toneWav()});
     await page.getByRole('button', {name: 'Create lecture slides'}).click();
     await expect(page.locator('#job-detail')).toContainText('Lecture or talk · set in Settings');
     await expect(page.locator('#job-detail')).toContainText('Continue with Groq');

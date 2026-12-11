@@ -190,6 +190,26 @@ fn binary(name: &str) -> Result<PathBuf, AudioError> {
     })
 }
 
+/// Tests only: every tool command that `run_tool` starts, as program and arguments, so a test can check which
+/// track each conversion reads (AC-L7).
+#[cfg(test)]
+static COMMANDS: std::sync::Mutex<Vec<Vec<String>>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+fn record_command(command: &tokio::process::Command) {
+    let std = command.as_std();
+    let line = std::iter::once(std.get_program())
+        .chain(std.get_args())
+        .map(|part| part.to_string_lossy().to_string())
+        .collect();
+    COMMANDS.lock().unwrap().push(line);
+}
+
+#[cfg(test)]
+pub fn recorded_commands() -> Vec<Vec<String>> {
+    COMMANDS.lock().unwrap().clone()
+}
+
 fn hide_window(command: &mut tokio::process::Command) {
     #[cfg(windows)]
     command.creation_flags(0x0800_0000);
@@ -203,6 +223,8 @@ async fn run_tool(
     if ctx.cancelled() {
         return Err(AudioError::cancelled());
     }
+    #[cfg(test)]
+    record_command(command);
     command
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -275,6 +297,200 @@ async fn probe_duration(path: &Path, ctx: &RunCtx) -> Result<f64, AudioError> {
         ));
     }
     Ok(duration)
+}
+
+/// One audio track of a local file, as FFprobe reports it. `index` counts the audio tracks only (FFmpeg's
+/// `0:a:<index>`), from 0.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioTrack {
+    pub index: usize,
+    pub language: Option<String>,
+    pub title: Option<String>,
+    pub channels: Option<u64>,
+    pub layout: Option<String>,
+    pub default: bool,
+}
+
+impl AudioTrack {
+    pub fn value(&self) -> Value {
+        json!({
+            "index": self.index,
+            "language": self.language,
+            "title": self.title,
+            "channels": self.channels,
+            "layout": self.layout,
+            "default": self.default,
+        })
+    }
+}
+
+/// What the check at import learns (change `local-sources`, spec 4 point 7).
+#[derive(Debug, Clone)]
+pub struct MediaInfo {
+    pub duration: f64,
+    pub tracks: Vec<AudioTrack>,
+}
+
+impl MediaInfo {
+    /// The track chosen first: the one the file marks "default", otherwise the first.
+    pub fn preferred(&self) -> usize {
+        self.tracks.iter().find(|track| track.default).map_or(0, |track| track.index)
+    }
+}
+
+pub const NO_AUDIO_TRACK: &str = "This file has no audio track. Choose another file or import a transcript.";
+
+fn tag(stream: &Value, name: &str) -> Option<String> {
+    stream
+        .get("tags")
+        .and_then(Value::as_object)
+        .and_then(|tags| tags.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)))
+        .and_then(|(_, value)| value.as_str())
+        .map(str::trim)
+        .filter(|value| !value.is_empty() && *value != "und")
+        .map(str::to_string)
+}
+
+/// Reads FFprobe's JSON answer. Pure, so the rules are tested without a file.
+fn media_info_of(text: &str) -> Result<MediaInfo, AudioError> {
+    let unreadable = || AudioError::new("audio_failed", "This file has no readable audio duration.");
+    let value: Value = serde_json::from_str(text).map_err(|_| unreadable())?;
+    let tracks: Vec<AudioTrack> = value
+        .get("streams")
+        .and_then(Value::as_array)
+        .map(|streams| {
+            streams
+                .iter()
+                .filter(|stream| stream.get("codec_type").and_then(Value::as_str).map_or(true, |kind| kind == "audio"))
+                .enumerate()
+                .map(|(index, stream)| AudioTrack {
+                    index,
+                    language: tag(stream, "language"),
+                    title: tag(stream, "title"),
+                    channels: stream.get("channels").and_then(Value::as_u64),
+                    layout: stream.get("channel_layout").and_then(Value::as_str).map(str::to_string),
+                    default: stream.get("disposition").and_then(|value| value.get("default")).and_then(Value::as_i64) == Some(1),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if tracks.is_empty() {
+        return Err(AudioError::new("no_audio_track", NO_AUDIO_TRACK));
+    }
+    let duration: f64 = value
+        .get("format")
+        .and_then(|format| format.get("duration"))
+        .and_then(|duration| duration.as_str().and_then(|text| text.trim().parse().ok()).or_else(|| duration.as_f64()))
+        .ok_or_else(unreadable)?;
+    if !duration.is_finite() || duration <= 0.0 {
+        return Err(AudioError::new("audio_failed", "This file has no valid audio duration."));
+    }
+    if duration > MAX_AUDIO_DURATION_SECONDS {
+        return Err(AudioError::new(
+            "audio_duration_limit",
+            "Audio is limited to six hours per source. Import shorter sections or a transcript.",
+        ));
+    }
+    Ok(MediaInfo { duration, tracks })
+}
+
+/// The check at import: FFprobe reads the start of the file for its duration and audio tracks. The file is only
+/// read. FFmpeg is installed first when it is missing (the pinned installer of `ffmpeg-autoinstall`).
+pub async fn probe_media(path: &Path) -> Result<MediaInfo, AudioError> {
+    let (sender, _messages) = tokio::sync::mpsc::unbounded_channel();
+    let ctx = RunCtx { cancel: Arc::new(AtomicBool::new(false)), progress: sender };
+    ensure_ffmpeg(&ctx).await?;
+    let ffprobe = binary("ffprobe")?;
+    let mut command = tokio::process::Command::new(ffprobe);
+    command
+        .args(["-v", "error"])
+        .args(MEDIA_INPUT_LIMITS)
+        .args([
+            "-select_streams",
+            "a",
+            "-show_entries",
+            "format=duration:stream=index,codec_type,channels,channel_layout:stream_tags=language,title:stream_disposition=default",
+            "-of",
+            "json",
+        ])
+        .arg(path);
+    let output = run_tool(&mut command, &ctx, Duration::from_secs(60)).await?;
+    if !output.status.success() {
+        let text = String::from_utf8_lossy(&output.stderr);
+        return Err(AudioError {
+            code: "audio_failed".into(),
+            message: "This file has no readable audio duration.".into(),
+            retry_after: None,
+            diagnostics: json!({
+                "tool": "ffprobe",
+                "exit_code": output.status.code(),
+                "error_lines": downloader::error_lines(&text),
+            }),
+        });
+    }
+    media_info_of(&String::from_utf8_lossy(&output.stdout))
+}
+
+/// The name of the extracted audio of one track in the job folder.
+pub fn extracted_name(track: usize) -> String {
+    format!("extracted-a{track}.flac")
+}
+
+/// The one full read of a source (change `local-sources`, spec 4a point 4): the chosen audio track is extracted
+/// once, as 16 kHz mono FLAC, into the job folder. The source is FFmpeg's input only; the output is written
+/// under a temporary name and renamed when complete. A retry finds the finished file and reads nothing again.
+pub async fn extract_track(source: &Path, track: usize, work_dir: &Path, ctx: &RunCtx) -> Result<PathBuf, AudioError> {
+    let target = work_dir.join(extracted_name(track));
+    if target.is_file() {
+        return Ok(target);
+    }
+    ensure_ffmpeg(ctx).await?;
+    ctx.say("Reading the chosen audio track");
+    let partial = work_dir.join(format!("extracted-a{track}.part.flac"));
+    let ffmpeg = binary("ffmpeg")?;
+    let mut command = tokio::process::Command::new(ffmpeg);
+    command
+        .args(["-nostdin", "-v", "error", "-y"])
+        .args(MEDIA_INPUT_LIMITS)
+        .arg("-i")
+        .arg(source)
+        .arg("-map")
+        .arg(format!("0:a:{track}"))
+        .args(["-vn", "-sn", "-dn", "-ac", "1", "-ar", "16000", "-c:a", "flac"])
+        .arg(&partial);
+    let result = run_tool(&mut command, ctx, Duration::from_secs(6 * 3600)).await;
+    let failed = |result: &std::process::Output| {
+        let text = String::from_utf8_lossy(&result.stderr);
+        let (code, message) = downloader::classify(&text).unwrap_or_else(|| {
+            ("audio_failed".to_string(), "Audio could not be prepared. Import a different file or transcript.".to_string())
+        });
+        AudioError {
+            code,
+            message,
+            retry_after: None,
+            diagnostics: json!({
+                "tool": "ffmpeg",
+                "exit_code": result.status.code(),
+                "error_lines": downloader::error_lines(&text),
+            }),
+        }
+    };
+    match result {
+        Ok(output) if output.status.success() => {}
+        Ok(output) => {
+            let _ = std::fs::remove_file(&partial);
+            return Err(failed(&output));
+        }
+        Err(error) => {
+            let _ = std::fs::remove_file(&partial);
+            return Err(error);
+        }
+    }
+    std::fs::rename(&partial, &target).map_err(|_| {
+        let _ = std::fs::remove_file(&partial);
+        AudioError::new("audio_failed", "The extracted audio could not be saved in the job folder.")
+    })?;
+    Ok(target)
 }
 
 fn silence_spans(stderr: &str, duration: f64) -> Vec<(f64, f64)> {
@@ -2366,17 +2582,21 @@ async fn transcribe_local(
         }
         files.push(path);
     }
-    let (engine, model) = ensure_engine(ctx).await?;
-    let result = transcribe_sections(
-        &engine,
-        &model,
-        &chunks,
-        &files,
-        work_dir,
-        language.as_deref(),
-        ctx,
-    )
-    .await;
+    let result = if fixture_asr() {
+        fixture_sections(&files)
+    } else {
+        let (engine, model) = ensure_engine(ctx).await?;
+        transcribe_sections(
+            &engine,
+            &model,
+            &chunks,
+            &files,
+            work_dir,
+            language.as_deref(),
+            ctx,
+        )
+        .await
+    };
     let _ = std::fs::remove_dir_all(&batch_dir);
     let responses = result?;
 
@@ -2479,6 +2699,71 @@ async fn transcribe_local(
     Ok(transcript)
 }
 
+/// Test builds only (change `local-sources`): local speech recognition is replaced by a reader of tones. Test
+/// media are tones made by FFmpeg, not speech, so each prepared section is "heard" as the pitch of its tone. All
+/// the real preparation (probe, silence detection, sections cut by FFmpeg from the chosen track) still runs; only
+/// the model is replaced. A cargo test turns it on with `use_fixture_asr`; the browser-test engine has it on
+/// with its test switch.
+#[cfg(test)]
+static FIXTURE_ASR: AtomicBool = AtomicBool::new(false);
+
+#[cfg(test)]
+pub fn use_fixture_asr() {
+    FIXTURE_ASR.store(true, Ordering::SeqCst);
+}
+
+fn fixture_asr() -> bool {
+    #[cfg(feature = "test-fixtures")]
+    if crate::test_hooks::enabled() {
+        return true;
+    }
+    #[cfg(test)]
+    if FIXTURE_ASR.load(Ordering::SeqCst) {
+        return true;
+    }
+    false
+}
+
+/// The pitch of a 16-bit mono WAV section, from its zero crossings, rounded to 10 Hz.
+fn tone_pitch(path: &Path) -> Option<u32> {
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let (mut at, mut rate, mut data) = (12usize, 0u32, None);
+    while at + 8 <= bytes.len() {
+        let id = &bytes[at..at + 4];
+        let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
+        let body = at + 8;
+        if id == b"fmt " && body + 8 <= bytes.len() {
+            rate = u32::from_le_bytes(bytes[body + 4..body + 8].try_into().ok()?);
+        } else if id == b"data" {
+            data = Some(&bytes[body..(body + size).min(bytes.len())]);
+            break;
+        }
+        at = body + size + (size & 1);
+    }
+    let data = data?;
+    let samples: Vec<i16> = data.chunks_exact(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]])).collect();
+    if rate == 0 || samples.len() < 2 {
+        return None;
+    }
+    let crossings = samples.windows(2).filter(|pair| (pair[0] < 0) != (pair[1] < 0)).count() as f64;
+    let seconds = samples.len() as f64 / rate as f64;
+    let hertz = crossings / 2.0 / seconds;
+    Some(((hertz / 10.0).round() * 10.0) as u32)
+}
+
+fn fixture_sections(files: &[PathBuf]) -> Result<Vec<Value>, AudioError> {
+    Ok(files
+        .iter()
+        .map(|file| match tone_pitch(file) {
+            Some(hertz) => json!({"text": format!("A steady tone at about {hertz} hertz."), "language": "en"}),
+            None => json!({"text": ""}),
+        })
+        .collect())
+}
+
 pub async fn transcribe_file(
     audio_path: &Path,
     work_dir: &Path,
@@ -2508,7 +2793,9 @@ pub async fn transcribe_youtube(
     let approved = validate_approval(approval, &video_id)?;
     // Check the key or local engine before any media download.
     if approved.provider == "local" {
-        ensure_engine(ctx).await?;
+        if !fixture_asr() {
+            ensure_engine(ctx).await?;
+        }
     } else if crate::credentials::get(&approved.provider).is_none() {
         let label = if approved.provider == "soniox" { "Soniox" } else { "Groq" };
         return Err(AudioError::new(

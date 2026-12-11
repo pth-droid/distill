@@ -1,0 +1,19 @@
+{
+  "about": "The one list of local file kinds (change local-sources, spec 4 point 4). The engine checks, the picker filter and the columns of the drop zone all read it. kind: what the file is; column: where the drop zone lists it; route: how the engine imports it (audio = speech transcription, transcript = text import).",
+  "formats": [
+    {"ext": ".wav", "kind": "audio", "column": "audio", "route": "audio"},
+    {"ext": ".mp3", "kind": "audio", "column": "audio", "route": "audio"},
+    {"ext": ".m4a", "kind": "audio", "column": "audio", "route": "audio"},
+    {"ext": ".ogg", "kind": "audio", "column": "audio", "route": "audio"},
+    {"ext": ".opus", "kind": "audio", "column": "audio", "route": "audio"},
+    {"ext": ".flac", "kind": "audio", "column": "audio", "route": "audio"},
+    {"ext": ".mp4", "kind": "video", "column": "video", "route": "audio"},
+    {"ext": ".webm", "kind": "video", "column": "video", "route": "audio"},
+    {"ext": ".mov", "kind": "video", "column": "video", "route": "audio"},
+    {"ext": ".mkv", "kind": "video", "column": "video", "route": "audio"},
+    {"ext": ".txt", "kind": "transcript", "column": "document", "route": "transcript"},
+    {"ext": ".srt", "kind": "transcript", "column": "document", "route": "transcript"},
+    {"ext": ".vtt", "kind": "transcript", "column": "document", "route": "transcript"},
+    {"ext": ".json", "kind": "transcript", "column": "document", "route": "transcript"}
+  ]
+}

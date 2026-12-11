@@ -122,7 +122,7 @@ test('the app slide editor gives a fixture-generated chart an initial thumbnail'
   await page.setViewportSize({width: 1366, height: 950});
   await page.goto('/#new');
   await page.getByRole('button', {name: 'Lecture slides', exact: true}).click();
-  await page.getByRole('button', {name: 'Transcript file', exact: true}).click();
+  await page.locator('[data-input="file"]').click();
   const text = [
     '1\n00:00:00,000 --> 00:00:09,000\nQuầy Bắc đạt 24 phần trăm.',
     '2\n00:00:10,000 --> 00:00:19,000\nQuầy Nam đạt 16,5 phần trăm.',

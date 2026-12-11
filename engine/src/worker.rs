@@ -220,22 +220,36 @@ impl Worker {
                 };
                 let transcribe = async {
                     if kind == "audio_import" {
-                        let relative = input
-                            .get("audio_path")
-                            .and_then(Value::as_str)
-                            .ok_or_else(|| {
+                        // Change local-sources: the chosen track is extracted once into the job folder; every
+                        // later conversion and every retry reads that file, never the source again.
+                        let track = input.get("audio_track").and_then(Value::as_u64).unwrap_or(0) as usize;
+                        let done = work_dir.join(crate::audio::extracted_name(track));
+                        let path = if done.is_file() {
+                            done
+                        } else if let Some(record) = crate::local_files::read_record(&work_dir) {
+                            // A file read in place: the change check of spec 4a point 5, just before the read.
+                            crate::local_files::unchanged(&record).map_err(|message| {
+                                crate::audio::AudioError::new("local_file_changed", message)
+                            })?
+                        } else {
+                            let relative = input
+                                .get("audio_path")
+                                .and_then(Value::as_str)
+                                .ok_or_else(|| {
+                                    crate::audio::AudioError::new(
+                                        "audio_approval",
+                                        "The saved audio path is missing.",
+                                    )
+                                })?;
+                            crate::managed_path(&self.state.storage(), relative).map_err(|_| {
                                 crate::audio::AudioError::new(
-                                    "audio_approval",
-                                    "The saved audio path is missing.",
+                                    "audio_failed",
+                                    "The saved audio file is not available.",
                                 )
-                            })?;
-                        let path = crate::managed_path(&self.state.storage(), relative).map_err(|_| {
-                            crate::audio::AudioError::new(
-                                "audio_failed",
-                                "The saved audio file is not available.",
-                            )
-                        })?;
-                        crate::audio::transcribe_file(&path, &work_dir, &approval, &ctx).await
+                            })?
+                        };
+                        let extracted = crate::audio::extract_track(&path, track, &work_dir, &ctx).await?;
+                        crate::audio::transcribe_file(&extracted, &work_dir, &approval, &ctx).await
                     } else {
                         let video_id = input
                             .get("video_id")
@@ -273,114 +287,132 @@ impl Worker {
                             let _ = std::fs::remove_file(path);
                         }
                     }
+                    remove_extracted_audio(&work_dir);
                 }
             }
-            if input.get("kind").and_then(Value::as_str) == Some("audio_import") {
-                update_job(
-                    pool,
-                    &job_id,
-                    &self.owner,
-                    &[
-                        ("state", json!("awaiting_approval")),
-                        (
-                            "progress",
-                            json!({
-                                "stage": "awaiting_approval",
-                                "message": "Approve sending this audio for transcription, or import a transcript.",
-                            }),
-                        ),
-                    ],
-                )
-                .await;
-                return Ok(());
-            }
-            let video_id = input
-                .get("video_id")
-                .and_then(Value::as_str)
-                .unwrap_or_default()
-                .to_string();
-            let language = preferences
-                .get("source_language")
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty());
-            #[cfg(feature = "test-fixtures")]
-            let fetched = if crate::test_hooks::enabled() {
-                Err(crate::test_hooks::no_captions())
-            } else {
-                crate::downloader::fetch_youtube(&video_id, language).await
-            };
-            #[cfg(not(feature = "test-fixtures"))]
-            let fetched = crate::downloader::fetch_youtube(&video_id, language).await;
-            match fetched {
-                Ok(source) => {
-                    self.progress(
-                        pool,
-                        &job_id,
-                        "retrieving",
-                        "Captions retrieved. Preparing the source.",
-                    )
-                    .await?;
-                    checkpoint(pool, &job_id, &self.owner, "source", &source)
-                        .await
-                        .map_err(|_| Failure::cancelled())?;
-                    crate::write_job_json(&self.state.storage(), &job_id, "source.json", &source);
-                }
-                Err(error) => {
-                    if self.is_cancelled(pool, &job_id).await {
-                        return Err(Failure::cancelled());
-                    }
-                    if error.retry_after.is_some() {
-                        return Err(Failure {
-                            code: error.code,
-                            message: Some(error.message),
-                            retry_after: error.retry_after.map(|value| value as f64),
-                            diagnostics: Some(error.diagnostics),
-                            cancelled: false,
-                        });
-                    }
-                    let mut request = crate::approval_request(
-                        &preferences,
-                        &job_id,
-                        &video_id,
-                        &error.message,
-                        "video",
-                    );
-                    if let Some(request) = request.as_object_mut() {
-                        request.insert("languages".into(), Value::Array(error.languages));
-                        request.insert("caption_error".into(), json!(error.code));
-                    }
-                    let mut caption_error = json!({
-                        "code": request
-                            .get("caption_error")
-                            .and_then(Value::as_str)
-                            .unwrap_or("unavailable"),
-                        "message": request
-                            .get("reason")
-                            .and_then(Value::as_str)
-                            .unwrap_or(&error.message),
-                    });
-                    if !error.diagnostics.is_null() {
-                        caption_error["diagnostics"] = error.diagnostics;
-                    }
+            // AC-L14: an approved transcription made the source; the job goes on to the analysis. The step below is
+            // for a job that is not approved yet (an audio import waits; a YouTube job tries its captions).
+            if !approved_audio {
+                if input.get("kind").and_then(Value::as_str) == Some("audio_import") {
                     update_job(
                         pool,
                         &job_id,
                         &self.owner,
                         &[
                             ("state", json!("awaiting_approval")),
-                            ("approval", request),
-                            ("error", caption_error),
                             (
                                 "progress",
                                 json!({
                                     "stage": "awaiting_approval",
-                                    "message": "Caption retrieval stopped. Choose audio transcription or import a transcript.",
+                                    "message": "Approve sending this audio for transcription, or import a transcript.",
                                 }),
                             ),
                         ],
                     )
                     .await;
                     return Ok(());
+                }
+                let video_id = input
+                    .get("video_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                let language = preferences
+                    .get("source_language")
+                    .and_then(Value::as_str)
+                    .filter(|value| !value.is_empty());
+                // Unit tests never reach the network: the caption step fails at once and is counted (AC-L14).
+                #[cfg(test)]
+                let fetched = {
+                    let _ = language;
+                    CAPTION_FETCHES.lock().unwrap().push(job_id.clone());
+                    Err(crate::downloader::CaptionError {
+                        code: "no_captions".into(),
+                        message: "Unit test: no captions. No network request was made.".into(),
+                        languages: Vec::new(),
+                        retry_after: None,
+                        diagnostics: Value::Null,
+                    })
+                };
+                #[cfg(all(feature = "test-fixtures", not(test)))]
+                let fetched = if crate::test_hooks::enabled() {
+                    Err(crate::test_hooks::no_captions())
+                } else {
+                    crate::downloader::fetch_youtube(&video_id, language).await
+                };
+                #[cfg(not(any(test, feature = "test-fixtures")))]
+                let fetched = crate::downloader::fetch_youtube(&video_id, language).await;
+                match fetched {
+                    Ok(source) => {
+                        self.progress(
+                            pool,
+                            &job_id,
+                            "retrieving",
+                            "Captions retrieved. Preparing the source.",
+                        )
+                        .await?;
+                        checkpoint(pool, &job_id, &self.owner, "source", &source)
+                            .await
+                            .map_err(|_| Failure::cancelled())?;
+                        crate::write_job_json(&self.state.storage(), &job_id, "source.json", &source);
+                    }
+                    Err(error) => {
+                        if self.is_cancelled(pool, &job_id).await {
+                            return Err(Failure::cancelled());
+                        }
+                        if error.retry_after.is_some() {
+                            return Err(Failure {
+                                code: error.code,
+                                message: Some(error.message),
+                                retry_after: error.retry_after.map(|value| value as f64),
+                                diagnostics: Some(error.diagnostics),
+                                cancelled: false,
+                            });
+                        }
+                        let mut request = crate::approval_request(
+                            &preferences,
+                            &job_id,
+                            &video_id,
+                            &error.message,
+                            "video",
+                        );
+                        if let Some(request) = request.as_object_mut() {
+                            request.insert("languages".into(), Value::Array(error.languages));
+                            request.insert("caption_error".into(), json!(error.code));
+                        }
+                        let mut caption_error = json!({
+                            "code": request
+                                .get("caption_error")
+                                .and_then(Value::as_str)
+                                .unwrap_or("unavailable"),
+                            "message": request
+                                .get("reason")
+                                .and_then(Value::as_str)
+                                .unwrap_or(&error.message),
+                        });
+                        if !error.diagnostics.is_null() {
+                            caption_error["diagnostics"] = error.diagnostics;
+                        }
+                        update_job(
+                            pool,
+                            &job_id,
+                            &self.owner,
+                            &[
+                                ("state", json!("awaiting_approval")),
+                                ("approval", request),
+                                ("error", caption_error),
+                                (
+                                    "progress",
+                                    json!({
+                                        "stage": "awaiting_approval",
+                                        "message": "Caption retrieval stopped. Choose audio transcription or import a transcript.",
+                                    }),
+                                ),
+                            ],
+                        )
+                        .await;
+                        return Ok(());
+                    }
                 }
             }
         }
@@ -1413,6 +1445,27 @@ async fn cleanup_audio(pool: &SqlitePool, storage: &Path, older_than_seconds: f6
     removed
 }
 
+/// Unit tests: the jobs whose captions were asked for, once per attempt.
+#[cfg(test)]
+static CAPTION_FETCHES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+pub(crate) fn caption_fetches(job_id: &str) -> usize {
+    CAPTION_FETCHES.lock().unwrap().iter().filter(|id| *id == job_id).count()
+}
+
+/// The extracted audio of the job (change local-sources), removed after a transcript unless audio is kept.
+fn remove_extracted_audio(work_dir: &Path) {
+    if let Ok(entries) = std::fs::read_dir(work_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("extracted-a") && name.ends_with(".flac") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
 /// Route tests run the next queued job once, as the app's worker would, with the fixture provider.
 #[cfg(test)]
 pub(crate) async fn run_next_job(state: AppState) -> bool {
@@ -1457,6 +1510,7 @@ mod tests {
             token: String::new(),
             ytdlp_updating: Arc::new(AtomicBool::new(false)),
             illustrations: Default::default(),
+            local_files: Default::default(),
         };
         let worker = Worker {
             state,

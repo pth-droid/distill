@@ -339,3 +339,32 @@ mod tests {
         assert_eq!(partial.data["figures"], json!([]));
     }
 }
+
+/// Change `local-sources` (T4): the answer of the engine's next file picker, in place of the Windows dialog, so
+/// a browser test can follow the click path. `{"path": "<file>"}`, or `{"path": null}` for a cancelled picker.
+pub async fn next_pick(Json(body): Json<Value>) -> Response {
+    if !enabled() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let path = body.get("path").and_then(Value::as_str).map(std::path::PathBuf::from);
+    crate::local_files::set_test_pick(path);
+    Json(json!({"ok": true})).into_response()
+}
+
+/// Change `local-sources` (T4): keeps a file under a new id exactly as the shell's pipe line would
+/// (`LOCAL-FILE <id> <path>`), so a browser test can then call the page's drop function with that id.
+pub async fn keep_local_file(State(state): State<crate::AppState>, Json(body): Json<Value>) -> Response {
+    if !enabled() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let Some(path) = body.get("path").and_then(Value::as_str) else {
+        return StatusCode::UNPROCESSABLE_ENTITY.into_response();
+    };
+    let id = crate::local_files::new_id();
+    let line = format!("LOCAL-FILE {id} {path}\n");
+    crate::local_files::read_pipe(line.as_bytes(), &state.local_files);
+    match state.local_files.get(&id) {
+        Some(_) => Json(json!({"id": id})).into_response(),
+        None => (StatusCode::UNPROCESSABLE_ENTITY, Json(json!({"detail": "The file could not be kept."}))).into_response(),
+    }
+}

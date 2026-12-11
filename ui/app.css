@@ -338,6 +338,25 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .link-field svg{width:20px;height:20px;color:var(--muted)}
 .link-field input:not([type=checkbox]){flex:1;height:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;font-size:1rem;box-shadow:none}
 .link-field input:not([type=checkbox]):focus-visible{box-shadow:none;outline:none}
+/* Change local-sources: one drop zone for a local file, with the accepted kinds in three columns. */
+.drop-zone{display:grid;gap:10px;width:100%;margin:0 0 10px;padding:22px 24px;border:1.5px dashed var(--line-strong);border-radius:var(--r-tile,20px);background:var(--sheet-2);color:var(--ink);font:inherit;text-align:left;cursor:pointer;transition:border-color .18s,box-shadow .18s,background .18s}
+.drop-zone:hover{border-color:color-mix(in srgb,var(--ink) 30%,transparent)}
+.drop-zone:focus-visible{outline:none;border-color:var(--amber);box-shadow:0 0 0 4px var(--amber-soft)}
+.drop-zone.is-over{border-style:solid;border-color:var(--amber);background:var(--amber-soft)}
+.drop-zone[hidden]{display:none}
+.drop-zone-head{display:flex;align-items:center;gap:10px;font-weight:600}
+.drop-zone-head svg{width:20px;height:20px;color:var(--muted)}
+.drop-zone-limit{color:var(--muted);font-size:.8125rem}
+.drop-columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.drop-column{display:grid;gap:4px;padding:10px 12px;border-radius:12px;background:var(--sheet);border:1px solid var(--line)}
+.drop-column-name{font-size:.75rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.drop-kinds{font-family:var(--mono);font-size:.8125rem;overflow-wrap:anywhere}
+.chosen-file{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;padding:14px 18px;border-radius:var(--r-tile,20px);border:1px solid var(--line-strong);background:var(--sheet-2)}
+.chosen-file[hidden]{display:none}
+.chosen-text{display:grid;gap:2px;min-width:0}
+.chosen-text strong{overflow-wrap:anywhere}
+.chosen-facts{color:var(--muted);font-size:.8125rem}
+@media (max-width:640px){.drop-columns{grid-template-columns:minmax(0,1fr)}}
 #youtube-help{margin:10px 0 0 22px}
 .create-button{position:absolute;top:8px;right:8px;height:48px;min-height:48px;padding:0 22px}
 .is-import .create-button{position:static;width:100%;height:52px;margin-top:22px}
@@ -474,6 +493,11 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .job-approval dt{color:var(--muted)}
 .job-approval dd{margin:0;overflow-wrap:anywhere}
 .job-approval .button{margin-top:4px}
+/* Change local-sources: the audio track of a local file, one line or one choice. */
+.job-approval .track-line{margin:0 0 14px;font-size:.875rem}
+.job-approval .track-choice{display:grid;gap:6px;margin:0 0 14px}
+.job-approval .track-choice select{max-width:100%}
+.job-approval .track-choice .hint{margin:0}
 .screen-approval .button-row{margin-top:12px}
 .picture-reading{margin-top:26px;padding-top:18px;border-top:1px solid rgba(127,127,127,.25)}
 #retry-form{margin-top:8px}
