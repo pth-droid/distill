@@ -399,8 +399,37 @@ pub fn run_worker(worker: &Worker, file: &std::path::Path, limit: std::time::Dur
     }
 }
 
+/// Tests only: the reader that `read` starts (and its time limit) in place of the engine's own executable, so that a
+/// test through the route can use a reader that hangs. The guard puts the engine's own reader back.
+#[cfg(test)]
+static TEST_WORKER: std::sync::Mutex<Option<(Worker, std::time::Duration)>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+pub struct TestWorker;
+
+#[cfg(test)]
+impl TestWorker {
+    pub fn set(&self, worker: Worker, limit: std::time::Duration) {
+        *TEST_WORKER.lock().unwrap() = Some((worker, limit));
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestWorker {
+    fn drop(&mut self) {
+        *TEST_WORKER.lock().unwrap() = None;
+    }
+}
+
 /// The text of a PDF on disk: read by the child process, then checked page by page (see `analyse`).
 pub fn read(file: &std::path::Path) -> Result<PdfText, PdfError> {
+    #[cfg(test)]
+    {
+        let chosen = TEST_WORKER.lock().unwrap().clone();
+        if let Some((worker, limit)) = chosen {
+            return analyse(&run_worker(&worker, file, limit)?);
+        }
+    }
     analyse(&run_worker(&Worker::engine(), file, READ_LIMIT)?)
 }
 

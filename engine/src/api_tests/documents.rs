@@ -283,3 +283,38 @@ async fn a_document_that_is_not_text_is_empty_or_too_large_is_refused_with_words
     let pool = library.state.pool().unwrap();
     assert_eq!(sqlx::query("SELECT count(*) FROM jobs").fetch_one(&pool).await.unwrap().get::<i64, _>(0), 0, "no job is made");
 }
+
+/// AC-D9, a reader that hangs, through the route: the person gets "This file could not be read." at the time limit,
+/// the reader really ran and is stopped, the engine answers afterwards and reads the next PDF.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reader_that_hangs_gives_its_message_and_the_engine_goes_on() {
+    use crate::pdf_text::{TestWorker, Worker};
+    let folder = std::env::temp_dir().join(format!("distill-hang-api-{}", random_hex(8)));
+    std::fs::create_dir_all(&folder).unwrap();
+    let (started, finished) = (folder.join("started.txt"), folder.join("finished.txt"));
+    let script = format!("Set-Content -LiteralPath '{}' go; Start-Sleep -Seconds 20; Set-Content -LiteralPath '{}' done #", started.display(), finished.display());
+    let hang = Worker {
+        program: "powershell.exe".into(),
+        args: vec!["-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), script.into()],
+        env: Vec::new(),
+    };
+    let reader = TestWorker;
+    reader.set(hang, std::time::Duration::from_secs(3));
+    let library = library().await;
+    let (status, answer) = import(&library, "slow.pdf", b"%PDF-1.4 any bytes").await;
+    assert_eq!((status, answer["detail"].as_str()), (422, Some("This file could not be read.")), "{answer}");
+    assert!(started.exists(), "the reader that hangs did not run");
+    let (status, health) = Http::start(&library).send("GET", "/api/health", &[], b"").await;
+    assert_eq!(status, 200, "{health}");
+    // The next PDF is read: this reader answers at once with the text of one page.
+    let page = "The reader answers with one page of plain words, and this page is long enough to be read as a page of text.";
+    std::fs::write(folder.join("reader.cmd"), format!("@echo off\r\necho {{\"status\":\"ok\",\"pages\":[\"{page}\"]}}\r\n")).unwrap();
+    reader.set(Worker { program: folder.join("reader.cmd"), args: Vec::new(), env: Vec::new() }, std::time::Duration::from_secs(30));
+    let (status, answer) = import(&library, "fine.pdf", b"%PDF-1.4 any bytes").await;
+    assert_eq!(status, 201, "{answer}");
+    assert_eq!(texts(&source_of(&library, &answer).await), [page]);
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    assert!(!finished.exists(), "the reader that hung was not stopped");
+    drop(reader);
+    let _ = std::fs::remove_dir_all(&folder);
+}
