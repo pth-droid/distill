@@ -23,6 +23,7 @@ mod deck_edits;
 mod deck_structure;
 mod downloader;
 mod ffmpeg;
+mod formats;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod fixture_provider;
 mod figures;
@@ -2165,7 +2166,16 @@ async fn new_job(State(state): State<AppState>, Json(body): Json<Value>) -> Resp
 
 const IMPORT_LIMIT: usize = 20 * 1024 * 1024;
 const AUDIO_LIMIT: u64 = 1024 * 1024 * 1024;
-const AUDIO_EXTENSIONS: [&str; 8] = [".wav", ".mp3", ".m4a", ".webm", ".ogg", ".opus", ".flac", ".mp4"];
+
+/// The refusal of a file that is not audio or video, naming the accepted kinds from the format list.
+fn unsupported_audio_message() -> String {
+    format!("Choose an audio or video file: {}.", formats::accepted_text(formats::AUDIO))
+}
+
+/// `GET /api/formats`: the one list of local file kinds, for the drop zone and the page's file field.
+async fn read_formats() -> Response {
+    Json(formats::document().clone()).into_response()
+}
 
 fn utcnow() -> String {
     chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Micros, false)
@@ -3294,17 +3304,10 @@ async fn audio_import(State(state): State<AppState>, UploadForm(multipart): Uplo
     let cleanup = |upload: &AudioUpload| {
         let _ = std::fs::remove_file(&upload.temporary);
     };
-    let suffix = Path::new(&upload.filename)
-        .extension()
-        .and_then(|value| value.to_str())
-        .map(|value| format!(".{}", value.to_lowercase()))
-        .unwrap_or_default();
-    if !AUDIO_EXTENSIONS.contains(&suffix.as_str()) {
+    let suffix = formats::extension_of(&upload.filename);
+    if formats::of(&upload.filename).map(|format| format.route.as_str()) != Some(formats::AUDIO) {
         cleanup(&upload);
-        return detail_error(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "Choose a WAV, MP3, M4A, WebM, OGG, Opus, FLAC, or MP4 audio file.",
-        );
+        return detail_error(StatusCode::UNPROCESSABLE_ENTITY, &unsupported_audio_message());
     }
     let recording_type = form_text(&upload.fields, "recording_type", "meeting");
     if recording_type != "meeting" && recording_type != "lecture" {
@@ -6276,6 +6279,7 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
     let index_token = state.token.clone();
     let router = Router::new()
         .route("/api/health", get(health))
+        .route("/api/formats", get(read_formats))
         .route("/api/settings", get(settings_get).put(settings_put))
         .route("/api/looks", get(read_looks))
         .route("/api/looks/{look}", put(save_look).delete(reset_look))

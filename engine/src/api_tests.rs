@@ -802,3 +802,5 @@ mod picture_deck;
 mod picture_make;
 
 mod screen_wiring;
+
+mod local_sources;

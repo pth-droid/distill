@@ -2366,17 +2366,21 @@ async fn transcribe_local(
         }
         files.push(path);
     }
-    let (engine, model) = ensure_engine(ctx).await?;
-    let result = transcribe_sections(
-        &engine,
-        &model,
-        &chunks,
-        &files,
-        work_dir,
-        language.as_deref(),
-        ctx,
-    )
-    .await;
+    let result = if fixture_asr() {
+        fixture_sections(&files)
+    } else {
+        let (engine, model) = ensure_engine(ctx).await?;
+        transcribe_sections(
+            &engine,
+            &model,
+            &chunks,
+            &files,
+            work_dir,
+            language.as_deref(),
+            ctx,
+        )
+        .await
+    };
     let _ = std::fs::remove_dir_all(&batch_dir);
     let responses = result?;
 
@@ -2477,6 +2481,71 @@ async fn transcribe_local(
         }
     }
     Ok(transcript)
+}
+
+/// Test builds only (change `local-sources`): local speech recognition is replaced by a reader of tones. Test
+/// media are tones made by FFmpeg, not speech, so each prepared section is "heard" as the pitch of its tone. All
+/// the real preparation (probe, silence detection, sections cut by FFmpeg from the chosen track) still runs; only
+/// the model is replaced. A cargo test turns it on with `use_fixture_asr`; the browser-test engine has it on
+/// with its test switch.
+#[cfg(test)]
+static FIXTURE_ASR: AtomicBool = AtomicBool::new(false);
+
+#[cfg(test)]
+pub fn use_fixture_asr() {
+    FIXTURE_ASR.store(true, Ordering::SeqCst);
+}
+
+fn fixture_asr() -> bool {
+    #[cfg(feature = "test-fixtures")]
+    if crate::test_hooks::enabled() {
+        return true;
+    }
+    #[cfg(test)]
+    if FIXTURE_ASR.load(Ordering::SeqCst) {
+        return true;
+    }
+    false
+}
+
+/// The pitch of a 16-bit mono WAV section, from its zero crossings, rounded to 10 Hz.
+fn tone_pitch(path: &Path) -> Option<u32> {
+    let bytes = std::fs::read(path).ok()?;
+    if bytes.len() < 12 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return None;
+    }
+    let (mut at, mut rate, mut data) = (12usize, 0u32, None);
+    while at + 8 <= bytes.len() {
+        let id = &bytes[at..at + 4];
+        let size = u32::from_le_bytes(bytes[at + 4..at + 8].try_into().ok()?) as usize;
+        let body = at + 8;
+        if id == b"fmt " && body + 8 <= bytes.len() {
+            rate = u32::from_le_bytes(bytes[body + 4..body + 8].try_into().ok()?);
+        } else if id == b"data" {
+            data = Some(&bytes[body..(body + size).min(bytes.len())]);
+            break;
+        }
+        at = body + size + (size & 1);
+    }
+    let data = data?;
+    let samples: Vec<i16> = data.chunks_exact(2).map(|pair| i16::from_le_bytes([pair[0], pair[1]])).collect();
+    if rate == 0 || samples.len() < 2 {
+        return None;
+    }
+    let crossings = samples.windows(2).filter(|pair| (pair[0] < 0) != (pair[1] < 0)).count() as f64;
+    let seconds = samples.len() as f64 / rate as f64;
+    let hertz = crossings / 2.0 / seconds;
+    Some(((hertz / 10.0).round() * 10.0) as u32)
+}
+
+fn fixture_sections(files: &[PathBuf]) -> Result<Vec<Value>, AudioError> {
+    Ok(files
+        .iter()
+        .map(|file| match tone_pitch(file) {
+            Some(hertz) => json!({"text": format!("A steady tone at about {hertz} hertz."), "language": "en"}),
+            None => json!({"text": ""}),
+        })
+        .collect())
 }
 
 pub async fn transcribe_file(
