@@ -137,14 +137,15 @@ test('mobile home keeps the link and start button in view and supports other sou
   await expect(page.locator('#create-button')).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({path: '.feasibility/screenshots/start-mobile.png', fullPage: true});
-  await page.getByRole('button', {name: 'Transcript file', exact: true}).click();
-  await expect(page.locator('#source-file')).toBeVisible();
+  await page.locator('[data-input="file"]').click();
+  // One File tab with a drop zone replaces the two file tabs (change local-sources); the zone opens the file field.
+  await expect(page.locator('#drop-zone')).toBeVisible();
   await expect(page.locator('#source-file')).toHaveAttribute('required');
   await expect(page.locator('#video-url')).not.toHaveAttribute('required');
-  await page.getByRole('button', {name: 'Audio file', exact: true}).click();
+  await page.locator('[data-input="file"]').click();
   await expect(page.locator('#import-help')).toContainText('approve sending it to Soniox');
   await expect(page.locator('#import-url-row')).toBeHidden();
-  await page.getByRole('button', {name: 'YouTube link', exact: true}).click();
+  await page.locator('[data-input="youtube"]').click();
   await expect(page.locator('#video-url')).toBeVisible();
   await expect(page.locator('#video-url')).toHaveAttribute('required');
   await expect(page.locator('#source-file')).not.toHaveAttribute('required');

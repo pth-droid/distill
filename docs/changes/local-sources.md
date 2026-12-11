@@ -150,3 +150,25 @@ Note on test media: FFmpeg can make real test files (a tone, a test picture, two
 | L1 | Order of the work | Decided 2026-12-11: R1 only ("Làm R1") | R1 changes one path that exists; R2 needs a new reader; R3 needs privacy and cost decisions |
 | L2 | How a file larger than 1 GB enters | Recommended, waiting for confirmation: B, read the original in place, read only (section 4a). Revision 1 recommended A (copy); the owner asked for in-place reading because a copy of a large file is slow | B makes no copy, needs no free space for the video and reads the file once instead of three times. Cost: a new private path between shell and engine, and the fallback upload for an ordinary browser |
 | L3 | Audio track | Decided 2026-12-11 as recommended ("L3 ok") | A dubbed or commentary track is a real case; showing without a choice leaves the person stuck |
+
+## Builder record (R1, builder session, 2026-12-11)
+
+Base `cc122b2`. One commit per task on `claude/elated-noyce-e04cf5`. Evidence: `D:\Working\distill\.git\agent-workflow-state\local-sources\`.
+
+### Choices the spec left to the builder
+- Format list: `engine\src\formats.json` (extension, kind, column, route), read by `formats.rs`; the page reads it through `GET /api/formats`. Transcript upload keeps today's leniency (no new extension refusal on `/api/import`), so AC-L10 holds; the audio upload, the picker filter, the handle routes and the drop zone read the list.
+- One extraction for both paths: every audio import (upload or in place) extracts the chosen track once to `jobs\<id>\extracted-a<n>.flac` (`-map 0:a:<n>`, 16 kHz mono FLAC, existing safety flags), then the three service paths read that file with `0:a:0` (its only track). Removed after the transcript unless audio is kept; "Delete temporary audio" removes it too.
+- Track data: job input `audio_tracks` (index, language, title, channels, layout, default) and `audio_track`; approval `duration`; `POST /api/jobs/{id}/approve` takes `audio_track` (one of the file's tracks, else 422).
+- The path of a file read in place is kept in `jobs\<id>\local-source.json` (path, size, time of last change), never in the job input that the page reads. The job input holds `local_source: {name, size, kind}` and `audio_source = import:<fingerprint>`.
+- Routes (Distill window only = engine under `--exit-on-stdin-close`, or the test switch; local host and page secret as every POST): `POST /api/local-files/pick`, `POST /api/local-files/{id}` (POST so the secret is required), `POST /api/local-import` (fields `handle, title, recording_type, preferences, paid_usage_approved, url, language`; any other field is refused with 422). A handle is taken when the import starts; it is given back only when the form (not the file) is refused.
+- Change check: at import, at approval (job set to failed with the message, 409) and in the worker before the read. Not checked once the audio was read (transcript or extracted file exists).
+- Pipe: `LOCAL-FILE <32 hex id> <absolute path>`; lines over 32 KB or of any other form are logged without the path and ignored; end of input still stops the engine. The shell makes the id with `BCryptGenRandom` (feature `Win32_Security_Cryptography` added to the existing `windows-sys`; no new crate).
+- Page words: new words follow the language of the Settings (vi or en), as the picture card does (`LOCAL_TEXT` in `ui\app.js`), including the two tab names of spec 4 point 1. Existing English sentences (help line, approval card) are unchanged.
+- Test hooks (test-fixtures build with its switch on): `POST /api/_test/next-pick`, `POST /api/_test/local-file`; local speech recognition is replaced by a reader of tones (`audio::fixture_asr`), so a transcript names the pitch of the track that was really extracted.
+
+### TDD notes
+RED then GREEN per behaviour, except (written with the code, then checked): the pure modules `formats.rs` and `local_files.rs` with their unit tests; the picker and transcript-by-handle test (routes were written in the AC-L12 step); the T4 tests after the first zone test (the page code was written in one step after that RED). The `outside_the_window...` test is a characterization of today's 1 GB upload limit.
+Existing tests changed: 13 browser specs click the merged File tab (`[data-input="file"]`) instead of the removed "Transcript file"/"Audio file" tabs; `start.spec.js` checks the drop zone instead of the hidden file field; `lecture.spec.js` uploads a real one-second WAV tone, because the probe at import now refuses text bytes.
+
+### Found, not changed (base behaviour)
+After a successful transcription, an audio import job goes back to "Needs approval" ("Approve sending this audio for transcription, or import a transcript.") and needs a second approval before the analysis (`engine\src\worker.rs`, same code at `54fdb05`). The AC-L4 run gives the second approval.

@@ -9,7 +9,7 @@ test('edit slides: change text in place, keep the deck keys out of it, and save 
   await page.goto('/#new');
   await expect(page.locator('#create-button')).toBeEnabled();
   await page.getByRole('button', {name: 'Lecture slides', exact: true}).click();
-  await page.getByRole('button', {name: 'Transcript file', exact: true}).click();
+  await page.locator('[data-input="file"]').click();
   await page.locator('#source-file').setInputFiles({name: 'edit.srt', mimeType: 'text/plain', buffer: Buffer.from(srt.replace('Heating', `Heating (${title})`))});
   await page.locator('#import-title').fill(title);
   await page.getByRole('button', {name: 'Create lecture slides'}).click();

@@ -1,14 +1,14 @@
 // Change local-sources (R1): local files. The page reads the one format list of the engine (GET /api/formats).
 const {test, expect} = require('@playwright/test');
 
-test('the audio file field accepts exactly the audio and video kinds of the format list', async ({page}) => {
+test('the file field accepts exactly the kinds of the format list', async ({page}) => {
   await page.goto('/');
   const list = await page.evaluate(() => fetch('/api/formats').then(response => response.json()));
   const audio = list.formats.filter(item => item.route === 'audio').map(item => item.ext);
   expect(audio).toContain('.mov');
   expect(audio).toContain('.mkv');
-  await page.getByRole('button', {name: 'Audio file', exact: true}).click();
-  await expect(page.locator('#source-file')).toHaveAttribute('accept', audio.join(','));
+  await page.locator('[data-input="file"]').click();
+  await expect(page.locator('#source-file')).toHaveAttribute('accept', list.formats.map(item => item.ext).join(','));
 });
 
 // Test media are made by FFmpeg at test time (tones and a test picture); no recording of a person.
@@ -16,8 +16,12 @@ const {spawnSync} = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+// Every folder made here is removed after the file's tests.
+const made = [];
+test.afterAll(() => { for (const folder of made) fs.rmSync(folder, {recursive: true, force: true}); });
 function makeMedia(name, args) {
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'distill-pw-media-'));
+  made.push(folder);
   const output = path.join(folder, name);
   const result = spawnSync('ffmpeg', ['-nostdin', '-v', 'error', '-y', ...args, output]);
   if (result.status !== 0) throw new Error(`FFmpeg could not make ${name}: ${result.stderr}`);
@@ -31,7 +35,7 @@ const ONE_TRACK = ['-f', 'lavfi', '-i', 'testsrc=size=160x120:rate=5', '-f', 'la
 
 async function importAudio(page, file) {
   await page.goto('/');
-  await page.getByRole('button', {name: 'Audio file', exact: true}).click();
+  await page.locator('[data-input="file"]').click();
   await page.locator('#source-file').setInputFiles(file);
   await page.locator('#create-button').click();
   await expect(page.locator('#approve-audio')).toBeVisible();
@@ -61,4 +65,148 @@ test('AC-L8: a file with one audio track shows the track line and no choice', as
   await importAudio(page, makeMedia('one.mp4', ONE_TRACK));
   await expect(page.locator('#audio-track')).toHaveCount(0);
   await expect(page.locator('.track-line')).toContainText('(eng)');
+});
+
+async function formatList(page) {
+  return (await page.evaluate(() => fetch('/api/formats').then(response => response.json()))).formats;
+}
+
+test('AC-L1: the drop zone lists exactly the format list in three columns; click, Enter and Space open the picker', async ({page}) => {
+  await page.goto('/');
+  const list = await formatList(page);
+  await page.locator('[data-input="file"]').click();
+  const zone = page.locator('#drop-zone');
+  await expect(zone).toBeVisible();
+  for (const column of ['audio', 'video', 'document']) {
+    await expect(page.locator(`.drop-column[data-column="${column}"] .drop-kinds`)).toHaveText(list.filter(item => item.column === column).map(item => item.ext).join(' '));
+  }
+  await expect(page.locator('.drop-column')).toHaveCount(3);
+  // In an ordinary browser the zone opens the page's own file field.
+  for (const key of ['Enter', 'Space']) {
+    await zone.focus();
+    const chooser = page.waitForEvent('filechooser');
+    await page.keyboard.press(key);
+    await chooser;
+  }
+  const chooser = page.waitForEvent('filechooser');
+  await zone.click();
+  await chooser;
+});
+
+// The Distill window, as the desktop shell makes it: the shell's start script sets window.distillDesktop, and the
+// engine's picker answers through the test route in place of the Windows dialog.
+async function desktopPage(page) {
+  await page.addInitScript(() => { window.distillDesktop = true; });
+  await page.goto('/');
+  await page.locator('[data-input="file"]').click();
+  await expect(page.locator('#drop-zone')).toBeVisible();
+}
+const secret = page => page.evaluate(() => document.querySelector('meta[name="distill-token"]').content);
+async function testRoute(page, route, body) {
+  const token = await secret(page);
+  return page.evaluate(async ([route, body, token]) => (await fetch(route, {method: 'POST', headers: {'x-distill': token, 'Content-Type': 'application/json'}, body: JSON.stringify(body)})).json(), [route, body, token]);
+}
+function scratchFile(name, text) {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'distill-pw-file-'));
+  made.push(folder);
+  const file = path.join(folder, name);
+  fs.writeFileSync(file, text);
+  return file;
+}
+const SRT = '1\n00:00:10,000 --> 00:00:15,000\nHeating affects reaction speed.\n\n2\n00:00:20,000 --> 00:00:25,000\nCooling slows it.\n';
+
+test('AC-L1 (window): a click opens the engine picker, the chosen file shows with its kind, and the job uses its handle', async ({page}) => {
+  await desktopPage(page);
+  const file = scratchFile('picked notes.srt', SRT);
+  await testRoute(page, '/api/_test/next-pick', {path: file});
+  const sent = [];
+  page.on('request', request => { if (request.method() === 'POST') sent.push(request.url()); });
+  await page.locator('#drop-zone').click();
+  await expect(page.locator('#chosen-file')).toBeVisible();
+  await expect(page.locator('#chosen-name')).toHaveText('picked notes.srt');
+  await expect(page.locator('#drop-zone')).toBeHidden();
+  await expect(page.locator('#import-url-row')).toBeVisible();
+  await expect(page.locator('#recording-row')).toBeHidden();
+  await page.locator('#import-title').fill('Picked in the window');
+  await page.locator('#create-button').click();
+  await expect(page.locator('#view-jobs')).toBeVisible();
+  expect(sent.some(url => url.endsWith('/api/local-import'))).toBe(true);
+  expect(sent.some(url => url.endsWith('/api/import') || url.endsWith('/api/audio-import'))).toBe(false);
+});
+
+test('AC-L1 (window): a file dropped on the window is selected; the zone lights while a file is over it', async ({page}) => {
+  await desktopPage(page);
+  const {id} = await testRoute(page, '/api/_test/local-file', {path: scratchFile('dropped.srt', SRT)});
+  await page.evaluate(() => window.distillDrop({type: 'over', count: 1}));
+  await expect(page.locator('#drop-zone')).toHaveClass(/is-over/);
+  await page.evaluate(() => window.distillDrop({type: 'leave'}));
+  await expect(page.locator('#drop-zone')).not.toHaveClass(/is-over/);
+  await page.evaluate(id => window.distillDrop({type: 'drop', id}), id);
+  await expect(page.locator('#chosen-name')).toHaveText('dropped.srt');
+});
+
+test('AC-L2: an unsupported kind or two files at once give the message and send nothing', async ({page}) => {
+  await desktopPage(page);
+  const sent = [];
+  page.on('request', request => { if (/local-import|audio-import|\/api\/import/.test(request.url())) sent.push(request.url()); });
+  await page.evaluate(() => window.distillDrop({type: 'drop', count: 2}));
+  await expect(page.locator('#new-error')).toBeVisible();
+  const two = await page.locator('#new-error').textContent();
+  expect(two).toMatch(/One file at a time|Mỗi lần một tệp/);
+  const {id} = await testRoute(page, '/api/_test/local-file', {path: scratchFile('clip.avi', 'not a supported kind')});
+  await page.evaluate(id => window.distillDrop({type: 'drop', id}), id);
+  await expect(page.locator('#new-error')).toContainText('.mkv');
+  await expect(page.locator('#new-error')).toContainText('.json');
+  await expect(page.locator('#chosen-file')).toBeHidden();
+  // In an ordinary browser too: the page's own field refuses the kind before anything is sent.
+  await page.goto('/');
+  await page.locator('[data-input="file"]').click();
+  await page.locator('#source-file').setInputFiles({name: 'clip.wmv', mimeType: 'video/x-ms-wmv', buffer: Buffer.from('x')});
+  await expect(page.locator('#new-error')).toContainText('.mov');
+  await page.locator('#create-button').click();
+  await expect(page.locator('#new-error')).toBeVisible();
+  expect(sent).toEqual([]);
+});
+
+test('AC-L11: the drop zone is a keyboard button with a name for screen readers, and its words exist in vi and en', async ({page}) => {
+  const words = {};
+  try {
+    for (const language of ['en', 'vi']) {
+      await page.goto('/');
+      const token = await secret(page);
+      await page.evaluate(([language, token]) => fetch('/api/settings', {method: 'PUT', headers: {'x-distill': token, 'Content-Type': 'application/json'}, body: JSON.stringify({language})}), [language, token]);
+      await page.goto('/');
+      await expect(page.locator('#defaults-label')).not.toHaveText(/Loading/);
+      await page.locator('[data-input="file"]').click();
+      const zone = page.getByRole('button', {name: language === 'en' ? 'Drop a file here, or choose one' : 'Thả tệp vào đây, hoặc bấm để chọn'});
+      await expect(zone).toBeVisible();
+      await expect(zone).toHaveAttribute('id', 'drop-zone');
+      await zone.focus();
+      await expect(zone).toBeFocused();
+      words[language] = await page.evaluate(() => [...document.querySelectorAll('[data-local-text], .drop-column-name, #drop-zone-limit')].map(item => item.textContent.trim()));
+      expect(words[language].every(Boolean)).toBe(true);
+    }
+    expect(words.en).not.toEqual(words.vi);
+    expect(words.vi).toContain('Tệp');
+    expect(words.en).toContain('File');
+  } finally {
+    await page.evaluate(() => fetch('/api/settings', {method: 'PUT', headers: {'x-distill': document.querySelector('meta[name="distill-token"]').content, 'Content-Type': 'application/json'}, body: JSON.stringify({language: 'vi'})}));
+  }
+});
+
+test('AC-L1 and AC-L2 (ordinary browser): one dropped file is selected; two dropped files are refused', async ({page}) => {
+  await page.goto('/');
+  await page.locator('[data-input="file"]').click();
+  const drop = names => page.locator('#drop-zone').evaluate((zone, names) => {
+    const data = new DataTransfer();
+    for (const name of names) data.items.add(new File(['1\n00:00:01,000 --> 00:00:02,000\nHello.\n'], name, {type: 'text/plain'}));
+    zone.dispatchEvent(new DragEvent('dragover', {dataTransfer: data, bubbles: true, cancelable: true}));
+    zone.dispatchEvent(new DragEvent('drop', {dataTransfer: data, bubbles: true, cancelable: true}));
+  }, names);
+  await drop(['a.srt', 'b.srt']);
+  await expect(page.locator('#new-error')).toHaveText(/One file at a time|Mỗi lần một tệp/);
+  await expect(page.locator('#chosen-file')).toBeHidden();
+  await drop(['notes.srt']);
+  await expect(page.locator('#chosen-name')).toHaveText('notes.srt');
+  await expect(page.locator('#new-error')).toBeHidden();
 });

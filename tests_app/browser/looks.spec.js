@@ -46,7 +46,7 @@ test('look editor: change a look, see how readable it is, preview it on a deck a
   await expect(page.locator('#create-button')).toBeEnabled();
   await page.getByRole('button', {name: 'Lecture slides', exact: true}).click();
   await page.getByRole('button', {name: 'Maroon and beige', exact: true}).click();
-  await page.getByRole('button', {name: 'Transcript file', exact: true}).click();
+  await page.locator('[data-input="file"]').click();
   const words = srt.replace('Heating affects reaction speed.', `Colour carries the room (${title}).`);
   await page.locator('#source-file').setInputFiles({name: 'look.srt', mimeType: 'text/plain', buffer: Buffer.from(words)});
   await page.locator('#import-title').fill(title);
