@@ -42,7 +42,7 @@ pub enum Refusal {
     /// The document has no text at all (an empty page, a Word file with only pictures).
     Empty,
     /// A PDF where more than half of the pages have no readable text.
-    NoReadableText(pdf_text::Detection),
+    NoReadableText(pdf_text::Unreadable),
     /// The extension is not a document kind of the format list.
     NotADocument,
 }
@@ -65,8 +65,9 @@ impl Refusal {
             Refusal::TooMuchText => format!("The text of this document is more than {} MB. The limit is {} MB.", crate::IMPORT_LIMIT / 1024 / 1024, crate::IMPORT_LIMIT / 1024 / 1024),
             Refusal::TooLarge(limit) => format!("This document is too large. The limit is {} MB.", limit / 1024 / 1024),
             Refusal::Empty => "This document has no text to read.".into(),
-            // T4 replaces this refusal by the card that offers to read the pages as pictures.
-            Refusal::NoReadableText(_) => "This PDF has no readable text (it is a scan, or its fonts have no character map). Reading its pages as pictures comes in the next step.".into(),
+            // A PDF without readable text makes a job that reads its pages as pictures (T4); this is the answer only when
+            // there is no failed page to read.
+            Refusal::NoReadableText(_) => "This file could not be read.".into(),
             Refusal::NotADocument => "This kind of file is not a document.".into(),
         }
     }
@@ -89,7 +90,7 @@ impl From<PdfError> for Refusal {
             PdfError::ReaderMissing => Refusal::ReaderMissing,
             PdfError::TooManyPages => Refusal::TooManyPages,
             PdfError::TooMuchText => Refusal::TooMuchText,
-            PdfError::NoReadableText(detection) => Refusal::NoReadableText(detection),
+            PdfError::NoReadableText(unreadable) => Refusal::NoReadableText(unreadable),
         }
     }
 }

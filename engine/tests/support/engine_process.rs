@@ -77,6 +77,11 @@ impl Engine {
     /// `desktop`: started as the desktop shell starts it (a private input, `--exit-on-stdin-close`).
     /// `pdfium`: what `DISTILL_PDFIUM` says (`None`: the variable is not set).
     pub async fn start(scratch: &Scratch, desktop: bool, pdfium: Option<&Path>) -> Engine {
+        Self::start_with(scratch, desktop, pdfium, false).await
+    }
+
+    /// The same; `worker` turns the job worker on (a test build, with its fixtures: no network, no real model).
+    pub async fn start_with(scratch: &Scratch, desktop: bool, pdfium: Option<&Path>, worker: bool) -> Engine {
         let mut command = Command::new(env!("CARGO_BIN_EXE_distill-engine"));
         command
             .args(["--port", "0", "--ui"])
@@ -85,9 +90,13 @@ impl Engine {
             .env("DISTILL_TEST_FIXTURES", "1")
             .env("DISTILL_DATA_DIR", scratch.path("library"))
             .env("DISTILL_CONFIG_DIR", scratch.path("config"))
-            .env_remove("DISTILL_WORKER")
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        if worker {
+            command.env("DISTILL_WORKER", "1");
+        } else {
+            command.env_remove("DISTILL_WORKER");
+        }
         if desktop {
             command.arg("--exit-on-stdin-close").stdin(Stdio::piped());
         } else {
@@ -128,6 +137,11 @@ impl Engine {
 
     pub async fn get(&self, path: &str) -> (u16, Value) {
         Self::answer(self.client.get(self.url(path)).header("x-distill", &self.token).send().await.unwrap()).await
+    }
+
+    pub async fn put_json(&self, path: &str, body: Value) -> (u16, Value) {
+        let request = self.client.put(self.url(path)).header("x-distill", &self.token).json(&body);
+        Self::answer(request.send().await.unwrap()).await
     }
 
     pub async fn post_json(&self, path: &str, body: Value) -> (u16, Value) {

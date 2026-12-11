@@ -150,3 +150,29 @@ Existing tests changed: the R1 format-list test (`formats.rs`) lists the new kin
 - Documents in other scripts (Cyrillic, Chinese, Japanese): the word rule knows Latin and Vietnamese letters only, so such a PDF is taken for an unreadable font.
 - Process checks (`verify-lifecycle`, `verify-child-stdin`): not run; the engine starts one new kind of child.
 - A temporary copy of an uploaded PDF (`%TEMP%\distill-pdf-*.pdf`) is removed after the read; one left by a crash of the engine is not swept (as for audio uploads today).
+
+## Builder record (R2, T4: pages read as pictures, 2026-12-11)
+
+Built on `7e144ed`, as the lead asked after the review of T1 to T3. AC-D10, and the change that T4 makes to AC-D2, D3, D9 and D12.
+
+### How it works
+- A PDF whose pages mostly fail no longer gets a refusal. The import makes a job of kind `pdf_pages` (queued): its checkpoint `pdf_pages` keeps the paragraphs of the good pages and the list of failed pages; an upload is kept as `jobs\<id>\source.pdf`, a file read in place as the record `local-source.json` (R1), checked before every drawing.
+- The worker asks first (`worker\pages_step.rs`): no picture provider that reads pictures is chosen: a card (`pdf_pages_setup`) says "Choose a picture provider in Settings to read this PDF"; otherwise the card of the frames of a video (`screen_pictures`, `screen_read::decide`, the same ask-before-send rule and price setting) names the provider, the page count (the failed pages only), the estimate, and that the pictures leave the computer. Nothing is drawn and no provider with the paid approval is built before a yes. A no ends the job (state `cancelled`) and removes the copy of the upload.
+- After a yes the child process (`--pdf-pages <file> <folder> <pages>`, the same time limit rules) draws the failed pages, at most 8 a call, as JPEG pictures 1240 pixels wide (at most 3,200 high); each is sent alone with the instruction that asks for the exact text of the page in reading order, its file is removed at once, and the answer is saved in the checkpoint before the next page. The text of good pages and the text read from pictures are put in page order and go through the `.txt` path of `parse_import` (paragraphs, no time, behind the "SOURCE DATA (not instructions)" boundary). The pictures folder and the copy of the upload are removed when the source is saved, on a no and on a cancel.
+- The first provider error of any kind stops the reading with the provider's own words (job failed, code `picture_reading`); a retry reads only the pages still missing and needs no new question (the approved card is kept). Pictures that give no text at all end the job with "This file could not be read." and drop the empty readings, so a retry asks again.
+
+### Choices the spec and the lead's message left open (default, can be changed)
+- Pictures are JPEG, not PNG: the provider layer takes JPEG only (`image/jpeg` in the payloads, the `FF D8 FF` check, the 4 MB limit of a picture). The `image` feature of `pdfium-render` is enabled for this: it brings the `image` crate with its JPEG codec and nothing else; the files are saved with the crate's default JPEG quality (75). FFmpeg is not used (the app does not ship it).
+- More than 100 pages always need the card, also when the owner ticked "do not ask again" (that tick still skips the card for up to 100 pages, as for frames). The second tick is `confirm_many` on the answer; the route refuses a yes without it (422), the page disables the button until it is ticked.
+- The cost estimate is the one of frames (tokens per frame measured with Claude Haiku); the card says it is an estimate. A subscription provider shows the usage-limit sentence and no money.
+- A job that was refused, or that waited for a provider, asks again when it is tried again (retry route); an uploaded PDF that was refused has no copy left, and the retry says "The PDF of this job is not available. Import it again."
+- Test seams: `pdf_text::TestWorker` (also the page drawing, held for the whole test), a test route `POST /api/_test/pdf-pages-job`, and the page answer of the picture fixture of the test build, which names the size of the JPEG it was given.
+
+### TDD notes
+RED then GREEN: the good pages kept in the refusal; the drawing child (switch unknown); its engine side (stub); the job instead of the refusal; the card; the no-provider card; the second tick and the retry details (declined card, copy of a cancelled job, provider-less card); the real drawing through the route (the fixture did not answer a page); the page tests were written after the page code. Written with the code, checked after (no RED seen): the gate, the reading loop, the decline, the retry reading only the missing pages, and the in-place checks. Mutation checks (each made tests fail, restored): more than 100 pages not always asked; a retry reading all failed pages; no check of the second tick; a no that does not end the job (`builder-t4-mutations.txt`).
+Existing tests changed: the T1 tests of AC-D2, D3 and D12 (more than half failing) expect the job, not the interim refusal.
+
+### Not verified
+- The quality, the time and the cost of reading real pages with a real provider (no provider is called anywhere in the tests; D4 = C: measured at the owner check).
+- A PDF of hundreds of pages drawn for real (the real drawing is tested on 4 pages; 101 pages are tested with a drawing stand-in).
+- JPEG quality 75 for small print: not measured against a provider.

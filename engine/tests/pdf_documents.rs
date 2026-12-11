@@ -15,7 +15,6 @@ use engine_process::{Engine, Scratch};
 use pdf_maker::PageSpec;
 use serde_json::{json, Value};
 
-const NO_TEXT: &str = "This PDF has no readable text (it is a scan, or its fonts have no character map). Reading its pages as pictures comes in the next step.";
 
 /// AC-D1: three pages of Vietnamese with accents, a header and a footer on each, and a table on page 2.
 fn report_pdf() -> Vec<u8> {
@@ -101,24 +100,39 @@ fn good_page(words: &str) -> PageSpec {
 /// The text of a font without a character map (63 different characters at most on all such pages together).
 const SAMPLE: &str = "Tôi yêu Việt Nam. Hà Nội là thủ đô của nước ta, một thành phố rất cổ kính.";
 
-/// AC-D2: a scanned PDF (a picture on every page) is detected; no source is made from its empty text, no job is
-/// made, and the refusal is the one that T4 replaces by the page-reading card. A scan with a short watermark (under
-/// 100 characters) is a scan too.
+/// What the engine makes of a PDF whose pages mostly fail (T4): a job that waits to read the failed pages as pictures,
+/// not a source: no source file, the upload kept for the drawing, nothing drawn and nothing sent (this engine has no
+/// worker running and no provider).
+fn assert_a_job_for_pictures(engine: &Engine, job: &Value, to_read: u64, pages: u64) {
+    assert_eq!(job["job"]["input"]["kind"], "pdf_pages", "{job}");
+    assert_eq!((job["job"]["input"]["pdf"]["pages"].as_u64(), job["job"]["input"]["pdf"]["to_read"].as_u64()), (Some(pages), Some(to_read)), "{job}");
+    let folder = engine.library.join("jobs").join(job["job"]["id"].as_str().unwrap());
+    assert!(!folder.join("source.json").exists(), "no source is made from the text that failed");
+    assert!(folder.join("source.pdf").is_file(), "the upload is kept for the drawing");
+    assert!(!folder.join("pages").exists(), "no picture is drawn before the person says yes");
+}
+
+/// AC-D2 (T4): a scanned PDF (a picture on every page) is detected; no source is made from its empty text; the job
+/// that will read its pages as pictures is made instead. A scan with a short watermark (under 100 characters) is a
+/// scan too.
 #[tokio::test]
-async fn a_scanned_pdf_is_detected_and_makes_no_source() {
+async fn a_scanned_pdf_is_detected_and_makes_a_job_for_pictures_not_a_source() {
     let scratch = Scratch::new("d2");
     let dll = pdfium_for_tests::dll();
     let engine = Engine::start(&scratch, false, Some(&dll)).await;
     let marked = PageSpec::text(&[(50.0, 30.0, "Scanned 2007, www.example.org, page")]).with_picture();
     for (name, pages) in [("scan.pdf", vec![PageSpec::scan(), PageSpec::scan(), PageSpec::scan()]), ("marked.pdf", vec![marked.clone(), marked.clone()])] {
+        let count = pages.len() as u64;
         let (status, answer) = engine.upload(name, pdf_maker::pdf(&pages), &[]).await;
-        assert_eq!((status, answer["detail"].as_str()), (422, Some(NO_TEXT)), "{name}: {answer}");
+        assert_eq!(status, 201, "{name}: {answer}");
+        assert_a_job_for_pictures(&engine, &answer, count, count);
     }
-    assert_eq!(engine.job_count().await, 0, "no job is made");
+    assert_eq!(engine.job_count().await, 2);
     assert_eq!(engine.get("/api/health").await.0, 200, "the engine answers");
 }
 
-/// AC-D3: a font without a character map gives signs; the PDF is detected the same way.
+/// AC-D3 (T4): a font without a character map gives signs; the PDF is detected the same way and waits to be read as
+/// pictures.
 #[tokio::test]
 async fn a_pdf_with_a_font_without_a_character_map_is_detected_the_same_way() {
     let scratch = Scratch::new("d3");
@@ -126,8 +140,8 @@ async fn a_pdf_with_a_font_without_a_character_map_is_detected_the_same_way() {
     let engine = Engine::start(&scratch, false, Some(&dll)).await;
     let page = PageSpec::without_map(&[(50.0, 700.0, SAMPLE), (50.0, 680.0, SAMPLE)]);
     let (status, answer) = engine.upload("broken.pdf", pdf_maker::pdf(&[page.clone(), page.clone(), page]), &[]).await;
-    assert_eq!((status, answer["detail"].as_str()), (422, Some(NO_TEXT)), "{answer}");
-    assert_eq!(engine.job_count().await, 0);
+    assert_eq!(status, 201, "{answer}");
+    assert_a_job_for_pictures(&engine, &answer, 3, 3);
 }
 
 /// AC-D12: half of the pages or fewer without readable text (a scan, a font without a map): a source from the good
@@ -151,10 +165,11 @@ async fn half_of_the_pages_or_fewer_failing_gives_a_source_from_the_good_pages_w
     let (status, job) = engine.upload("one.pdf", pdf_maker::pdf(&pages), &[]).await;
     assert_eq!(status, 201, "{job}");
     assert_eq!(engine.source_of(&job)["metadata"]["document_note"], "1 page had no readable text");
-    // More than half: two in three.
+    // More than half: two in three. No source is made from the text; the two failed pages wait to be read as pictures.
     let pages = vec![PageSpec::scan(), good_page("Phở bò là món ăn nổi tiếng."), broken];
     let (status, answer) = engine.upload("most.pdf", pdf_maker::pdf(&pages), &[]).await;
-    assert_eq!((status, answer["detail"].as_str()), (422, Some(NO_TEXT)), "{answer}");
+    assert_eq!(status, 201, "{answer}");
+    assert_a_job_for_pictures(&engine, &answer, 2, 3);
 }
 
 /// AC-D9: a password PDF, a damaged PDF and a missing PDFium each give their message; the engine answers after each.

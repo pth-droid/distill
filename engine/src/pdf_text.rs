@@ -73,6 +73,15 @@ impl Detection {
     }
 }
 
+/// A PDF whose text cannot be used as it is: which pages failed, and the paragraphs of the pages that are good, with
+/// their page numbers (counted from 0), in page order, without the header and footer lines. The reading of the failed
+/// pages as pictures (T4) starts from this: the good pages keep their text, and the pictures fill the others.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Unreadable {
+    pub detection: Detection,
+    pub good: Vec<(usize, Vec<String>)>,
+}
+
 /// What the text of a PDF gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PdfText {
@@ -96,8 +105,8 @@ pub enum PdfError {
     TooManyPages,
     /// More than 20 MB of text.
     TooMuchText,
-    /// More than half of the pages have no readable text.
-    NoReadableText(Detection),
+    /// More than half of the pages have no readable text (the pages are read as pictures: change local-sources-r2, T4).
+    NoReadableText(Unreadable),
 }
 
 /// A line shorter than this never continues into the next one.
@@ -160,20 +169,20 @@ pub fn analyse(pages: &[String]) -> Result<PdfText, PdfError> {
     let cleaned: Vec<String> = pages.iter().map(|page| clean_page(page)).collect();
     let failed: Vec<(usize, Fault)> = cleaned.iter().enumerate().filter_map(|(index, page)| classify(page).map(|fault| (index, fault))).collect();
     let detection = Detection { pages: cleaned.len(), failed };
-    if detection.mostly_failed() {
-        return Err(PdfError::NoReadableText(detection));
-    }
-    let mut good: Vec<Vec<String>> = cleaned
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| !detection.failed.iter().any(|(bad, _)| bad == index))
-        .map(|(_, page)| lines_of(page))
+    let good_pages: Vec<usize> = (0..cleaned.len()).filter(|index| !detection.failed.iter().any(|(bad, _)| bad == index)).collect();
+    let mut lines: Vec<Vec<String>> = good_pages.iter().map(|index| lines_of(&cleaned[*index])).collect();
+    strip_repeated(&mut lines);
+    // The paragraphs of each good page, with its page number: the text of the file when the pages fail in the
+    // minority, and what the pictures of the failed pages are put between when they fail in the majority.
+    let good: Vec<(usize, Vec<String>)> = good_pages
+        .into_iter()
+        .zip(lines.iter().map(|page| paragraphs(page)))
+        .filter(|(_, paragraphs)| !paragraphs.is_empty())
         .collect();
-    strip_repeated(&mut good);
-    let paragraphs: Vec<String> = good.iter().flat_map(|lines| paragraphs(lines)).collect();
-    if paragraphs.is_empty() {
-        return Err(PdfError::NoReadableText(detection));
+    if detection.mostly_failed() || good.is_empty() {
+        return Err(PdfError::NoReadableText(Unreadable { detection, good }));
     }
+    let paragraphs: Vec<String> = good.iter().flat_map(|(_, paragraphs)| paragraphs.iter().cloned()).collect();
     let note = match detection.failed.len() {
         0 => None,
         1 => Some("1 page had no readable text".to_string()),
@@ -239,6 +248,11 @@ pub const WORKER_SWITCH: &str = "--pdf-text";
 pub const PDFIUM_VARIABLE: &str = "DISTILL_PDFIUM";
 /// A PDF with more pages than this is refused (spec 4 point 7).
 pub const MAX_PAGES: usize = 2000;
+/// The hidden switch of the child that draws pages as pictures (T4): `--pdf-pages <file> <folder> <page,page,...>`.
+pub const DRAW_SWITCH: &str = "--pdf-pages";
+/// The width of a page picture in pixels (about 150 dpi on A4; measured in T0) and the most it may be high.
+pub const PICTURE_WIDTH: u32 = 1240;
+const PICTURE_MAX_HEIGHT: u32 = 3200;
 
 /// `pdfium.dll`: the file named by `DISTILL_PDFIUM` (when that variable is set, only that file counts), otherwise
 /// the one next to this executable.
@@ -256,12 +270,22 @@ fn pdfium_library() -> Option<std::path::PathBuf> {
 pub fn run_worker_if_requested() {
     use std::io::Write;
     let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref() != Some(std::ffi::OsStr::new(WORKER_SWITCH)) {
+    let switch = args.next();
+    let answer = if switch.as_deref() == Some(std::ffi::OsStr::new(WORKER_SWITCH)) {
+        match args.next() {
+            Some(path) => pages_of(std::path::Path::new(&path)),
+            None => json!({"status": "unreadable"}),
+        }
+    } else if switch.as_deref() == Some(std::ffi::OsStr::new(DRAW_SWITCH)) {
+        match (args.next(), args.next(), args.next()) {
+            (Some(path), Some(folder), Some(list)) => {
+                let pages: Vec<usize> = list.to_string_lossy().split(',').filter_map(|page| page.trim().parse().ok()).collect();
+                pictures_of(std::path::Path::new(&path), std::path::Path::new(&folder), &pages)
+            }
+            _ => json!({"status": "unreadable"}),
+        }
+    } else {
         return;
-    }
-    let answer = match args.next() {
-        Some(path) => pages_of(std::path::Path::new(&path)),
-        None => json!({"status": "unreadable"}),
     };
     let mut out = std::io::stdout().lock();
     let _ = out.write_all(answer.to_string().as_bytes());
@@ -309,6 +333,41 @@ fn pages_of(path: &std::path::Path) -> Value {
     json!({"status": "ok", "pages": pages})
 }
 
+/// Draws the pages asked for (counted from 0) as JPEG pictures `page-NNNNN.jpg` (NNNNN is the page number from 1) in
+/// the folder: `{"status": "ok", "pages": [{"page": 0, "file": "page-00001.jpg"}], "missing": [pages not in the file or
+/// not drawn]}`, or `{"status": <why not>}` as `pages_of` gives. Nothing else is written, and the PDF is only read.
+fn pictures_of(path: &std::path::Path, folder: &std::path::Path, wanted: &[usize]) -> Value {
+    use pdfium_render::prelude::*;
+    let Some(library) = pdfium_library() else {
+        return json!({"status": "reader_missing"});
+    };
+    let Ok(bindings) = Pdfium::bind_to_library(&library) else {
+        return json!({"status": "reader_missing"});
+    };
+    let pdfium = Pdfium::new(bindings);
+    let opened = pdfium.load_pdf_from_file(path, None);
+    let document = match opened {
+        Ok(document) => document,
+        Err(PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError)) => return json!({"status": "password"}),
+        Err(_) => return json!({"status": "unreadable"}),
+    };
+    let config = PdfRenderConfig::new().set_target_width(PICTURE_WIDTH as i32).set_maximum_height(PICTURE_MAX_HEIGHT as i32);
+    let (mut drawn, mut missing) = (Vec::new(), Vec::new());
+    for &index in wanted {
+        let name = format!("page-{:05}.jpg", index + 1);
+        let saved = u16::try_from(index).ok().and_then(|index| document.pages().get(index).ok()).and_then(|page| {
+            let bitmap = page.render_with_config(&config).ok()?;
+            // A JPEG has no transparency: the page is drawn on white and saved as RGB.
+            bitmap.as_image().into_rgb8().save(folder.join(&name)).ok()
+        });
+        match saved {
+            Some(()) => drawn.push(json!({"page": index, "file": name})),
+            None => missing.push(index),
+        }
+    }
+    json!({"status": "ok", "pages": drawn, "missing": missing})
+}
+
 
 // ---------------------------------------------------------------------------------------------------------------
 // The engine's side: starts the child, waits for it with a time limit
@@ -344,10 +403,20 @@ const MAX_ANSWER: u64 = 3 * crate::IMPORT_LIMIT as u64;
 /// cannot start, that ends with an error, or whose answer is not the expected one gives `Unreadable`: the file
 /// "could not be read", and the engine goes on.
 pub fn run_worker(worker: &Worker, file: &std::path::Path, limit: std::time::Duration) -> Result<Vec<String>, PdfError> {
+    let answer = run_child(worker, &[file.as_os_str()], limit)?;
+    answer["pages"]
+        .as_array()
+        .map(|pages| pages.iter().map(|page| page.as_str().unwrap_or_default().to_string()).collect())
+        .ok_or(PdfError::Unreadable)
+}
+
+/// Starts the child with these arguments after its own, waits for it (at most `limit`) and returns its answer when
+/// the status is `ok`; any other status is the reason (`password`, `reader_missing`, ...).
+fn run_child(worker: &Worker, extra: &[&std::ffi::OsStr], limit: std::time::Duration) -> Result<Value, PdfError> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     let mut command = Command::new(&worker.program);
-    command.args(&worker.args).arg(file).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    command.args(&worker.args).args(extra).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
     for (name, value) in &worker.env {
         command.env(name, value);
     }
@@ -387,10 +456,7 @@ pub fn run_worker(worker: &Worker, file: &std::path::Path, limit: std::time::Dur
     }
     let answer: Value = serde_json::from_slice(&bytes).map_err(|_| PdfError::Unreadable)?;
     match answer["status"].as_str() {
-        Some("ok") => answer["pages"]
-            .as_array()
-            .map(|pages| pages.iter().map(|page| page.as_str().unwrap_or_default().to_string()).collect())
-            .ok_or(PdfError::Unreadable),
+        Some("ok") => Ok(answer),
         Some("password") => Err(PdfError::Password),
         Some("reader_missing") => Err(PdfError::ReaderMissing),
         Some("too_many_pages") => Err(PdfError::TooManyPages),
@@ -399,26 +465,99 @@ pub fn run_worker(worker: &Worker, file: &std::path::Path, limit: std::time::Dur
     }
 }
 
+/// A page picture that the child drew: the page (counted from 0) and its JPEG file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Drawn {
+    pub page: usize,
+    pub path: std::path::PathBuf,
+}
+
+/// What the child drew for a list of pages: the pictures, and the pages that were not in the file or could not be drawn.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Drawing {
+    pub drawn: Vec<Drawn>,
+    pub missing: Vec<usize>,
+}
+
+/// Asks the child (`worker` with the drawing switch) to draw pages as pictures into a folder. It stops at the time
+/// limit; a page that is not in the file or cannot be drawn is in `missing`.
+pub fn draw_with(worker: &Worker, file: &std::path::Path, folder: &std::path::Path, pages: &[usize], limit: std::time::Duration) -> Result<Drawing, PdfError> {
+    let list = pages.iter().map(usize::to_string).collect::<Vec<_>>().join(",");
+    let answer = run_child(worker, &[file.as_os_str(), folder.as_os_str(), list.as_ref()], limit)?;
+    let drawn = answer["pages"]
+        .as_array()
+        .ok_or(PdfError::Unreadable)?
+        .iter()
+        .map(|item| match (item["page"].as_u64(), item["file"].as_str()) {
+            (Some(page), Some(name)) if !name.contains(['/', '\\']) => Ok(Drawn { page: page as usize, path: folder.join(name) }),
+            _ => Err(PdfError::Unreadable),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let missing = answer["missing"].as_array().map(|list| list.iter().filter_map(Value::as_u64).map(|page| page as usize).collect()).unwrap_or_default();
+    Ok(Drawing { drawn, missing })
+}
+
+/// The engine's own executable with the switch that draws pages.
+pub fn drawing_worker() -> Worker {
+    Worker { args: vec![DRAW_SWITCH.into()], ..Worker::engine() }
+}
+
 /// Tests only: the reader that `read` starts (and its time limit) in place of the engine's own executable, so that a
-/// test through the route can use a reader that hangs. The guard puts the engine's own reader back.
+/// test through the route can use a reader that hangs, and the drawing of pages (T4) that a test replaces by files of
+/// its own. There is one of each for the whole test process, so a test holds `TestWorker` for as long as it uses
+/// them: tests that do run one after the other. Dropping it puts the engine's own reader and drawing back.
 #[cfg(test)]
 static TEST_WORKER: std::sync::Mutex<Option<(Worker, std::time::Duration)>> = std::sync::Mutex::new(None);
 
 #[cfg(test)]
-pub struct TestWorker;
+pub type DrawHook = std::sync::Arc<dyn Fn(&std::path::Path, &std::path::Path, &[usize]) -> Result<Drawing, PdfError> + Send + Sync>;
+
+#[cfg(test)]
+static TEST_DRAWER: std::sync::Mutex<Option<DrawHook>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+static TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[cfg(test)]
+pub struct TestWorker {
+    _turn: std::sync::MutexGuard<'static, ()>,
+}
 
 #[cfg(test)]
 impl TestWorker {
+    /// Waits for the other tests that use the seams, then holds them.
+    pub fn new() -> Self {
+        Self { _turn: TEST_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) }
+    }
+
     pub fn set(&self, worker: Worker, limit: std::time::Duration) {
         *TEST_WORKER.lock().unwrap() = Some((worker, limit));
+    }
+
+    /// The pictures of pages are made by this function: the PDF, the folder, the pages (from 0).
+    pub fn set_drawer(&self, hook: impl Fn(&std::path::Path, &std::path::Path, &[usize]) -> Result<Drawing, PdfError> + Send + Sync + 'static) {
+        *TEST_DRAWER.lock().unwrap() = Some(std::sync::Arc::new(hook));
     }
 }
 
 #[cfg(test)]
 impl Drop for TestWorker {
     fn drop(&mut self) {
-        *TEST_WORKER.lock().unwrap() = None;
+        *TEST_WORKER.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        *TEST_DRAWER.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
+}
+
+/// Draws pages of a PDF on disk as pictures into a folder, by the child process (see `draw_with`).
+pub fn draw_pages(file: &std::path::Path, folder: &std::path::Path, pages: &[usize]) -> Result<Drawing, PdfError> {
+    #[cfg(test)]
+    {
+        let chosen = TEST_DRAWER.lock().unwrap().clone();
+        if let Some(hook) = chosen {
+            return hook(file, folder, pages);
+        }
+    }
+    draw_with(&drawing_worker(), file, folder, pages, READ_LIMIT)
 }
 
 /// The text of a PDF on disk: read by the child process, then checked page by page (see `analyse`).
@@ -578,7 +717,11 @@ mod tests {
     fn more_than_half_of_the_pages_failing_gives_no_text_but_the_detection() {
         let signs = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~ ".repeat(6);
         let mut pages = vec![String::new(), good_page("A", "Một đoạn.", 2), signs, String::new(), "Dấu vân tay".to_string()];
-        let Err(PdfError::NoReadableText(detection)) = analyse(&pages) else { panic!("a source was made") };
+        let Err(PdfError::NoReadableText(Unreadable { detection, good })) = analyse(&pages) else { panic!("a source was made") };
+        // The page that is good keeps its paragraphs, with its page number (counted from 0): T4 puts the pictures'
+        // text around it.
+        assert_eq!(good.len(), 1);
+        assert_eq!((good[0].0, &good[0].1[..2]), (1, &["A".to_string(), "Một đoạn.".to_string()][..]));
         assert_eq!(detection.pages, 5);
         assert_eq!(
             detection.failed,
@@ -635,6 +778,23 @@ mod tests {
             let reader = FakeReader::new(&format!(r#"echo {{"status":"{status}"}}"#));
             assert_eq!(reader.run(std::time::Duration::from_secs(20)), Err(error), "{status}");
         }
+    }
+
+    /// T4: the engine asks the child for page pictures and gets the files it drew and the pages it could not draw;
+    /// the child's other answers are the reasons of the text reader. The child is stopped at the time limit.
+    #[test]
+    fn the_engine_gets_the_pictures_the_child_drew_and_the_pages_it_could_not() {
+        let folder = std::path::Path::new("C:\\pictures");
+        let drew = FakeReader::new(r#"echo {"status":"ok","pages":[{"page":1,"file":"page-00002.jpg"},{"page":4,"file":"page-00005.jpg"}],"missing":[7]}"#);
+        let drawing = draw_with(&drew.worker(), std::path::Path::new("any.pdf"), folder, &[1, 4, 7], std::time::Duration::from_secs(20)).unwrap();
+        assert_eq!(drawing.drawn, vec![Drawn { page: 1, path: folder.join("page-00002.jpg") }, Drawn { page: 4, path: folder.join("page-00005.jpg") }]);
+        assert_eq!(drawing.missing, vec![7]);
+        for (status, error) in [("password", PdfError::Password), ("unreadable", PdfError::Unreadable), ("reader_missing", PdfError::ReaderMissing)] {
+            let reader = FakeReader::new(&format!(r#"echo {{"status":"{status}"}}"#));
+            assert_eq!(draw_with(&reader.worker(), std::path::Path::new("any.pdf"), folder, &[0], std::time::Duration::from_secs(20)), Err(error), "{status}");
+        }
+        let nonsense = FakeReader::new(r#"echo {"status":"ok","pages":"none"}"#);
+        assert_eq!(draw_with(&nonsense.worker(), std::path::Path::new("any.pdf"), folder, &[0], std::time::Duration::from_secs(20)), Err(PdfError::Unreadable));
     }
 
     /// A reader that stops with an error, that prints nothing, or that prints something else than the answer: the

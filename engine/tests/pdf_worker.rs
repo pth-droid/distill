@@ -36,10 +36,15 @@ impl Drop for Scratch {
 /// Runs `distill-engine --pdf-text <file>` and returns its answer. The engine's own folders point into the scratch
 /// folder, so a failure of the switch can never open the owner's library.
 fn worker(scratch: &Scratch, file: &Path, pdfium: Option<&Path>) -> Value {
+    switch(scratch, "--pdf-text", &[file.as_os_str()], pdfium)
+}
+
+/// The same for any hidden switch of the engine, with its arguments.
+fn switch(scratch: &Scratch, name: &str, args: &[&std::ffi::OsStr], pdfium: Option<&Path>) -> Value {
     let mut command = Command::new(env!("CARGO_BIN_EXE_distill-engine"));
     command
-        .arg("--pdf-text")
-        .arg(file)
+        .arg(name)
+        .args(args)
         .env("LOCALAPPDATA", &scratch.0)
         .env("DISTILL_DATA_DIR", scratch.0.join("library"))
         .env("DISTILL_CONFIG_DIR", scratch.0.join("config"))
@@ -59,7 +64,7 @@ fn worker(scratch: &Scratch, file: &Path, pdfium: Option<&Path>) -> Value {
         }
         if Instant::now() > limit {
             let _ = child.kill();
-            panic!("the switch --pdf-text did not end: the engine started as a server");
+            panic!("the switch {name} did not end: the engine started as a server");
         }
         std::thread::sleep(Duration::from_millis(50));
     }
@@ -141,4 +146,65 @@ fn a_scan_gives_no_text_and_a_font_without_a_map_gives_signs() {
     let text = answer["pages"][0].as_str().unwrap();
     assert!(!text.contains("Việt") && !text.contains("yêu"), "the letters come out as signs: {text}");
     assert!(text.chars().count() >= 70, "{text}");
+}
+
+/// The width and the height of a JPEG, read from its first frame header.
+fn jpeg_size(bytes: &[u8]) -> (u32, u32) {
+    assert_eq!(&bytes[..3], &[0xFF, 0xD8, 0xFF], "not a JPEG");
+    let mut at = 2;
+    while at + 9 < bytes.len() {
+        assert_eq!(bytes[at], 0xFF, "a marker is expected at {at}");
+        let marker = bytes[at + 1];
+        let length = u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]) as usize;
+        if matches!(marker, 0xC0 | 0xC1 | 0xC2) {
+            let height = u16::from_be_bytes([bytes[at + 5], bytes[at + 6]]) as u32;
+            let width = u16::from_be_bytes([bytes[at + 7], bytes[at + 8]]) as u32;
+            return (width, height);
+        }
+        at += 2 + length;
+    }
+    panic!("no frame header");
+}
+
+/// T4: the child draws the pages that it is asked for, and only those, as JPEG pictures 1240 pixels wide (the
+/// provider layer takes JPEG), into the folder it is given; a page that is not in the file is named, not drawn.
+#[test]
+fn the_worker_draws_the_pages_asked_for_as_jpeg_pictures() {
+    let scratch = Scratch::new("draw");
+    let dll = pdfium_for_tests::dll();
+    let file = write(&scratch, "scan.pdf", &pdf_maker::pdf(&[PageSpec::scan(), PageSpec::scan(), PageSpec::scan(), PageSpec::scan()]));
+    let folder = scratch.0.join("pictures");
+    std::fs::create_dir_all(&folder).unwrap();
+    let answer = switch(&scratch, "--pdf-pages", &[file.as_os_str(), folder.as_os_str(), "0,2,9".as_ref()], Some(&dll));
+    assert_eq!(answer["status"], "ok", "{answer}");
+    let drawn: Vec<(u64, String)> = answer["pages"].as_array().unwrap().iter().map(|page| (page["page"].as_u64().unwrap(), page["file"].as_str().unwrap().to_string())).collect();
+    assert_eq!(drawn, [(0, "page-00001.jpg".to_string()), (2, "page-00003.jpg".to_string())]);
+    assert_eq!(answer["missing"], serde_json::json!([9]));
+    let mut names: Vec<String> = std::fs::read_dir(&folder).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().to_string()).collect();
+    names.sort();
+    assert_eq!(names, ["page-00001.jpg", "page-00003.jpg"], "only the pages asked for are drawn");
+    for name in names {
+        let bytes = std::fs::read(folder.join(&name)).unwrap();
+        let (width, height) = jpeg_size(&bytes);
+        assert_eq!(width, 1240, "{name}");
+        assert!((1750..=1760).contains(&height), "an A4 page is about 1754 pixels high at this width: {height}");
+        assert!(bytes.len() > 1000 && bytes.len() < 4 * 1024 * 1024, "{name}: {} bytes", bytes.len());
+    }
+}
+
+/// The child's answers for what it cannot draw: a password, a damaged file, a missing library.
+#[test]
+fn the_worker_that_draws_names_a_password_a_damaged_file_and_a_missing_reader() {
+    let scratch = Scratch::new("draw-errors");
+    let dll = pdfium_for_tests::dll();
+    let folder = scratch.0.join("pictures");
+    std::fs::create_dir_all(&folder).unwrap();
+    let locked = write(&scratch, "locked.pdf", &pdf_maker::locked(&sample_pages(), "secret"));
+    let garbage = write(&scratch, "garbage.pdf", b"%PDF-1.4\nnot a PDF\n%%EOF");
+    let fine = write(&scratch, "fine.pdf", &pdf_maker::pdf(&sample_pages()));
+    let run = |file: &Path, pdfium: Option<&Path>| switch(&scratch, "--pdf-pages", &[file.as_os_str(), folder.as_os_str(), "0".as_ref()], pdfium)["status"].clone();
+    assert_eq!(run(&locked, Some(&dll)), "password");
+    assert_eq!(run(&garbage, Some(&dll)), "unreadable");
+    assert_eq!(run(&fine, Some(&scratch.0.join("no-pdfium.dll"))), "reader_missing");
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0, "nothing is drawn");
 }

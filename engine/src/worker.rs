@@ -14,6 +14,7 @@ use crate::pipeline::{Pipeline, PipelineFailure, RunResult, StageProgress};
 use crate::providers::{Cancelled, ProviderError};
 use crate::{AppState, ACTIVE_STATES};
 
+mod pages_step;
 pub(crate) mod screen_step;
 use screen_step::ScreenSeams;
 
@@ -165,6 +166,16 @@ impl Worker {
             return self.screen_read_test(pool, &job_id, &input, &work_dir).await;
         }
         let source = crate::load_checkpoint_value(pool, &job_id, "source").await;
+        // T4: a PDF whose pages mostly have no usable text: the pages are read as pictures after a yes; the source
+        // comes from the good pages and those readings. Without a source yet, nothing below can run for this job.
+        let source = if source.is_none() && input.get("kind").and_then(Value::as_str) == Some("pdf_pages") {
+            match self.pdf_pages_step(pool, &job_id, &input, &work_dir).await? {
+                pages_step::PagesStep::Wait | pages_step::PagesStep::Ended => return Ok(()),
+                pages_step::PagesStep::Source(source) => Some(source),
+            }
+        } else {
+            source
+        };
         if source.is_none() {
             self.progress(
                 pool,
@@ -763,6 +774,11 @@ impl Worker {
         }
         if self.stop.load(Ordering::SeqCst) || cancel_requested || failure.cancelled {
             let cancelled = cancel_requested;
+            if cancelled {
+                if let Some(folder) = crate::artifact_dir(&self.state.storage(), job_id) {
+                    crate::pdf_pages::forget_files(&folder);
+                }
+            }
             update_job(
                 pool,
                 job_id,

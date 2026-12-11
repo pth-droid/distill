@@ -39,6 +39,7 @@ mod most_replayed;
 mod note_labels;
 mod picture_check;
 mod picture_slides;
+mod pdf_pages;
 mod pdf_text;
 #[cfg(test)]
 #[path = "../tests/support/docx_maker.rs"]
@@ -748,6 +749,12 @@ async fn cancel_job(State(state): State<AppState>, RoutePath(id): RoutePath<Stri
             .into_response();
     }
     let immediate = !ACTIVE_STATES.contains(&state_name);
+    if immediate && job.pointer("/input/kind").and_then(Value::as_str) == Some("pdf_pages") {
+        // A cancelled job keeps no copy of the PDF that was uploaded, and no picture.
+        if let Some(folder) = artifact_dir(&state.storage(), &id) {
+            pdf_pages::forget_files(&folder);
+        }
+    }
     let result = if immediate {
         sqlx::query("UPDATE jobs SET cancel_requested=1, state='cancelled', updated_at=? WHERE id=?")
             .bind(utcnow())
@@ -889,6 +896,13 @@ async fn retry_job(
     let language_changed = source_language.is_some()
         && source_language.as_deref() != selected.get("source_language").and_then(Value::as_str);
     let mut approval = job.get("approval").cloned().unwrap_or(Value::Null);
+    // T4: the old no of a PDF whose pages were to be read as pictures, and the old card that said to choose a provider,
+    // are not used again: the job asks its question again.
+    if input.get("kind").and_then(Value::as_str) == Some("pdf_pages")
+        && (approval.get("declined").and_then(Value::as_bool) == Some(true) || approval.get("kind").and_then(Value::as_str) == Some(pdf_pages::SETUP_KIND))
+    {
+        approval = Value::Null;
+    }
     if language_changed {
         if input.get("kind").and_then(Value::as_str) != Some("youtube") {
             return (
@@ -915,7 +929,7 @@ async fn retry_job(
     } else if changed {
         // The record of the screen step and the picture accounting stay: the readings were paid for and do not
         // depend on the text provider, so a retry must not send the same frames again.
-        clear_checkpoints(pool, &id, &["source", "screen_step", "screen_reading"]).await;
+        clear_checkpoints(pool, &id, &["source", "screen_step", "screen_reading", pdf_pages::RECORD]).await;
     }
     input.insert("preferences".into(), Value::Object(selected));
     let progress = json!({"stage": "queued", "message": "Queued. Completed work will be reused where compatible."});
@@ -1063,7 +1077,7 @@ async fn answer_picture_card(pool: &SqlitePool, id: &str, job: &Value, yes: bool
     if let Some(object) = body.as_object() {
         if let Some(key) = object
             .keys()
-            .find(|key| !["approved", "dont_ask_again", "provider", "model", "frames"].contains(&key.as_str()))
+            .find(|key| !["approved", "dont_ask_again", "provider", "model", "frames", "confirm_many"].contains(&key.as_str()))
         {
             return invalid_body(&format!("body.{key}"));
         }
@@ -1090,6 +1104,13 @@ async fn answer_picture_card(pool: &SqlitePool, id: &str, job: &Value, yes: bool
             })),
         )
             .into_response();
+    }
+    // T4: more than 100 pages of a PDF need a second tick, which this route checks itself: the page cannot skip it.
+    if yes && approval.get("needs_second_tick").and_then(Value::as_bool) == Some(true) && body.get("confirm_many").and_then(Value::as_bool) != Some(true) {
+        return detail_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &format!("This PDF has more than {} pages. Tick the second box to confirm that you want to send them.", pdf_pages::MANY_PAGES),
+        );
     }
     match screen_read::answer_card(pool, id, &approval, yes, dont_ask_again).await {
         Ok(true) => match job_row(pool, id).await {
@@ -2388,7 +2409,7 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
                 }
                 fields.insert("preference_json".into(), json!(preference_json));
                 fields.insert("paid_usage_approved".into(), json!(paid_usage_approved.to_string()));
-                document_job(&state, pool, &fields, &chosen.name, DocumentInput::Path(chosen.path.clone())).await
+                document_job(&state, pool, &fields, &chosen.name, DocumentInput::Path(chosen.clone())).await
             }
         }
         _ if formats::refusal_of(&chosen.name).is_some() => {
@@ -3353,7 +3374,7 @@ async fn import_transcript(State(state): State<AppState>, UploadForm(multipart):
         return detail_error(StatusCode::UNPROCESSABLE_ENTITY, message);
     }
     if formats::of(&filename).is_some_and(|format| format.route == formats::DOCUMENT) {
-        return match document_job(&state, pool, &fields, &filename, DocumentInput::Bytes(data)).await {
+        return match document_job(&state, pool, &fields, &filename, DocumentInput::Bytes(std::sync::Arc::new(data))).await {
             Ok(response) | Err(response) => response,
         };
     }
@@ -3402,9 +3423,10 @@ fn refusal_response(refusal: &documents::Refusal) -> Response {
 }
 
 /// Where a document is read from: the bytes of an upload, or the original file in place.
+#[derive(Clone)]
 enum DocumentInput {
-    Bytes(Vec<u8>),
-    Path(PathBuf),
+    Bytes(std::sync::Arc<Vec<u8>>),
+    Path(local_files::Chosen),
 }
 
 /// A written document (PDF, ...) as a source (change local-sources-r2). The document is read (a PDF by the child
@@ -3422,13 +3444,20 @@ async fn document_job(
         Err(response) => return Ok(response),
     };
     let name = filename.to_string();
-    let read = tokio::task::spawn_blocking(move || match input {
+    let reading = input.clone();
+    let read = tokio::task::spawn_blocking(move || match reading {
         DocumentInput::Bytes(bytes) => documents::read_upload(&bytes, &name),
-        DocumentInput::Path(path) => documents::read_file(&path, &name),
+        DocumentInput::Path(chosen) => documents::read_file(&chosen.path, &name),
     })
     .await;
     let extracted = match read {
         Ok(Ok(extracted)) => extracted,
+        // T4: a PDF whose pages mostly fail is not refused. A job keeps the good pages and asks to read the others as
+        // pictures; nothing is drawn or sent before the person says yes.
+        Ok(Err(documents::Refusal::NoReadableText(unreadable))) if !unreadable.detection.failed.is_empty() => {
+            return Ok(pdf_pages_job(state, pool, fields, paid_usage_approved, filename, &input, &unreadable).await);
+        }
+        Ok(Err(documents::Refusal::NoReadableText(_))) => return Err(refusal_response(&documents::Refusal::Unreadable)),
         // A missing reader is not the file's fault: the choice stays.
         Ok(Err(refusal)) if refusal == documents::Refusal::ReaderMissing => return Ok(refusal_response(&refusal)),
         Ok(Err(refusal)) => return Err(refusal_response(&refusal)),
@@ -3446,6 +3475,71 @@ async fn document_job(
         Err(_) => return Err(refusal_response(&documents::Refusal::Unreadable)),
     };
     Ok(import_job(state, pool, fields, paid_usage_approved, source).await)
+}
+
+/// The job of a PDF whose pages mostly have no usable text (T4): the good pages and the failed pages are kept in its
+/// checkpoint, the file is kept for the drawing (a copy of an upload, or the record of the original read in place),
+/// and the job is queued; the worker asks the question. Nothing is sent and nothing is drawn here.
+async fn pdf_pages_job(
+    state: &AppState,
+    pool: &SqlitePool,
+    fields: &Map<String, Value>,
+    paid_usage_approved: bool,
+    filename: &str,
+    origin: &DocumentInput,
+    unreadable: &pdf_text::Unreadable,
+) -> Response {
+    let values = match import_preferences(&form_text(fields, "preference_json", "{}")) {
+        Ok(values) => values,
+        Err(response) => return response,
+    };
+    let selected = match resolve_preferences(state, values, paid_usage_approved).await {
+        Ok(selected) => selected,
+        Err(response) => return response,
+    };
+    let record = pdf_pages::Record::new(filename, unreadable);
+    let mut input = Map::new();
+    input.insert("kind".into(), json!("pdf_pages"));
+    input.insert("video_id".into(), Value::Null);
+    input.insert("url".into(), Value::Null);
+    input.insert("preferences".into(), Value::Object(selected));
+    input.insert("title".into(), json!(import_title(&form_text(fields, "title", ""), filename)));
+    input.insert("pdf".into(), json!({"name": filename, "pages": record.total, "to_read": record.failed.len()}));
+    if let DocumentInput::Path(chosen) = origin {
+        input.insert("local_source".into(), json!({"name": chosen.name, "size": chosen.size, "kind": "document"}));
+    }
+    let job_id = match create_job_row(pool, &Value::Object(input), "queued").await {
+        Ok(job_id) => job_id,
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let stored = (|| -> std::io::Result<()> {
+        let folder = artifact_dir(&state.storage(), &job_id).ok_or_else(|| std::io::Error::other("no job folder"))?;
+        std::fs::create_dir_all(&folder)?;
+        match origin {
+            DocumentInput::Bytes(bytes) => std::fs::write(folder.join(pdf_pages::COPY), bytes.as_slice()),
+            // Read in place: the job keeps the record of the original (path, size, time of last change) as an audio
+            // file does; the file is checked against it before every drawing.
+            DocumentInput::Path(chosen) => std::fs::write(folder.join(local_files::RECORD_FILE), local_files::record(chosen).to_string()),
+        }
+    })();
+    let raw = serde_json::to_string(&record.to_value()).unwrap_or_else(|_| "{}".into());
+    let saved = stored.is_ok()
+        && sqlx::query("INSERT INTO checkpoints(job_id,name,value,updated_at) VALUES(?,?,?,?)")
+            .bind(&job_id)
+            .bind(pdf_pages::RECORD)
+            .bind(&raw)
+            .bind(utcnow())
+            .execute(pool)
+            .await
+            .is_ok();
+    if !saved {
+        let _ = sqlx::query("UPDATE jobs SET state='cancelled', cancel_requested=1, updated_at=? WHERE id=?").bind(utcnow()).bind(&job_id).execute(pool).await;
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    match job_row(pool, &job_id).await {
+        Ok(Some(job)) => (StatusCode::CREATED, Json(json!({"job": job}))).into_response(),
+        _ => missing(StatusCode::SERVICE_UNAVAILABLE),
+    }
 }
 
 /// The job of an imported source: its preferences, the job row, the source checkpoint and the saved copy.
@@ -6760,6 +6854,8 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         // Task F4b: a YouTube job with its captions fixed, run through the real screen step with fake tools.
         .route("/api/_test/screen-job", post(test_hooks::create_screen_job))
         .route("/api/_test/screen-card", post(test_hooks::change_screen_card))
+        // Change local-sources-r2, T4: a queued job for the pages of a PDF that are to be read as pictures.
+        .route("/api/_test/pdf-pages-job", post(test_hooks::create_pdf_pages_job))
         .route("/api/_test/screen-piece", post(test_hooks::create_screen_piece))
         // Task I1 of change ai-illustrations: a lecture deck that holds picture slides, drawn by code.
         .route("/api/_test/picture-piece", post(test_hooks::create_picture_piece))

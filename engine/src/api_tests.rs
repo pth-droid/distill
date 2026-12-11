@@ -807,3 +807,5 @@ mod screen_wiring;
 mod local_sources;
 
 mod documents;
+
+mod pdf_pages;

@@ -298,7 +298,7 @@ async fn a_reader_that_hangs_gives_its_message_and_the_engine_goes_on() {
         args: vec!["-NoProfile".into(), "-NonInteractive".into(), "-Command".into(), script.into()],
         env: Vec::new(),
     };
-    let reader = TestWorker;
+    let reader = TestWorker::new();
     reader.set(hang, std::time::Duration::from_secs(3));
     let library = library().await;
     let (status, answer) = import(&library, "slow.pdf", b"%PDF-1.4 any bytes").await;
