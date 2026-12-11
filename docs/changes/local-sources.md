@@ -225,3 +225,13 @@ Root cause (lead, source read of `engine\src\worker.rs` at `4eba43b`, lines abou
 - N-01, N-03 (`9828cdc`): `random_id` gives `None` when `BCryptGenRandom` fails; the shell then sends nothing and tells the page `{"type":"drop","error":"engine"}`. The doubled doc comment is removed.
 - N-02, N-04: a drag over the window shows the zone without clearing the choice, and leave restores it. After a failed import the choice is cleared when the file itself was refused: a handle the engine no longer holds, or an upload refused without form fields. The message stays visible.
 - Test fix: the in-place test video now has its own length (7 s), because a parallel upload of the same 6 s recipe had the same size and was counted as a copy.
+
+### Lead review of repair round 1 (2026-12-11)
+Candidate `67724bb` (repair commits `797acce`, `9828cdc`, `5560f40`, record `67724bb`). The builder stopped on a usage limit after its full Playwright run; the lead did the rest (no product code): the rerun of the one failed browser test, the release builds for the owner check, this review.
+- AC-L14: the fix wraps the not-approved step in `if !approved_audio` (`worker.rs`). Tests: one approval takes an uploaded and an in-place import to `complete`; a retry after a saved transcript does not ask again; a YouTube job transcribed from audio is not sent back to captions (caption fetches counted: 1). Mutation M4 (`if true || !approved_audio`) makes the first and third tests fail (`lead-mutations.txt`); reverted. VERIFIED (YouTube part with a unit-test caption stub; no real YouTube run).
+- N-01 to N-04: read in the diff; shell test for N-01; Playwright tests for N-02 and N-04 in `local-sources.spec.js`. VERIFIED.
+- The approval route again checks the original whenever a local record exists; a second approval no longer happens, so this has no visible effect.
+- Checks on `67724bb`: engine `cargo test` 705 passed; with `--features test-fixtures` 736 + 1 + 5 passed; shell 9 passed (builder outputs `r1-*.txt`). Playwright full run: 375 passed, 1 failed, 1 skipped (`playwright-r1.txt`); the failed test (`slide-rail-move.spec.js:117`, a slide editor timing check, not touched by this change except the tab click) passed 27 of 27 in a lead rerun with `--repeat-each=3` (`lead-playwright-slide-rail-rerun.txt`). Shell process and stdin code were not changed in this round, so the lifecycle checks were not rerun.
+- Release binaries for the owner check rebuilt on `67724bb` (`lead-release-builds-r1.txt`).
+
+State: OWNER_CHECK on `67724bb`. Open for the owner: the owner check itself, and Q-01 (two languages on one screen).
