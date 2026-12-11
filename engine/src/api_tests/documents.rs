@@ -1,0 +1,285 @@
+//! Change `local-sources-r2`, T2: Word, web page and Markdown files as sources, through the real router. The files are
+//! made at test time (`tests/support/docx_maker.rs` and plain text); the PDF path has its own tests in `tests/`.
+
+use super::local_sources::{choose, multipart, sha256_of, Http};
+use super::*;
+
+/// The upload of an ordinary browser: `POST /api/import` with the file.
+async fn import(library: &Library, filename: &str, bytes: &[u8]) -> (u16, Value) {
+    let (content_type, body) = multipart(filename, bytes, &[]);
+    Http::start(library).send("POST", "/api/import", &[("Content-Type", &content_type)], &body).await
+}
+
+/// The source that the job of an answer holds.
+async fn source_of(library: &Library, answer: &Value) -> Value {
+    let pool = library.state.pool().unwrap();
+    let id = answer["job"]["id"].as_str().expect("a job");
+    load_checkpoint_value(&pool, id, "source").await.expect("the source of the job")
+}
+
+fn texts(source: &Value) -> Vec<String> {
+    source["snippets"].as_array().unwrap().iter().map(|snippet| snippet["text"].as_str().unwrap().to_string()).collect()
+}
+
+/// AC-D6: a Markdown file gives one snippet per paragraph (paragraphs are separated by an empty line), with no time,
+/// through the path of a `.txt` file.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_markdown_file_gives_one_snippet_per_paragraph() {
+    let library = library().await;
+    let markdown = "# Cà phê\r\n\r\nNhiệt bắt đầu quá trình rang.\r\nNhiệt cao thì nhanh hơn.\r\n\r\n- một\r\n- hai\r\n\r\nMàu sắc thay đổi sau đó.\r\n";
+    let (status, answer) = import(&library, "ghi chú.md", markdown.as_bytes()).await;
+    assert_eq!(status, 201, "{answer}");
+    let source = source_of(&library, &answer).await;
+    assert_eq!(
+        texts(&source),
+        ["# Cà phê", "Nhiệt bắt đầu quá trình rang.\nNhiệt cao thì nhanh hơn.", "- một\n- hai", "Màu sắc thay đổi sau đó."]
+    );
+    assert!(source["snippets"].as_array().unwrap().iter().all(|snippet| snippet["start"].is_null() && snippet["timing_basis"] == "unknown"));
+    assert_eq!(source["metadata"]["filename"], "ghi chú.md");
+    assert_eq!(source["metadata"]["timing_note"], "Plain text has no verified timestamps.");
+}
+
+/// A paragraph that carries what a reader must not take for text: a deleted insertion, a field instruction, and a
+/// text box that Word writes twice (`Choice` for new readers, `Fallback` for old ones).
+const NOISE: &str = "<w:p><w:r><w:t xml:space=\"preserve\">Giữ lại </w:t></w:r><w:del w:id=\"1\"><w:r><w:delText>đã xóa</w:delText></w:r></w:del>\
+    <w:r><w:instrText xml:space=\"preserve\"> PAGE </w:instrText></w:r><w:r><w:t>và tab</w:t><w:tab/><w:t>sau tab</w:t></w:r></w:p>\
+    <w:p><w:r><mc:AlternateContent><mc:Choice Requires=\"wps\"><w:drawing><wps:wsp><wps:txbx><w:txbxContent><w:p><w:r><w:t>Hộp văn bản</w:t></w:r></w:p></w:txbxContent></wps:txbx></wps:wsp></w:drawing></mc:Choice>\
+    <mc:Fallback><w:pict><v:shape><v:textbox><w:txbxContent><w:p><w:r><w:t>Hộp văn bản</w:t></w:r></w:p></w:txbxContent></v:textbox></v:shape></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>\
+    <w:p/><w:p><w:r><w:t> </w:t></w:r></w:p>";
+
+/// AC-D4: a Word file gives its headings, paragraphs, list items and table cells, in the order of the document. A
+/// table row is one paragraph, its cells apart by " | ". Text that Word keeps but does not show (deleted text, field
+/// codes, the copy of a text box for old readers) is not in the source.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_docx_gives_headings_paragraphs_list_items_and_table_cells_in_order() {
+    use crate::docx_maker::{docx, heading, list_item, p, runs, table};
+    let library = library().await;
+    let body = [
+        heading(1, "Cà phê Việt Nam"),
+        p("Đoạn một."),
+        runs(&["Đoạn ", "hai ", "gồm nhiều run."]),
+        list_item("Mục một"),
+        list_item("Mục hai"),
+        table(&[&["Món", "Giá"], &["Phở", "50.000"], &["Cà phê", "25.000"]]),
+        NOISE.to_string(),
+        heading(2, "Kết luận"),
+        p("Hết."),
+    ]
+    .concat();
+    let (status, answer) = import(&library, "báo cáo.docx", &docx(&body)).await;
+    assert_eq!(status, 201, "{answer}");
+    let source = source_of(&library, &answer).await;
+    assert_eq!(
+        texts(&source),
+        [
+            "Cà phê Việt Nam",
+            "Đoạn một.",
+            "Đoạn hai gồm nhiều run.",
+            "Mục một",
+            "Mục hai",
+            "Món | Giá",
+            "Phở | 50.000",
+            "Cà phê | 25.000",
+            "Giữ lại và tab sau tab",
+            "Hộp văn bản",
+            "Kết luận",
+            "Hết.",
+        ]
+    );
+    assert_eq!(source["metadata"]["filename"], "báo cáo.docx");
+}
+
+/// A Word file that is not one, and one with no text: the words of each refusal, and no job.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_docx_that_cannot_be_read_or_has_no_text_is_refused_with_words() {
+    use crate::docx_maker::{docx, zip_of};
+    let library = library().await;
+    let jobs = |library: &Library| {
+        let pool = library.state.pool().unwrap();
+        async move { sqlx::query("SELECT count(*) FROM jobs").fetch_one(&pool).await.unwrap().get::<i64, _>(0) }
+    };
+    let cases: Vec<(&str, Vec<u8>, &str)> = vec![
+        ("renamed.docx", b"%PDF-1.4 this is not a Word file".to_vec(), "This file could not be read."),
+        ("old.docx", zip_of(&[("word/other.xml", "<a/>")]), "This file could not be read."),
+        ("blank.docx", docx("<w:p/><w:p><w:r><w:t>   </w:t></w:r></w:p>"), "This document has no text to read."),
+    ];
+    for (name, bytes, message) in cases {
+        let (status, answer) = import(&library, name, &bytes).await;
+        assert_eq!((status, answer["detail"].as_str()), (422, Some(message)), "{name}: {answer}");
+    }
+    assert_eq!(jobs(&library).await, 0, "no job is made");
+}
+
+/// A saved web page with everything that is not its main text: a script, a style, a menu, a header and a footer of
+/// the site, a sidebar, a form, a frame, a hidden paragraph, and links and pictures that point at `{base}`.
+fn web_page(base: &str) -> String {
+    format!(
+        "<!DOCTYPE html><html lang=\"vi\"><head><meta charset=\"utf-8\"><title>TIEU-DE-TRANG</title>\
+         <style>body {{ color: red }} .x::after {{ content: 'STYLE-TEXT' }}</style>\
+         <script>var secret = \"SCRIPT-TEXT\";</script><link rel=\"stylesheet\" href=\"{base}/style.css\"></head>\
+         <body><nav><a href=\"{base}/\">NAV-TEXT Trang chủ</a></nav><header><div>LOGO-TEXT</div></header>\
+         <main><article><h1>Cà phê Việt Nam</h1>\
+         <p>Đoạn một của bài viết, có <b>chữ đậm</b> và <a href=\"{base}/x\">liên kết</a>.</p>\
+         <p>Đoạn hai.<br>Dòng sau br.</p>\
+         <ul><li>Mục một</li><li>Mục hai</li></ul>\
+         <table><tr><th>Món</th><th>Giá</th></tr><tr><td>Phở</td><td>50.000</td></tr></table>\
+         <img src=\"{base}/pic.png\" alt=\"ALT-TEXT\"><iframe src=\"{base}/frame.html\">IFRAME-TEXT</iframe>\
+         <form><label>Tên</label><input name=\"n\" value=\"FORM-VALUE\"><button>Gửi</button></form>\
+         <p hidden>HIDDEN-TEXT</p><p aria-hidden=\"true\">ARIA-HIDDEN-TEXT</p>\
+         <script>var inner = \"INNER-SCRIPT-TEXT\";</script><style>.i::after {{ content: \"INNER-STYLE-TEXT\" }}</style><nav>INNER-NAV-TEXT</nav>\
+         <pre>dòng 1\ndòng 2</pre></article><aside>SIDEBAR-TEXT</aside></main>\
+         <footer>FOOTER-TEXT</footer><noscript>NOSCRIPT-TEXT</noscript><script src=\"{base}/app.js\"></script></body></html>"
+    )
+}
+
+/// AC-D5: a web page gives its main text; no script, style, menu, site header or footer, sidebar, form or frame text;
+/// and nothing that the page points at is fetched (a local listener counts the connections).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_web_page_gives_its_main_text_and_fetches_nothing() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+    let library = library().await;
+    for name in ["page.html", "PAGE.HTM"] {
+        let (status, answer) = import(&library, name, web_page(&base).as_bytes()).await;
+        assert_eq!(status, 201, "{name}: {answer}");
+        let source = source_of(&library, &answer).await;
+        assert_eq!(
+            texts(&source),
+            [
+                "Cà phê Việt Nam",
+                "Đoạn một của bài viết, có chữ đậm và liên kết.",
+                "Đoạn hai.\nDòng sau br.",
+                "Mục một",
+                "Mục hai",
+                "Món | Giá",
+                "Phở | 50.000",
+                "dòng 1\ndòng 2",
+            ],
+            "{name}"
+        );
+        let everything = texts(&source).join("\n");
+        for noise in ["SCRIPT-TEXT", "STYLE-TEXT", "NAV-TEXT", "LOGO-TEXT", "SIDEBAR-TEXT", "FOOTER-TEXT", "FORM-VALUE", "IFRAME-TEXT", "HIDDEN-TEXT", "NOSCRIPT-TEXT", "TIEU-DE-TRANG", "ALT-TEXT", "INNER-SCRIPT-TEXT", "INNER-STYLE-TEXT", "INNER-NAV-TEXT", "ARIA-HIDDEN-TEXT"] {
+            assert!(!everything.contains(noise), "{name}: {noise} is in the source");
+        }
+    }
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(matches!(listener.accept(), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock), "the page made the engine connect to a link");
+}
+
+/// A page without `main` or `article`: the body, minus the menu, the header and footer of the site, and the forms.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_web_page_without_a_main_part_gives_its_body_without_the_site_around_it() {
+    let library = library().await;
+    let page = "<html><body><header>Site</header><div><h2>Tiêu đề</h2><p>Nội dung   một\n   hai.</p></div><div>Rời rạc</div><footer>Chân trang</footer></body></html>";
+    let (status, answer) = import(&library, "plain.html", page.as_bytes()).await;
+    assert_eq!(status, 201, "{answer}");
+    assert_eq!(texts(&source_of(&library, &answer).await), ["Tiêu đề", "Nội dung một hai.", "Rời rạc"]);
+}
+
+/// Spec 4 point 1: an old Word file (`.doc`) is not read; the person is told what to do. The same words come from the
+/// upload, from a file chosen in the window, and from the format list that the page reads. Other kinds that are not
+/// accepted (`.pptx`, `.epub`, `.odt`, `.rtf`) get the general refusal, not this one.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_word_file_is_refused_with_what_to_do() {
+    let library = library().await;
+    let (status, answer) = import(&library, "cũ.DOC", b"\xD0\xCF\x11\xE0 an old Word file").await;
+    assert_eq!((status, answer["detail"].as_str()), (422, Some("Save it as .docx and try again.")), "{answer}");
+    let http = Http::start(&library);
+    let (status, list) = http.send("GET", "/api/formats", &[], b"").await;
+    assert_eq!(status, 200);
+    assert_eq!(list["refused"], json!([{"ext": ".doc", "message": "Save it as .docx and try again."}]));
+    assert!(list["formats"].as_array().unwrap().iter().all(|format| format["ext"] != ".doc"), ".doc is not an accepted kind");
+    // In the window: the chosen file is a handle; the import is refused with the same words.
+    library.state.local_files.set_desktop(true);
+    let folder = std::env::temp_dir().join(format!("distill-doc-{}", random_hex(6)));
+    std::fs::create_dir_all(&folder).unwrap();
+    let old = folder.join("cũ.doc");
+    std::fs::write(&old, b"\xD0\xCF\x11\xE0 an old Word file").unwrap();
+    let id = choose(&library, &old);
+    let (status, answer) = http.post_json("/api/local-import", json!({"handle": id})).await;
+    assert_eq!((status, answer["detail"].as_str()), (422, Some("Save it as .docx and try again.")), "{answer}");
+    let (status, answer) = import(&library, "slides.pptx", b"PK not read").await;
+    assert_ne!(answer["detail"].as_str(), Some("Save it as .docx and try again."), "{status} {answer}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// AC-D8 (Word, web page, Markdown): a document chosen in the Distill window is read where it is. After the import
+/// it has the same bytes and the same time of last change, also when it is marked read-only, and no copy of it is in
+/// the library or the temporary folder. A file changed between the choice and the import is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn documents_chosen_in_the_window_are_read_in_place_and_left_as_they_were() {
+    use crate::docx_maker::{docx, p};
+    use super::local_sources::files_under;
+    let folder = std::env::temp_dir().join(format!("distill-docs-{}", random_hex(6)));
+    std::fs::create_dir_all(&folder).unwrap();
+    let files: Vec<(&str, Vec<u8>, &str)> = vec![
+        ("báo cáo.docx", docx(&p("Đoạn trong Word.")), "Đoạn trong Word."),
+        ("trang.html", "<body><main><p>Đoạn trong trang web.</p></main></body>".as_bytes().to_vec(), "Đoạn trong trang web."),
+        ("trang.htm", "<body><p>Đoạn trong trang htm.</p></body>".as_bytes().to_vec(), "Đoạn trong trang htm."),
+        ("ghi chú.md", "# Tựa\n\nĐoạn trong Markdown.\n".as_bytes().to_vec(), "Đoạn trong Markdown."),
+    ];
+    for (name, bytes, wanted) in files {
+        let library = library().await;
+        library.state.local_files.set_desktop(true);
+        let http = Http::start(&library);
+        let path = folder.join(name);
+        std::fs::write(&path, &bytes).unwrap();
+        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+        permissions.set_readonly(true);
+        std::fs::set_permissions(&path, permissions).unwrap();
+        let (hash, modified) = (sha256_of(&path), std::fs::metadata(&path).unwrap().modified().unwrap());
+        let id = choose(&library, &path);
+        let (status, answer) = http.post_json("/api/local-import", json!({"handle": id, "title": "Từ cửa sổ"})).await;
+        assert_eq!(status, 201, "{name}: {answer}");
+        assert!(texts(&source_of(&library, &answer).await).iter().any(|text| text == wanted), "{name}");
+        assert_eq!(sha256_of(&path), hash, "{name}: the original's bytes changed");
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), modified, "{name}: the time of last change changed");
+        assert!(std::fs::metadata(&path).unwrap().permissions().readonly(), "{name}: no longer read-only");
+        let copies: Vec<_> = files_under(&library.root).into_iter().filter(|(_, length)| *length == bytes.len() as u64).collect();
+        assert!(copies.is_empty(), "{name}: a copy in the library: {copies:?}");
+        let (status, _) = http.post_json("/api/local-import", json!({"handle": id})).await;
+        assert_eq!(status, 404, "{name}: a used handle");
+        // Changed between the choice and the import.
+        let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        std::fs::set_permissions(&path, permissions).unwrap();
+        let again = choose(&library, &path);
+        std::fs::write(&path, [bytes.as_slice(), b" "].concat()).unwrap();
+        let (status, answer) = http.post_json("/api/local-import", json!({"handle": again})).await;
+        assert_eq!((status, answer["detail"].as_str()), (409, Some(crate::local_files::CHANGED)), "{name}: {answer}");
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// What cannot be read as text, has no text, or is too large: the words of each refusal, and no job. A web page or a
+/// Markdown file is read whole, so it is held to 50 MB (a PDF and a Word file to 300 MB).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_document_that_is_not_text_is_empty_or_too_large_is_refused_with_words() {
+    let library = library().await;
+    let cases: Vec<(&str, Vec<u8>, &str)> = vec![
+        ("latin1.md", b"Gi\xe1\xbb\x9d is not valid: \xff\xfe".to_vec(), "This file could not be read."),
+        ("latin1.html", b"<p>caf\xe9</p>".to_vec(), "This file could not be read."),
+        ("blank.md", b"  \r\n\r\n  \r\n".to_vec(), "This document has no text to read."),
+        ("blank.html", b"<html><head><script>x()</script></head><body>  </body></html>".to_vec(), "This document has no text to read."),
+    ];
+    for (name, bytes, message) in cases {
+        let (status, answer) = import(&library, name, &bytes).await;
+        assert_eq!((status, answer["detail"].as_str()), (422, Some(message)), "{name}: {answer}");
+    }
+    // A page one byte over 50 MB, chosen in the window (made by extending an empty file; it is refused from its size).
+    library.state.local_files.set_desktop(true);
+    let folder = std::env::temp_dir().join(format!("distill-big-docs-{}", random_hex(6)));
+    std::fs::create_dir_all(&folder).unwrap();
+    for (name, limit) in [("big.html", 50u64), ("big.md", 50), ("big.docx", 300)] {
+        let path = folder.join(name);
+        std::fs::File::create(&path).unwrap().set_len(limit * 1024 * 1024 + 1).unwrap();
+        let id = choose(&library, &path);
+        let (status, answer) = Http::start(&library).post_json("/api/local-import", json!({"handle": id})).await;
+        assert_eq!((status, answer["detail"].as_str().map(str::to_string)), (413, Some(format!("This document is too large. The limit is {limit} MB."))), "{name}: {answer}");
+    }
+    let _ = std::fs::remove_dir_all(&folder);
+    let pool = library.state.pool().unwrap();
+    assert_eq!(sqlx::query("SELECT count(*) FROM jobs").fetch_one(&pool).await.unwrap().get::<i64, _>(0), 0, "no job is made");
+}

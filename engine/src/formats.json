@@ -1,5 +1,5 @@
 {
-  "about": "The one list of local file kinds (change local-sources, spec 4 point 4). The engine checks, the picker filter and the columns of the drop zone all read it. kind: what the file is; column: where the drop zone lists it; route: how the engine imports it (audio = speech transcription, transcript = text import).",
+  "about": "The one list of local file kinds (change local-sources, spec 4 point 4). The engine checks, the picker filter and the columns of the drop zone all read it. kind: what the file is; column: where the drop zone lists it; route: how the engine imports it (audio = speech transcription, transcript = text import, document = written document: PDF, Word, web page, Markdown). refused: kinds that are not accepted, with what the person is told.",
   "formats": [
     {"ext": ".wav", "kind": "audio", "column": "audio", "route": "audio"},
     {"ext": ".mp3", "kind": "audio", "column": "audio", "route": "audio"},
@@ -15,6 +15,13 @@
     {"ext": ".srt", "kind": "transcript", "column": "document", "route": "transcript"},
     {"ext": ".vtt", "kind": "transcript", "column": "document", "route": "transcript"},
     {"ext": ".json", "kind": "transcript", "column": "document", "route": "transcript"},
-    {"ext": ".pdf", "kind": "document", "column": "document", "route": "document"}
+    {"ext": ".pdf", "kind": "document", "column": "document", "route": "document"},
+    {"ext": ".docx", "kind": "document", "column": "document", "route": "document"},
+    {"ext": ".html", "kind": "document", "column": "document", "route": "document"},
+    {"ext": ".htm", "kind": "document", "column": "document", "route": "document"},
+    {"ext": ".md", "kind": "document", "column": "document", "route": "document"}
+  ],
+  "refused": [
+    {"ext": ".doc", "message": "Save it as .docx and try again."}
   ]
 }

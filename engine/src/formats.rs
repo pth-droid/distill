@@ -67,6 +67,12 @@ pub fn of(filename: &str) -> Option<&'static Format> {
     all().iter().find(|format| format.ext == ext)
 }
 
+/// What a person is told about a kind of file that is not accepted but is known (an old `.doc`), by file name.
+pub fn refusal_of(filename: &str) -> Option<&'static str> {
+    let ext = extension_of(filename);
+    document()["refused"].as_array()?.iter().find(|item| item["ext"].as_str() == Some(ext.as_str()))?["message"].as_str()
+}
+
 /// The extensions of one route, in the order of the list.
 pub fn extensions(route: &str) -> Vec<&'static str> {
     all().iter().filter(|format| format.route == route).map(|format| format.ext.as_str()).collect()
@@ -94,8 +100,8 @@ mod tests {
         };
         assert_eq!(column("audio"), [".wav", ".mp3", ".m4a", ".ogg", ".opus", ".flac"]);
         assert_eq!(column("video"), [".mp4", ".webm", ".mov", ".mkv"]);
-        assert_eq!(column("document"), [".txt", ".srt", ".vtt", ".json", ".pdf"]);
-        assert_eq!(all().len(), 15, "no other kind is listed");
+        assert_eq!(column("document"), [".txt", ".srt", ".vtt", ".json", ".pdf", ".docx", ".html", ".htm", ".md"]);
+        assert_eq!(all().len(), 19, "no other kind is listed");
     }
 
     #[test]
@@ -105,8 +111,16 @@ mod tests {
         let mkv = of("talk.mkv").expect(".mkv is listed");
         assert_eq!((mkv.kind.as_str(), mkv.route.as_str()), ("video", AUDIO));
         assert_eq!(of("notes.srt").map(|format| format.route.as_str()), Some(TRANSCRIPT));
-        for refused in ["clip.avi", "clip.wmv", "clip.flv", "clip.ts", "noextension", "archive.mkv.zip"] {
+        for refused in ["clip.avi", "clip.wmv", "clip.flv", "clip.ts", "noextension", "archive.mkv.zip", "old.doc", "deck.pptx", "book.epub", "text.odt", "memo.rtf"] {
             assert!(of(refused).is_none(), "{refused}");
+        }
+        // Written documents (change local-sources-r2): one route, any case; only an old `.doc` has its own words.
+        for document in ["a.pdf", "A.DOCX", "page.html", "page.HTM", "notes.md"] {
+            assert_eq!(of(document).map(|format| (format.kind.as_str(), format.route.as_str())), Some(("document", DOCUMENT)), "{document}");
+        }
+        assert_eq!(refusal_of("Old Report.DOC"), Some("Save it as .docx and try again."));
+        for other in ["a.docx", "deck.pptx", "notes.md", "doc"] {
+            assert_eq!(refusal_of(other), None, "{other}");
         }
     }
 

@@ -21,6 +21,7 @@ mod deck;
 mod deck_convert;
 mod deck_edits;
 mod deck_structure;
+mod docx_text;
 mod documents;
 mod downloader;
 mod ffmpeg;
@@ -28,6 +29,7 @@ mod formats;
 mod local_files;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod fixture_provider;
+mod html_text;
 mod figures;
 mod illustration;
 mod metrics;
@@ -38,6 +40,9 @@ mod note_labels;
 mod picture_check;
 mod picture_slides;
 mod pdf_text;
+#[cfg(test)]
+#[path = "../tests/support/docx_maker.rs"]
+mod docx_maker;
 mod pictures;
 mod pipeline;
 mod process_guard;
@@ -2386,6 +2391,9 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
                 document_job(&state, pool, &fields, &chosen.name, DocumentInput::Path(chosen.path.clone())).await
             }
         }
+        _ if formats::refusal_of(&chosen.name).is_some() => {
+            Err(detail_error(StatusCode::UNPROCESSABLE_ENTITY, formats::refusal_of(&chosen.name).unwrap_or_default()))
+        }
         _ => Err(detail_error(
             StatusCode::UNPROCESSABLE_ENTITY,
             &format!(
@@ -3341,6 +3349,9 @@ async fn import_transcript(State(state): State<AppState>, UploadForm(multipart):
         Ok(form) => form,
         Err(response) => return response,
     };
+    if let Some(message) = formats::refusal_of(&filename) {
+        return detail_error(StatusCode::UNPROCESSABLE_ENTITY, message);
+    }
     if formats::of(&filename).is_some_and(|format| format.route == formats::DOCUMENT) {
         return match document_job(&state, pool, &fields, &filename, DocumentInput::Bytes(data)).await {
             Ok(response) | Err(response) => response,

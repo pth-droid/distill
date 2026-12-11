@@ -40,6 +40,10 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 # the engine (see tools/pdfium/pinned.json); this crate only binds to it at run time. Version 0.8 is the one measured in
 # T0. No default features: no `image` crate (page pictures come with a later task).
 pdfium-render = { version = "0.8", default-features = false, features = ["pdfium_latest", "thread_safe"] }
+# Change local-sources-r2: the text of a Word file (`word/document.xml` inside the zip that `zip` opens).
+quick-xml = "0.42"
+# Change local-sources-r2: the main text of a saved web page (html5ever inside). It reads text; it fetches nothing.
+scraper = { version = "0.29", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading"] }
