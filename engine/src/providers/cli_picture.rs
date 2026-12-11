@@ -488,8 +488,9 @@ impl Provider {
     // ---- Claude Code ----
 
     /// The command line of a Claude Code picture call. The text call's lock-down flags, as one list; the formats of
-    /// a stream (a picture can only come in as a message on standard input), the schema, the system prompt and the
-    /// model. There is no `--effort`: the measured call (2026-12-10) had none.
+    /// a stream (a picture can only come in as a message on standard input), the schema, the effort, the system
+    /// prompt and the model. The effort is set on purpose (the provider's own, `low`, as in the text call): the call
+    /// measured on 2026-12-10 had none, and the tool then ran at its own default effort.
     pub(crate) fn claude_picture_args(&self, prefix: &[String], schema: &Value) -> Vec<String> {
         self.claude_stream_args(prefix, schema, PICTURE_SYSTEM_PROMPT)
     }
@@ -501,8 +502,9 @@ impl Provider {
         args.extend(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"].map(String::from));
         args.extend(["--json-schema".into(), serde_json::to_string(&strict_schema(schema)).unwrap_or_default()]);
         args.extend(CLAUDE_LOCKDOWN.iter().map(|flag| flag.to_string()));
+        args.extend(["--effort".into(), self.reasoning_effort.clone()]);
         args.extend(["--system-prompt".into(), system_prompt.into()]);
-        if self.model != "CLI default" {
+        if self.model != CLI_DEFAULT_MODEL {
             args.push("--model".into());
             args.push(self.model.clone());
         }
@@ -566,7 +568,7 @@ impl Provider {
     ) -> Vec<String> {
         let mut args: Vec<String> = prefix.to_vec();
         args.extend(codex_exec_args(call_dir, schema_path, output_path));
-        if self.model != "CLI default" {
+        if self.model != CLI_DEFAULT_MODEL {
             args.push("--model".into());
             args.push(self.model.clone());
         }

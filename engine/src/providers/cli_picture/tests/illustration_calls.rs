@@ -123,7 +123,9 @@ async fn a_good_drawing_is_made_with_the_locked_down_call_checked_stored_and_rec
     for flag in ["-p", "--input-format", "--output-format", "--verbose", "--json-schema", "--system-prompt"] {
         assert!(args.iter().any(|arg| arg == flag), "{flag}");
     }
-    assert!(!args.iter().any(|arg| arg == "--effort"));
+    // The call is the picture call with its own prompt: a low effort, and the default model of the tool when none was typed.
+    assert!(args.windows(2).any(|pair| pair == ["--effort", "low"]), "{args:?}");
+    assert!(args.windows(2).any(|pair| pair == ["--model", "sonnet"]), "{args:?}");
     let at = args.iter().position(|arg| arg == "--system-prompt").unwrap();
     assert_eq!(args[at + 1], SYSTEM_PROMPT);
     let schema: Value = serde_json::from_str(&args[args.iter().position(|arg| arg == "--json-schema").unwrap() + 1]).unwrap();

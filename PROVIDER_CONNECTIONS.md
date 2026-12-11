@@ -1,6 +1,6 @@
 # Provider connections
 
-Open **Settings → Provider access**, then select **Add connection**.
+Open **Settings → AI Analyzer**, then select **Add connection**.
 
 1. Give the connection a name that you will recognize.
 2. Enter the API endpoint and exact model ID from your provider or local server.

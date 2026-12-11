@@ -2,7 +2,7 @@ const {test, expect} = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Task I3 of change ai-illustrations: the Settings section "AI illustrations". The style choice (the illustration, and the
+// Task I3 of change ai-illustrations: the Settings section "AI illustrations" (named "Illustration Image" since task A of local-sources-r2). The style choice (the illustration, and the
 // realistic picture shown as not available with its reason), the service choice (off, or Claude Code when it is set up;
 // Codex is not listed), and one plain sentence that the text of a slide goes to the service. The words follow the
 // language of the Settings, and none of them is a file-format word. Set I3_SHOTS to a folder to keep a screenshot of each case.
@@ -20,7 +20,7 @@ const WORDS = {
     leaves: /Chữ của slide được gửi tới dịch vụ bạn chọn ở đây/,
   },
   en: {
-    title: 'AI illustrations', style: 'Illustration', hint: 'Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.',
+    title: 'Illustration Image', style: 'Illustration', hint: 'Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.',
     realistic: 'Realistic picture', reason: 'Needs an image service; none is set up.', off: 'Off (default)',
     leaves: /The text of a slide goes to the service you choose here/,
   },
@@ -51,7 +51,7 @@ for (const language of ['vi', 'en']) {
       await open(page);
       const section = page.locator('#settings-illustrations');
       await expect(section.getByRole('heading', {name: words.title, level: 2})).toBeVisible();
-      await expect(page.locator('.settings-nav a[data-section="illustrations"]')).toContainText(language === 'vi' ? 'Ảnh minh họa' : 'AI illustrations');
+      await expect(page.locator('.settings-nav a[data-section="illustrations"]')).toContainText(language === 'vi' ? 'Ảnh minh họa' : 'Illustration Image');
       // The style: the illustration is chosen; the realistic picture is shown, cannot be chosen, and says why.
       const style = section.getByRole('radio', {name: new RegExp(`^${words.style}`)});
       await expect(style).toBeChecked();

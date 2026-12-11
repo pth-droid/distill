@@ -4042,6 +4042,9 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
         "storage": info,
         "looks": looks_value(state.pool().as_ref()).await,
         "picture_providers": picture_providers,
+        // Task A of local-sources-r2: the model that each subscription tool runs when its model field is empty. The model
+        // fields of Settings show these names as their placeholders.
+        "default_models": {"codex": providers::CODEX_DEFAULT_MODEL, "claude_code": providers::CLAUDE_DEFAULT_MODEL},
         // Task I2: what Settings offers for the illustration tool (styles with their availability, providers).
         "illustration_styles": illustration::style_options(),
         "illustration_providers": illustration::provider_options(&preferences),

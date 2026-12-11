@@ -714,7 +714,7 @@ impl Provider {
     fn codex_text_args(&self, prefix: &[String], call_dir: &Path, schema_path: &Path, output_path: &Path) -> Vec<String> {
         let mut args: Vec<String> = prefix.to_vec();
         args.extend(codex_exec_args(call_dir, schema_path, output_path));
-        if self.model != "CLI default" {
+        if self.model != CLI_DEFAULT_MODEL {
             args.push("--model".into());
             args.push(self.model.clone());
         }
@@ -733,7 +733,7 @@ impl Provider {
         args.extend(CLAUDE_LOCKDOWN.iter().map(|flag| flag.to_string()));
         args.extend(["--effort".into(), self.reasoning_effort.clone()]);
         args.extend(["--system-prompt".into(), CLAUDE_SYSTEM_PROMPT.into()]);
-        if self.model != "CLI default" {
+        if self.model != CLI_DEFAULT_MODEL {
             args.push("--model".into());
             args.push(self.model.clone());
         }
@@ -1656,6 +1656,15 @@ fn which(name: &str) -> Option<PathBuf> {
 /// again" and the card are bound to the provider, the model and this marker.
 pub(crate) const CLI_ENDPOINT: &str = "subscription-cli";
 
+/// The model name that a person can type to say "no model flag": the tool then runs its own default model. An empty
+/// field is not this name: an empty field gives the default model of the tool (`CLAUDE_DEFAULT_MODEL`,
+/// `CODEX_DEFAULT_MODEL`).
+pub(crate) const CLI_DEFAULT_MODEL: &str = "CLI default";
+/// The model that Claude Code runs when no model is typed (`claude_code_model` and the general `model` are empty).
+pub(crate) const CLAUDE_DEFAULT_MODEL: &str = "sonnet";
+/// The model that Codex runs when no model is typed (`codex_model` and the general `model` are empty).
+pub(crate) const CODEX_DEFAULT_MODEL: &str = "gpt-6.1-terra";
+
 /// The picture path runs a tool only as a program. A `.cmd` or `.bat` file is run by Windows through `cmd.exe`, which
 /// reads the arguments of the call (the system prompt and the schema hold quotes and other characters that it treats
 /// as its own syntax) as a command line.
@@ -1670,7 +1679,7 @@ pub(crate) fn runs_through_cmd(program: &Path) -> bool {
 /// not a name that starts with `-` (the tool would read it as a flag). "CLI default" is the name that stands for no
 /// model, and then no model flag is given.
 pub(crate) fn cli_model_is_valid(model: &str) -> bool {
-    model == "CLI default"
+    model == CLI_DEFAULT_MODEL
         || (!model.is_empty()
             && !model.starts_with('-')
             && model.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '[' | ']' | '-')))
@@ -2431,7 +2440,7 @@ pub fn make_provider(
             Ok(Provider {
                 name: "codex".into(),
                 model: if model.is_empty() {
-                    "CLI default".into()
+                    CODEX_DEFAULT_MODEL.into()
                 } else {
                     model
                 },
@@ -2453,7 +2462,7 @@ pub fn make_provider(
             Ok(Provider {
                 name: "claude_code".into(),
                 model: if model.is_empty() {
-                    "CLI default".into()
+                    CLAUDE_DEFAULT_MODEL.into()
                 } else {
                     model
                 },
@@ -2527,10 +2536,62 @@ pub fn make_provider(
 mod tests {
     use super::*;
 
+    /// Whether `args` holds `first` and, right after it, `second`.
+    fn has_pair(args: &[String], first: &str, second: &str) -> bool {
+        args.windows(2).any(|pair| pair[0] == first && pair[1] == second)
+    }
+
+    #[test]
+    fn an_empty_model_gives_each_tool_its_own_default_name() {
+        // Not set, set to nothing, and the general `model` setting empty too: all mean "not chosen".
+        for settings in [
+            json!({"provider": "claude_code"}),
+            json!({"provider": "claude_code", "claude_code_model": "", "model": ""}),
+            json!({"provider": "claude_code", "claude_code_model": null}),
+        ] {
+            assert_eq!(make_provider(&settings, None).unwrap().model, "sonnet", "{settings}");
+        }
+        for settings in [
+            json!({"provider": "codex"}),
+            json!({"provider": "codex", "codex_model": "", "model": ""}),
+            json!({"provider": "codex", "codex_model": null}),
+        ] {
+            assert_eq!(make_provider(&settings, None).unwrap().model, "gpt-6.1-terra", "{settings}");
+        }
+        // The calls give the name to the tool.
+        let claude = make_provider(&json!({"provider": "claude_code"}), None).unwrap();
+        assert!(has_pair(&claude.claude_text_args(&[], &json!({"type": "object"})), "--model", "sonnet"));
+        let codex = make_provider(&json!({"provider": "codex"}), None).unwrap();
+        let (dir, schema, output) = (PathBuf::from("D"), PathBuf::from("S"), PathBuf::from("O"));
+        assert!(has_pair(&codex.codex_text_args(&[], &dir, &schema, &output), "--model", "gpt-6.1-terra"));
+    }
+
+    #[test]
+    fn a_typed_model_name_wins_over_the_default_name() {
+        let claude = make_provider(&json!({"provider": "claude_code", "claude_code_model": "haiku", "model": "other"}), None).unwrap();
+        assert_eq!(claude.model, "haiku");
+        let codex = make_provider(&json!({"provider": "codex", "codex_model": "gpt-x", "model": "other"}), None).unwrap();
+        assert_eq!(codex.model, "gpt-x");
+        // The general `model` setting counts when the setting of the tool is empty.
+        assert_eq!(make_provider(&json!({"provider": "claude_code", "model": "opus"}), None).unwrap().model, "opus");
+        assert_eq!(make_provider(&json!({"provider": "codex", "codex_model": "", "model": "gpt-y"}), None).unwrap().model, "gpt-y");
+    }
+
+    #[test]
+    fn the_typed_name_cli_default_gives_no_model_flag() {
+        let claude = make_provider(&json!({"provider": "claude_code", "claude_code_model": "CLI default"}), None).unwrap();
+        assert_eq!(claude.model, "CLI default");
+        assert!(!claude.claude_text_args(&[], &json!({"type": "object"})).iter().any(|arg| arg == "--model"));
+        let codex = make_provider(&json!({"provider": "codex", "codex_model": "CLI default"}), None).unwrap();
+        assert_eq!(codex.model, "CLI default");
+        let (dir, schema, output) = (PathBuf::from("D"), PathBuf::from("S"), PathBuf::from("O"));
+        assert!(!codex.codex_text_args(&[], &dir, &schema, &output).iter().any(|arg| arg == "--model"));
+    }
+
     #[test]
     fn makes_providers_from_settings() {
         let codex = make_provider(&json!({"provider": "codex"}), None).unwrap();
-        assert_eq!(codex.model, "CLI default");
+        assert_eq!(codex.model, "gpt-6.1-terra");
         assert_eq!(codex.reasoning_effort, "low");
         let deepseek = make_provider(
             &json!({"provider": "deepseek", "deepseek_model": "deepseek-v4", "paid_usage_approved": true}),

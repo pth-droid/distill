@@ -11,7 +11,7 @@ const saveSettings = (page, preferences) => page.evaluate(async body => {
 
 async function openHub(page) {
   await page.goto('/#settings/ai');
-  await expect(page.getByRole('heading', {name: 'AI providers', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'AI Analyzer', exact: true})).toBeVisible();
 }
 
 test('with no saved connection the "Your connections" section is not shown', async ({page}) => {

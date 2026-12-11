@@ -364,7 +364,7 @@ fn a_subscription_provider_is_offered_for_pictures_only_when_its_tool_is_found()
     assert_eq!(ids(&options), ["claude_code"]);
     assert_eq!(options[0]["can_read"], true);
     assert_eq!(options[0]["label"], "Claude");
-    assert_eq!(options[0]["model"], "CLI default");
+    assert_eq!(options[0]["model"], "sonnet");
     assert_eq!(options[0]["reason"], Value::Null);
     assert!(can_be_chosen(&settings, "claude_code") && !can_be_chosen(&settings, "codex"));
     // Codex's tool is found too, and Codex is still not listed and cannot be chosen.
@@ -1555,7 +1555,8 @@ fn the_settings_record_the_tick_of_a_subscription_tool_for_its_provider_and_mode
     let merged = map(json!({"picture_provider": "claude_code", "picture_ask_before_send": false}));
     let mut values = map(json!({"picture_ask_before_send": false}));
     settle_tick(&previous, &merged, &mut values);
-    assert_eq!(values[TICK_GIVEN_FOR], json!({"provider": "claude_code", "model": "CLI default", "endpoint": "subscription-cli"}));
+    // No model is typed: the tick is given for the default model of the tool.
+    assert_eq!(values[TICK_GIVEN_FOR], json!({"provider": "claude_code", "model": "sonnet", "endpoint": "subscription-cli"}));
     // The owner then picks the other tool without naming the tick: the question is put back on.
     let previous = merged.clone();
     let merged = map(json!({"picture_provider": "codex", "picture_ask_before_send": false, TICK_GIVEN_FOR: values[TICK_GIVEN_FOR].clone()}));
@@ -1569,4 +1570,46 @@ fn the_settings_record_the_tick_of_a_subscription_tool_for_its_provider_and_mode
     let mut values = map(json!({"codex_model": "gpt-y"}));
     settle_tick(&previous, &merged, &mut values);
     assert_eq!(values["picture_ask_before_send"], true);
+}
+/// A tick that was given while an empty model field meant "CLI default" does not stand for the default model that an
+/// empty field means now: the question is asked once more. A tick for the typed name "CLI default" still stands.
+#[test]
+fn a_tick_given_for_cli_default_asks_again_when_the_empty_field_now_means_the_default_model() {
+    let map = |value: Value| value.as_object().cloned().unwrap();
+    let old_tick = json!({"provider": "claude_code", "model": "CLI default", "endpoint": "subscription-cli"});
+    let settings = picture_settings(&map(json!({"picture_provider": "claude_code", "picture_ask_before_send": false, TICK_GIVEN_FOR: old_tick})));
+    let built = |setting: Value| {
+        let provider = crate::providers::make_provider(&setting, None).unwrap();
+        Target::of("claude_code", "Claude", &provider)
+    };
+    let empty = built(json!({"provider": "claude_code", "claude_code_model": ""}));
+    assert_eq!(empty.model, "sonnet");
+    assert!(settings.must_ask_for(&empty), "the old tick is for another name");
+    let typed = built(json!({"provider": "claude_code", "claude_code_model": "CLI default"}));
+    assert!(!settings.must_ask_for(&typed), "the typed name keeps what it had");
+    // A tick given now is given for the default name, and stands for it.
+    let new_tick = map(json!({"picture_provider": "claude_code", "picture_ask_before_send": false, TICK_GIVEN_FOR: empty.given_for()}));
+    assert_eq!(new_tick[TICK_GIVEN_FOR]["model"], "sonnet");
+    assert!(!picture_settings(&new_tick).must_ask_for(&empty));
+    // An old card (a yes for "CLI default") does not stand for the default name either.
+    let mut yes = card("job1", &typed, 3, None);
+    yes["approved"] = json!(true);
+    assert!(matches!(decide(true, &yes, "job1", &typed, 3, None), Decision::Send { by: "card" }), "the card stands for the name it named");
+    assert!(matches!(decide(true, &yes, "job1", &empty, 3, None), Decision::Ask(_)));
+}
+
+#[test]
+fn the_picture_options_name_the_default_model_of_each_tool_when_none_is_chosen() {
+    let map = |value: Value| value.as_object().cloned().unwrap();
+    let _claude = crate::providers::tool_seam::place("claude", PathBuf::from("claude-stand-in"), vec![]);
+    let _codex = crate::providers::tool_seam::place("codex", PathBuf::from("codex-stand-in"), vec![]);
+    let _open = crate::providers::tool_seam::open_codex_pictures();
+    let models: Vec<(String, String)> = picture_options(&Map::new(), false)
+        .iter()
+        .map(|option| (option["id"].as_str().unwrap().to_string(), option["model"].as_str().unwrap().to_string()))
+        .collect();
+    assert_eq!(models, [("codex".to_string(), "gpt-6.1-terra".to_string()), ("claude_code".to_string(), "sonnet".to_string())]);
+    // The typed name "CLI default" is shown as it is.
+    let typed = map(json!({"claude_code_model": "CLI default"}));
+    assert_eq!(picture_options(&typed, false)[1]["model"], "CLI default");
 }

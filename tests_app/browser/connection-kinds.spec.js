@@ -9,7 +9,7 @@ const removeConnection = (page, id) => page.evaluate(async id => {
 
 async function openEditor(page) {
   await page.goto('/#settings/ai');
-  await expect(page.getByRole('heading', {name: 'AI providers', exact: true})).toBeVisible();
+  await expect(page.getByRole('heading', {name: 'AI Analyzer', exact: true})).toBeVisible();
   await page.getByRole('button', {name: 'Add connection'}).click();
   await expect(page.locator('#connection-editor')).toBeVisible();
 }

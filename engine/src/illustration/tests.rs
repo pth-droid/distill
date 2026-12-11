@@ -56,6 +56,15 @@ fn codex_is_always_listed_as_closed_and_claude_code_only_when_found_or_chosen() 
     assert_eq!(options[1], codex);
 }
 
+#[test]
+fn the_illustration_option_of_claude_code_names_the_default_model_when_none_is_typed() {
+    let chosen = |model: Value| provider_options(&map(json!({PROVIDER_KEY: "claude_code", "claude_code_model": model})))[0]["model"].clone();
+    assert_eq!(chosen(json!("")), "sonnet");
+    assert_eq!(chosen(json!(null)), "sonnet");
+    assert_eq!(chosen(json!("haiku")), "haiku");
+    assert_eq!(chosen(json!("CLI default")), "CLI default");
+}
+
 // ---- The colours of a look ----
 
 fn details() -> Value {
