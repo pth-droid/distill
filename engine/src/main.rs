@@ -1138,7 +1138,10 @@ async fn delete_job_audio(State(state): State<AppState>, RoutePath(id): RoutePat
     if let Ok(entries) = std::fs::read_dir(&folder) {
         for entry in entries.flatten() {
             let name = entry.file_name().to_string_lossy().to_string();
-            if name.starts_with("imported-audio.") || name.starts_with("source-audio.") {
+            // extracted-a<n>.flac: the audio of the chosen track (change local-sources); an original read in place
+            // is never in the job folder, so it is never removed here.
+            let extracted = name.starts_with("extracted-a") && name.ends_with(".flac");
+            if name.starts_with("imported-audio.") || name.starts_with("source-audio.") || extracted {
                 remove(&entry.path());
             }
         }

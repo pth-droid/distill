@@ -562,3 +562,26 @@ async fn after_the_transcript_the_original_is_not_needed_again() {
     let (status, value) = approve(&library, &job_id, json!({"approved": true})).await;
     assert_eq!(status, StatusCode::OK, "{value}");
 }
+
+/// "Delete temporary audio" removes the extracted audio of the job folder and never touches an original read in
+/// place.
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_temporary_audio_removes_the_extracted_audio_and_keeps_the_original() {
+    let media = Media::new();
+    let library = local_library().await;
+    library.state.local_files.set_desktop(true);
+    let http = Http::start(&library);
+    let path = media.video("keep-me.mkv", 440);
+    let hash = sha256_of(&path);
+    let id = choose(&library, &path);
+    let (status, value) = http.post_json("/api/local-import", json!({"handle": id, "recording_type": "meeting"})).await;
+    assert_eq!(status, 201, "{value}");
+    let job_id = value["job"]["id"].as_str().unwrap().to_string();
+    let folder = library.root.join("jobs").join(&job_id);
+    std::fs::write(folder.join(crate::audio::extracted_name(0)), b"extracted audio").unwrap();
+    let (status, value) = body_of(delete_job_audio(State(library.state.clone()), RoutePath(job_id.clone())).await).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert!(!folder.join(crate::audio::extracted_name(0)).exists(), "the extracted audio is temporary audio");
+    assert_eq!(sha256_of(&path), hash, "the original is kept as it was");
+    assert!(folder.join(crate::local_files::RECORD_FILE).exists());
+}
