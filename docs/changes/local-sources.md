@@ -210,3 +210,12 @@ Candidate `4eba43b` (base `cc122b2`). Author: builder sub-agent (Claude Opus, me
 - R-01 (residual risk, accepted by the lead) The worker trusts `jobs\<id>\local-source.json` in the library. No route lets the page write it; a person who can write the library folder already has local access.
 
 State: OWNER_CHECK. Waiting for the owner's answer and the decisions on P-01 and Q-01.
+
+## Repair round 1 (2026-12-11)
+
+Owner, 2026-12-11, on P-01: "Sửa luôn ở đây" (fix the double approval in this change). Q-01 is still open for the owner check.
+
+Root cause (lead, source read of `engine\src\worker.rs` at `4eba43b`, lines about 167-400): inside `if source.is_none()`, the block `if approved_audio { … transcribe … checkpoint source … }` has no `else`. After a successful transcription the code goes on into the step meant for a job that is not approved yet: an audio import is put back to "awaiting approval"; a YouTube job tries the captions again (and, when they fail again, asks for approval again). Not run for YouTube; source proof only.
+
+- AC-L14 After an approved transcription, the job goes on to the analysis with the transcript it made: no second approval card, no second caption fetch, for an audio import (in place and uploaded) and for a YouTube video transcribed from its audio. A job that is not approved yet still waits for approval as today. A retry of a job whose transcript is saved does not ask again.
+- Also in this round (nits of the lead review): N-01 the shell sends nothing when it cannot make a random id, and tells the page the drop failed; N-02 a drag that leaves without a drop keeps the chosen file; N-03 the doubled doc comment goes; N-04 a refused file is no longer shown as chosen.
