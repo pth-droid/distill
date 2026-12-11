@@ -66,7 +66,8 @@ const unsupportedMessage=()=>localText('unsupported')((state.formats||[]).map(it
 function chooseUpload(file){const format=formatOf(file.name);if(!format)return refuseFile(refusedMessage(file.name)||unsupportedMessage());state.chosen={name:file.name,size:file.size,kind:format.kind,route:format.route,file};showChosen();formError('');}
 function chooseHandle(info){if(!info.route)return refuseFile(refusedMessage(info.name)||unsupportedMessage());state.chosen={name:info.name,size:info.size,kind:info.kind,route:info.route,handle:info.id};showChosen();formError('');}
 function showChosen(){const chosen=state.chosen;$('drop-zone').hidden=Boolean(chosen);$('chosen-file').hidden=!chosen;if(chosen){$('chosen-name').textContent=chosen.name;$('chosen-facts').textContent=`${sizeText(chosen.size)} · ${localText('kind_'+chosen.kind)}`;}fileFields();}
-function fileFields(){if(state.input==='youtube')return;const route=state.chosen?.route;$('recording-row').hidden=route==='transcript'||route==='document';$('import-url-row').hidden=route!=='transcript';importHelp();renderLobe();}
+// The recording type (meeting, lecture or talk) is asked only for an audio or video file: not before a file is chosen, not for a document or a transcript (owner, 2026-12-12).
+function fileFields(){if(state.input==='youtube')return;const route=state.chosen?.route;$('recording-row').hidden=route!=='audio';$('import-url-row').hidden=route!=='transcript';importHelp();renderLobe();}
 async function openPicker(){if(!window.distillDesktop){$('source-file').click();return;}try{const answer=await json('/api/local-files/pick',{method:'POST',body:'{}'});if(!answer.cancelled)chooseHandle(answer);}catch(error){formError(error.message);}}
 function dropOver(on){$('drop-zone').classList.toggle('is-over',on);$('drop-zone-title').textContent=localText(on?'zoneOver':'zoneTitle');}
 // Called by the desktop shell (webview.eval): {type:'over'|'leave'} while a file is dragged over the window, then
