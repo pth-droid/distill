@@ -25,7 +25,7 @@ test('settings en: the menu and the sections are named AI Analyzer and Illustrat
   await put(page, {language: 'en'});
   try {
     await open(page, 'defaults');
-    await expect(page.locator('.settings-nav a')).toHaveText([/Defaults$/, /Slide looks$/, /Illustration Image$/, /AI Analyzer$/, /Transcription$/, /Library and tools$/]);
+    await expect(page.locator('.settings-nav a')).toHaveText([/Defaults$/, /Slide looks$/, /AI Analyzer$/, /Illustration Image$/, /Transcription$/, /Library and tools$/]);
     await page.locator('.settings-nav a[data-section="ai"]').click();
     await expect(page.locator('#settings-ai')).toBeVisible();
     await expect(page.getByRole('heading', {name: 'AI Analyzer', exact: true, level: 2})).toBeVisible();
@@ -92,4 +92,24 @@ test('settings: an empty model field shows the default model of its tool and one
   } finally {
     await put(page, {codex_model: before.codex_model || '', claude_code_model: before.claude_code_model || ''});
   }
+});
+
+// Owner, 2026-12-12 ("đặt tab Illustration Image xuống dưới tab AI"): Illustration Image comes right after AI Analyzer in the menu,
+// and the panels are in the same order in the page, so that the order of the keyboard (Tab) and of the page matches the menu.
+test('settings: the menu is Defaults, Slide looks, AI Analyzer, Illustration Image, Transcription, Library and tools, and the panels follow it', async ({page}) => {
+  await page.goto('/#settings/defaults');
+  await expect(page.locator('#storage-details')).not.toBeEmpty();
+  const menu = await page.locator('.settings-nav a').evaluateAll(links => links.map(link => link.dataset.section));
+  expect(menu).toEqual(['defaults', 'looks', 'ai', 'illustrations', 'audio', 'library']);
+  const panels = await page.locator('.settings-section').evaluateAll(sections => sections.map(section => section.id.replace('settings-', '')));
+  expect(panels).toEqual(menu);
+  // Tab walks the menu in that order.
+  const first = page.locator('.settings-nav a').first();
+  await first.focus();
+  const walked = [];
+  for (let step = 0; step < 6; step += 1) {
+    walked.push(await page.evaluate(() => document.activeElement?.dataset?.section));
+    await page.keyboard.press('Tab');
+  }
+  expect(walked).toEqual(menu);
 });

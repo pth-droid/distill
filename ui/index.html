@@ -237,8 +237,8 @@
           <nav class="settings-nav" aria-label="Settings sections">
             <a href="#settings/defaults" data-section="defaults"><svg aria-hidden="true"><use href="#i-target"/></svg>Defaults</a>
             <a href="#settings/looks" data-section="looks"><svg aria-hidden="true"><use href="#i-palette"/></svg>Slide looks</a>
-            <a href="#settings/illustrations" data-section="illustrations"><svg aria-hidden="true"><use href="#i-slides"/></svg><span data-it="nav">Illustration Image</span></a>
             <a href="#settings/ai" data-section="ai"><svg aria-hidden="true"><use href="#i-spark"/></svg>AI Analyzer</a>
+            <a href="#settings/illustrations" data-section="illustrations"><svg aria-hidden="true"><use href="#i-slides"/></svg><span data-it="nav">Illustration Image</span></a>
             <a href="#settings/audio" data-section="audio"><svg aria-hidden="true"><use href="#i-mic"/></svg>Transcription</a>
             <a href="#settings/library" data-section="library"><svg aria-hidden="true"><use href="#i-folder"/></svg>Library and tools</a>
           </nav>
@@ -271,18 +271,6 @@
               <div id="settings-look-grid" class="look-cards" role="radiogroup" aria-labelledby="looks-heading"></div>
             </section>
 
-            <!-- Pictures that the AI draws for slides (change ai-illustrations). The words follow the language of the Settings (app.js ILLUSTRATION_TEXT). -->
-            <section id="settings-illustrations" class="sheet settings-section" aria-labelledby="illustrations-heading">
-              <div class="section-head"><h2 id="illustrations-heading" data-it="title">Illustration Image</h2><p class="hint" data-it="lede">A slide can have an illustration that the AI draws. Choose the style and the service here; you make a picture from the slide editor.</p></div>
-              <fieldset class="segmented-field"><legend data-it="styleLegend">Picture style</legend><div class="segmented">
-                <label class="plain"><input type="radio" name="settings-illustration-style" value="illustration" form="settings-form" checked aria-describedby="settings-illustration-hint"><span><svg aria-hidden="true"><use href="#i-palette"/></svg><strong data-it="styleIllustration">Illustration</strong><small id="settings-illustration-hint" data-it="styleIllustrationHint">Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.</small></span></label>
-                <label class="plain"><input type="radio" name="settings-illustration-style" value="realistic" form="settings-form" disabled aria-describedby="settings-realistic-reason"><span><svg aria-hidden="true"><use href="#i-page"/></svg><strong data-it="styleRealistic">Realistic picture</strong><small id="settings-realistic-reason" data-it="styleRealisticReason">Needs an image service; none is set up.</small></span></label>
-              </div></fieldset>
-              <div class="field-grid"><div><label for="settings-illustration-provider" data-it="providerLabel">Picture service</label><select id="settings-illustration-provider" form="settings-form"><option value="off">Off (default)</option></select><p class="hint" id="settings-illustration-provider-hint" data-it="providerHint">When off, the app makes no pictures.</p></div></div>
-              <p class="hint" id="settings-illustration-bill" data-it="billed" hidden></p>
-              <p class="hint" id="settings-illustration-leave" data-it="leaves">The text of a slide goes to the service you choose here, to draw its picture, and each picture counts against the usage limits of the subscription.</p>
-            </section>
-
             <section id="settings-ai" class="sheet settings-section credentials-panel" aria-labelledby="provider-hub-title">
               <div class="hub-header"><div><h2 id="provider-hub-title">AI Analyzer</h2><p class="hint">Your subscriptions, and your own providers and models. Save a separate connection for each model or endpoint.</p></div><button id="add-connection" type="button" class="button primary"><svg aria-hidden="true"><use href="#i-create"/></svg>Add connection</button></div>
               <div class="provider-cards">
@@ -303,6 +291,18 @@
               <div id="api-connection-list" class="connection-list"></div>
               <details id="legacy-deepseek" class="disclosure" hidden><summary>DeepSeek</summary><div class="disclosure-body"><label for="deepseek-model">DeepSeek model</label><input id="deepseek-model" form="settings-form" maxlength="100" placeholder="Model ID from DeepSeek"><form class="credential-form" data-provider="deepseek"><label for="deepseek-key">API key <span id="deepseek-status" class="badge"></span></label><input id="deepseek-key" type="password" autocomplete="new-password" placeholder="Enter a key to save it"><div class="button-row"><button class="button secondary" type="submit">Save key</button><button class="button quiet" type="button" data-remove-key="deepseek">Remove saved key</button></div></form></div></details></div>
               <p class="hint">Saving a connection sends no AI request. Choose it as the AI provider under Defaults, or for one page on the start page.</p>
+            </section>
+
+            <!-- Pictures that the AI draws for slides (change ai-illustrations). The words are English whatever the language of the Settings (app.js ILLUSTRATION_TEXT). The section stands right after AI Analyzer, in the menu and in the page. -->
+            <section id="settings-illustrations" class="sheet settings-section" aria-labelledby="illustrations-heading">
+              <div class="section-head"><h2 id="illustrations-heading" data-it="title">Illustration Image</h2><p class="hint" data-it="lede">A slide can have an illustration that the AI draws. Choose the style and the service here; you make a picture from the slide editor.</p></div>
+              <fieldset class="segmented-field"><legend data-it="styleLegend">Picture style</legend><div class="segmented">
+                <label class="plain"><input type="radio" name="settings-illustration-style" value="illustration" form="settings-form" checked aria-describedby="settings-illustration-hint"><span><svg aria-hidden="true"><use href="#i-palette"/></svg><strong data-it="styleIllustration">Illustration</strong><small id="settings-illustration-hint" data-it="styleIllustrationHint">Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.</small></span></label>
+                <label class="plain"><input type="radio" name="settings-illustration-style" value="realistic" form="settings-form" disabled aria-describedby="settings-realistic-reason"><span><svg aria-hidden="true"><use href="#i-page"/></svg><strong data-it="styleRealistic">Realistic picture</strong><small id="settings-realistic-reason" data-it="styleRealisticReason">Needs an image service; none is set up.</small></span></label>
+              </div></fieldset>
+              <div class="field-grid"><div><label for="settings-illustration-provider" data-it="providerLabel">Picture service</label><select id="settings-illustration-provider" form="settings-form"><option value="off">Off (default)</option></select><p class="hint" id="settings-illustration-provider-hint" data-it="providerHint">When off, the app makes no pictures.</p></div></div>
+              <p class="hint" id="settings-illustration-bill" data-it="billed" hidden></p>
+              <p class="hint" id="settings-illustration-leave" data-it="leaves">The text of a slide goes to the service you choose here, to draw its picture, and each picture counts against the usage limits of the subscription.</p>
             </section>
 
             <section id="settings-audio" class="sheet settings-section" aria-labelledby="audio-heading">
