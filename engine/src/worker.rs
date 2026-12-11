@@ -220,24 +220,34 @@ impl Worker {
                 };
                 let transcribe = async {
                     if kind == "audio_import" {
-                        let relative = input
-                            .get("audio_path")
-                            .and_then(Value::as_str)
-                            .ok_or_else(|| {
-                                crate::audio::AudioError::new(
-                                    "audio_approval",
-                                    "The saved audio path is missing.",
-                                )
-                            })?;
-                        let path = crate::managed_path(&self.state.storage(), relative).map_err(|_| {
-                            crate::audio::AudioError::new(
-                                "audio_failed",
-                                "The saved audio file is not available.",
-                            )
-                        })?;
                         // Change local-sources: the chosen track is extracted once into the job folder; every
-                        // later conversion and every retry reads that file.
+                        // later conversion and every retry reads that file, never the source again.
                         let track = input.get("audio_track").and_then(Value::as_u64).unwrap_or(0) as usize;
+                        let done = work_dir.join(crate::audio::extracted_name(track));
+                        let path = if done.is_file() {
+                            done
+                        } else if let Some(record) = crate::local_files::read_record(&work_dir) {
+                            // A file read in place: the change check of spec 4a point 5, just before the read.
+                            crate::local_files::unchanged(&record).map_err(|message| {
+                                crate::audio::AudioError::new("local_file_changed", message)
+                            })?
+                        } else {
+                            let relative = input
+                                .get("audio_path")
+                                .and_then(Value::as_str)
+                                .ok_or_else(|| {
+                                    crate::audio::AudioError::new(
+                                        "audio_approval",
+                                        "The saved audio path is missing.",
+                                    )
+                                })?;
+                            crate::managed_path(&self.state.storage(), relative).map_err(|_| {
+                                crate::audio::AudioError::new(
+                                    "audio_failed",
+                                    "The saved audio file is not available.",
+                                )
+                            })?
+                        };
                         let extracted = crate::audio::extract_track(&path, track, &work_dir, &ctx).await?;
                         crate::audio::transcribe_file(&extracted, &work_dir, &approval, &ctx).await
                     } else {
@@ -1474,6 +1484,7 @@ mod tests {
             token: String::new(),
             ytdlp_updating: Arc::new(AtomicBool::new(false)),
             illustrations: Default::default(),
+            local_files: Default::default(),
         };
         let worker = Worker {
             state,

@@ -4,6 +4,7 @@
 //! the track that was really prepared.
 
 use super::*;
+use std::time::Duration;
 
 
 pub(super) struct Media {
@@ -252,7 +253,7 @@ pub(super) fn conversions_reading(path: &Path) -> Vec<Vec<String>> {
     let wanted = plain(&path.to_string_lossy());
     crate::audio::recorded_commands()
         .into_iter()
-        .filter(|command| command.first().map_or(false, |program| program.to_lowercase().contains("ffmpeg")))
+        .filter(|command| command.first().map_or(false, |program| Path::new(program).file_stem().map_or(false, |stem| stem.eq_ignore_ascii_case("ffmpeg"))))
         .filter(|command| command.iter().any(|arg| plain(arg) == wanted))
         .collect()
 }
@@ -302,4 +303,262 @@ async fn the_chosen_audio_track_is_the_one_every_conversion_uses() {
     assert_eq!(status, StatusCode::CREATED, "{value}");
     assert_eq!(value["job"]["input"]["audio_tracks"].as_array().map(Vec::len), Some(1));
     assert_eq!(value["job"]["input"]["audio_track"], 0);
+}
+
+/// Keeps a handle for a file as the shell's pipe or the picker would, and returns its id.
+pub(super) fn choose(library: &Library, path: &Path) -> String {
+    let id = crate::local_files::new_id();
+    assert!(library.state.local_files.keep(&id, crate::local_files::Chosen::of(path.to_path_buf()).unwrap()));
+    id
+}
+
+fn percent(text: &str) -> String {
+    text.bytes().map(|byte| if byte.is_ascii_alphanumeric() { (byte as char).to_string() } else { format!("%{byte:02X}") }).collect()
+}
+
+/// AC-L12: the page gets a handle (name, size, kind), never a path; the engine refuses a path sent by the page
+/// on every route that takes a file, and a handle that is unknown, used or older than one hour. The routes answer
+/// only in the Distill window and only with the page secret.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_page_gets_a_handle_never_a_path_and_bad_handles_and_page_paths_are_refused() {
+    let media = Media::new();
+    let library = local_library().await;
+    let http = Http::start(&library);
+    let path = media.video("talk.mkv", 440);
+    let folder = media.folder.to_string_lossy().to_string();
+    let id = choose(&library, &path);
+
+    let (status, value) = http.post_json(&format!("/api/local-files/{id}"), json!({})).await;
+    assert_eq!((status, value["detail"].as_str()), (409, Some(crate::local_files::DESKTOP_ONLY)), "not in the Distill window");
+    library.state.local_files.set_desktop(true);
+
+    let (status, value) = http.post_json(&format!("/api/local-files/{id}"), json!({})).await;
+    assert_eq!(status, 200, "{value}");
+    assert_eq!((value["name"].as_str(), value["kind"].as_str(), value["size"].as_u64()), (Some("talk.mkv"), Some("video"), Some(std::fs::metadata(&path).unwrap().len())));
+    assert!(!value.to_string().contains(&folder.replace('\\', "\\\\")) && value.get("path").is_none(), "no path reaches the page: {value}");
+    let (status, _) = http.send("POST", &format!("/api/local-files/{id}"), &[("X-Distill", "wrong"), ("Content-Type", "application/json")], b"{}").await;
+    assert_eq!(status, 403, "the page secret is needed");
+    let (status, _) = http.send("POST", &format!("/api/local-files/{id}"), &[("Host", "192.168.1.5:50000"), ("Content-Type", "application/json")], b"{}").await;
+    assert_eq!(status, 403, "a request from the network (phone sharing) is refused");
+
+    for unknown in [crate::local_files::new_id(), percent(&path.to_string_lossy())] {
+        let (status, value) = http.post_json(&format!("/api/local-files/{unknown}"), json!({})).await;
+        assert_eq!((status, value["detail"].as_str()), (404, Some(crate::local_files::ENDED)), "{unknown}");
+    }
+    let (status, value) = http.post_json("/api/local-import", json!({"handle": path.to_string_lossy(), "recording_type": "meeting"})).await;
+    assert_eq!((status, value["detail"].as_str()), (404, Some(crate::local_files::ENDED)), "a path in place of a handle");
+    for key in ["path", "local_path", "file"] {
+        let (status, value) = http.post_json("/api/local-import", json!({"handle": id, key: path.to_string_lossy()})).await;
+        assert_eq!(status, 422, "{key}: {value}");
+        assert!(value["fields"].as_array().map_or(false, |fields| fields.contains(&json!(format!("body.{key}")))), "{key}: {value}");
+    }
+    let (content_type, body) = multipart("talk.mkv", b"", &[("path", &path.to_string_lossy()), ("recording_type", "meeting")]);
+    let (status, value) = http.send("POST", "/api/audio-import", &[("Content-Type", &content_type)], &body).await;
+    assert_eq!((status, value["detail"].as_str()), (422, Some("This audio file is empty.")), "the upload route reads the sent bytes, never a named path");
+    let pool = library.state.pool().unwrap();
+    let inputs: Vec<String> = sqlx::query("SELECT input FROM jobs").fetch_all(&pool).await.unwrap().iter().map(|row| row.get(0)).collect();
+    assert!(inputs.iter().all(|input| !input.contains("talk.mkv\\") && !input.contains(&folder.replace('\\', "\\\\"))), "{inputs:?}");
+
+    library.state.local_files.age(&id, crate::local_files::LIFETIME + Duration::from_secs(1));
+    let (status, value) = http.post_json(&format!("/api/local-files/{id}"), json!({})).await;
+    assert_eq!((status, value["detail"].as_str()), (404, Some(crate::local_files::ENDED)), "older than one hour");
+}
+
+pub(super) fn sha256_of(path: &Path) -> String {
+    use sha2::Digest as _;
+    format!("{:x}", sha2::Sha256::digest(std::fs::read(path).unwrap()))
+}
+
+/// Every file under a folder, with its size.
+pub(super) fn files_under(folder: &Path) -> Vec<(PathBuf, u64)> {
+    let mut found = Vec::new();
+    let mut stack = vec![folder.to_path_buf()];
+    while let Some(next) = stack.pop() {
+        for entry in std::fs::read_dir(&next).into_iter().flatten().flatten() {
+            let path = entry.path();
+            match entry.metadata() {
+                Ok(meta) if meta.is_dir() => stack.push(path),
+                Ok(meta) => found.push((path, meta.len())),
+                Err(_) => {}
+            }
+        }
+    }
+    found
+}
+
+/// AC-L4 (test scale; the run with a file over 1 GB is recorded in the evidence folder): a video chosen in the
+/// Distill window is read where it is. No copy of it appears in the temporary folder or the library; only the
+/// extracted audio is written. The original keeps its bytes and its time of last change, also when it is marked
+/// read-only. The handle is used by the job.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_chosen_video_is_read_in_place_and_left_as_it_was() {
+    let media = Media::new();
+    for read_only in [false, true] {
+        let library = local_library().await;
+        library.state.local_files.set_desktop(true);
+        let http = Http::start(&library);
+        let pool = library.state.pool().unwrap();
+        let path = media.video(&format!("in-place-{read_only}.mkv"), 660);
+        let size = std::fs::metadata(&path).unwrap().len();
+        if read_only {
+            let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+            permissions.set_readonly(true);
+            std::fs::set_permissions(&path, permissions).unwrap();
+        }
+        let (hash, modified) = (sha256_of(&path), std::fs::metadata(&path).unwrap().modified().unwrap());
+        let id = choose(&library, &path);
+        let (status, value) = http.post_json("/api/local-import", json!({"handle": id, "recording_type": "meeting"})).await;
+        assert_eq!(status, 201, "{value}");
+        let job = &value["job"];
+        let job_id = job["id"].as_str().unwrap().to_string();
+        assert_eq!(job["input"]["local_source"]["name"], path.file_name().unwrap().to_string_lossy().as_ref());
+        assert!(job["input"].get("audio_path").is_none(), "no copy is made: {job}");
+        assert!(!job.to_string().contains("distill-media-test"), "the path stays in the engine: {job}");
+        assert_eq!(job["input"]["audio_tracks"].as_array().map(Vec::len), Some(1));
+        let (status, value) = http.post_json("/api/local-import", json!({"handle": id, "recording_type": "meeting"})).await;
+        assert_eq!((status, value["detail"].as_str()), (404, Some(crate::local_files::ENDED)), "a used handle");
+
+        let (status, value) = approve(&library, &job_id, json!({"approved": true})).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+        assert!(worker::run_next_job(library.state.clone()).await);
+        let source = load_checkpoint_value(&pool, &job_id, "source").await.unwrap_or_else(|| panic!("no transcript: {:?}", futures_job(&pool, &job_id)));
+        assert_eq!(source["snippets"][0]["text"], "A steady tone at about 660 hertz.");
+        let reading = conversions_reading(&path);
+        assert_eq!(reading.len(), 1, "the original is converted once: {reading:?}");
+        assert_eq!(map_of(&reading[0]).as_deref(), Some("0:a:0"));
+        let copies: Vec<_> = files_under(&library.root).into_iter().chain(files_under(&std::env::temp_dir().join("distill-upload-none"))).filter(|(_, length)| *length == size).collect();
+        assert!(copies.is_empty(), "a file of the original's size in the library: {copies:?}");
+        assert_eq!(upload_copies_of_size(size), 0, "a copy in the temporary folder");
+        assert_eq!(sha256_of(&path), hash, "the original's bytes changed");
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), modified, "the original's time of last change changed");
+        assert_eq!(std::fs::metadata(&path).unwrap().permissions().readonly(), read_only);
+        if read_only {
+            let mut permissions = std::fs::metadata(&path).unwrap().permissions();
+            #[allow(clippy::permissions_set_readonly_false)]
+            permissions.set_readonly(false);
+            std::fs::set_permissions(&path, permissions).unwrap();
+        }
+    }
+}
+
+/// AC-L5: a file changed or moved between the choice and the approval gives "The file was changed or moved.
+/// Choose it again."; no job runs on it. The same check stands between the choice and the import.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_changed_or_moved_after_the_choice_runs_no_job() {
+    let media = Media::new();
+    let library = local_library().await;
+    library.state.local_files.set_desktop(true);
+    let http = Http::start(&library);
+    let pool = library.state.pool().unwrap();
+    for (name, change) in [("changed.mkv", "append"), ("moved.mkv", "move")] {
+        let path = media.video(name, 440);
+        let id = choose(&library, &path);
+        let (status, value) = http.post_json("/api/local-import", json!({"handle": id, "recording_type": "meeting"})).await;
+        assert_eq!(status, 201, "{value}");
+        let job_id = value["job"]["id"].as_str().unwrap().to_string();
+        if change == "append" {
+            let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+            std::io::Write::write_all(&mut file, b"more").unwrap();
+        } else {
+            std::fs::rename(&path, path.with_file_name("elsewhere.mkv")).unwrap();
+        }
+        let (status, value) = approve(&library, &job_id, json!({"approved": true})).await;
+        assert_eq!((status, value["detail"].as_str()), (StatusCode::CONFLICT, Some(crate::local_files::CHANGED)), "{name}");
+        let job = job_row(&pool, &job_id).await.unwrap().unwrap();
+        assert_eq!((job["state"].as_str(), job["error"]["message"].as_str()), (Some("failed"), Some(crate::local_files::CHANGED)), "{name}");
+        assert!(!worker::run_next_job(library.state.clone()).await, "{name}: no job runs");
+        assert!(load_checkpoint_value(&pool, &job_id, "source").await.is_none());
+    }
+    let path = media.video("before-import.mkv", 440);
+    let id = choose(&library, &path);
+    let mut file = std::fs::OpenOptions::new().append(true).open(&path).unwrap();
+    std::io::Write::write_all(&mut file, b"more").unwrap();
+    drop(file);
+    let before = job_count(&library).await;
+    let (status, value) = http.post_json("/api/local-import", json!({"handle": id, "recording_type": "meeting"})).await;
+    assert_eq!((status, value["detail"].as_str()), (409, Some(crate::local_files::CHANGED)));
+    assert_eq!(job_count(&library).await, before, "no job is made");
+}
+
+/// The engine's picker (its answer is given by the test in place of the Windows dialog): one picker at a time, a
+/// cancelled picker gives no handle, and a transcript file chosen in the window becomes a transcript job.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_engine_picker_gives_a_handle_and_a_chosen_transcript_becomes_a_job() {
+    let media = Media::new();
+    let library = local_library().await;
+    library.state.local_files.set_desktop(true);
+    let http = Http::start(&library);
+    let srt = media.folder.join("notes.srt");
+    std::fs::write(&srt, "1\n00:00:10,000 --> 00:00:15,000\nHeating affects reaction speed.\n\n2\n00:00:20,000 --> 00:00:25,000\nCooling slows it.\n").unwrap();
+
+    assert!(library.state.local_files.start_picking());
+    let (status, value) = http.post_json("/api/local-files/pick", json!({})).await;
+    assert_eq!((status, value["detail"].as_str()), (409, Some("A file picker is already open.")));
+    library.state.local_files.end_picking();
+
+    crate::local_files::set_test_pick(None);
+    let (status, value) = http.post_json("/api/local-files/pick", json!({})).await;
+    assert_eq!((status, value), (200, json!({"cancelled": true})));
+
+    crate::local_files::set_test_pick(Some(srt.clone()));
+    let (status, value) = http.post_json("/api/local-files/pick", json!({})).await;
+    assert_eq!(status, 200, "{value}");
+    assert_eq!((value["name"].as_str(), value["kind"].as_str(), value["route"].as_str()), (Some("notes.srt"), Some("transcript"), Some("transcript")));
+    assert!(value.get("path").is_none());
+    let id = value["id"].as_str().unwrap().to_string();
+    let (status, value) = http.post_json("/api/local-import", json!({"handle": id, "title": "Heat notes", "language": "en"})).await;
+    assert_eq!(status, 201, "{value}");
+    assert_eq!((value["job"]["input"]["kind"].as_str(), value["job"]["input"]["title"].as_str()), (Some("import"), Some("Heat notes")));
+    let pool = library.state.pool().unwrap();
+    let source = load_checkpoint_value(&pool, value["job"]["id"].as_str().unwrap(), "source").await.unwrap();
+    assert_eq!(source["snippets"][0]["text"], "Heating affects reaction speed.");
+}
+
+/// AC-L13 (characterization of today's upload, kept for an ordinary browser): the audio upload still has its 1 GB
+/// limit, checked on the request length before any byte is read, and the handle routes stay closed there.
+#[tokio::test(flavor = "multi_thread")]
+async fn outside_the_window_the_upload_keeps_its_one_gigabyte_limit() {
+    let library = local_library().await;
+    assert!(!library.state.local_files.desktop());
+    let request = |length: u64| {
+        axum::http::Request::builder()
+            .method("POST")
+            .uri("/api/audio-import")
+            .header(header::HOST, "127.0.0.1:50000")
+            .header("x-distill", library.state.token.as_str())
+            .header(header::CONTENT_LENGTH, length.to_string())
+            .body(axum::body::Body::empty())
+            .unwrap()
+    };
+    let limit = AUDIO_LIMIT + IMPORT_LIMIT as u64;
+    assert!(local_check(&library.state, &request(limit)).is_ok());
+    let refused = local_check(&library.state, &request(limit + 1)).unwrap_err();
+    assert_eq!(body_of(refused).await, (StatusCode::PAYLOAD_TOO_LARGE, json!({"detail": "This file is too large."})));
+    let (status, value) = Http::start(&library).post_json("/api/local-files/pick", json!({})).await;
+    assert_eq!((status, value["detail"].as_str()), (409, Some(crate::local_files::DESKTOP_ONLY)));
+}
+
+/// Spec 4a point 4: once the audio is read, nothing needs the original again. Today an audio import goes back to
+/// "awaiting approval" after its transcript (behaviour of the base, not of this change); approving it again must
+/// work even when the original was moved away meanwhile.
+#[tokio::test(flavor = "multi_thread")]
+async fn after_the_transcript_the_original_is_not_needed_again() {
+    let media = Media::new();
+    let library = local_library().await;
+    library.state.local_files.set_desktop(true);
+    let http = Http::start(&library);
+    let pool = library.state.pool().unwrap();
+    let path = media.video("read-once.mkv", 440);
+    let id = choose(&library, &path);
+    let (status, value) = http.post_json("/api/local-import", json!({"handle": id, "recording_type": "meeting"})).await;
+    assert_eq!(status, 201, "{value}");
+    let job_id = value["job"]["id"].as_str().unwrap().to_string();
+    assert_eq!(approve(&library, &job_id, json!({"approved": true})).await.0, StatusCode::OK);
+    assert!(worker::run_next_job(library.state.clone()).await);
+    assert!(load_checkpoint_value(&pool, &job_id, "source").await.is_some());
+    std::fs::rename(&path, path.with_file_name("moved-after.mkv")).unwrap();
+    let job = job_row(&pool, &job_id).await.unwrap().unwrap();
+    assert_eq!(job["state"], "awaiting_approval", "{job}");
+    let (status, value) = approve(&library, &job_id, json!({"approved": true})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
 }

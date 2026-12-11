@@ -24,6 +24,7 @@ mod deck_structure;
 mod downloader;
 mod ffmpeg;
 mod formats;
+mod local_files;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod fixture_provider;
 mod figures;
@@ -91,6 +92,8 @@ struct AppState {
     ytdlp_updating: std::sync::Arc<std::sync::atomic::AtomicBool>,
     /// The picture that the editor has made for each deck, running or last ended (change `ai-illustrations`, I3).
     illustrations: slide_picture::Runs,
+    /// Local files chosen in the Distill window, kept by handle (change `local-sources`).
+    local_files: local_files::Store,
 }
 
 impl AppState {
@@ -970,6 +973,30 @@ async fn approve_job(
         Ok(track) => track,
         Err(response) => return response,
     };
+    // Change local-sources, spec 4a point 5: a file read in place must be as it was chosen. If it changed or
+    // moved, the job stops here with the message and nothing runs on it.
+    // Once the audio is read (a transcript exists, or the extracted audio is in the job folder), the original is
+    // not needed again and is not checked.
+    let folder = artifact_dir(&state.storage(), &id);
+    let read_already = load_checkpoint_value(pool, &id, "source").await.is_some()
+        || folder.as_ref().map_or(false, |folder| {
+            let track = job_input.get("audio_track").and_then(Value::as_u64).unwrap_or(0) as usize;
+            folder.join(audio::extracted_name(track)).is_file()
+        });
+    if let Some(record) = folder.as_deref().and_then(local_files::read_record).filter(|_| !read_already) {
+        if local_files::unchanged(&record).is_err() {
+            let error = json!({"code": "local_file_changed", "message": local_files::CHANGED});
+            let progress = json!({"stage": "failed", "message": local_files::CHANGED});
+            let _ = sqlx::query("UPDATE jobs SET state='failed', error=?, progress=?, updated_at=? WHERE id=?")
+                .bind(error.to_string())
+                .bind(progress.to_string())
+                .bind(utcnow())
+                .bind(&id)
+                .execute(pool)
+                .await;
+            return detail_error(StatusCode::CONFLICT, local_files::CHANGED);
+        }
+    }
     if let (Some(track), Some(object)) = (track, job_input.as_object_mut()) {
         object.insert("audio_track".into(), json!(track));
     }
@@ -2214,6 +2241,234 @@ fn probe_refusal(error: &audio::AudioError) -> Response {
     detail_error(status, &error.message)
 }
 
+/// The picker and the handle routes answer in the Distill window only (the engine runs under the desktop shell),
+/// or in a test build with its switch on. An ordinary browser keeps the upload of today.
+fn local_routes_open(state: &AppState) -> bool {
+    #[cfg(feature = "test-fixtures")]
+    if test_hooks::enabled() {
+        return true;
+    }
+    state.local_files.desktop()
+}
+
+fn desktop_only() -> Response {
+    detail_error(StatusCode::CONFLICT, local_files::DESKTOP_ONLY)
+}
+
+fn ended_handle() -> Response {
+    detail_error(StatusCode::NOT_FOUND, local_files::ENDED)
+}
+
+/// `POST /api/local-files/{id}`: the name, size and kind of a chosen file (never its path). After a drop the
+/// page asks with the id that the shell gave it; the page may ask before the engine has read the pipe line, so
+/// it retries a 404 for a short time.
+async fn local_file_info(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> Response {
+    if !local_routes_open(&state) {
+        return desktop_only();
+    }
+    match state.local_files.get(&id) {
+        Some(chosen) => Json(chosen.value(&id)).into_response(),
+        None => ended_handle(),
+    }
+}
+
+/// `POST /api/local-files/pick`: the engine opens the Windows file picker itself, with the filter of the format
+/// list, one picker at a time. The page gets a handle, or `{"cancelled": true}`.
+async fn pick_local_file(State(state): State<AppState>) -> Response {
+    if !local_routes_open(&state) {
+        return desktop_only();
+    }
+    if !state.local_files.start_picking() {
+        return detail_error(StatusCode::CONFLICT, "A file picker is already open.");
+    }
+    let picked = match local_files::take_test_pick() {
+        Some(answer) => Ok(answer),
+        None => {
+            let extensions: Vec<String> = formats::all().iter().map(|format| format.ext.trim_start_matches('.').to_string()).collect();
+            tokio::task::spawn_blocking(move || {
+                rfd::FileDialog::new()
+                    .set_title("Choose an audio, video or transcript file")
+                    .add_filter("Audio, video and transcripts", &extensions)
+                    .pick_file()
+            })
+            .await
+        }
+    };
+    state.local_files.end_picking();
+    match picked {
+        Ok(Some(path)) => match local_files::Chosen::of(path) {
+            Ok(chosen) => {
+                let id = local_files::new_id();
+                let value = chosen.value(&id);
+                state.local_files.keep(&id, chosen);
+                Json(value).into_response()
+            }
+            Err(message) => detail_error(StatusCode::UNPROCESSABLE_ENTITY, message),
+        },
+        Ok(None) => Json(json!({"cancelled": true})).into_response(),
+        Err(_) => detail_error(StatusCode::CONFLICT, "The file picker did not finish. Try again."),
+    }
+}
+
+const LOCAL_IMPORT_FIELDS: [&str; 7] = ["handle", "title", "recording_type", "preferences", "paid_usage_approved", "url", "language"];
+
+/// `POST /api/local-import`: makes the job of a chosen file, by its handle. The body names no path: a field that
+/// is not one of `LOCAL_IMPORT_FIELDS` is refused, and `handle` is only looked up among the kept handles.
+async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    if !local_routes_open(&state) {
+        return desktop_only();
+    }
+    let Some(object) = body.as_object() else {
+        return invalid_body("body");
+    };
+    let unknown: Vec<String> = object.keys().filter(|key| !LOCAL_IMPORT_FIELDS.contains(&key.as_str())).map(|key| format!("body.{key}")).collect();
+    if !unknown.is_empty() {
+        return invalid_fields(&unknown);
+    }
+    let Some(id) = object.get("handle").and_then(Value::as_str) else {
+        return invalid_body("body.handle");
+    };
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let Some(chosen) = state.local_files.take(id) else {
+        return ended_handle();
+    };
+    let text = |key: &str| object.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let paid_usage_approved = match object.get("paid_usage_approved") {
+        None | Some(Value::Null) => false,
+        Some(value) => match as_bool(value) {
+            Some(value) => value,
+            None => {
+                state.local_files.put_back(id, chosen);
+                return invalid_body("body.paid_usage_approved");
+            }
+        },
+    };
+    let preference_json = object.get("preferences").cloned().unwrap_or_else(|| json!({})).to_string();
+    let route = chosen.format.map(|format| format.route.as_str());
+    let answer = match route {
+        Some(formats::AUDIO) => local_audio_job(&state, pool, &chosen, &text("title"), &text("recording_type"), &preference_json, paid_usage_approved).await,
+        Some(formats::TRANSCRIPT) => {
+            if chosen.size > IMPORT_LIMIT as u64 {
+                return detail_error(StatusCode::PAYLOAD_TOO_LARGE, "This transcript is too large. The limit is 20 MB.");
+            }
+            match std::fs::read(&chosen.path) {
+                Ok(data) if data.is_empty() => Err(detail_error(StatusCode::UNPROCESSABLE_ENTITY, "This file is empty.")),
+                Ok(data) if data.len() > IMPORT_LIMIT => {
+                    Err(detail_error(StatusCode::PAYLOAD_TOO_LARGE, "This transcript is too large. The limit is 20 MB."))
+                }
+                Ok(data) => {
+                    let mut fields = Map::new();
+                    for key in ["title", "url", "language"] {
+                        if object.contains_key(key) {
+                            fields.insert(key.into(), json!(text(key)));
+                        }
+                    }
+                    fields.insert("preference_json".into(), json!(preference_json));
+                    fields.insert("paid_usage_approved".into(), json!(paid_usage_approved.to_string()));
+                    Ok(transcript_job(&state, pool, &fields, &chosen.name, &data).await)
+                }
+                Err(_) => Err(detail_error(StatusCode::CONFLICT, local_files::CHANGED)),
+            }
+        }
+        _ => Err(detail_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &format!(
+                "This kind of file is not supported. Choose one of these: {}, {}.",
+                formats::accepted_text(formats::AUDIO).replace(" or ", ", "),
+                formats::accepted_text(formats::TRANSCRIPT)
+            ),
+        )),
+    };
+    match answer {
+        // A job was made: the handle is used. A refusal of the form (not of the file) keeps the handle, so the
+        // person can fix the form and send again.
+        Ok(response) => {
+            if response.status() != StatusCode::CREATED {
+                state.local_files.put_back(id, chosen);
+            }
+            response
+        }
+        // A refusal of the file itself: the handle ends; the person chooses again.
+        Err(response) => response,
+    }
+}
+
+/// An audio or video file read in place: checked by FFprobe where it is, identified by its fingerprint, and
+/// recorded in the job folder (`local-source.json`) for the change check and the one full read. Nothing of the
+/// file is copied. `Err` is a refusal of the file.
+async fn local_audio_job(
+    state: &AppState,
+    pool: &SqlitePool,
+    chosen: &local_files::Chosen,
+    title: &str,
+    recording_type: &str,
+    preference_json: &str,
+    paid_usage_approved: bool,
+) -> Result<Response, Response> {
+    let recording_type = if recording_type.is_empty() { "meeting" } else { recording_type };
+    if recording_type != "meeting" && recording_type != "lecture" {
+        return Ok(detail_error(StatusCode::UNPROCESSABLE_ENTITY, "Choose whether this recording is a meeting or a lecture."));
+    }
+    let values = match import_preferences(preference_json) {
+        Ok(values) => values,
+        Err(response) => return Ok(response),
+    };
+    let selected = match resolve_preferences(state, values, paid_usage_approved).await {
+        Ok(selected) => selected,
+        Err(response) => return Ok(response),
+    };
+    if local_files::unchanged(&local_files::record(chosen)).is_err() {
+        return Err(detail_error(StatusCode::CONFLICT, local_files::CHANGED));
+    }
+    let media = audio::probe_media(&chosen.path).await.map_err(|error| probe_refusal(&error))?;
+    let path = chosen.path.clone();
+    let size = chosen.size;
+    let fingerprint = tokio::task::spawn_blocking(move || local_files::fingerprint(&path, size))
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .ok_or_else(|| detail_error(StatusCode::CONFLICT, local_files::CHANGED))?;
+    let source_id = format!("import:{fingerprint}");
+    let mut input = Map::new();
+    input.insert("kind".into(), json!("audio_import"));
+    input.insert("title".into(), json!(import_title(title, &chosen.name)));
+    input.insert("recording_type".into(), json!(recording_type));
+    input.insert("preferences".into(), Value::Object(selected.clone()));
+    input.insert("audio_source".into(), json!(source_id));
+    input.insert(
+        "local_source".into(),
+        json!({"name": chosen.name, "size": chosen.size, "kind": chosen.format.map(|format| format.kind.as_str())}),
+    );
+    let job_id = create_job_row(pool, &Value::Object(input.clone()), "awaiting_approval")
+        .await
+        .map_err(|_| missing(StatusCode::SERVICE_UNAVAILABLE))?;
+    let folder = artifact_dir(&state.storage(), &job_id).ok_or_else(|| missing(StatusCode::SERVICE_UNAVAILABLE))?;
+    let saved = std::fs::create_dir_all(&folder).is_ok()
+        && std::fs::write(folder.join(local_files::RECORD_FILE), local_files::record(chosen).to_string()).is_ok();
+    if !saved {
+        let _ = sqlx::query("UPDATE jobs SET state='cancelled', cancel_requested=1, updated_at=? WHERE id=?")
+            .bind(utcnow())
+            .bind(&job_id)
+            .execute(pool)
+            .await;
+        return Err(missing(StatusCode::SERVICE_UNAVAILABLE));
+    }
+    Ok(finish_audio_job(
+        pool,
+        &job_id,
+        input,
+        &selected,
+        &source_id,
+        recording_type,
+        Some(&media),
+        "The file stays where it is on this computer; it is read once, after you approve.",
+    )
+    .await)
+}
+
 /// `GET /api/formats`: the one list of local file kinds, for the drop zone and the page's file field.
 async fn read_formats() -> Response {
     Json(formats::document().clone()).into_response()
@@ -3066,6 +3321,13 @@ async fn import_transcript(State(state): State<AppState>, UploadForm(multipart):
         Ok(form) => form,
         Err(response) => return response,
     };
+    transcript_job(&state, pool, &fields, &filename, &data).await
+}
+
+/// A transcript import, from the upload of the page or from a file chosen in the Distill window: the fields of
+/// the form (`title`, `language`, `url`, `preference_json`, `paid_usage_approved`) and the file's bytes.
+async fn transcript_job(state: &AppState, pool: &SqlitePool, fields: &Map<String, Value>, filename: &str, data: &[u8]) -> Response {
+    let fields = fields.clone();
     let paid_usage_approved = match form_bool(&fields, "paid_usage_approved") {
         Ok(value) => value,
         Err(response) => return response,
@@ -3463,14 +3725,30 @@ async fn audio_import(State(state): State<AppState>, UploadForm(multipart): Uplo
     updated_input.insert("preferences".into(), Value::Object(selected.clone()));
     updated_input.insert("audio_source".into(), json!(source_id));
     updated_input.insert("audio_path".into(), json!(relative));
+    finish_audio_job(pool, &job_id, updated_input, &selected, &source_id, &recording_type, media.as_ref(), "Audio is saved locally.").await
+}
+
+/// The last step of an audio import, by upload or in place: the approval card (with what the check at import
+/// learned) and the job waiting for approval. `first_words` says where the audio is.
+#[allow(clippy::too_many_arguments)]
+async fn finish_audio_job(
+    pool: &SqlitePool,
+    job_id: &str,
+    mut updated_input: Map<String, Value>,
+    selected: &Map<String, Value>,
+    source_id: &str,
+    recording_type: &str,
+    media: Option<&audio::MediaInfo>,
+    first_words: &str,
+) -> Response {
     let mut approval = approval_request(
-        &selected,
-        &job_id,
-        &source_id,
+        selected,
+        job_id,
+        source_id,
         "Audio import needs cloud speech transcription.",
-        &recording_type,
+        recording_type,
     );
-    if let Some(media) = media.as_ref() {
+    if let Some(media) = media {
         add_media_facts(&mut updated_input, &mut approval, media);
     }
     let provider = approval
@@ -3478,14 +3756,14 @@ async fn audio_import(State(state): State<AppState>, UploadForm(multipart): Uplo
         .and_then(Value::as_str)
         .unwrap_or("soniox");
     let message = if provider == "local" {
-        "Audio is saved locally. Approve transcribing it on this computer with Qwen3-ASR.".to_string()
+        format!("{first_words} Approve transcribing it on this computer with Qwen3-ASR.")
     } else {
         let label = match provider {
             "soniox" => "Soniox",
             "groq" => "Groq",
             _ => "Qwen3-ASR",
         };
-        format!("Audio is saved locally. Approve sending it to {label} before processing.")
+        format!("{first_words} Approve sending it to {label} before processing.")
     };
     let input_text = serde_json::to_string(&Value::Object(updated_input)).unwrap_or_else(|_| "{}".into());
     let approval_text = serde_json::to_string(&approval).unwrap_or_else(|_| "{}".into());
@@ -3501,10 +3779,10 @@ async fn audio_import(State(state): State<AppState>, UploadForm(multipart): Uplo
     .bind(approval_text)
     .bind(progress)
     .bind(utcnow())
-    .bind(&job_id)
+    .bind(job_id)
     .execute(pool)
     .await;
-    match job_row(pool, &job_id).await {
+    match job_row(pool, job_id).await {
         Ok(Some(job)) => (StatusCode::CREATED, Json(json!({"job": job}))).into_response(),
         _ => missing(StatusCode::SERVICE_UNAVAILABLE),
     }
@@ -6338,6 +6616,9 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
     let router = Router::new()
         .route("/api/health", get(health))
         .route("/api/formats", get(read_formats))
+        .route("/api/local-files/pick", post(pick_local_file))
+        .route("/api/local-files/{id}", post(local_file_info))
+        .route("/api/local-import", post(local_import))
         .route("/api/settings", get(settings_get).put(settings_put))
         .route("/api/looks", get(read_looks))
         .route("/api/looks/{look}", put(save_look).delete(reset_look))
@@ -6388,7 +6669,10 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/_test/screen-card", post(test_hooks::change_screen_card))
         .route("/api/_test/screen-piece", post(test_hooks::create_screen_piece))
         // Task I1 of change ai-illustrations: a lecture deck that holds picture slides, drawn by code.
-        .route("/api/_test/picture-piece", post(test_hooks::create_picture_piece));
+        .route("/api/_test/picture-piece", post(test_hooks::create_picture_piece))
+        // Change local-sources: the picker's next answer, and a file kept as the shell's pipe keeps a dropped one.
+        .route("/api/_test/next-pick", post(test_hooks::next_pick))
+        .route("/api/_test/local-file", post(test_hooks::keep_local_file));
     router
         .route(
             "/",
@@ -6495,6 +6779,7 @@ async fn main() {
         token,
         ytdlp_updating: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         illustrations: Default::default(),
+        local_files: Default::default(),
     };
     // The worker stays off until the analysis pipeline is ported; the desktop
     // shell turns it on when that ships.
@@ -6506,6 +6791,8 @@ async fn main() {
         worker::start(state.clone());
     }
 
+    // Under the desktop shell, the engine's picker and the handle routes answer (change local-sources).
+    state.local_files.set_desktop(exit_on_stdin_close);
     let app = build_router(state.clone(), &ui_dir);
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.expect("bind");
@@ -6514,13 +6801,13 @@ async fn main() {
     use std::io::Write;
     std::io::stdout().flush().ok();
 
-    if let Some(mut stop_signal) = stop_signal {
-        // The desktop shell holds our stdin open and drops it to ask for a clean stop.
+    if let Some(stop_signal) = stop_signal {
+        // The desktop shell holds our stdin open and drops it to ask for a clean stop. While it is open, the shell
+        // writes one `LOCAL-FILE <id> <path>` line for each file dropped on the window (change local-sources).
         let (closed, stdin_closed) = tokio::sync::oneshot::channel::<()>();
+        let handles = state.local_files.clone();
         std::thread::spawn(move || {
-            use std::io::Read;
-            let mut byte = [0u8; 1];
-            while stop_signal.read(&mut byte).map(|count| count > 0).unwrap_or(false) {}
+            local_files::read_pipe(stop_signal, &handles);
             let _ = closed.send(());
         });
         let state = state.clone();

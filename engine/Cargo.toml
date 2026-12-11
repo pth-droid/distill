@@ -15,6 +15,13 @@ name = "test_build_guard"
 path = "tests/test_build_guard.rs"
 required-features = ["test-fixtures"]
 
+# Starts the test build with a piped standard input and writes a LOCAL-FILE line, as the desktop shell does for a
+# dropped file (change local-sources, T3).
+[[test]]
+name = "local_file_pipe"
+path = "tests/local_file_pipe.rs"
+required-features = ["test-fixtures"]
+
 [dependencies]
 axum = { version = "0.8", features = ["multipart"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "process", "time", "fs", "io-util", "sync"] }
