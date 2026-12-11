@@ -357,6 +357,24 @@ fn the_prompt_of_a_picture_service_is_one_fixed_instruction_per_style_and_the_te
 }
 
 #[test]
+fn the_prompt_of_codex_is_the_prompt_of_the_style_with_one_fixed_rule_about_where_the_picture_goes() {
+    for style in [Style::Illustration, Style::Realistic] {
+        let mut asked = request(HOSTILE);
+        asked.instruction = Some(HOSTILE.chars().take(MAX_INSTRUCTION_CHARS).collect());
+        let prompt = codex_prompt(style, &asked);
+        let fixed = format!("{}\n{}", raster_instruction(style), CODEX_SAVE_RULE);
+        // The fixed text opens the prompt, whole and once; the rule names the file and allows nothing else.
+        assert!(prompt.starts_with(&fixed) && prompt.matches(CODEX_SAVE_RULE).count() == 1, "{style:?}");
+        assert!(CODEX_SAVE_RULE.contains("picture.png") && CODEX_SAVE_RULE.contains("no other tool") && CODEX_SAVE_RULE.contains("no other file"));
+        // The message after it is the message of the other picture services: the hostile text is two JSON strings.
+        let message = prompt[fixed.len()..].trim_start();
+        assert_eq!(message, raster_prompt(style, &asked)[raster_instruction(style).len()..].trim_start());
+        assert_eq!(message.lines().count(), 5);
+        assert_eq!(quoted_after(message, "Text of the place (data, a JSON string): ").unwrap(), HOSTILE.chars().take(MAX_TEXT_CHARS).collect::<String>());
+    }
+}
+
+#[test]
 fn a_long_text_is_cut_and_a_long_wish_or_a_request_without_text_or_colours_is_refused() {
     let long: String = "ạ".repeat(MAX_TEXT_CHARS + 50);
     let message = user_message(&request(&long), None);

@@ -15,6 +15,7 @@ use crate::pyjson;
 
 mod cli_picture;
 mod image_call;
+use image_call::ImageReply;
 pub(crate) use cli_picture::sweep_left_over_calls;
 
 pub type Cancelled = Arc<dyn Fn() -> bool + Send + Sync>;

@@ -772,9 +772,15 @@ const CODEX_EVENTS: [&str; 8] =
 /// type needs one of these; any other kind of item, or an item with no kind, is refused.
 const CODEX_ALLOWED_ITEMS: [&str; 3] = ["agent_message", "reasoning", "error"];
 
+/// The item kinds of a Codex call that makes a picture (part B of change `local-sources-r2`): the same, and the two that
+/// the owner allowed for it, its image tool and a command (which it needs to leave the picture in the folder of the call).
+const CODEX_IMAGE_ITEMS: [&str; 5] = ["agent_message", "reasoning", "error", "command_execution", "image_generation"];
+
 /// What the stream of a Codex call has shown so far.
 #[derive(Default)]
 struct CodexStream {
+    /// The call makes a picture: the items of `CODEX_IMAGE_ITEMS` are allowed, and the answer is a file, not text.
+    image: bool,
     usage: Value,
     /// The text of the error events, lower case, bounded: only read for the words of a spent limit or a missing
     /// sign-in, never shown.
@@ -794,7 +800,8 @@ impl CodexStream {
         // An item event must carry an item of an allowed kind; any other event that carries an item must as well.
         if kind.starts_with("item.") || event.get("item").is_some() {
             let item_kind = event.get("item").and_then(|item| item.get("type")).and_then(Value::as_str).unwrap_or_default();
-            if !CODEX_ALLOWED_ITEMS.contains(&item_kind) {
+            let allowed: &[&str] = if self.image { &CODEX_IMAGE_ITEMS } else { &CODEX_ALLOWED_ITEMS };
+            if !allowed.contains(&item_kind) {
                 return Err(lockdown_failed(provider, "unknown_item"));
             }
         }

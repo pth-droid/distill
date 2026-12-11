@@ -1198,3 +1198,4 @@ async fn real_codex_reads_a_picture_drawn_by_code() {
 
 // The tests of the illustration tool (change `ai-illustrations`, task I2) use the same stand-in rig.
 mod illustration_calls;
+mod codex_pictures;

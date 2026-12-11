@@ -50,8 +50,11 @@ impl Provider {
     /// the network (a request that was sent and then failed may still have been billed).
     pub(crate) async fn image_call(&self, prompt: &str, limits: &PictureLimits, sent: &AtomicBool) -> Result<ImageReply, ProviderError> {
         self.check_cancelled()?;
-        let Kind::Api { connection, .. } = &self.kind else {
-            return Err(cannot_make());
+        let connection = match &self.kind {
+            Kind::Api { connection, .. } => connection,
+            // Codex makes the picture with its own image tool, in a folder of the call (its own process; `cli_picture`).
+            Kind::Codex => return self.codex_image_call(prompt, limits, sent).await,
+            _ => return Err(cannot_make()),
         };
         let key = api_key(&self.name);
         match tokio::time::timeout(limits.timeout, self.api_image_call(connection, key, prompt, sent)).await {

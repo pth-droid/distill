@@ -498,6 +498,15 @@ fn raster_message(style: Style, request: &Request) -> String {
     lines.join("\n")
 }
 
+/// The fixed rule that is added for Codex, which leaves its picture in a file: where to put it, and that nothing else is
+/// to be used or written. The folder is new and empty, and it is the folder the tool works in.
+pub const CODEX_SAVE_RULE: &str = "5. Make the picture with your image tool, then copy the file that the tool made into the current folder under the name picture.png. Use no other tool, run no other command, and write no other file.";
+
+/// The prompt of Codex: the instruction of the style, the rule of where the picture goes, then the message.
+pub fn codex_prompt(style: Style, request: &Request) -> String {
+    format!("{}\n{}\n\n{}", raster_instruction(style), CODEX_SAVE_RULE, raster_message(style, request))
+}
+
 /// The whole prompt of a picture service: the fixed instruction of the style, then the message. A service that takes
 /// one text only (an image API, a Codex prompt) gets this; the instruction opens it and nothing of the message can
 /// change it, because the message is built here from JSON strings.
@@ -837,7 +846,7 @@ async fn make_raster(
     if provider.illustration_capability() != PictureCapability::Yes {
         return Outcome::Failed(Failure::new("provider_not_available", refusal_message("provider_not_available")));
     }
-    let prompt = raster_prompt(style, request);
+    let prompt = if service == ServiceKind::Codex { codex_prompt(style, request) } else { raster_prompt(style, request) };
     let sent = std::sync::atomic::AtomicBool::new(false);
     let reply = match provider.image_call(&prompt, &limits(), &sent).await {
         Ok(reply) => reply,
@@ -935,11 +944,9 @@ impl Ready {
     pub async fn run(self) -> Outcome {
         match self.service {
             ServiceKind::ClaudeCode => make(&self.provider, &self.piece, &self.request).await,
-            ServiceKind::Gemini | ServiceKind::OpenAi => {
+            ServiceKind::Codex | ServiceKind::Gemini | ServiceKind::OpenAi => {
                 make_raster(&self.provider, self.service, self.style, self.price, &self.label, &self.piece, &self.request).await
             }
-            // The call of Codex is built in the next task; until then nothing starts it.
-            ServiceKind::Codex => Outcome::Failed(Failure::new("provider_not_available", refusal_message("provider_not_available"))),
         }
     }
 }
