@@ -1,20 +1,20 @@
-//! The illustration tool (change `ai-illustrations`, task I2).
+//! The illustration tool (change `ai-illustrations`, task I2; part B of change `local-sources-r2`).
 //!
-//! The tool makes one picture of the style "Ảnh minh họa" (an illustration, kept as a checked drawing) for one
-//! place of a piece: a cover, a chapter opener or a slide. The service is Claude Code, through the lock-down of
-//! `providers::cli_picture` (no tool, no file, no network of its own, a bounded process). Codex stays closed
-//! (`not_verified`). The style "Ảnh tả thực" has no service yet, so it is shown as not available and it can never
-//! cause a call.
+//! The tool makes one picture for one place of a piece: a cover, a chapter opener or a slide. Four kinds of service can
+//! make it (`ServiceKind`): Claude Code makes a drawing (SVG, checked against an allow-list) through the lock-down of
+//! `providers::cli_picture`; Codex, a saved Gemini connection and a saved OpenAI-compatible connection make a picture
+//! (PNG or JPEG), in either style. A service is chosen in Settings; a paid one (Gemini, OpenAI compatible) bills the
+//! person's own account, and the card says so and shows the price per picture that the connection names.
 //!
-//! This file holds what is not a process: the settings, the colours of a look, the words that go to the model, the
-//! gate (what must be asked before a call, as a pure function), and the run of one make (the call, the check, the
-//! one automatic second try, the store). There is no HTTP route and no editor screen here: task I3 adds them and
-//! can only reach the call through `illustrate`, which is the gate and the make together.
+//! This file holds what is not a process or a request: the settings, the colours of a look, the words that go to the
+//! model, the gate (what must be asked before a call, as a pure function), and the run of one make (the call, the
+//! check, the store). There is no HTTP route and no editor screen here: they can only reach the call through
+//! `illustrate`, which is the gate and the make together.
 //!
-//! What goes to the model is built by code and never by the text of the piece. The system prompt is one fixed
-//! text. The text of the slide and the owner's wish are put in the user message as JSON strings, so that neither
-//! can end its own place and start a new line of the message. A drawing that fails the allow-list of
-//! `picture_check` is refused whole and never repaired.
+//! What goes to the model is built by code and never by the text of the piece. The prompt is one fixed text. The text
+//! of the slide and the owner's wish are put in the user message as JSON strings, so that neither can end its own
+//! place and start a new line of the message. A drawing that fails the allow-list of `picture_check` is refused whole
+//! and never repaired.
 
 use serde_json::{json, Map, Value};
 
@@ -27,10 +27,14 @@ use crate::screen_read::Target;
 pub const STYLE_KEY: &str = "illustration_style";
 /// The setting that holds the provider that makes illustrations: `off` or the id of a provider.
 pub const PROVIDER_KEY: &str = "illustration_provider";
-/// The one provider that can make an illustration today.
+/// The id of Claude Code, the one service that makes a drawing (SVG) and only that.
 pub const PROVIDER_ID: &str = "claude_code";
-/// Why the style "Ảnh tả thực" cannot be chosen: no image service is set up.
+/// The id of Codex.
+pub const CODEX_ID: &str = "codex";
+/// Why the style "Ảnh tả thực" cannot be chosen: no picture service is chosen.
 pub const NO_IMAGE_SERVICE: &str = "no_image_service";
+/// Why the style "Ảnh tả thực" cannot be chosen with Claude: Claude makes drawings (SVG) only.
+pub const SVG_ONLY: &str = "svg_only";
 
 /// The colours of a look that the picture is drawn with, as the tokens of the look name them.
 pub const LOOK_TOKENS: [&str; 12] = [
@@ -62,57 +66,155 @@ pub fn settings(map: &Map<String, Value>) -> Settings {
     }
 }
 
-/// Whether pictures of this style can be made now. The style "Ảnh tả thực" cannot, until a service exists.
-pub fn style_available(style: Style) -> Result<(), &'static str> {
-    match style {
-        Style::Illustration => Ok(()),
-        Style::Realistic => Err(NO_IMAGE_SERVICE),
+/// The kinds of service that can make a picture (change `local-sources-r2`, part B). Claude Code makes a drawing (SVG)
+/// and only that; Codex and a saved connection of the Gemini or the OpenAI-compatible protocol make a picture (PNG
+/// or JPEG), and so they can make both styles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ServiceKind {
+    ClaudeCode,
+    Codex,
+    Gemini,
+    OpenAi,
+}
+
+impl ServiceKind {
+    /// The name of the kind, as the page and the tests use it.
+    pub fn name(self) -> &'static str {
+        match self {
+            ServiceKind::ClaudeCode => "claude_code",
+            ServiceKind::Codex => "codex",
+            ServiceKind::Gemini => "gemini",
+            ServiceKind::OpenAi => "openai",
+        }
+    }
+
+    /// Whether the service makes a checked drawing (SVG) and nothing else.
+    pub fn makes_svg_only(self) -> bool {
+        self == ServiceKind::ClaudeCode
+    }
+
+    /// Whether each picture is billed to the person's own account at the service (a key, a price per picture). The
+    /// two subscription tools are not: their calls count against the usage limits of the subscription.
+    pub fn billed(self) -> bool {
+        matches!(self, ServiceKind::Gemini | ServiceKind::OpenAi)
+    }
+
+    /// The styles that the service can make.
+    pub fn styles(self) -> Vec<Style> {
+        if self.makes_svg_only() {
+            vec![Style::Illustration]
+        } else {
+            vec![Style::Illustration, Style::Realistic]
+        }
     }
 }
 
-/// The styles that Settings offers, each with whether it can be chosen and, if not, why.
-pub fn style_options() -> Vec<Value> {
+/// The kind of the service that an id names: Claude Code, Codex, or a saved connection of the Gemini or the
+/// OpenAI-compatible protocol. Any other id (a connection of another protocol, DeepSeek, a name that is not saved)
+/// names no service that makes pictures.
+pub fn service_kind(map: &Map<String, Value>, id: &str) -> Option<ServiceKind> {
+    match id {
+        PROVIDER_ID => return Some(ServiceKind::ClaudeCode),
+        CODEX_ID => return Some(ServiceKind::Codex),
+        _ => {}
+    }
+    let connection = map.get("api_connections")?.as_object()?.get(id)?;
+    match connection.get("protocol").and_then(Value::as_str).unwrap_or("openai") {
+        "gemini" => Some(ServiceKind::Gemini),
+        "openai" => Some(ServiceKind::OpenAi),
+        _ => None,
+    }
+}
+
+/// Whether pictures of this style can be made with the service now. A picture style needs a service: with none
+/// chosen, the style "Ảnh tả thực" cannot be chosen; Claude makes drawings only.
+pub fn style_available(style: Style, service: Option<ServiceKind>) -> Result<(), &'static str> {
+    match (style, service) {
+        (Style::Illustration, _) => Ok(()),
+        (Style::Realistic, None) => Err(NO_IMAGE_SERVICE),
+        (Style::Realistic, Some(service)) if service.makes_svg_only() => Err(SVG_ONLY),
+        (Style::Realistic, Some(_)) => Ok(()),
+    }
+}
+
+/// The styles that Settings offers for a service (`None`: no service chosen), each with whether it can be chosen
+/// and, if not, why.
+pub fn style_options(service: Option<ServiceKind>) -> Vec<Value> {
     [Style::Illustration, Style::Realistic]
         .into_iter()
         .map(|style| {
-            let reason = style_available(style).err();
+            let reason = style_available(style, service).err();
             json!({"id": style.name(), "available": reason.is_none(), "reason": reason})
         })
         .collect()
 }
 
-/// Whether the provider can be chosen to make illustrations: Claude Code, and no other. Codex is closed for
-/// pictures in this release (`not_verified`) and the other providers have no lock-down that the app can check.
-pub fn can_be_chosen(provider_id: &str) -> bool {
-    provider_id == PROVIDER_ID
+/// Whether the provider can be chosen to make illustrations: Claude Code, Codex, or a saved connection of the Gemini
+/// or the OpenAI-compatible protocol. Whether its tool or its key is there is not asked here: the list marks it, and
+/// the call says it.
+pub fn can_be_chosen(map: &Map<String, Value>, provider_id: &str) -> bool {
+    service_kind(map, provider_id).is_some()
 }
 
-/// The providers that Settings offers for illustrations. Claude Code is listed when its tool is found or it is
-/// already chosen, so that a choice whose tool went missing still shows as what is saved. Codex is always listed
-/// as closed, with its reason.
-pub fn provider_options(map: &Map<String, Value>) -> Vec<Value> {
-    let chosen = settings(map).provider;
+/// The price per picture that a saved connection names, in US dollars. `None` when the connection holds none.
+pub fn price_per_picture(map: &Map<String, Value>, id: &str) -> Option<f64> {
+    map.get("api_connections")?
+        .as_object()?
+        .get(id)?
+        .get("price_per_picture")?
+        .as_f64()
+        .filter(|price| price.is_finite() && *price >= 0.0)
+}
+
+/// The services that Settings offers for illustrations: Claude Code (SVG only), Codex, and each saved Gemini and
+/// OpenAI-compatible connection. A service whose tool or key is missing is listed too, with its reason, and cannot
+/// be made with until it is there. `has_key` says whether the key of a connection is saved.
+pub fn provider_options(map: &Map<String, Value>, has_key: &dyn Fn(&str) -> bool) -> Vec<Value> {
     let value = Value::Object(map.clone());
     let mut options = Vec::new();
-    if crate::providers::subscription_tool_ready(PROVIDER_ID) || chosen.as_deref() == Some(PROVIDER_ID) {
-        let model = crate::providers::make_provider(&json!({"provider": PROVIDER_ID, "claude_code_model": map.get("claude_code_model")}), None)
+    let styles = |kind: ServiceKind| kind.styles().into_iter().map(|style| json!(style.name())).collect::<Vec<_>>();
+    for (id, kind, model_key) in [(PROVIDER_ID, ServiceKind::ClaudeCode, "claude_code_model"), (CODEX_ID, ServiceKind::Codex, "codex_model")] {
+        let model = crate::providers::make_provider(&json!({"provider": id, model_key: map.get(model_key)}), None)
             .map(|provider| provider.model)
             .unwrap_or_default();
+        let found = crate::providers::cli_tool_found(id);
         options.push(json!({
-            "id": PROVIDER_ID,
-            "label": crate::provider_config::provider_label(&value, PROVIDER_ID),
+            "id": id,
+            "kind": kind.name(),
+            "label": crate::provider_config::provider_label(&value, id),
             "model": model,
-            "can_make": true,
-            "reason": Value::Null,
+            "can_make": found,
+            "reason": if found { Value::Null } else { json!("tool_missing") },
+            "styles": styles(kind),
+            "billed": false,
+            "price_per_picture": Value::Null,
         }));
     }
-    options.push(json!({
-        "id": "codex",
-        "label": crate::provider_config::provider_label(&value, "codex"),
-        "model": "",
-        "can_make": false,
-        "reason": crate::providers::CODEX_PICTURES_REASON,
-    }));
+    for (id, connection) in map.get("api_connections").and_then(Value::as_object).into_iter().flatten() {
+        let Some(kind) = service_kind(map, id) else { continue };
+        let text = |key: &str| connection.get(key).and_then(Value::as_str).unwrap_or_default().trim();
+        let needs_key = connection.get("requires_key").and_then(Value::as_bool).unwrap_or(true);
+        let reason = if text("endpoint").is_empty() {
+            Some("address_missing")
+        } else if text("model").is_empty() {
+            Some("model_missing")
+        } else if needs_key && !has_key(id) {
+            Some("key_missing")
+        } else {
+            None
+        };
+        options.push(json!({
+            "id": id,
+            "kind": kind.name(),
+            "label": crate::provider_config::provider_label(&value, id),
+            "model": text("model"),
+            "can_make": reason.is_none(),
+            "reason": reason,
+            "styles": styles(kind),
+            "billed": true,
+            "price_per_picture": price_per_picture(map, id),
+        }));
+    }
     options
 }
 
@@ -359,6 +461,10 @@ pub struct GateInput<'a> {
     pub style: Style,
     /// The provider setting, as `settings` reads it: `None` for `off`.
     pub provider: Option<&'a str>,
+    /// The kind of the service that the provider setting names (`service_kind`); `None` when it names none.
+    pub service: Option<ServiceKind>,
+    /// The price per picture of a paid service, in US dollars, as its saved connection names it.
+    pub price: Option<f64>,
     /// Where the call would go; `None` when the provider cannot be built.
     pub target: Option<&'a Target>,
     /// The id of the piece.
@@ -392,21 +498,38 @@ pub fn session_tick(target: &Target, piece: &str) -> Value {
     json!({"piece": piece, "provider": target.provider, "model": target.model, "endpoint": target.endpoint})
 }
 
-/// The card of one make: where the text goes, that the calls count against the usage limits of the subscription,
-/// no money figure, and how many pictures the piece has had made. An answer to a card stands for the piece, the
-/// target and the count that it names, so a make that happened since makes it old.
-pub fn card(target: &Target, piece: &str, made: usize) -> Value {
+/// The card of one make: where the text goes, what it costs, and how many pictures the piece has had made.
+/// - Claude Code and Codex: the calls count against the usage limits of the subscription, and the app charges no money.
+/// - Gemini and an OpenAI-compatible service: each picture is billed to the person's own account at the service. The
+///   card says so, and shows the price per picture when the connection names one, or says that none is set.
+/// An answer to a card stands for the piece, the target, the price and the count that it names, so a make that happened
+/// since makes it old.
+pub fn card(target: &Target, piece: &str, made: usize, service: ServiceKind, price: Option<f64>) -> Value {
     let over_cap = made >= MAX_PER_PIECE;
-    let normal = format!(
-        "The text of this place goes to {label} and comes back as a picture. The call counts against the usage limits of your {label} subscription. The app charges no money for it.",
-        label = target.label
-    );
+    let billed = service.billed();
+    let goes = format!("The text of this place goes to {label} and comes back as a picture.", label = target.label);
+    let normal = if billed {
+        let figure = match price {
+            Some(price) => format!("Price per picture: USD {price}."),
+            None => "Price not set.".to_string(),
+        };
+        format!("{goes} Each picture is billed to your {label} account. {figure}", label = target.label)
+    } else {
+        format!(
+            "{goes} The call counts against the usage limits of your {label} subscription. The app charges no money for it.",
+            label = target.label
+        )
+    };
     let reason = if over_cap {
         format!("This piece already has {made} pictures made, and the cap is {MAX_PER_PIECE}. Every picture above the cap needs its own yes. {normal}")
     } else {
         normal
     };
-    json!({
+    let estimate = match price.filter(|_| billed) {
+        Some(amount) => json!({"known": true, "amount": amount, "currency": "USD"}),
+        None => json!({"known": false}),
+    };
+    let mut card = json!({
         "kind": CARD_KIND,
         "piece": piece,
         "approved": false,
@@ -418,35 +541,45 @@ pub fn card(target: &Target, piece: &str, made: usize) -> Value {
         "made": made,
         "cap": MAX_PER_PIECE,
         "over_cap": over_cap,
-        "estimate": {"known": false},
-        "subscription": true,
+        "estimate": estimate,
+        "subscription": !billed,
+        "billed": billed,
         "leaves_machine": true,
         "reason": reason,
-    })
+    });
+    if billed {
+        // The price is part of the question: a yes counts for the price that it was given on.
+        card["price_per_picture"] = json!(price);
+    }
+    card
 }
 
 /// The gate. It is the one place that decides whether a call may start, and the tool asks it every time.
-/// - The style "realistic" and any provider but Claude Code are refused, with approval or without: no call.
-/// - An answer to a card counts only for this piece, this target and this count of pictures made.
+/// - A provider that is no picture service, and a style that the service cannot make (Claude makes the drawing only),
+///   are refused, with approval or without: no call.
+/// - An answer to a card counts only for this piece, this target, this price and this count of pictures made.
 /// - The tick of the editing session (I6) stands for one piece and one target, and it counts only below the cap
 ///   (I14): at the cap and above, every picture asks again, tick or not.
 pub fn gate(input: &GateInput<'_>) -> Gate {
-    if style_available(input.style).is_err() {
-        return Gate::Refused("style_not_available");
-    }
     if input.provider.is_none() {
         return Gate::Refused("provider_off");
     }
-    let target = match (input.provider, input.target) {
-        (Some(PROVIDER_ID), Some(target)) if target.provider == PROVIDER_ID => target,
+    let (service, target) = match (input.service, input.target) {
+        (Some(service), Some(target)) if input.provider == Some(target.provider.as_str()) => (service, target),
         _ => return Gate::Refused("provider_not_available"),
     };
-    let answered = input.approval.get("kind").and_then(Value::as_str) == Some(CARD_KIND)
-        && input.approval.get("piece").and_then(Value::as_str) == Some(input.piece)
-        && input.approval.get("provider").and_then(Value::as_str) == Some(target.provider.as_str())
-        && input.approval.get("model").and_then(Value::as_str) == Some(target.model.as_str())
-        && input.approval.get("endpoint").and_then(Value::as_str) == Some(target.endpoint.as_str())
-        && input.approval.get("made").and_then(Value::as_u64) == Some(input.made as u64);
+    if style_available(input.style, Some(service)).is_err() {
+        return Gate::Refused("style_not_available");
+    }
+    let price = input.price.filter(|_| service.billed());
+    let named = |key: &str| input.approval.get(key).and_then(Value::as_str);
+    let answered = named("kind") == Some(CARD_KIND)
+        && named("piece") == Some(input.piece)
+        && named("provider") == Some(target.provider.as_str())
+        && named("model") == Some(target.model.as_str())
+        && named("endpoint") == Some(target.endpoint.as_str())
+        && input.approval.get("made").and_then(Value::as_u64) == Some(input.made as u64)
+        && input.approval.get("price_per_picture").and_then(Value::as_f64) == price;
     if answered && input.approval.get("declined").and_then(Value::as_bool) == Some(true) {
         return Gate::Declined;
     }
@@ -456,7 +589,7 @@ pub fn gate(input: &GateInput<'_>) -> Gate {
     if input.made < MAX_PER_PIECE && input.session_tick == Some(&session_tick(target, input.piece)) {
         return Gate::Send { by: "session" };
     }
-    Gate::Ask(card(target, input.piece, input.made))
+    Gate::Ask(card(target, input.piece, input.made, service, price))
 }
 
 // ---- One make ----
@@ -529,9 +662,9 @@ impl Failure {
 
 fn refusal_message(code: &str) -> &'static str {
     match code {
-        "style_not_available" => "This picture style has no service yet, so no picture was made. Choose Illustration.",
+        "style_not_available" => "This picture style cannot be made with this service, so no picture was made. Choose Illustration, or choose another service in Settings.",
         "provider_off" => "Illustration pictures are turned off in Settings.",
-        _ => "This provider cannot make illustration pictures. Choose Claude Code in Settings.",
+        _ => "This provider cannot make illustration pictures. Choose a picture service in Settings.",
     }
 }
 
@@ -649,6 +782,10 @@ pub enum Prepared {
 /// can run on a task of its own while the editor shows its progress.
 pub struct Ready {
     provider: Provider,
+    service: ServiceKind,
+    style: Style,
+    /// The price per picture of a paid service, as the connection names it; it is recorded with the picture.
+    price: Option<f64>,
     piece: std::path::PathBuf,
     request: Request,
     by: &'static str,
@@ -660,9 +797,18 @@ impl Ready {
         self.by
     }
 
-    /// The call, the check, the one automatic second try, and the store.
+    /// The id of the provider that makes the picture, for the editor's failure line.
+    pub fn provider_id(&self) -> &str {
+        &self.provider.name
+    }
+
+    /// The call, the check, and the store. Claude Code draws (with the one automatic second try for a refused
+    /// drawing); the other services make a picture (no second try: a paid call is never repeated by the app).
     pub async fn run(self) -> Outcome {
-        make(&self.provider, &self.piece, &self.request).await
+        match self.service {
+            ServiceKind::ClaudeCode => make(&self.provider, &self.piece, &self.request).await,
+            _ => Outcome::Failed(Failure::new("provider_not_available", refusal_message("provider_not_available"))),
+        }
     }
 }
 
@@ -685,17 +831,19 @@ pub fn prepare(context: &Context<'_>, request: &Request) -> Prepared {
         return Prepared::Refused(Failure::new(fault.code(), fault.message()));
     }
     let chosen = settings(context.settings);
-    // Only Claude Code is ever built. Any other setting leaves no provider, and the gate refuses it.
-    let provider = (chosen.provider.as_deref() == Some(PROVIDER_ID))
-        .then(|| {
+    // Only a picture service is ever built. Any other setting leaves no provider, and the gate refuses it.
+    let service = chosen.provider.as_deref().and_then(|id| service_kind(context.settings, id));
+    let provider = service
+        .zip(chosen.provider.as_deref())
+        .and_then(|(_, id)| {
             let mut own = context.settings.clone();
-            own.insert("provider".into(), json!(PROVIDER_ID));
+            own.insert("provider".into(), json!(id));
             crate::providers::make_provider(&Value::Object(own), context.cancelled.clone()).ok()
-        })
-        .flatten();
-    let target = provider.as_ref().map(|provider| Target {
-        provider: PROVIDER_ID.into(),
-        label: crate::provider_config::provider_label(&Value::Object(context.settings.clone()), PROVIDER_ID),
+        });
+    let price = chosen.provider.as_deref().and_then(|id| price_per_picture(context.settings, id));
+    let target = provider.as_ref().zip(chosen.provider.as_deref()).map(|(provider, id)| Target {
+        provider: id.into(),
+        label: crate::provider_config::provider_label(&Value::Object(context.settings.clone()), id),
         model: provider.model.clone(),
         endpoint: provider.endpoint(),
     });
@@ -703,20 +851,28 @@ pub fn prepare(context: &Context<'_>, request: &Request) -> Prepared {
     let decision = gate(&GateInput {
         style: chosen.style,
         provider: chosen.provider.as_deref(),
+        service,
+        price,
         target: target.as_ref(),
         piece: context.piece_id,
         made,
         approval: context.approval,
         session_tick: context.session_tick,
     });
-    match (decision, provider) {
-        (Gate::Refused(code), _) => Prepared::Refused(Failure::new(code, refusal_message(code))),
-        (Gate::Ask(card), _) => Prepared::Ask(card),
-        (Gate::Declined, _) => Prepared::Declined,
-        (Gate::Send { by }, Some(provider)) => {
-            Prepared::Go(Ready { provider, piece: context.piece_dir.to_path_buf(), request: request.clone(), by })
-        }
-        (Gate::Send { .. }, None) => Prepared::Refused(Failure::new("provider_not_available", refusal_message("provider_not_available"))),
+    match (decision, provider, service) {
+        (Gate::Refused(code), _, _) => Prepared::Refused(Failure::new(code, refusal_message(code))),
+        (Gate::Ask(card), _, _) => Prepared::Ask(card),
+        (Gate::Declined, _, _) => Prepared::Declined,
+        (Gate::Send { by }, Some(provider), Some(service)) => Prepared::Go(Ready {
+            provider,
+            service,
+            style: chosen.style,
+            price: price.filter(|_| service.billed()),
+            piece: context.piece_dir.to_path_buf(),
+            request: request.clone(),
+            by,
+        }),
+        (Gate::Send { .. }, _, _) => Prepared::Refused(Failure::new("provider_not_available", refusal_message("provider_not_available"))),
     }
 }
 

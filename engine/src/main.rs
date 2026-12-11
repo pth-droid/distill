@@ -1465,6 +1465,16 @@ fn made_as(values: &Value) -> (String, String) {
     ("lecture".into(), theme.to_string())
 }
 
+/// The price per picture of a connection (part B of local-sources-r2), in US dollars: a number from 0 to 1000. `None`
+/// when the field is absent or `null` (no price); `Err` when it is anything else.
+fn price_per_picture_field(value: Option<&Value>) -> Result<Option<f64>, ()> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(number)) => number.as_f64().filter(|price| price.is_finite() && (0.0..=1000.0).contains(price)).map(Some).ok_or(()),
+        Some(_) => Err(()),
+    }
+}
+
 fn api_connection_value(value: &Value, parent: &str) -> Result<Map<String, Value>, Vec<String>> {
     let Some(object) = value.as_object() else {
         return Err(vec![parent.to_string()]);
@@ -1477,6 +1487,7 @@ fn api_connection_value(value: &Value, parent: &str) -> Result<Map<String, Value
         "json_mode",
         "token_parameter",
         "requires_key",
+        "price_per_picture",
     ];
     let mut errors = Vec::new();
     let mut connection = Map::new();
@@ -1556,6 +1567,13 @@ fn api_connection_value(value: &Value, parent: &str) -> Result<Map<String, Value
         },
     };
     connection.insert("requires_key".into(), json!(requires_key));
+    match price_per_picture_field(object.get("price_per_picture")) {
+        Ok(Some(price)) => {
+            connection.insert("price_per_picture".into(), json!(price));
+        }
+        Ok(None) => {}
+        Err(()) => errors.push(format!("{parent}.price_per_picture")),
+    }
     for key in object.keys() {
         if !allowed.contains(&key.as_str()) {
             errors.push(format!("{parent}.{key}"));
@@ -4035,6 +4053,9 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let picture_providers = screen_read::picture_options(&preferences, deepseek_set_up);
+    let illustration_providers = illustration::provider_options(&preferences, &|id| {
+        credentials.get(id).and_then(|status| status.get("configured")).and_then(Value::as_bool).unwrap_or(false)
+    });
     Json(json!({
         "preferences": preferences,
         "credentials": credentials,
@@ -4045,9 +4066,13 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
         // Task A of local-sources-r2: the model that each subscription tool runs when its model field is empty. The model
         // fields of Settings show these names as their placeholders.
         "default_models": {"codex": providers::CODEX_DEFAULT_MODEL, "claude_code": providers::CLAUDE_DEFAULT_MODEL},
-        // Task I2: what Settings offers for the illustration tool (styles with their availability, providers).
-        "illustration_styles": illustration::style_options(),
-        "illustration_providers": illustration::provider_options(&preferences),
+        // Task I2, and part B of local-sources-r2: what Settings offers for the illustration tool: the styles with their
+        // availability for the service chosen now, and the services (Claude Code, Codex, each saved Gemini and
+        // OpenAI-compatible connection), each with what is missing.
+        "illustration_styles": illustration::style_options(
+            illustration::settings(&preferences).provider.as_deref().and_then(|id| illustration::service_kind(&preferences, id)),
+        ),
+        "illustration_providers": illustration_providers,
     }))
 }
 
@@ -4122,22 +4147,28 @@ async fn settings_put(State(state): State<AppState>, Json(body): Json<Value>) ->
             );
         }
     }
-    // Task I2: the same rule for the illustration tool. A style that has no service ("realistic") and a provider
-    // that cannot make illustrations (anything but Claude Code) cannot be chosen. The check runs when the choice
-    // changes, so a saved choice that later becomes unusable never blocks an unrelated save (the tool checks
-    // again at call time, and a "realistic" choice can never cause a call).
+    // Task I2, and part B of local-sources-r2: the same rule for the illustration tool. A provider that is no picture
+    // service (Claude Code, Codex, a saved Gemini or OpenAI-compatible connection) cannot be chosen, and a style
+    // that the service cannot make cannot be chosen with it (Claude makes drawings only; with no service the picture
+    // style has none to make it). The check runs when the choice changes, so a saved choice that later becomes
+    // unusable never blocks an unrelated save (the tool checks again at call time).
     let (before, after) = (illustration::settings(&previous), illustration::settings(&merged));
-    if after.style != before.style && illustration::style_available(after.style).is_err() {
+    if after.provider != before.provider && after.provider.as_deref().is_some_and(|id| !illustration::can_be_chosen(&merged, id)) {
         return detail_error(
             StatusCode::CONFLICT,
-            "This illustration style needs an image service, which is not set up yet. Choose Illustration.",
+            "This provider cannot make illustration pictures. Choose Claude Code, Codex, a Gemini or OpenAI-compatible connection, or turn illustration pictures off.",
         );
     }
-    if after.provider != before.provider && after.provider.as_deref().is_some_and(|id| !illustration::can_be_chosen(id)) {
-        return detail_error(
-            StatusCode::CONFLICT,
-            "This provider cannot make illustration pictures. Choose Claude Code or turn illustration pictures off.",
-        );
+    let service = after.provider.as_deref().and_then(|id| illustration::service_kind(&merged, id));
+    let combination_changed = after.style != before.style || (after.provider != before.provider && after.provider.is_some());
+    if combination_changed {
+        if let Err(reason) = illustration::style_available(after.style, service) {
+            let detail = match reason {
+                illustration::SVG_ONLY => "Claude makes drawings (SVG) only, so this illustration style cannot be made with it. Choose the style Illustration, or another service.",
+                _ => "This illustration style needs a picture service. Choose a service first, or choose the style Illustration.",
+            };
+            return detail_error(StatusCode::CONFLICT, detail);
+        }
     }
     // "Do not ask again" is given for one provider, one model and one address: a save that changes any of
     // them puts the question back on, and a tick given now is recorded for the target it is given for.
@@ -4274,6 +4305,7 @@ struct ConnectionBody {
     json_mode: bool,
     token_parameter: String,
     requires_key: bool,
+    price_per_picture: Option<f64>,
     api_key: String,
 }
 
@@ -4348,6 +4380,7 @@ fn connection_body(body: &Value) -> Result<ConnectionBody, Response> {
         "json_mode",
         "token_parameter",
         "requires_key",
+        "price_per_picture",
         "api_key",
     ];
     let mut fields: Vec<String> = Vec::new();
@@ -4424,6 +4457,13 @@ fn connection_body(body: &Value) -> Result<ConnectionBody, Response> {
             }
         },
     };
+    let price_per_picture = match price_per_picture_field(object.get("price_per_picture")) {
+        Ok(price) => price,
+        Err(()) => {
+            fields.push("body.price_per_picture".into());
+            None
+        }
+    };
     let api_key = match object.get("api_key") {
         None => String::new(),
         Some(Value::String(value)) if value.chars().count() <= 4096 => value.clone(),
@@ -4448,6 +4488,7 @@ fn connection_body(body: &Value) -> Result<ConnectionBody, Response> {
         json_mode,
         token_parameter,
         requires_key,
+        price_per_picture,
         api_key,
     })
 }
@@ -4504,7 +4545,7 @@ async fn save_connection(
             );
         }
     }
-    let connection = json!({
+    let mut connection = json!({
         "name": body.name,
         "endpoint": body.endpoint,
         "model": body.model,
@@ -4513,6 +4554,9 @@ async fn save_connection(
         "token_parameter": body.token_parameter,
         "requires_key": body.requires_key,
     });
+    if let Some(price) = body.price_per_picture {
+        connection["price_per_picture"] = json!(price);
+    }
     let previous = load_settings(Some(pool)).await;
     let mut connections = previous
         .get("api_connections")

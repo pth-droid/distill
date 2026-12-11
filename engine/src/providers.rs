@@ -1736,6 +1736,17 @@ pub fn subscription_tool_ready(provider_id: &str) -> bool {
     }
 }
 
+/// Whether the tool of a subscription provider (`codex`, `claude_code`) is found, the way the text call finds it, and
+/// starts as a program. This says nothing of what the tool may be used for: the list of the illustration services
+/// (`illustration::provider_options`) uses it to mark a tool that is missing.
+pub fn cli_tool_found(provider_id: &str) -> bool {
+    match provider_id {
+        "codex" => cli_capability(codex_command()) == PictureCapability::Yes,
+        "claude_code" => cli_capability(claude_command()) == PictureCapability::Yes,
+        _ => false,
+    }
+}
+
 /// Tests never start or look for the real tools: a test says where its stand-in is, or that the tool is not
 /// found, on its own thread (so tests that run side by side never meet).
 #[cfg(test)]

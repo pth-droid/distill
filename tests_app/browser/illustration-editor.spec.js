@@ -389,3 +389,55 @@ test('editor en: text that is not saved yet is saved only when the call goes ahe
   await expect(slideOf(page, '0.1').locator('.picture-points [data-field]').first()).toHaveText(`${original} (edited)`);
   await expect(page.locator('#edit-status')).not.toContainText('not saved yet');
 });
+
+// Part B of change local-sources-r2 (B1, AC-B5): the card of a service that bills the person's own account says so, and
+// shows the price per picture, or says that none is set. The card is the first thing the editor shows; no call is made
+// here, whatever the connection points at.
+async function api(page, method, url, data) {
+  return page.evaluate(async ([method, url, data]) => {
+    const token = document.querySelector('meta[name="distill-token"]').content;
+    const response = await fetch(url, {method, headers: {'x-distill': token, 'content-type': 'application/json'}, body: data === undefined ? undefined : JSON.stringify(data)});
+    let body = null;
+    try { body = await response.json(); } catch { body = null; }
+    return {status: response.status, ok: response.ok, body};
+  }, [method, url, data]);
+}
+
+for (const [protocol, name, price, sentence] of [
+  ['gemini', 'Gemini Test', 0.04, 'Price per picture: USD 0.04.'],
+  ['openai', 'Images Test', null, 'Price not set.'],
+]) {
+  test(`editor en: the card of a ${protocol} connection says that each picture is billed, and ${price === null ? 'that no price is set' : 'shows the price'}`, async ({page}) => {
+    const words = WORDS.en;
+    await page.goto('/');
+    const created = await api(page, 'POST', '/api/connections', {
+      name, endpoint: 'http://127.0.0.1:9/v1', model: 'image-model', protocol, api_key: 'test-key-never-sent', price_per_picture: price,
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const id = created.body.id;
+    try {
+      expect((await api(page, 'PUT', '/api/settings', {illustration_provider: id})).ok).toBe(true);
+      await page.setViewportSize({width: 1280, height: 900});
+      await openEditor(page, 'en');
+      await select(page, '0.1');
+      await ask(page, words, 'a plant');
+      const card = dialog(page).locator('#picture-card');
+      await expect(card).toBeVisible();
+      const facts = card.locator('#picture-card-facts');
+      await expect(facts).toContainText(name);
+      await expect(facts).toContainText(`Each picture is billed to your ${name} account.`);
+      await expect(facts).toContainText(sentence);
+      // A paid card never speaks of a subscription.
+      await expect(facts).not.toContainText(/subscription|usage limits/i);
+      await shoot(page, `editor-card-${protocol}`);
+      // No is a no: nothing was made, nothing was sent (the address above cannot answer anyway).
+      await dialog(page).getByRole('button', {name: words.no}).click();
+      await expect(dialog(page)).toBeHidden();
+      await expect(pictureOf(page, '0.1')).toHaveCount(0);
+    } finally {
+      await page.goto('/');
+      await api(page, 'PUT', '/api/settings', {illustration_provider: 'off'});
+      await api(page, 'DELETE', `/api/connections/${id}`);
+    }
+  });
+}

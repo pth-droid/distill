@@ -62,17 +62,19 @@ for (const language of ['vi', 'en']) {
       await expect(section.locator('label').filter({has: page.locator('input[value="realistic"]')})).toContainText(words.realistic);
       await expect(section.getByText(words.reason, {exact: true})).toBeVisible();
       await expect(realistic).toHaveAttribute('aria-describedby', 'settings-realistic-reason');
-      // The service: off, or Claude Code. Codex is not listed.
+      // The service: off, Claude Code (SVG only) and Codex (change local-sources-r2, part B); no connection is saved here.
       const service = page.locator('#settings-illustration-provider');
       const options = await service.locator('option').allTextContents();
       expect(options[0]).toBe(words.off);
-      expect(options.length).toBe(2);
+      expect(options.length).toBe(3);
       expect(options[1]).toMatch(/^Claude Code/);
-      expect(options.join(' ')).not.toMatch(/codex/i);
+      expect(options[2]).toMatch(/^Codex/);
       await expect(service).toHaveValue('off');
       await expect(page.locator('#settings-illustration-leave')).toHaveText(words.leaves);
-      // No file-format word anywhere in the section.
-      expect((await section.innerText())).not.toMatch(/svg|vector|raster/i);
+      // No file-format word anywhere in the section, except the two phrases that the owner approved for Claude (part B of
+      // local-sources-r2): "(SVG only)" in the list and "Claude makes drawings (SVG) only." as the reason of the style.
+      const allowed = (await section.innerText()).replace(/\(SVG only\)/g, '').replace(/Claude makes drawings \(SVG\) only\./g, '');
+      expect(allowed).not.toMatch(/svg|vector|raster/i);
       await shoot(page, `settings-section-${language}`);
 
       // Choosing the service shows the save bar; saving keeps the choice, and Off puts it back.

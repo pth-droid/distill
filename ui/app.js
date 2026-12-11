@@ -206,27 +206,56 @@ const ILLUSTRATION_TEXT={
     styleRealistic:'Ảnh tả thực',styleRealisticReason:'Cần một dịch vụ tạo ảnh; chưa có dịch vụ nào được cài.',
     providerLabel:'Dịch vụ vẽ ảnh',off:'Tắt (mặc định)',providerHint:'Khi tắt, ứng dụng không tạo ảnh nào.',toolMissing:' · không tìm thấy công cụ',
     noTool:'Chưa tìm thấy Claude Code trên máy này. Hãy cài và đăng nhập bằng gói đăng ký của bạn để dùng.',
-    leaves:'Chữ của slide được gửi tới dịch vụ bạn chọn ở đây để vẽ ảnh, và mỗi ảnh tính vào giới hạn sử dụng của gói đăng ký.'},
+    leaves:'Chữ của slide được gửi tới dịch vụ bạn chọn ở đây để vẽ ảnh, và mỗi ảnh tính vào giới hạn sử dụng của gói đăng ký.',
+    svgOnly:' (SVG only)',keyMissing:' · key missing',modelMissing:' · model missing',addressMissing:' · address missing',
+    styleRealisticSvgOnly:'Claude makes drawings (SVG) only.',styleRealisticHint:'A lifelike picture from the service you chose.',
+    noService:'No picture service is ready. Install Claude Code or Codex and sign in, or add a Gemini or OpenAI-compatible connection in AI Analyzer.',
+    billed:'Each picture is billed to your account at the service you chose. Set a price per picture in its connection to see it before a picture is made.'},
   en:{nav:'Illustration Image',title:'Illustration Image',lede:'A slide can have an illustration that the AI draws. Choose the style and the service here; you make a picture from the slide editor.',
     styleLegend:'Picture style',styleIllustration:'Illustration',styleIllustrationHint:'Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.',
     styleRealistic:'Realistic picture',styleRealisticReason:'Needs an image service; none is set up.',
     providerLabel:'Picture service',off:'Off (default)',providerHint:'When off, the app makes no pictures.',toolMissing:' · tool not found',
     noTool:'Claude Code was not found on this computer. Install it and sign in with your subscription to use it.',
-    leaves:'The text of a slide goes to the service you choose here, to draw its picture, and each picture counts against the usage limits of the subscription.'}
+    leaves:'The text of a slide goes to the service you choose here, to draw its picture, and each picture counts against the usage limits of the subscription.',
+    svgOnly:' (SVG only)',keyMissing:' · key missing',modelMissing:' · model missing',addressMissing:' · address missing',
+    styleRealisticSvgOnly:'Claude makes drawings (SVG) only.',styleRealisticHint:'A lifelike picture from the service you chose.',
+    noService:'No picture service is ready. Install Claude Code or Codex and sign in, or add a Gemini or OpenAI-compatible connection in AI Analyzer.',
+    billed:'Each picture is billed to your account at the service you chose. Set a price per picture in its connection to see it before a picture is made.'}
 };
 const illustrationText=key=>(ILLUSTRATION_TEXT[state.settings?.preferences?.language]||ILLUSTRATION_TEXT.vi)[key];
 // The name of the service that draws, as the person knows it: the tool, then its model when one is named.
-const illustrationService=option=>`${option.id==='claude_code'?'Claude Code':option.label}${option.model&&option.model!=='CLI default'?` · ${option.model}`:''}`;
-// The service choice lists the services that can draw (Claude Code, when its tool is found or it is saved), and a saved
-// choice that can no longer draw, marked. Codex is not listed: it is closed for pictures in this release.
+const illustrationService=option=>{const model=option.model&&option.model!=='CLI default'?` · ${option.model}`:'';
+  if(option.id==='claude_code')return`Claude Code${model}${illustrationText('svgOnly')}`;
+  if(option.id==='codex')return`Codex${model}`;
+  return`${option.kind==='openai'?'OpenAI compatible · ':''}${option.label}${model}`;};
+// Why a service in the list cannot make a picture yet, as a suffix of its line.
+const ILLUSTRATION_MISSING={tool_missing:'toolMissing',key_missing:'keyMissing',model_missing:'modelMissing',address_missing:'addressMissing'};
+// The service choice lists every service (Claude Code, Codex, each saved Gemini and OpenAI-compatible connection); one whose
+// tool or key is missing is listed, marked, and cannot be chosen. A saved choice that is no longer a service is kept, marked.
+// The style "Realistic picture" can be chosen only with a service that makes pictures (not with Claude, which draws only).
 function renderIllustrationSettings(result){
-  const prefs=result.preferences;const chosen=prefs.illustration_provider||'off';const options=(result.illustration_providers||[]).filter(option=>option.can_make);
+  const prefs=result.preferences;const chosen=prefs.illustration_provider||'off';const services=result.illustration_providers||[];
+  state.illustrationServices=services;
   document.querySelectorAll('[data-it]').forEach(element=>{element.textContent=illustrationText(element.dataset.it);});
-  const rows=[`<option value="off">${escapeHTML(illustrationText('off'))}</option>`,...options.map(option=>`<option value="${escapeHTML(option.id)}">${escapeHTML(illustrationService(option))}</option>`)];
-  if(chosen!=='off'&&!options.some(option=>option.id===chosen))rows.push(`<option value="${escapeHTML(chosen)}">${escapeHTML(chosen)}${escapeHTML(illustrationText('toolMissing'))}</option>`);
+  const mark=option=>option.can_make?'':illustrationText(ILLUSTRATION_MISSING[option.reason]||'toolMissing');
+  const rows=[`<option value="off">${escapeHTML(illustrationText('off'))}</option>`,...services.map(option=>`<option value="${escapeHTML(option.id)}"${option.can_make||option.id===chosen?'':' disabled'}>${escapeHTML(illustrationService(option)+mark(option))}</option>`)];
+  if(chosen!=='off'&&!services.some(option=>option.id===chosen))rows.push(`<option value="${escapeHTML(chosen)}">${escapeHTML(chosen)}${escapeHTML(illustrationText('toolMissing'))}</option>`);
   $('settings-illustration-provider').innerHTML=rows.join('');$('settings-illustration-provider').value=chosen;
   checkRadio('settings-illustration-style',prefs.illustration_style||'illustration');
-  $('settings-illustration-provider-hint').textContent=options.length?illustrationText('providerHint'):illustrationText('noTool');
+  $('settings-illustration-provider-hint').textContent=services.some(option=>option.can_make)?illustrationText('providerHint'):illustrationText('noService');
+  paintIllustrationStyles();
+}
+// The styles that the service chosen now can make: the realistic picture only with a service that makes pictures. When the
+// choice turns to a service that cannot make the checked style, the style turns back to Illustration (the engine refuses the
+// other combination), and the person sees why.
+function paintIllustrationStyles(){
+  const id=$('settings-illustration-provider').value,service=(state.illustrationServices||[]).find(option=>option.id===id);
+  const realistic=document.querySelector('input[name="settings-illustration-style"][value="realistic"]');
+  const can=Boolean(service&&service.styles.includes('realistic'));
+  realistic.disabled=!can;
+  $('settings-realistic-reason').textContent=illustrationText(can?'styleRealisticHint':service?'styleRealisticSvgOnly':'styleRealisticReason');
+  if(!can&&realistic.checked)checkRadio('settings-illustration-style','illustration');
+  $('settings-illustration-bill').hidden=!(service&&service.billed);
 }
 // What leaves the computer and what counts against it, said once a subscription tool is the chosen picture reader.
 function pictureHint(){const hint=$('settings-picture-subscription-hint');const key={claude_code:'settingsClaude'}[$('settings-picture-provider').value];hint.hidden=!key;hint.textContent=key?pictureText(key):'';}
@@ -271,6 +300,7 @@ $('new-form').addEventListener('input',renderDefaults);
 $('new-form').addEventListener('change',renderDefaults);
 $('reset-page-options').addEventListener('click',()=>{if(state.settings){$('new-paid').checked=false;applyDefaults(state.settings.preferences);$('page-options').open=false;}});
 $('backup-button').addEventListener('click',downloadBackup);
+$('settings-illustration-provider').addEventListener('change',paintIllustrationStyles);
 $('view-settings').addEventListener('input',settingsChanged);
 $('view-settings').addEventListener('change',settingsChanged);
 $('settings-picture-provider').addEventListener('change',pictureHint);
@@ -453,6 +483,7 @@ const ILLUSTRATION_EDITOR={
     cardLede:service=>`Tiêu đề và các ý của slide này, cùng mong muốn của bạn nếu có, được gửi tới ${service} để vẽ ảnh.`,
     service:'Dịch vụ',defaultModel:'mô hình mặc định',cost:'Chi phí',
     costText:tool=>`Mỗi lần gọi tính vào giới hạn sử dụng của gói thuê bao ${tool}. Ứng dụng không thu thêm tiền.`,
+    billedText:card=>`Each picture is billed to your ${pictureTool(card)} account. ${card.price_per_picture==null?'Price not set.':`Price per picture: USD ${card.price_per_picture}.`}`,
     made:'Đã tạo',madeText:(made,cap)=>`${made} / ${cap} ảnh cho bài này`,
     overCap:(made,cap)=>`Bài này đã có ${made} ảnh, đã tới mức ${cap}. Mỗi ảnh thêm cần một lần đồng ý riêng.`,
     changed:'Câu hỏi đã đổi từ lúc bạn xem. Hãy đọc lại rồi trả lời.',
@@ -482,6 +513,7 @@ const ILLUSTRATION_EDITOR={
     cardLede:service=>`The title and points of this slide, and your wish if you wrote one, go to ${service} to draw the picture.`,
     service:'Service',defaultModel:'default model',cost:'Cost',
     costText:tool=>`Each call counts against the usage limits of your ${tool} subscription. The app charges nothing extra.`,
+    billedText:card=>`Each picture is billed to your ${pictureTool(card)} account. ${card.price_per_picture==null?'Price not set.':`Price per picture: USD ${card.price_per_picture}.`}`,
     made:'Made',madeText:(made,cap)=>`${made} of ${cap} pictures for this piece`,
     overCap:(made,cap)=>`This piece already has ${made} pictures, and the cap is ${cap}. Each more picture needs its own yes.`,
     changed:'The question changed since you saw it. Read it again, then answer.',
@@ -527,7 +559,7 @@ function paintPicture(){
   $('picture-card').hidden=!card;
   if(card&&pic.card){const c=pic.card,model=c.model==='CLI default'?w.defaultModel:c.model,service=`${pictureTool(c)}${model?` · ${model}`:''}`;
     $('picture-card-title').textContent=w.cardTitle;$('picture-card-lede').textContent=w.cardLede(service);
-    $('picture-card-facts').innerHTML=`<dt>${escapeHTML(w.service)}</dt><dd>${escapeHTML(service)}</dd><dt>${escapeHTML(w.cost)}</dt><dd>${escapeHTML(w.costText(pictureTool(c)))}</dd><dt>${escapeHTML(w.made)}</dt><dd>${escapeHTML(c.over_cap?w.overCap(c.made,c.cap):w.madeText(c.made,c.cap))}</dd>`;
+    $('picture-card-facts').innerHTML=`<dt>${escapeHTML(w.service)}</dt><dd>${escapeHTML(service)}</dd><dt>${escapeHTML(w.cost)}</dt><dd>${escapeHTML(c.billed?w.billedText(c):w.costText(pictureTool(c)))}</dd><dt>${escapeHTML(w.made)}</dt><dd>${escapeHTML(c.over_cap?w.overCap(c.made,c.cap):w.madeText(c.made,c.cap))}</dd>`;
     $('picture-card-note').hidden=!pic.note;$('picture-card-note').textContent=pic.note;
     $('picture-tick-row').hidden=Boolean(c.over_cap);$('picture-tick-text').textContent=w.tick;}
   $('picture-progress').hidden=!run;$('picture-progress-text').textContent=pic.stopping?w.stopping:w.progress;
