@@ -168,7 +168,15 @@ pub fn analyse(pages: &[String]) -> Result<PdfText, PdfError> {
     }
     let cleaned: Vec<String> = pages.iter().map(|page| clean_page(page)).collect();
     let failed: Vec<(usize, Fault)> = cleaned.iter().enumerate().filter_map(|(index, page)| classify(page).map(|fault| (index, fault))).collect();
-    let detection = Detection { pages: cleaned.len(), failed };
+    let mut detection = Detection { pages: cleaned.len(), failed };
+    // The whole-file decision counts every page under 100 characters as failed (a scan whose pages hold only a watermark
+    // of real words is still found). Only when the file passes (D5 = A), a short page whose text is real words (a cover,
+    // a title page) is not a failed page: its text stays in its place and it is not in the note. A short page that has
+    // no word at all (empty, signs, only numbers) or too few real words stays failed. In a file that fails, every
+    // failed page, short ones included, is offered to be read as a picture.
+    if !detection.mostly_failed() {
+        detection.failed.retain(|(index, fault)| !(*fault == Fault::NoTextLayer && word_share(&cleaned[*index]).is_some_and(|share| share >= MIN_WORD_SHARE)));
+    }
     let good_pages: Vec<usize> = (0..cleaned.len()).filter(|index| !detection.failed.iter().any(|(bad, _)| bad == index)).collect();
     let mut lines: Vec<Vec<String>> = good_pages.iter().map(|index| lines_of(&cleaned[*index])).collect();
     strip_repeated(&mut lines);
@@ -832,5 +840,71 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_secs(5));
         assert!(!marker.exists(), "the reader was still running after the limit");
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// The cover of the price list of the owner: 52 characters, all of them real words.
+    const COVER: &str = "Bảng giá THÀNH PHẨM Tháng 01/2026 ĐÁ SIÊU NÉN DEKTON";
+
+    fn three_good_pages() -> Vec<String> {
+        ["Một đoạn.", "Hai đoạn.", "Ba đoạn."].iter().enumerate().map(|(index, body)| good_page("Báo cáo", body, index + 1)).collect()
+    }
+
+    /// Owner decision D5 = A, in a file that is not mostly failed: a page under 100 characters whose text has at least
+    /// 30% real words (a cover, a title page) is not a failed page. Its text stays, in its place, and it is not counted
+    /// in the note or in the detection.
+    #[test]
+    fn a_short_page_of_real_words_in_a_file_that_passes_keeps_its_text_and_is_not_in_the_note() {
+        assert!(COVER.chars().count() < 100 && classify(COVER) == Some(Fault::NoTextLayer), "the page is short by the whole-file rule");
+        let mut pages = vec![COVER.to_string()];
+        pages.extend(three_good_pages());
+        let read = analyse(&pages).unwrap_or_else(|error| panic!("{error:?}"));
+        assert_eq!(read.note, None);
+        assert!(read.detection.failed.is_empty(), "{:?}", read.detection);
+        assert_eq!(read.detection.pages, 4);
+        assert!(read.text.starts_with(&format!("{COVER}\n\n")), "the cover comes first: {}", read.text);
+        assert!(read.text.contains("Một đoạn.") && read.text.contains("Ba đoạn."));
+        // In the middle of the file, in page order, and with the header and footer of the other pages still dropped.
+        let mut pages = three_good_pages();
+        pages.insert(2, "Phụ lục: bảng giá tham khảo".to_string());
+        let read = analyse(&pages).unwrap();
+        let (a, b, c) = (read.text.find("Hai đoạn.").unwrap(), read.text.find("Phụ lục: bảng giá tham khảo").unwrap(), read.text.find("Ba đoạn.").unwrap());
+        assert!(a < b && b < c, "page order: {}", read.text);
+        assert!(!read.text.contains("Báo cáo") && !read.text.contains("Trang "));
+    }
+
+    /// The whole-file decision does not change: in a file where more than half of the pages fail, a short page of real
+    /// words is still a failed page (it is offered to be read as a picture with the others).
+    #[test]
+    fn a_short_page_of_real_words_in_a_mostly_failed_file_is_still_a_failed_page() {
+        let signs = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~ ".repeat(6);
+        let pages = vec![COVER.to_string(), String::new(), signs, good_page("A", "Một đoạn.", 4), String::new()];
+        let Err(PdfError::NoReadableText(Unreadable { detection, good })) = analyse(&pages) else { panic!("a source was made") };
+        assert_eq!(detection.failed, vec![(0, Fault::NoTextLayer), (1, Fault::NoTextLayer), (2, Fault::UnreadableFont), (4, Fault::NoTextLayer)]);
+        assert_eq!(good.iter().map(|(page, _)| *page).collect::<Vec<_>>(), vec![3], "the short page is not among the good ones");
+    }
+
+    /// D5 = A keeps only short pages that are real words. An empty page, a page of signs, a short page of letters that
+    /// are not words, a page with only numbers ("12": no word to count, so no proof of text) and a page with no word
+    /// token at all stay failed, are left out and are counted in the note.
+    #[test]
+    /// D5 = A keeps only short pages that are real words. An empty page, a page of signs, a short page of letters that
+    /// are not words, a page with only numbers ("12": no word to count, so no proof of text) and a page with no word
+    /// token at all stay failed, are left out and are counted in the note. (Five pages of ten fail by the whole-file
+    /// rule, the short real-word page among them: that is half, not more than half.)
+    #[test]
+    fn the_other_short_pages_stay_failed_in_a_file_that_passes() {
+        let bodies = ["Một đoạn.", "Hai đoạn.", "Ba đoạn.", "Bốn đoạn.", "Năm đoạn."];
+        let mut pages: Vec<String> = bodies.iter().enumerate().map(|(index, body)| good_page("Báo cáo", body, index + 1)).collect();
+        // Page 5 has real words (kept); pages 6 to 9 stay failed.
+        pages.push("Phụ lục: bảng giá tham khảo".to_string());
+        pages.extend(["", "12", "!!! ??? ---", "%ïâ£Ç ¢Ê ËÏÙ® ñ¥áï"].iter().map(|text| text.to_string()));
+        let read = analyse(&pages).unwrap_or_else(|error| panic!("{error:?}"));
+        let failed: Vec<usize> = read.detection.failed.iter().map(|(page, _)| *page).collect();
+        assert_eq!(failed, vec![6, 7, 8, 9]);
+        assert!(read.detection.failed.iter().all(|(_, fault)| *fault == Fault::NoTextLayer));
+        assert_eq!(read.note.as_deref(), Some("4 pages had no readable text"));
+        assert!(read.text.contains("Phụ lục: bảng giá tham khảo"), "{}", read.text);
+        assert!(read.text.find("Năm đoạn.").unwrap() < read.text.find("Phụ lục").unwrap(), "page order");
+        assert!(!read.text.contains("12") && !read.text.contains("!!!") && !read.text.contains('ï'), "{}", read.text);
     }
 }
