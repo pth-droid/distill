@@ -235,7 +235,11 @@ impl Worker {
                                 "The saved audio file is not available.",
                             )
                         })?;
-                        crate::audio::transcribe_file(&path, &work_dir, &approval, &ctx).await
+                        // Change local-sources: the chosen track is extracted once into the job folder; every
+                        // later conversion and every retry reads that file.
+                        let track = input.get("audio_track").and_then(Value::as_u64).unwrap_or(0) as usize;
+                        let extracted = crate::audio::extract_track(&path, track, &work_dir, &ctx).await?;
+                        crate::audio::transcribe_file(&extracted, &work_dir, &approval, &ctx).await
                     } else {
                         let video_id = input
                             .get("video_id")
@@ -273,6 +277,7 @@ impl Worker {
                             let _ = std::fs::remove_file(path);
                         }
                     }
+                    remove_extracted_audio(&work_dir);
                 }
             }
             if input.get("kind").and_then(Value::as_str) == Some("audio_import") {
@@ -1411,6 +1416,18 @@ async fn cleanup_audio(pool: &SqlitePool, storage: &Path, older_than_seconds: f6
         }
     }
     removed
+}
+
+/// The extracted audio of the job (change local-sources), removed after a transcript unless audio is kept.
+fn remove_extracted_audio(work_dir: &Path) {
+    if let Ok(entries) = std::fs::read_dir(work_dir) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("extracted-a") && name.ends_with(".flac") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
 }
 
 /// Route tests run the next queued job once, as the app's worker would, with the fixture provider.

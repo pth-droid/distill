@@ -474,6 +474,11 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .job-approval dt{color:var(--muted)}
 .job-approval dd{margin:0;overflow-wrap:anywhere}
 .job-approval .button{margin-top:4px}
+/* Change local-sources: the audio track of a local file, one line or one choice. */
+.job-approval .track-line{margin:0 0 14px;font-size:.875rem}
+.job-approval .track-choice{display:grid;gap:6px;margin:0 0 14px}
+.job-approval .track-choice select{max-width:100%}
+.job-approval .track-choice .hint{margin:0}
 .screen-approval .button-row{margin-top:12px}
 .picture-reading{margin-top:26px;padding-top:18px;border-top:1px solid rgba(127,127,127,.25)}
 #retry-form{margin-top:8px}

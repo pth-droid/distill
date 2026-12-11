@@ -965,6 +965,14 @@ async fn approve_job(
         )
             .into_response();
     }
+    let mut job_input = job.get("input").cloned().unwrap_or_else(|| json!({}));
+    let track = match chosen_track(&job_input, &body) {
+        Ok(track) => track,
+        Err(response) => return response,
+    };
+    if let (Some(track), Some(object)) = (track, job_input.as_object_mut()) {
+        object.insert("audio_track".into(), json!(track));
+    }
     let mut approval = approval;
     let provider = approval.get("provider").and_then(Value::as_str).unwrap_or_default().to_string();
     let free_account_confirmed = body.get("free_account_confirmed").and_then(Value::as_bool).unwrap_or(false);
@@ -995,8 +1003,9 @@ async fn approve_job(
     }
     let progress = json!({"stage": "queued", "message": "Audio approved. Waiting for the worker."});
     let result = sqlx::query(
-        "UPDATE jobs SET approval=?, state='queued', error=NULL, next_run_at=0, progress=?, updated_at=? WHERE id=?",
+        "UPDATE jobs SET input=?, approval=?, state='queued', error=NULL, next_run_at=0, progress=?, updated_at=? WHERE id=?",
     )
+    .bind(serde_json::to_string(&job_input).unwrap_or_else(|_| "{}".into()))
     .bind(serde_json::to_string(&approval).unwrap_or_else(|_| "{}".into()))
     .bind(serde_json::to_string(&progress).unwrap_or_else(|_| "{}".into()))
     .bind(utcnow())
@@ -2172,6 +2181,39 @@ fn unsupported_audio_message() -> String {
     format!("Choose an audio or video file: {}.", formats::accepted_text(formats::AUDIO))
 }
 
+/// What the check at import learned goes with the job: the audio tracks, the track chosen first (the file's
+/// default, otherwise the first) and, on the approval card, the duration.
+fn add_media_facts(input: &mut Map<String, Value>, approval: &mut Value, media: &audio::MediaInfo) {
+    input.insert("audio_tracks".into(), Value::Array(media.tracks.iter().map(audio::AudioTrack::value).collect()));
+    input.insert("audio_track".into(), json!(media.preferred()));
+    if let Some(object) = approval.as_object_mut() {
+        object.insert("duration".into(), json!(media.duration));
+    }
+}
+
+/// The track chosen on the approval card: absent keeps the saved choice; otherwise one of the file's tracks.
+fn chosen_track(input: &Value, body: &Value) -> Result<Option<u64>, Response> {
+    match body.get("audio_track") {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => {
+            let count = input.get("audio_tracks").and_then(Value::as_array).map_or(0, Vec::len) as u64;
+            match value.as_u64() {
+                Some(track) if track < count => Ok(Some(track)),
+                _ => Err(invalid_body("body.audio_track")),
+            }
+        }
+    }
+}
+
+/// The answer to a file that the check at import refuses: the file's fault is 422, a missing tool 503.
+fn probe_refusal(error: &audio::AudioError) -> Response {
+    let status = match error.code.as_str() {
+        "no_audio_track" | "audio_duration_limit" | "audio_failed" => StatusCode::UNPROCESSABLE_ENTITY,
+        _ => StatusCode::SERVICE_UNAVAILABLE,
+    };
+    detail_error(status, &error.message)
+}
+
 /// `GET /api/formats`: the one list of local file kinds, for the drop zone and the page's file field.
 async fn read_formats() -> Response {
     Json(formats::document().clone()).into_response()
@@ -3338,6 +3380,19 @@ async fn audio_import(State(state): State<AppState>, UploadForm(multipart): Uplo
             return response;
         }
     };
+    // The check at import (change local-sources): before any job exists, FFprobe reads the duration and the
+    // audio tracks. A refused file leaves no job and no temporary copy.
+    let media = if upload.oversize || upload.size == 0 {
+        None
+    } else {
+        match audio::probe_media(&upload.temporary).await {
+            Ok(media) => Some(media),
+            Err(error) => {
+                cleanup(&upload);
+                return probe_refusal(&error);
+            }
+        }
+    };
     let mut input = Map::new();
     input.insert("kind".into(), json!("audio_import"));
     input.insert(
@@ -3408,13 +3463,16 @@ async fn audio_import(State(state): State<AppState>, UploadForm(multipart): Uplo
     updated_input.insert("preferences".into(), Value::Object(selected.clone()));
     updated_input.insert("audio_source".into(), json!(source_id));
     updated_input.insert("audio_path".into(), json!(relative));
-    let approval = approval_request(
+    let mut approval = approval_request(
         &selected,
         &job_id,
         &source_id,
         "Audio import needs cloud speech transcription.",
         &recording_type,
     );
+    if let Some(media) = media.as_ref() {
+        add_media_facts(&mut updated_input, &mut approval, media);
+    }
     let provider = approval
         .get("provider")
         .and_then(Value::as_str)
