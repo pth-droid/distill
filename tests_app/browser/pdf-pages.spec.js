@@ -80,6 +80,9 @@ test('AC-D10: the card names the provider, the page count and the estimate, says
   await expect(page.locator('#screen-cost')).toHaveText('The cost cannot be estimated');
   await expect(page.locator('#pdf-many-confirm')).toHaveCount(0);
   await expect(page.locator('#approve-pictures')).toBeEnabled();
+  // The audio card and the transcript import are not shown for this job (the card of pictures is the only question).
+  await expect(page.getByRole('heading', {name: 'Approve audio transcription'})).toHaveCount(0);
+  await expect(page.locator('#recover-form')).toHaveCount(0);
   // Nothing was sent or drawn before the answer: the job holds the card and no picture folder exists.
   expect((await lab.job(id)).approval).toMatchObject({kind: 'screen_pictures', source: 'pdf_pages', pages: 4, frames: 4, total_pages: 6, provider: CLAUDE});
   await page.locator('#decline-pictures').click();
@@ -121,6 +124,7 @@ test('AC-D10: with no picture provider the card says to choose one, and nothing 
   await lab.openJob(page, id);
   await expect(page.locator('#pdf-setup-message')).toHaveText('Choose a picture provider in Settings to read this PDF.');
   await expect(page.locator('#approve-pictures')).toHaveCount(0);
+  await expect(page.getByRole('heading', {name: 'Approve audio transcription'})).toHaveCount(0);
   await expect(page.locator('#pdf-setup button[data-view="settings"]')).toBeVisible();
   // After a provider is chosen, "Check again" makes the job ask its question.
   await lab.choose(CLAUDE);
