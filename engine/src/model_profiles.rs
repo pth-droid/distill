@@ -99,11 +99,13 @@ impl ModelProfile {
     }
 }
 
-// Explicit connector defaults. These are app policies, not advertised capacities.
+// Explicit connector defaults. These are app policies, not advertised capacities. A subscription tool has the same
+// sizes for "CLI default" (the tool's own model) and for the model that the app gives it when no name is typed
+// (`providers::CODEX_DEFAULT_MODEL`, `providers::CLAUDE_DEFAULT_MODEL`).
 fn built_in(name: &str, model: &str) -> Option<ModelProfile> {
     let mut profile = ModelProfile::default();
     match (name, model) {
-        ("codex", "CLI default") | ("claude_code", "CLI default") => {
+        ("codex", "CLI default" | "gpt-6.1-terra") | ("claude_code", "CLI default" | "sonnet") => {
             profile.extraction_characters = 40000;
             profile.output_tokens = 16384;
             profile.maximum_units = 40;
@@ -158,6 +160,21 @@ mod tests {
         let unknown = resolve_profile("muse", "anything", 8000, None).unwrap();
         assert_eq!(unknown.input_characters, 12000);
         assert_eq!(unknown.extraction_characters, 12000);
+    }
+
+    /// The default names of the two tools (`providers::make_provider`) have the same sizes as the name "CLI default" had:
+    /// the sizes stay right when the field is empty. A name that nobody gave a profile to still gets the plain default.
+    #[test]
+    fn the_default_model_of_each_tool_has_the_profile_that_cli_default_has() {
+        let cli_default = resolve_profile("codex", "CLI default", 60000, None).unwrap();
+        for (tool, model) in [("codex", "gpt-6.1-terra"), ("claude_code", "sonnet")] {
+            let profile = resolve_profile(tool, model, 60000, None).unwrap();
+            assert_eq!(profile, cli_default, "{tool} {model}");
+            assert_eq!((profile.extraction_characters, profile.output_tokens, profile.maximum_units), (40000, 16384, 40));
+        }
+        assert_eq!(resolve_profile("claude_code", "CLI default", 60000, None).unwrap(), cli_default);
+        // Another name of the same tool is not given the sizes of the default.
+        assert_eq!(resolve_profile("claude_code", "haiku", 60000, None).unwrap().extraction_characters, 12000);
     }
 
     #[test]

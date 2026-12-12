@@ -1,0 +1,18 @@
+{
+  "about": "The PDF reader library of the app (change local-sources-r2). The engine binds to pdfium.dll at run time, from the folder of distill-engine.exe; the installer puts it there. The DLL is not committed: package.ps1 takes it from -Pdfium, the DISTILL_PDFIUM variable, or tools/pdfium/pdfium.dll, and refuses a file whose SHA-256 is not the one below. Nothing is downloaded by a build or at run time. Tests find the same file (DISTILL_PDFIUM, else tools/pdfium/pdfium.dll).",
+  "release": "chromium/8206",
+  "source": "https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F8206",
+  "archive": {
+    "name": "pdfium-win-x64.tgz",
+    "size": 4136978,
+    "sha256": "6B24B1D1247E2471EF90042546EC8500BFFC3D6948B03C367BC148E87DD45489"
+  },
+  "library": {
+    "name": "pdfium.dll",
+    "size": 8073216,
+    "sha256": "6CF559F7CFC9B780802A2416494B3B3043F67BE8E09B08037A3B35E6A7002F8B"
+  },
+  "version_file": {"MAJOR": 161, "MINOR": 0, "BUILD": 8206, "PATCH": 0},
+  "licences": "LICENSE (the packager) and licenses/ (PDFium, BSD-3-Clause, and the libraries inside the DLL), both taken from the archive; the installer ships them as pdfium-licenses.",
+  "crate": "pdfium-render 0.8 (MIT or Apache-2.0), default features off"
+}

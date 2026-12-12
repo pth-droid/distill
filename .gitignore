@@ -30,3 +30,5 @@ src-tauri/gen/
 %TEMP%/
 tools/*.exe
 dist/
+tools/pdfium/*.dll
+tools/pdfium/*.tgz

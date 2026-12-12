@@ -399,6 +399,7 @@ async fn make(
     version: String,
     slide: [usize; 2],
 ) {
+    let provider = ready.provider_id().to_string();
     let result = match ready.run().await {
         Outcome::Made(made) => {
             let op = json!({"type": "picture_set", "slide": slide, "picture": made.id});
@@ -417,6 +418,9 @@ async fn make(
             let mut value = failure(&error.code, &error.message);
             value["tries"] = json!(error.tries);
             value["fault"] = json!(error.fault);
+            // Which service failed: the page shows the message of a service that is not Claude Code as it is, because
+            // its own sentences for the codes are about Claude Code.
+            value["provider"] = json!(provider);
             Err(value)
         }
         Outcome::Ask(_) | Outcome::Declined => Err(failure("provider_failed", "The picture could not be made.")),

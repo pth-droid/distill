@@ -187,24 +187,30 @@ fn the_command_lines_hold_every_lockdown_flag_of_the_text_call_and_the_text_call
     .map(String::from)
     .to_vec();
     assert_eq!(text, before);
-    // The picture call: the same flags, in the same order, between the schema and the system prompt.
+    // The picture call: the same flags, in the same order, between the schema and the system prompt; the effort is set
+    // on purpose (low, as in the text call).
     let picture = provider.claude_picture_args(&["prefix".into()], &schema());
     let expected: Vec<String> = [
         "prefix", "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--json-schema", &schema_text,
         "--tools", "", "--no-session-persistence", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
-        "--system-prompt", PICTURE_SYSTEM_PROMPT, "--model", "haiku",
+        "--effort", "low", "--system-prompt", PICTURE_SYSTEM_PROMPT, "--model", "haiku",
     ]
     .map(String::from)
     .to_vec();
     assert_eq!(picture, expected);
-    assert!(!picture.iter().any(|arg| arg == "--effort"));
     let lockdown: Vec<String> = CLAUDE_LOCKDOWN.iter().map(|flag| flag.to_string()).collect();
     for args in [&text, &picture] {
         assert!(args.windows(lockdown.len()).any(|window| window == lockdown.as_slice()), "{args:?}");
     }
-    // Without a chosen model, no model flag.
+    // Without a chosen model, the default name of the tool is given; the typed name "CLI default" gives no model flag.
     let default = make_provider(&json!({"provider": "claude_code"}), None).unwrap();
-    assert!(!default.claude_picture_args(&[], &schema()).iter().any(|arg| arg == "--model"));
+    let args = default.claude_picture_args(&[], &schema());
+    assert!(args.windows(2).any(|pair| pair == ["--model", "sonnet"]), "{args:?}");
+    assert!(args.windows(2).any(|pair| pair == ["--effort", "low"]), "{args:?}");
+    let own = make_provider(&json!({"provider": "claude_code", "claude_code_model": "CLI default"}), None).unwrap();
+    let args = own.claude_picture_args(&[], &schema());
+    assert!(!args.iter().any(|arg| arg == "--model"), "{args:?}");
+    assert!(args.windows(2).any(|pair| pair == ["--effort", "low"]), "the effort does not depend on the model: {args:?}");
 }
 
 #[test]
@@ -228,8 +234,16 @@ fn the_codex_command_lines_hold_every_lockdown_flag_of_the_text_call_and_the_tex
     expected.extend(["-i", "I", "--", "PROMPT"].map(String::from));
     assert_eq!(picture, expected);
     assert_eq!(picture.iter().filter(|arg| *arg == "-i").count(), 1, "one picture");
+    // Without a chosen model, the default name of the tool is given (and the effort is low); the typed name "CLI default"
+    // gives no model flag.
     let default = make_provider(&json!({"provider": "codex"}), None).unwrap();
-    assert!(!default.codex_picture_args(&[], &dir, &schema_path, &output, &PathBuf::from("I"), "P").iter().any(|arg| arg == "--model"));
+    let args = default.codex_picture_args(&[], &dir, &schema_path, &output, &PathBuf::from("I"), "P");
+    assert!(args.windows(2).any(|pair| pair == ["--model", "gpt-6.1-terra"]), "{args:?}");
+    assert!(args.windows(2).any(|pair| pair == ["-c", "model_reasoning_effort=\"low\""]), "{args:?}");
+    let own = make_provider(&json!({"provider": "codex", "codex_model": "CLI default"}), None).unwrap();
+    let args = own.codex_picture_args(&[], &dir, &schema_path, &output, &PathBuf::from("I"), "P");
+    assert!(!args.iter().any(|arg| arg == "--model"), "{args:?}");
+    assert!(args.windows(2).any(|pair| pair == ["-c", "model_reasoning_effort=\"low\""]), "{args:?}");
 }
 
 #[tokio::test]
@@ -274,6 +288,25 @@ async fn a_claude_call_gives_the_tool_one_image_and_the_instruction_and_nothing_
     let folder = PathBuf::from(call["cwd"].as_str().unwrap());
     assert!(folder.display().to_string().contains(TEMP_PREFIX));
     assert!(!folder.exists() && !folder.parent().unwrap().exists());
+}
+
+/// The two tools as they are started when no model was typed: the default name of the tool and a low effort reach the
+/// process (not only the list of arguments that a function builds).
+#[tokio::test]
+async fn a_picture_call_without_a_typed_model_starts_each_tool_with_its_default_model_and_a_low_effort() {
+    let args_of = |call: &Value| -> Vec<String> { call["args"].as_array().unwrap().iter().map(|arg| arg.as_str().unwrap().to_string()).collect() };
+    let rig = Rig::new();
+    let (provider, _tool) = rig.claude(&with_answer(CLAUDE_GOOD));
+    assert_eq!(read(&provider, &limits()).await.0.unwrap().model, "sonnet");
+    let args = args_of(&rig.calls()[0]);
+    assert!(args.windows(2).any(|pair| pair == ["--model", "sonnet"]), "{args:?}");
+    assert!(args.windows(2).any(|pair| pair == ["--effort", "low"]), "{args:?}");
+    let rig = Rig::new();
+    let (provider, _tool) = rig.codex(&with_answer(CODEX_GOOD));
+    assert_eq!(read(&provider, &limits()).await.0.unwrap().model, "gpt-6.1-terra");
+    let args = args_of(&rig.calls()[0]);
+    assert!(args.windows(2).any(|pair| pair == ["--model", "gpt-6.1-terra"]), "{args:?}");
+    assert!(args.windows(2).any(|pair| pair == ["-c", "model_reasoning_effort=\"low\""]), "{args:?}");
 }
 
 #[tokio::test]
@@ -1165,3 +1198,4 @@ async fn real_codex_reads_a_picture_drawn_by_code() {
 
 // The tests of the illustration tool (change `ai-illustrations`, task I2) use the same stand-in rig.
 mod illustration_calls;
+mod codex_pictures;

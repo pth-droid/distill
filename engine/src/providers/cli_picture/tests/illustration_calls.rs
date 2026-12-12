@@ -123,7 +123,9 @@ async fn a_good_drawing_is_made_with_the_locked_down_call_checked_stored_and_rec
     for flag in ["-p", "--input-format", "--output-format", "--verbose", "--json-schema", "--system-prompt"] {
         assert!(args.iter().any(|arg| arg == flag), "{flag}");
     }
-    assert!(!args.iter().any(|arg| arg == "--effort"));
+    // The call is the picture call with its own prompt: a low effort, and the default model of the tool when none was typed.
+    assert!(args.windows(2).any(|pair| pair == ["--effort", "low"]), "{args:?}");
+    assert!(args.windows(2).any(|pair| pair == ["--model", "sonnet"]), "{args:?}");
     let at = args.iter().position(|arg| arg == "--system-prompt").unwrap();
     assert_eq!(args[at + 1], SYSTEM_PROMPT);
     let schema: Value = serde_json::from_str(&args[args.iter().position(|arg| arg == "--json-schema").unwrap() + 1]).unwrap();
@@ -415,7 +417,7 @@ async fn the_count_survives_a_removed_picture_and_a_damaged_count_asks_like_the_
 }
 
 #[tokio::test]
-async fn the_realistic_style_and_every_provider_but_claude_code_never_start_a_tool() {
+async fn the_realistic_style_with_claude_and_a_provider_that_is_no_picture_service_never_start_a_tool() {
     let rig = Rig::new();
     let _tool = rig.claude(&drawing_tool(&[GOOD_SVG])).1;
     let _codex = rig.codex(&drawing_tool(&[GOOD_SVG])).1;
@@ -427,7 +429,7 @@ async fn the_realistic_style_and_every_provider_but_claude_code_never_start_a_to
         ("realistic", json!({"illustration_provider": "claude_code", "illustration_style": "realistic"}), "style_not_available"),
         ("off", json!({"illustration_provider": "off"}), "provider_off"),
         ("nothing set", json!({}), "provider_off"),
-        ("codex", json!({"illustration_provider": "codex"}), "provider_not_available"),
+        ("a connection that is not saved", json!({"illustration_provider": "api_gone"}), "provider_not_available"),
         ("deepseek", json!({"illustration_provider": "deepseek"}), "provider_not_available"),
         ("an api connection", json!({"illustration_provider": "openai_compatible"}), "provider_not_available"),
     ] {
@@ -441,7 +443,8 @@ async fn the_realistic_style_and_every_provider_but_claude_code_never_start_a_to
     }
     assert!(rig.calls().is_empty(), "no stand-in was started by any of them");
     nothing_stored(&piece);
-    // Codex stays closed in the provider too, however it is called.
+    // The call of the Claude Code tool is the call of that tool only: Codex and every other provider are refused by it,
+    // however it is called (Codex has a call of its own).
     let codex = make_provider(&json!({"provider": "codex"}), None).unwrap();
     let result = codex.cli_illustration_call(SYSTEM_PROMPT, "hello", &illustration::answer_schema(), &limits()).await;
     assert_eq!(code(&result), "cannot_make_illustrations");

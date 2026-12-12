@@ -15,7 +15,8 @@ reserved separately. The app never truncates source content to fit.
 
 | Provider and model | Source characters per task | Planned output tokens | Maximum extracted ideas |
 |---|---:|---:|---:|
-| Codex / CLI default | 40,000 | 16,384 | 40 |
+| Codex / gpt-6.1-terra (the model Codex runs when the model field is empty), or CLI default (typed) | 40,000 | 16,384 | 40 |
+| Claude Code / sonnet (the model Claude Code runs when the model field is empty), or CLI default (typed) | 40,000 | 16,384 | 40 |
 | DeepSeek / deepseek-flash | 12,000 | 32,768 | 20 |
 | Unknown model | 12,000 | 8,192 | 20 |
 

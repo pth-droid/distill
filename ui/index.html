@@ -237,8 +237,8 @@
           <nav class="settings-nav" aria-label="Settings sections">
             <a href="#settings/defaults" data-section="defaults"><svg aria-hidden="true"><use href="#i-target"/></svg>Defaults</a>
             <a href="#settings/looks" data-section="looks"><svg aria-hidden="true"><use href="#i-palette"/></svg>Slide looks</a>
-            <a href="#settings/illustrations" data-section="illustrations"><svg aria-hidden="true"><use href="#i-slides"/></svg><span data-it="nav">AI illustrations</span></a>
-            <a href="#settings/ai" data-section="ai"><svg aria-hidden="true"><use href="#i-spark"/></svg>AI providers</a>
+            <a href="#settings/ai" data-section="ai"><svg aria-hidden="true"><use href="#i-spark"/></svg>AI Analyzer</a>
+            <a href="#settings/illustrations" data-section="illustrations"><svg aria-hidden="true"><use href="#i-slides"/></svg><span data-it="nav">Illustration Image</span></a>
             <a href="#settings/audio" data-section="audio"><svg aria-hidden="true"><use href="#i-mic"/></svg>Transcription</a>
             <a href="#settings/library" data-section="library"><svg aria-hidden="true"><use href="#i-folder"/></svg>Library and tools</a>
           </nav>
@@ -254,7 +254,8 @@
                 <div><label for="settings-language">Explanation language</label><select id="settings-language" form="settings-form"><option value="vi">Vietnamese · keep technical terms</option><option value="en">English</option></select></div>
                 <div><label for="settings-level">Knowledge level</label><select id="settings-level" form="settings-form"><option value="beginner">Beginner</option><option value="balanced">Balanced</option><option value="advanced">Advanced</option></select></div>
                 <div><label for="settings-provider">AI provider</label><select id="settings-provider" form="settings-form"><option value="codex">Codex · existing subscription</option></select></div>
-                <div><label for="codex-model">Codex model <span class="optional">optional</span></label><input id="codex-model" form="settings-form" maxlength="100" placeholder="Use CLI default"><p class="hint">A model change starts a new analysis.</p></div>
+                <div><label for="codex-model">Codex model <span class="optional">optional</span></label><input id="codex-model" form="settings-form" maxlength="100"><p class="hint"><span id="codex-model-hint"></span> A model change starts a new analysis.</p></div>
+                <div><label for="claude-code-model">Claude Code model <span class="optional">optional</span></label><input id="claude-code-model" form="settings-form" maxlength="100"><p class="hint"><span id="claude-code-model-hint"></span> A model change starts a new analysis.</p></div>
               </div>
               <label class="check"><input id="allow-paid" type="checkbox" form="settings-form">Allow API requests without approval for each page. Hosted providers may charge.</label>
               <div id="picture-reading" class="picture-reading">
@@ -270,19 +271,8 @@
               <div id="settings-look-grid" class="look-cards" role="radiogroup" aria-labelledby="looks-heading"></div>
             </section>
 
-            <!-- Pictures that the AI draws for slides (change ai-illustrations). The words follow the language of the Settings (app.js ILLUSTRATION_TEXT). -->
-            <section id="settings-illustrations" class="sheet settings-section" aria-labelledby="illustrations-heading">
-              <div class="section-head"><h2 id="illustrations-heading" data-it="title">AI illustrations</h2><p class="hint" data-it="lede">A slide can have an illustration that the AI draws. Choose the style and the service here; you make a picture from the slide editor.</p></div>
-              <fieldset class="segmented-field"><legend data-it="styleLegend">Picture style</legend><div class="segmented">
-                <label class="plain"><input type="radio" name="settings-illustration-style" value="illustration" form="settings-form" checked aria-describedby="settings-illustration-hint"><span><svg aria-hidden="true"><use href="#i-palette"/></svg><strong data-it="styleIllustration">Illustration</strong><small id="settings-illustration-hint" data-it="styleIllustrationHint">Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.</small></span></label>
-                <label class="plain"><input type="radio" name="settings-illustration-style" value="realistic" form="settings-form" disabled aria-describedby="settings-realistic-reason"><span><svg aria-hidden="true"><use href="#i-page"/></svg><strong data-it="styleRealistic">Realistic picture</strong><small id="settings-realistic-reason" data-it="styleRealisticReason">Needs an image service; none is set up.</small></span></label>
-              </div></fieldset>
-              <div class="field-grid"><div><label for="settings-illustration-provider" data-it="providerLabel">Picture service</label><select id="settings-illustration-provider" form="settings-form"><option value="off">Off (default)</option></select><p class="hint" id="settings-illustration-provider-hint" data-it="providerHint">When off, the app makes no pictures.</p></div></div>
-              <p class="hint" id="settings-illustration-leave" data-it="leaves">The text of a slide goes to the service you choose here, to draw its picture, and each picture counts against the usage limits of the subscription.</p>
-            </section>
-
             <section id="settings-ai" class="sheet settings-section credentials-panel" aria-labelledby="provider-hub-title">
-              <div class="hub-header"><div><h2 id="provider-hub-title">AI providers</h2><p class="hint">Your subscriptions, and your own providers and models. Save a separate connection for each model or endpoint.</p></div><button id="add-connection" type="button" class="button primary"><svg aria-hidden="true"><use href="#i-create"/></svg>Add connection</button></div>
+              <div class="hub-header"><div><h2 id="provider-hub-title">AI Analyzer</h2><p class="hint">Your subscriptions, and your own providers and models. Save a separate connection for each model or endpoint.</p></div><button id="add-connection" type="button" class="button primary"><svg aria-hidden="true"><use href="#i-create"/></svg>Add connection</button></div>
               <div class="provider-cards">
                 <div class="provider-access"><span class="tile-icon" aria-hidden="true"><svg><use href="#i-spark"/></svg></span><div><strong>Codex subscription</strong><p>Uses your existing Codex CLI sign-in.</p></div><span id="codex-status" class="badge">Checking</span></div>
                 <div class="provider-access"><span class="tile-icon" aria-hidden="true"><svg><use href="#i-spark"/></svg></span><div><strong>Claude subscription</strong><p>Uses your existing Claude Code sign-in (claude, then /login). API keys are never passed to it.</p></div><span id="claude-status" class="badge">Checking</span></div>
@@ -294,13 +284,25 @@
                 <label for="connection-endpoint">API endpoint</label><input id="connection-endpoint" type="url" maxlength="2000" required placeholder="https://your-provider.example/v1"><p id="connection-endpoint-hint" class="hint">Enter the base URL or the full request URL.</p>
                 <label for="connection-model">Model ID</label><input id="connection-model" maxlength="100" required placeholder="The exact model name from your provider">
                 <label for="connection-key">API key <span id="connection-key-optional" class="optional">optional</span></label><input id="connection-key" type="password" autocomplete="new-password" maxlength="4096" placeholder="Enter an API key, if required"><p class="hint">Keys stay in the operating system credential store.</p>
-                <details class="disclosure"><summary>Connection options</summary><div class="disclosure-body"><label class="check"><input id="connection-no-key" type="checkbox">This endpoint does not need an API key.</label><div id="connection-compatible-options"><label class="check"><input id="connection-json-mode" type="checkbox" checked>Request JSON mode.</label><div id="connection-token-row"><label for="connection-token-parameter">Output limit field</label><select id="connection-token-parameter"><option value="max_tokens">max_tokens</option><option value="max_completion_tokens">max_completion_tokens</option></select></div></div></div></details>
+                <details class="disclosure"><summary>Connection options</summary><div class="disclosure-body"><label class="check"><input id="connection-no-key" type="checkbox">This endpoint does not need an API key.</label><div id="connection-compatible-options"><label class="check"><input id="connection-json-mode" type="checkbox" checked>Request JSON mode.</label><div id="connection-price-row"><label for="connection-picture-price">Price per picture, USD <span class="optional">optional</span></label><input id="connection-picture-price" type="number" min="0" max="1000" step="any" inputmode="decimal"><p class="hint">Shown on the question before a picture is made with this connection. Leave it empty if you do not know the price.</p></div><div id="connection-token-row"><label for="connection-token-parameter">Output limit field</label><select id="connection-token-parameter"><option value="max_tokens">max_tokens</option><option value="max_completion_tokens">max_completion_tokens</option></select></div></div></div></details>
                 <div id="connection-error" class="form-error" role="alert" hidden></div><div class="button-row"><button id="save-connection" class="button primary" type="submit">Save connection</button><button id="cancel-connection" class="button quiet" type="button">Cancel</button></div>
               </form>
               <div id="your-connections" hidden><h3 class="subhead">Your connections</h3>
               <div id="api-connection-list" class="connection-list"></div>
               <details id="legacy-deepseek" class="disclosure" hidden><summary>DeepSeek</summary><div class="disclosure-body"><label for="deepseek-model">DeepSeek model</label><input id="deepseek-model" form="settings-form" maxlength="100" placeholder="Model ID from DeepSeek"><form class="credential-form" data-provider="deepseek"><label for="deepseek-key">API key <span id="deepseek-status" class="badge"></span></label><input id="deepseek-key" type="password" autocomplete="new-password" placeholder="Enter a key to save it"><div class="button-row"><button class="button secondary" type="submit">Save key</button><button class="button quiet" type="button" data-remove-key="deepseek">Remove saved key</button></div></form></div></details></div>
               <p class="hint">Saving a connection sends no AI request. Choose it as the AI provider under Defaults, or for one page on the start page.</p>
+            </section>
+
+            <!-- Pictures that the AI draws for slides (change ai-illustrations). The words are English whatever the language of the Settings (app.js ILLUSTRATION_TEXT). The section stands right after AI Analyzer, in the menu and in the page. -->
+            <section id="settings-illustrations" class="sheet settings-section" aria-labelledby="illustrations-heading">
+              <div class="section-head"><h2 id="illustrations-heading" data-it="title">Illustration Image</h2><p class="hint" data-it="lede">A slide can have an illustration that the AI draws. Choose the style and the service here; you make a picture from the slide editor.</p></div>
+              <fieldset class="segmented-field"><legend data-it="styleLegend">Picture style</legend><div class="segmented">
+                <label class="plain"><input type="radio" name="settings-illustration-style" value="illustration" form="settings-form" checked aria-describedby="settings-illustration-hint"><span><svg aria-hidden="true"><use href="#i-palette"/></svg><strong data-it="styleIllustration">Illustration</strong><small id="settings-illustration-hint" data-it="styleIllustrationHint">Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.</small></span></label>
+                <label class="plain"><input type="radio" name="settings-illustration-style" value="realistic" form="settings-form" disabled aria-describedby="settings-realistic-reason"><span><svg aria-hidden="true"><use href="#i-page"/></svg><strong data-it="styleRealistic">Realistic picture</strong><small id="settings-realistic-reason" data-it="styleRealisticReason">Needs an image service; none is set up.</small></span></label>
+              </div></fieldset>
+              <div class="field-grid"><div><label for="settings-illustration-provider" data-it="providerLabel">Picture service</label><select id="settings-illustration-provider" form="settings-form"><option value="off">Off (default)</option></select><p class="hint" id="settings-illustration-provider-hint" data-it="providerHint">When off, the app makes no pictures.</p></div></div>
+              <p class="hint" id="settings-illustration-bill" data-it="billed" hidden></p>
+              <p class="hint" id="settings-illustration-leave" data-it="leaves">The text of a slide goes to the service you choose here, to draw its picture, and each picture counts against the usage limits of the subscription.</p>
             </section>
 
             <section id="settings-audio" class="sheet settings-section" aria-labelledby="audio-heading">

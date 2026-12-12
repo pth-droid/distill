@@ -102,7 +102,7 @@ test('picture reading is off by default and the choice lists only providers that
   const texts = await select.locator('option').allTextContents();
   expect(texts[0]).toBe('Off (default)');
   expect(texts).toContain('Claude Vision · claude-haiku-5-5');
-  expect(texts).toContain('Claude · CLI default');
+  expect(texts).toContain('Claude · sonnet');
   expect(texts.some(text => /Codex/.test(text))).toBe(false);
   expect(texts.some(text => /Plain Gateway/.test(text))).toBe(false);
   await expect(page.locator('#picture-reading')).toContainText('Picture model provider');
@@ -257,7 +257,7 @@ for (const [language, words] of [
     await page.setViewportSize({width: 1100, height: 1500});
     await lab.open(page, '#settings/defaults');
     const select = page.locator('#settings-picture-provider');
-    await expect(select).toContainText('Claude · CLI default');
+    await expect(select).toContainText('Claude · sonnet');
     const hint = page.locator('#settings-picture-subscription-hint');
     await expect(hint).toBeHidden();
     // Claude Code: pictures leave, calls count against the usage limits, and the tool is started with no tools (the app checks what it reports).
@@ -283,7 +283,7 @@ for (const [language, words] of [
 
     // The card: pictures leave this computer, the calls count against the usage limits, and there is no money figure,
     // even when a price was saved for this very provider and model.
-    expect((await lab.put({picture_price: {provider: 'claude_code', model: 'CLI default', input_per_million: 3, output_per_million: 15}})).ok).toBeTruthy();
+    expect((await lab.put({picture_price: {provider: 'claude_code', model: 'sonnet', input_per_million: 3, output_per_million: 15}})).ok).toBeTruthy();
     const id = await lab.newJob({frame_count: 8});
     await lab.waitFor(id, 'awaiting_approval');
     await lab.openJob(page, id);
@@ -292,24 +292,24 @@ for (const [language, words] of [
     await expect(card.locator('h3')).toContainText(words.title);
     await expect(page.locator('#screen-leave')).toHaveText(words.leave);
     await expect(page.locator('#screen-frames')).toHaveText('8');
-    await expect(page.locator('#screen-provider')).toHaveText('Claude · CLI default');
+    await expect(page.locator('#screen-provider')).toHaveText('Claude · sonnet');
     await expect(card.locator('dt', {hasText: words.usage})).toBeVisible();
     await expect(page.locator('#screen-usage')).toContainText(words.limits);
     await expect(page.locator('#screen-cost')).toHaveCount(0);
     expect(await card.innerText()).not.toMatch(/USD|\$|About|Khoảng/);
     await shot(card, `card-subscription-${language}.png`);
     const waiting = await lab.job(id);
-    expect(waiting.approval).toMatchObject({kind: 'screen_pictures', provider: 'claude_code', model: 'CLI default', endpoint: 'subscription-cli', subscription: true, frames: 8, leaves_machine: true});
+    expect(waiting.approval).toMatchObject({kind: 'screen_pictures', provider: 'claude_code', model: 'sonnet', endpoint: 'subscription-cli', subscription: true, frames: 8, leaves_machine: true});
     expect(waiting.approval.estimate).toEqual({known: false});
 
     // The yes, with the tick: the frames are read and the next job has no card.
     await card.getByLabel(language === 'en' ? 'Do not ask again' : 'Không hỏi lại').check();
     await card.getByRole('button', {name: language === 'en' ? 'Send the pictures' : 'Đồng ý gửi ảnh'}).click();
     await lab.waitFor(id, 'complete');
-    expect((await lab.job(id)).progress.message).toBe('Read 8 of 8 frames. Sent 8 to claude_code · CLI default.');
+    expect((await lab.job(id)).progress.message).toBe('Read 8 of 8 frames. Sent 8 to claude_code · sonnet.');
     const next = await lab.newJob({frame_count: 3});
     await lab.waitFor(next, 'complete');
-    expect((await lab.job(next)).progress.message).toBe('Read 3 of 3 frames. Sent 3 to claude_code · CLI default.');
+    expect((await lab.job(next)).progress.message).toBe('Read 3 of 3 frames. Sent 3 to claude_code · sonnet.');
     // The tick stands for this tool and this model only: another provider asks again, with its own card.
     await lab.choose(CLAUDE);
     const other = await lab.newJob({frame_count: 3});
@@ -319,3 +319,21 @@ for (const [language, words] of [
     expect(otherCard.subscription).toBeUndefined();
   });
 }
+
+// Task A of change local-sources-r2: an empty model field is the default model of the tool (the cases above show it).
+// The typed name "CLI default" is still the name of the tool's own model: the card names it as typed.
+test('a typed CLI default stays CLI default on the card (the tool runs its own model)', async ({page, lab}) => {
+  await lab.prepare('en');
+  const before = (await lab.get()).preferences.claude_code_model || '';
+  try {
+    expect((await lab.put({claude_code_model: 'CLI default'})).ok).toBeTruthy();
+    await lab.choose('claude_code');
+    const id = await lab.newJob({frame_count: 2});
+    await lab.waitFor(id, 'awaiting_approval');
+    expect((await lab.job(id)).approval).toMatchObject({provider: 'claude_code', model: 'CLI default'});
+    await lab.openJob(page, id);
+    await expect(page.locator('#screen-provider')).toHaveText('Claude · CLI default');
+  } finally {
+    expect((await lab.put({claude_code_model: before})).ok).toBeTruthy();
+  }
+});

@@ -267,12 +267,14 @@ test('settings choose a transcription service for each kind of recording', async
     await expect(page.locator('#make-lecture-default')).toBeVisible();
     await expect(page.locator('#make-page-default')).toBeHidden();
     await page.locator('[data-input="file"]').click();
+    // The recording type is asked only once an audio or video file is chosen (owner, 2026-12-12), so the file comes first.
+    await expect(page.locator('#recording-row')).toBeHidden();
+    // A real one-second tone: the import now checks the file with FFprobe (change local-sources), so text bytes are refused.
+    await page.locator('#source-file').setInputFiles({name: 'talk.wav', mimeType: 'audio/wav', buffer: toneWav()});
     await expect(page.locator('#recording-row')).toBeVisible();
     await expect(page.locator('#import-help')).toContainText('approve sending it to Soniox');
     await page.getByRole('button', {name: 'Lecture or talk', exact: true}).click();
     await expect(page.locator('#import-help')).toContainText('approve sending it to Groq');
-    // A real one-second tone: the import now checks the file with FFprobe (change local-sources), so text bytes are refused.
-    await page.locator('#source-file').setInputFiles({name: 'talk.wav', mimeType: 'audio/wav', buffer: toneWav()});
     await page.getByRole('button', {name: 'Create lecture slides'}).click();
     await expect(page.locator('#job-detail')).toContainText('Lecture or talk · set in Settings');
     await expect(page.locator('#job-detail')).toContainText('Continue with Groq');

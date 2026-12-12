@@ -560,3 +560,75 @@ async fn the_edit_page_names_the_slides_that_offer_a_picture_command() {
     assert_eq!(page_json(&page, "distill-picture"), json!({"0.0": {"has": false}}), "the table slide has none");
     case.finish().await;
 }
+
+// ---- Part B of change `local-sources-r2`: a saved connection that makes pictures through its API ----
+
+/// A saved Gemini connection, chosen as the service: the card says that each picture is billed and shows the price, the
+/// first request only asks (the service sees nothing), a yes makes the picture, the slide shows it as a PNG, and the
+/// service saw one request that holds the text of this slide only. A second make that the service refuses keeps nothing,
+/// leaves the deck as it is, says which service failed, and is not repeated.
+#[tokio::test]
+async fn a_saved_gemini_connection_makes_a_picture_for_the_slide_after_a_yes_and_a_service_error_keeps_nothing() {
+    use crate::test_image_service::{gemini_picture, Reply, Service};
+    let picture = crate::test_pictures::png(320, 256, 3);
+    let reply = gemini_picture(&picture, "image/png");
+    let service = Service::start(move |_, number| if number == 1 { Reply::json(reply.clone()) } else { Reply::status(500) }).await;
+    let _key = tool_seam::place_key("api_img", "test-key-gem");
+    let case = case_with(false).await;
+    let connection = json!({"name": "Test Gemini", "endpoint": format!("{}/v1beta", service.endpoint), "model": "gemini-img", "protocol": "gemini", "price_per_picture": 0.04});
+    let (status, value) = put_settings(&case.library, json!({"api_connections": {"api_img": connection}})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let (status, value) = put_settings(&case.library, json!({"illustration_provider": "api_img", "illustration_style": "realistic"})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(case.status().await["enabled"], true);
+
+    // The first request only asks: the card of a paid service, with the price, and nothing reached the service.
+    let card = case.card("a small bean").await;
+    assert_eq!((card["provider"].as_str(), card["billed"].as_bool(), card["subscription"].as_bool()), (Some("api_img"), Some(true), Some(false)));
+    assert_eq!(card["estimate"], json!({"known": true, "amount": 0.04, "currency": "USD"}));
+    let reason = card["reason"].as_str().unwrap();
+    assert!(reason.contains("Each picture is billed to your Test Gemini account.") && reason.contains("Price per picture: USD 0.04."), "{reason}");
+    assert!(service.seen().is_empty(), "nothing is sent before the card is answered");
+    assert!(!case.folder.join("pictures").exists());
+
+    // A no sends nothing either.
+    let mut no = card.clone();
+    no["declined"] = json!(true);
+    let mut body = case.body("a small bean");
+    body["answer"] = no;
+    let (status, value) = case.make(body).await;
+    assert_eq!((status, value["status"].as_str()), (StatusCode::OK, Some("declined")), "{value}");
+    assert!(service.seen().is_empty());
+
+    // A yes makes the picture, and the slide shows it.
+    let (status, value) = case.yes("a small bean").await;
+    assert_eq!((status, value["status"].as_str()), (StatusCode::ACCEPTED, Some("running")), "{value}");
+    let run = case.wait().await;
+    assert_eq!((run["state"].as_str(), run["picture"].as_str(), run["made"].as_u64()), (Some("done"), Some("pic-1"), Some(1)), "{run}");
+    let slide = case.slide();
+    assert_eq!((slide["layout"].as_str(), slide["picture"].as_str(), slide["title"].as_str()), (Some("picture"), Some("pic-1"), Some("Nhiệt đi trước")));
+    let loaded = pictures::load(&case.folder, "pic-1").unwrap();
+    assert_eq!((loaded.style, loaded.format), (pictures::Style::Realistic, "png"));
+    assert!(page_of_deck(&case.folder).contains(r#"<img src="data:image/png;base64,"#));
+    let seen = service.seen();
+    assert_eq!(seen.len(), 1);
+    let prompt = seen[0].json()["contents"][0]["parts"][0]["text"].as_str().unwrap().to_string();
+    assert!(prompt.contains("Nhiệt đi trước") && prompt.contains("a small bean") && prompt.contains("surface #"), "{prompt}");
+    assert!(!prompt.contains("Rang cà phê") && !prompt.contains("Bảng"), "only the slide goes: {prompt}");
+    assert_eq!(pictures::record(&case.folder, "pic-1").unwrap()["cost"], 0.04);
+
+    // The second make is refused by the service: nothing is kept, the slide is as it was, the failure names the service,
+    // and the app did not ask again.
+    let before = case.lecture_text();
+    let (status, value) = case.yes("again").await;
+    assert_eq!((status, value["status"].as_str()), (StatusCode::ACCEPTED, Some("running")), "{value}");
+    let run = case.wait().await;
+    assert_eq!(run["state"], "failed", "{run}");
+    assert_eq!((run["error"]["code"].as_str(), run["error"]["provider"].as_str()), (Some("temporary"), Some("api_img")), "{run}");
+    assert!(run["error"]["message"].as_str().unwrap().starts_with("Test Gemini: "), "{run}");
+    assert_eq!(service.seen().len(), 2, "one request for the second make, and no repeat");
+    assert_eq!(case.lecture_text(), before);
+    assert!(pictures::load(&case.folder, "pic-2").is_none());
+    assert_eq!(case.status().await["made"], 1);
+    case.finish().await;
+}

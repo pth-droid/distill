@@ -228,3 +228,34 @@ fn the_uri_of_a_picture_is_checked_again_before_it_is_written() {
     }
     assert_eq!(uri(&json!({}), "pic-1"), None);
 }
+
+// ---- The picture of a service (part B of change `local-sources-r2`) ----
+
+#[test]
+fn a_picture_of_a_service_goes_into_the_page_only_as_a_data_uri_of_the_format_that_its_entry_names() {
+    let body = crate::renderer::base64(&crate::test_pictures::png(256, 256, 1));
+    let png = format!("data:image/png;base64,{body}");
+    let jpeg = "data:image/jpeg;base64,AAAA".to_string();
+    let svg = "data:image/svg+xml;base64,AAAA".to_string();
+    let source = json!({PICTURES_KEY: {
+        "pic-1": {"style": "illustration", "format": "png", "uri": png},
+        "pic-2": {"style": "realistic", "format": "jpg", "uri": jpeg},
+        "pic-3": {"style": "realistic", "format": "png", "uri": png},
+        "pic-4": {"style": "illustration", "format": "svg", "uri": svg},
+        // An entry of the first kind (no format) is judged by its style, as it was.
+        "pic-5": {"style": "illustration", "uri": svg},
+        "pic-6": {"style": "realistic", "uri": jpeg},
+        // What does not fit is not used: another kind of picture than the format names, a format that the app never
+        // writes, a drawing in the realistic style, and a body that is not base64.
+        "pic-7": {"style": "illustration", "format": "png", "uri": jpeg},
+        "pic-8": {"style": "illustration", "format": "gif", "uri": "data:image/gif;base64,AAAA"},
+        "pic-9": {"style": "realistic", "format": "svg", "uri": svg},
+        "pic-10": {"style": "illustration", "format": "png", "uri": "data:image/png;base64,\"><script>"},
+    }});
+    for (id, expected) in [("pic-1", Some(&png)), ("pic-2", Some(&jpeg)), ("pic-3", Some(&png)), ("pic-4", Some(&svg)), ("pic-5", Some(&svg)), ("pic-6", Some(&jpeg))] {
+        assert_eq!(uri(&source, id), expected.map(String::as_str), "{id}");
+    }
+    for id in ["pic-7", "pic-8", "pic-9", "pic-10", "pic-11"] {
+        assert_eq!(uri(&source, id), None, "{id}");
+    }
+}

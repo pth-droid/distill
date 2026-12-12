@@ -99,9 +99,10 @@ async fn settings_are_validated_like_the_python_preferences_model() {
 }
 
 /// Task I2: the two illustration settings are checked like the picture settings. The shape is checked first (422,
-/// nothing saved); then a choice that cannot work is refused (409): the style "realistic" while no image service
-/// exists, and any provider but Claude Code (Codex is closed). The choice "illustration" and "claude_code" or
-/// "off" is saved, and a save that does not name them leaves them alone.
+/// nothing saved); then a choice that cannot work is refused (409): the style "realistic" while no picture service
+/// is chosen, and a provider that is no picture service (here DeepSeek and a legacy name with no saved connection).
+/// The choice "illustration" and "claude_code" or "off" is saved, and a save that does not name them leaves them
+/// alone. Part B of local-sources-r2 (Codex, Gemini and OpenAI-compatible connections) is in the next test.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_illustration_settings_are_validated_and_only_a_usable_choice_is_saved() {
     let library = library().await;
@@ -120,7 +121,6 @@ async fn the_illustration_settings_are_validated_and_only_a_usable_choice_is_sav
     }
     for (body, why) in [
         (json!({"illustration_style": "realistic"}), "no image service"),
-        (json!({"illustration_provider": "codex"}), "Codex is closed"),
         (json!({"illustration_provider": "deepseek"}), "only Claude Code makes illustrations"),
         (json!({"illustration_provider": "openai_compatible"}), "only Claude Code makes illustrations"),
     ] {
@@ -145,6 +145,94 @@ async fn the_illustration_settings_are_validated_and_only_a_usable_choice_is_sav
     let (status, _) = put_settings(&library, json!({"illustration_style": null})).await;
     assert_eq!(status, StatusCode::OK);
 }
+
+/// Part B of local-sources-r2: Codex and a saved Gemini or OpenAI-compatible connection can be chosen to make pictures,
+/// and a style is checked against the service it is chosen with: Claude makes the drawing only. A connection of
+/// another protocol, a name that is not saved and DeepSeek cannot be chosen. A choice that is not changed is not checked
+/// again, and a service can always be turned off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_service_and_the_style_it_can_make_are_checked_when_they_are_chosen() {
+    let library = library().await;
+    let connection = |protocol: &str, extra: Value| {
+        let mut value = json!({"name": "Service", "endpoint": "https://images.example.com/v1", "model": "image-model", "protocol": protocol});
+        value.as_object_mut().unwrap().extend(extra.as_object().cloned().unwrap());
+        value
+    };
+    let (status, value) = put_settings(
+        &library,
+        json!({"api_connections": {
+            "api_gem": connection("gemini", json!({"name": "My Gemini", "price_per_picture": 0.04})),
+            "api_oai": connection("openai", json!({"name": "My Images"})),
+            "api_ant": connection("anthropic", json!({"name": "My Claude"})),
+        }}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["preferences"]["api_connections"]["api_gem"]["price_per_picture"], 0.04);
+    assert!(value["preferences"]["api_connections"]["api_oai"].get("price_per_picture").is_none(), "no price, no field");
+    // Not services: another protocol, a name that is not saved, DeepSeek.
+    for id in ["api_ant", "api_gone", "deepseek"] {
+        let (status, value) = put_settings(&library, json!({"illustration_provider": id})).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{id}: {value}");
+        assert!(value["detail"].as_str().unwrap().contains("cannot make illustration pictures"), "{value}");
+    }
+    // Services: Codex, and each connection, with the style that they make (both).
+    for (provider, style) in [("codex", "realistic"), ("api_gem", "realistic"), ("api_oai", "illustration"), ("api_oai", "realistic"), ("codex", "illustration")] {
+        let (status, value) = put_settings(&library, json!({"illustration_provider": provider, "illustration_style": style})).await;
+        assert_eq!(status, StatusCode::OK, "{provider} {style}: {value}");
+        assert_eq!((value["preferences"]["illustration_provider"].clone(), value["preferences"]["illustration_style"].clone()), (json!(provider), json!(style)));
+    }
+    // Claude makes the drawing only: the realistic style is refused with it, whichever of the two changes.
+    let (status, value) = put_settings(&library, json!({"illustration_provider": "api_gem", "illustration_style": "realistic"})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let before = saved_settings(&library).await;
+    let (status, value) = put_settings(&library, json!({"illustration_provider": "claude_code"})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{value}");
+    assert!(value["detail"].as_str().unwrap().contains("Claude makes drawings (SVG) only"), "{value}");
+    assert_eq!(saved_settings(&library).await, before, "a refused change saved something");
+    let (status, value) = put_settings(&library, json!({"illustration_provider": "claude_code", "illustration_style": "realistic"})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{value}");
+    let (status, value) = put_settings(&library, json!({"illustration_provider": "claude_code", "illustration_style": "illustration"})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let (status, value) = put_settings(&library, json!({"illustration_style": "realistic"})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{value}");
+    assert!(value["detail"].as_str().unwrap().contains("Claude makes drawings (SVG) only"), "{value}");
+    // A service can always be turned off, whatever style is saved; with none chosen the picture style is refused.
+    let (status, _) = put_settings(&library, json!({"illustration_provider": "codex", "illustration_style": "realistic"})).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, value) = put_settings(&library, json!({"illustration_provider": "off"})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["preferences"]["illustration_style"], "realistic", "the style is kept");
+    let (status, value) = put_settings(&library, json!({"illustration_style": "illustration"})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let (status, value) = put_settings(&library, json!({"illustration_style": "realistic"})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{value}");
+    assert!(value["detail"].as_str().unwrap().contains("needs a picture service"), "{value}");
+}
+
+/// The price per picture of a connection is a number of US dollars, from 0 to 1000, or no price at all. Anything else
+/// is refused (422) and nothing is saved; `null` means no price.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_price_per_picture_of_a_connection_is_a_number_or_nothing() {
+    let library = library().await;
+    let body = |price: Value| json!({"api_connections": {"api_gem": {"name": "G", "endpoint": "https://g.example.com/v1beta", "model": "m", "protocol": "gemini", "price_per_picture": price}}});
+    let before = saved_settings(&library).await;
+    for bad in [json!(-0.01), json!("0.04"), json!(1000.5), json!(true), json!([0.04]), json!({"usd": 1})] {
+        let (status, value) = put_settings(&library, body(bad.clone())).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+        assert!(value["fields"].as_array().unwrap().iter().any(|item| item == "body.api_connections.api_gem.price_per_picture"), "{bad}: {value}");
+    }
+    assert_eq!(saved_settings(&library).await, before, "a refused price saved something");
+    for (price, kept) in [(json!(0), json!(0.0)), (json!(0.04), json!(0.04)), (json!(1000), json!(1000.0))] {
+        let (status, value) = put_settings(&library, body(price.clone())).await;
+        assert_eq!(status, StatusCode::OK, "{price}: {value}");
+        assert_eq!(value["preferences"]["api_connections"]["api_gem"]["price_per_picture"].as_f64(), kept.as_f64(), "{price}");
+    }
+    let (status, value) = put_settings(&library, body(json!(null))).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert!(value["preferences"]["api_connections"]["api_gem"].get("price_per_picture").is_none(), "{value}");
+}
+
 
 fn python_stamp(value: &str) -> bool {
     // datetime.now(timezone.utc).isoformat(): microseconds and the +00:00 offset.
@@ -805,3 +893,7 @@ mod picture_make;
 mod screen_wiring;
 
 mod local_sources;
+
+mod documents;
+
+mod pdf_pages;

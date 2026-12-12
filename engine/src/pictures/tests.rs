@@ -381,3 +381,84 @@ fn deleting_the_pictures_of_a_piece_removes_the_folder_and_only_that() {
     remove_all(&piece);
     std::fs::remove_dir_all(piece).unwrap();
 }
+
+// ---- The picture of a service (part B of change `local-sources-r2`) ----
+
+#[test]
+fn a_picture_of_a_service_is_kept_with_its_format_and_loads_as_a_data_uri_of_that_format() {
+    let piece = piece();
+    let png = crate::test_pictures::png(320, 256, 3);
+    let big_jpeg = slide_jpeg(1536, 1024, 4, &[Row { figure: "7", struck_out: false }], b"");
+    assert!(big_jpeg.len() > 0 && picture_limit_over_a_frame(&big_jpeg), "this one is bigger than a screen frame may be");
+    // Either style can be a picture of a service: the style is what was asked, the format is what came back.
+    let first = store_service_picture(&piece, Style::Illustration, &png, &Meta { cost: Some(0.04), ..meta() }).unwrap();
+    let second = store_service_picture(&piece, Style::Realistic, &big_jpeg, &meta()).unwrap();
+    let third = store_service_picture(&piece, Style::Realistic, &png, &meta()).unwrap();
+    assert_eq!((first.as_str(), second.as_str(), third.as_str()), ("pic-1", "pic-2", "pic-3"));
+    assert_eq!(names(&piece), ["pic-1.json", "pic-1.png", "pic-2.jpg", "pic-2.json", "pic-3.json", "pic-3.png"]);
+    let record = record(&piece, &first).unwrap();
+    assert_eq!((record["style"].clone(), record["format"].clone(), record["cost"].clone()), (json!("illustration"), json!("png"), json!(0.04)));
+    assert_eq!(super::record(&piece, &second).unwrap()["format"], "jpg");
+    let loaded = load(&piece, &first).unwrap();
+    assert_eq!((loaded.style, loaded.format), (Style::Illustration, "png"));
+    assert_eq!(loaded.uri, format!("data:image/png;base64,{}", crate::renderer::base64(&png)));
+    let loaded = load(&piece, &second).unwrap();
+    assert_eq!((loaded.style, loaded.format), (Style::Realistic, "jpg"));
+    assert!(loaded.uri.starts_with("data:image/jpeg;base64,"));
+    assert_eq!(load(&piece, &third).unwrap().format, "png");
+    // The pictures that the old path kept have the formats that they had.
+    let old = store(&piece, Style::Illustration, COVER.as_bytes(), &meta()).unwrap();
+    assert_eq!(load(&piece, &old).unwrap().format, "svg");
+    assert!(record_of_old_has_no_format(&piece, &old));
+    // The deck gets the format with the picture.
+    let mut source = json!({});
+    attach(&mut source, &piece, &lecture(&[&first, &second, &old]));
+    let kept = &source[PICTURES_KEY];
+    assert_eq!((kept[&first]["style"].clone(), kept[&first]["format"].clone()), (json!("illustration"), json!("png")));
+    assert_eq!(kept[&second]["format"], "jpg");
+    assert_eq!(kept[&old]["format"], "svg");
+}
+
+fn picture_limit_over_a_frame(bytes: &[u8]) -> bool {
+    bytes.len() > crate::screen_frames::MAX_KEPT_FRAME_BYTES || crate::picture_check::check_jpeg(bytes).is_err()
+}
+
+fn record_of_old_has_no_format(piece: &Path, id: &str) -> bool {
+    record(piece, id).is_some_and(|record| record.get("format").is_none())
+}
+
+#[test]
+fn a_picture_that_a_service_sent_and_the_check_refuses_is_never_stored() {
+    let piece = piece();
+    for (name, bytes, fault) in [
+        ("nothing", Vec::new(), Fault::NotPicture),
+        ("words", b"I cannot draw that".to_vec(), Fault::NotPicture),
+        ("a drawing", COVER.as_bytes().to_vec(), Fault::NotPicture),
+        ("too small", crate::test_pictures::png(100, 100, 1), Fault::TooSmall),
+        ("too big", vec![0u8; crate::picture_check::MAX_SERVICE_PICTURE_BYTES + 1], Fault::TooBig),
+    ] {
+        assert_eq!(store_service_picture(&piece, Style::Realistic, &bytes, &meta()), Err(StoreError::Refused(fault)), "{name}");
+    }
+    assert!(names(&piece).is_empty(), "{:?}", names(&piece));
+}
+
+#[test]
+fn a_picture_of_a_service_that_is_changed_or_swapped_after_it_was_stored_is_dropped_when_loaded() {
+    let piece = piece();
+    let id = store_service_picture(&piece, Style::Realistic, &crate::test_pictures::png(300, 300, 5), &meta()).unwrap();
+    assert!(load(&piece, &id).is_some());
+    let file = folder(&piece).join(format!("{id}.png"));
+    // A file of another kind, one that is too small, one that is cut: none of them is shown.
+    for replacement in [COVER.as_bytes().to_vec(), crate::test_pictures::png(64, 64, 1), crate::test_pictures::png(300, 300, 5)[..200].to_vec(), jpeg(9)] {
+        std::fs::write(&file, replacement).unwrap();
+        assert!(load(&piece, &id).is_none());
+    }
+    // A record that names a format whose file is not there, or a format that the app never writes.
+    std::fs::remove_file(&file).unwrap();
+    assert!(load(&piece, &id).is_none());
+    let path = folder(&piece).join(format!("{id}.json"));
+    let mut record: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    record["format"] = json!("gif");
+    std::fs::write(&path, record.to_string()).unwrap();
+    assert!(load(&piece, &id).is_none());
+}

@@ -509,3 +509,76 @@ fn the_screen_frame_check_is_the_same_reader() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------------------------
+// The picture that a service makes (part B of change `local-sources-r2`): a real PNG or JPEG, not empty, at most
+// 10 MB, and at least 256 pixels on each side.
+// ---------------------------------------------------------------------------------------------------------
+
+use crate::test_pictures::{png, png_chunk};
+
+fn jpeg_of(width: usize, height: usize) -> Vec<u8> {
+    slide_jpeg(width, height, 3, &[Row { figure: "1", struck_out: false }], b"")
+}
+
+#[test]
+fn a_real_png_or_jpeg_of_enough_pixels_passes_with_its_format_and_size() {
+    assert_eq!(check_service_picture(&png(256, 256, 1)), Ok(ServicePicture { format: PictureFormat::Png, width: 256, height: 256 }));
+    assert_eq!(check_service_picture(&png(640, 360, 2)), Ok(ServicePicture { format: PictureFormat::Png, width: 640, height: 360 }));
+    assert_eq!(check_service_picture(&jpeg_of(320, 256)), Ok(ServicePicture { format: PictureFormat::Jpeg, width: 320, height: 256 }));
+    // A photograph is larger than a screen frame: the limits of a screen frame (1280 x 720) do not hold here.
+    assert_eq!(check_service_picture(&jpeg_of(1536, 1024)).map(|picture| (picture.width, picture.height)), Ok((1536, 1024)));
+}
+
+#[test]
+fn what_is_not_a_picture_or_is_too_small_or_too_big_is_refused_with_its_fault() {
+    // Not a picture at all: nothing, text, a drawing, another picture format, a cut file.
+    assert_eq!(check_service_picture(&[]), Err(Fault::NotPicture));
+    assert_eq!(check_service_picture(b"just some words"), Err(Fault::NotPicture));
+    assert_eq!(check_service_picture(FOREST_COVER.as_bytes()), Err(Fault::NotPicture));
+    assert_eq!(check_service_picture(b"GIF89a\x01\x00\x01\x00\x00\x00\x00;"), Err(Fault::NotPicture));
+    let whole = png(256, 256, 4);
+    assert_eq!(check_service_picture(&whole[..whole.len() / 2]), Err(Fault::NotPicture), "a PNG that stops half way");
+    assert_eq!(check_service_picture(&whole[..whole.len() - 12]), Err(Fault::NotPicture), "a PNG with no end chunk");
+    let jpeg = jpeg_of(300, 300);
+    assert_eq!(check_service_picture(&jpeg[..jpeg.len() / 2]), Err(Fault::NotPicture), "a JPEG that stops half way");
+    // A PNG whose chunk was changed (the CRC no longer fits), one with no header chunk first, one with no data chunk.
+    let mut damaged = whole.clone();
+    damaged[40] ^= 0x55;
+    assert_eq!(check_service_picture(&damaged), Err(Fault::NotPicture));
+    let mut odd = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    odd.extend(png_chunk(b"IDAT", &[1, 2, 3]));
+    odd.extend(png_chunk(b"IEND", &[]));
+    assert_eq!(check_service_picture(&odd), Err(Fault::NotPicture));
+    let mut no_data = whole[..33].to_vec();
+    no_data.extend(png_chunk(b"IEND", &[]));
+    assert_eq!(check_service_picture(&no_data), Err(Fault::NotPicture));
+    // Too small: either side under 256.
+    for (width, height) in [(255, 400), (400, 255), (16, 16), (1, 1)] {
+        assert_eq!(check_service_picture(&png(width, height, 5)), Err(Fault::TooSmall), "png {width}x{height}");
+    }
+    assert_eq!(check_service_picture(&jpeg_of(200, 400)), Err(Fault::TooSmall));
+    // Too big: more than 10 MB, whatever it starts with.
+    let mut big = png(256, 256, 6);
+    big.resize(MAX_SERVICE_PICTURE_BYTES + 1, 0);
+    assert_eq!(check_service_picture(&big), Err(Fault::TooBig));
+    assert_eq!(check_service_picture(&vec![0u8; MAX_SERVICE_PICTURE_BYTES + 1]), Err(Fault::TooBig));
+    assert_eq!(MAX_SERVICE_PICTURE_BYTES, 10 * 1024 * 1024);
+    assert_eq!(MIN_SERVICE_PICTURE_SIDE, 256);
+    // A picture of absurd pixel size is refused too: no decoder is asked to open it.
+    let huge = png(70, 70, 7);
+    let mut header = huge[..8].to_vec();
+    let mut ihdr = 40_000u32.to_be_bytes().to_vec();
+    ihdr.extend_from_slice(&40_000u32.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
+    header.extend(png_chunk(b"IHDR", &ihdr));
+    header.extend(png_chunk(b"IDAT", &[0x78, 0x01]));
+    header.extend(png_chunk(b"IEND", &[]));
+    assert_eq!(check_service_picture(&header), Err(Fault::TooLarge));
+}
+
+#[test]
+fn the_new_faults_have_their_codes() {
+    assert_eq!(Fault::NotPicture.code(), "not_a_picture");
+    assert_eq!(Fault::TooSmall.code(), "too_small");
+}

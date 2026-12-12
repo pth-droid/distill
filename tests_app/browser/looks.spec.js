@@ -9,7 +9,7 @@ test('settings: linked sections, a save bar for unsaved defaults, and look cards
   await expect(page.locator('#storage-details')).not.toBeEmpty();
   // Six sections, linked beside them; a link shows its section alone and the address names it. The section of the AI
   // illustrations (change ai-illustrations) is named in the language of the Settings.
-  await expect(page.locator('.settings-nav a')).toHaveText([/Defaults$/, /Slide looks$/, /(?:AI illustrations|Ảnh minh họa)$/, /AI providers$/, /Transcription$/, /Library and tools$/]);
+  await expect(page.locator('.settings-nav a')).toHaveText([/Defaults$/, /Slide looks$/, /AI Analyzer$/, /Illustration Image$/, /Transcription$/, /Library and tools$/]);
   await page.locator('.settings-nav a[data-section="audio"]').click();
   await expect(page).toHaveURL(/#settings\/audio$/);
   await expect(page.locator('#settings-audio')).toBeVisible();

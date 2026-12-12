@@ -14,6 +14,8 @@ use crate::provider_config::{is_api_provider, validate_endpoint};
 use crate::pyjson;
 
 mod cli_picture;
+mod image_call;
+use image_call::ImageReply;
 pub(crate) use cli_picture::sweep_left_over_calls;
 
 pub type Cancelled = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -565,6 +567,18 @@ impl Provider {
         limits: &PictureLimits,
         sent: &std::sync::atomic::AtomicBool,
     ) -> Result<Value, ProviderError> {
+        let cap = limits.max_answer_bytes.saturating_mul(4).saturating_add(16 * 1024);
+        self.picture_envelope_capped(request, payload, cap, sent).await
+    }
+
+    /// The same, with the most bytes of the reply given: the reply of a service that makes a picture holds the picture.
+    async fn picture_envelope_capped(
+        &self,
+        request: reqwest::RequestBuilder,
+        payload: &Value,
+        cap: usize,
+        sent: &std::sync::atomic::AtomicBool,
+    ) -> Result<Value, ProviderError> {
         sent.store(true, Ordering::SeqCst);
         let response = request.json(payload).send().await.map_err(|error| {
             if error.is_connect() {
@@ -584,7 +598,7 @@ impl Provider {
         if !response.status().is_success() {
             return Err(http_error(response).await);
         }
-        let bytes = read_limited(response, limits.max_answer_bytes.saturating_mul(4).saturating_add(16 * 1024)).await?;
+        let bytes = read_limited(response, cap).await?;
         serde_json::from_slice::<Value>(&bytes).map_err(|_| {
             ProviderError::new("invalid_output", "The model did not return a valid JSON object.")
                 .with_diagnostics(json!({"provider": self.name, "model": self.model, "failure": "invalid_json"}))
@@ -714,7 +728,7 @@ impl Provider {
     fn codex_text_args(&self, prefix: &[String], call_dir: &Path, schema_path: &Path, output_path: &Path) -> Vec<String> {
         let mut args: Vec<String> = prefix.to_vec();
         args.extend(codex_exec_args(call_dir, schema_path, output_path));
-        if self.model != "CLI default" {
+        if self.model != CLI_DEFAULT_MODEL {
             args.push("--model".into());
             args.push(self.model.clone());
         }
@@ -733,7 +747,7 @@ impl Provider {
         args.extend(CLAUDE_LOCKDOWN.iter().map(|flag| flag.to_string()));
         args.extend(["--effort".into(), self.reasoning_effort.clone()]);
         args.extend(["--system-prompt".into(), CLAUDE_SYSTEM_PROMPT.into()]);
-        if self.model != "CLI default" {
+        if self.model != CLI_DEFAULT_MODEL {
             args.push("--model".into());
             args.push(self.model.clone());
         }
@@ -1656,6 +1670,15 @@ fn which(name: &str) -> Option<PathBuf> {
 /// again" and the card are bound to the provider, the model and this marker.
 pub(crate) const CLI_ENDPOINT: &str = "subscription-cli";
 
+/// The model name that a person can type to say "no model flag": the tool then runs its own default model. An empty
+/// field is not this name: an empty field gives the default model of the tool (`CLAUDE_DEFAULT_MODEL`,
+/// `CODEX_DEFAULT_MODEL`).
+pub(crate) const CLI_DEFAULT_MODEL: &str = "CLI default";
+/// The model that Claude Code runs when no model is typed (`claude_code_model` and the general `model` are empty).
+pub(crate) const CLAUDE_DEFAULT_MODEL: &str = "sonnet";
+/// The model that Codex runs when no model is typed (`codex_model` and the general `model` are empty).
+pub(crate) const CODEX_DEFAULT_MODEL: &str = "gpt-6.1-terra";
+
 /// The picture path runs a tool only as a program. A `.cmd` or `.bat` file is run by Windows through `cmd.exe`, which
 /// reads the arguments of the call (the system prompt and the schema hold quotes and other characters that it treats
 /// as its own syntax) as a command line.
@@ -1670,7 +1693,7 @@ pub(crate) fn runs_through_cmd(program: &Path) -> bool {
 /// not a name that starts with `-` (the tool would read it as a flag). "CLI default" is the name that stands for no
 /// model, and then no model flag is given.
 pub(crate) fn cli_model_is_valid(model: &str) -> bool {
-    model == "CLI default"
+    model == CLI_DEFAULT_MODEL
         || (!model.is_empty()
             && !model.starts_with('-')
             && model.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '/' | '[' | ']' | '-')))
@@ -1727,6 +1750,17 @@ pub fn subscription_tool_ready(provider_id: &str) -> bool {
     }
 }
 
+/// Whether the tool of a subscription provider (`codex`, `claude_code`) is found, the way the text call finds it, and
+/// starts as a program. This says nothing of what the tool may be used for: the list of the illustration services
+/// (`illustration::provider_options`) uses it to mark a tool that is missing.
+pub fn cli_tool_found(provider_id: &str) -> bool {
+    match provider_id {
+        "codex" => cli_capability(codex_command()) == PictureCapability::Yes,
+        "claude_code" => cli_capability(claude_command()) == PictureCapability::Yes,
+        _ => false,
+    }
+}
+
 /// Tests never start or look for the real tools: a test says where its stand-in is, or that the tool is not
 /// found, on its own thread (so tests that run side by side never meet).
 #[cfg(test)]
@@ -1737,6 +1771,8 @@ pub(crate) mod tool_seam {
     pub type Command = (PathBuf, Vec<String>);
 
     thread_local! {
+        static KEYS: RefCell<Vec<(String, String)>> = const { RefCell::new(Vec::new()) };
+        static CODEX_HOME: RefCell<Option<PathBuf>> = const { RefCell::new(None) };
         static CODEX: RefCell<Option<Command>> = const { RefCell::new(None) };
         static CLAUDE: RefCell<Option<Command>> = const { RefCell::new(None) };
         static CODEX_PICTURES: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
@@ -1759,6 +1795,49 @@ pub(crate) mod tool_seam {
     impl Drop for CodexPicturesGuard {
         fn drop(&mut self) {
             CODEX_PICTURES.with(|cell| cell.set(false));
+        }
+    }
+
+    /// The key of a saved connection that this thread's test placed (see `place_key`).
+    pub fn key(connection: &str) -> Option<String> {
+        KEYS.with(|keys| keys.borrow().iter().rev().find(|(name, _)| name == connection).map(|(_, key)| key.clone()))
+    }
+
+    /// The home folder of Codex that this thread's test placed (see `place_codex_home`). A test never reads the
+    /// home folder of the person: a test that places none has none.
+    pub fn codex_home() -> Option<PathBuf> {
+        CODEX_HOME.with(|cell| cell.borrow().clone())
+    }
+
+    pub struct CodexHomeGuard;
+
+    /// A home folder of Codex (`CODEX_HOME`) for the picture call of this thread, until the guard is dropped. The call
+    /// gives it to the stand-in tool as its `CODEX_HOME`, and reads the pictures of the tool there.
+    pub fn place_codex_home(path: &std::path::Path) -> CodexHomeGuard {
+        CODEX_HOME.with(|cell| *cell.borrow_mut() = Some(path.to_path_buf()));
+        CodexHomeGuard
+    }
+
+    impl Drop for CodexHomeGuard {
+        fn drop(&mut self) {
+            CODEX_HOME.with(|cell| *cell.borrow_mut() = None);
+        }
+    }
+
+    /// A key for a saved connection, on this thread until the guard is dropped. A test never reads the credential
+    /// store: a call of a saved connection finds the key that the test placed, and no other.
+    pub struct KeyGuard;
+
+    pub fn place_key(connection: &str, key: &str) -> KeyGuard {
+        KEYS.with(|keys| keys.borrow_mut().push((connection.to_string(), key.to_string())));
+        KeyGuard
+    }
+
+    impl Drop for KeyGuard {
+        fn drop(&mut self) {
+            KEYS.with(|keys| {
+                keys.borrow_mut().pop();
+            });
         }
     }
 
@@ -2431,7 +2510,7 @@ pub fn make_provider(
             Ok(Provider {
                 name: "codex".into(),
                 model: if model.is_empty() {
-                    "CLI default".into()
+                    CODEX_DEFAULT_MODEL.into()
                 } else {
                     model
                 },
@@ -2453,7 +2532,7 @@ pub fn make_provider(
             Ok(Provider {
                 name: "claude_code".into(),
                 model: if model.is_empty() {
-                    "CLI default".into()
+                    CLAUDE_DEFAULT_MODEL.into()
                 } else {
                     model
                 },
@@ -2527,10 +2606,62 @@ pub fn make_provider(
 mod tests {
     use super::*;
 
+    /// Whether `args` holds `first` and, right after it, `second`.
+    fn has_pair(args: &[String], first: &str, second: &str) -> bool {
+        args.windows(2).any(|pair| pair[0] == first && pair[1] == second)
+    }
+
+    #[test]
+    fn an_empty_model_gives_each_tool_its_own_default_name() {
+        // Not set, set to nothing, and the general `model` setting empty too: all mean "not chosen".
+        for settings in [
+            json!({"provider": "claude_code"}),
+            json!({"provider": "claude_code", "claude_code_model": "", "model": ""}),
+            json!({"provider": "claude_code", "claude_code_model": null}),
+        ] {
+            assert_eq!(make_provider(&settings, None).unwrap().model, "sonnet", "{settings}");
+        }
+        for settings in [
+            json!({"provider": "codex"}),
+            json!({"provider": "codex", "codex_model": "", "model": ""}),
+            json!({"provider": "codex", "codex_model": null}),
+        ] {
+            assert_eq!(make_provider(&settings, None).unwrap().model, "gpt-6.1-terra", "{settings}");
+        }
+        // The calls give the name to the tool.
+        let claude = make_provider(&json!({"provider": "claude_code"}), None).unwrap();
+        assert!(has_pair(&claude.claude_text_args(&[], &json!({"type": "object"})), "--model", "sonnet"));
+        let codex = make_provider(&json!({"provider": "codex"}), None).unwrap();
+        let (dir, schema, output) = (PathBuf::from("D"), PathBuf::from("S"), PathBuf::from("O"));
+        assert!(has_pair(&codex.codex_text_args(&[], &dir, &schema, &output), "--model", "gpt-6.1-terra"));
+    }
+
+    #[test]
+    fn a_typed_model_name_wins_over_the_default_name() {
+        let claude = make_provider(&json!({"provider": "claude_code", "claude_code_model": "haiku", "model": "other"}), None).unwrap();
+        assert_eq!(claude.model, "haiku");
+        let codex = make_provider(&json!({"provider": "codex", "codex_model": "gpt-x", "model": "other"}), None).unwrap();
+        assert_eq!(codex.model, "gpt-x");
+        // The general `model` setting counts when the setting of the tool is empty.
+        assert_eq!(make_provider(&json!({"provider": "claude_code", "model": "opus"}), None).unwrap().model, "opus");
+        assert_eq!(make_provider(&json!({"provider": "codex", "codex_model": "", "model": "gpt-y"}), None).unwrap().model, "gpt-y");
+    }
+
+    #[test]
+    fn the_typed_name_cli_default_gives_no_model_flag() {
+        let claude = make_provider(&json!({"provider": "claude_code", "claude_code_model": "CLI default"}), None).unwrap();
+        assert_eq!(claude.model, "CLI default");
+        assert!(!claude.claude_text_args(&[], &json!({"type": "object"})).iter().any(|arg| arg == "--model"));
+        let codex = make_provider(&json!({"provider": "codex", "codex_model": "CLI default"}), None).unwrap();
+        assert_eq!(codex.model, "CLI default");
+        let (dir, schema, output) = (PathBuf::from("D"), PathBuf::from("S"), PathBuf::from("O"));
+        assert!(!codex.codex_text_args(&[], &dir, &schema, &output).iter().any(|arg| arg == "--model"));
+    }
+
     #[test]
     fn makes_providers_from_settings() {
         let codex = make_provider(&json!({"provider": "codex"}), None).unwrap();
-        assert_eq!(codex.model, "CLI default");
+        assert_eq!(codex.model, "gpt-6.1-terra");
         assert_eq!(codex.reasoning_effort, "low");
         let deepseek = make_provider(
             &json!({"provider": "deepseek", "deepseek_model": "deepseek-v4", "paid_usage_approved": true}),

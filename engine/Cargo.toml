@@ -8,6 +8,13 @@ edition = "2021"
 # credentials). Release builds never enable this; see docs/changes/rust-port.md D-02.
 test-fixtures = []
 
+# The pages of a scanned PDF drawn by the real PDFium, sent (to a fixture, never to a provider) and read back, through the
+# real engine with its worker on (change local-sources-r2, T4).
+[[test]]
+name = "pdf_pages"
+path = "tests/pdf_pages.rs"
+required-features = ["test-fixtures"]
+
 # Starts the engine binary built with `test-fixtures` and checks that it refuses to start without its two
 # isolated folders (change small-fixes, item D). Without the feature there is no such binary, so it is not built.
 [[test]]
@@ -36,6 +43,19 @@ chrono = "0.4"
 html-escape = "0.2"
 qrcode = { version = "0.15.0", default-features = false, features = ["std", "svg"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart"] }
+# Change local-sources-r2: the PDF text reader. PDFium itself (pdfium.dll) is a separate native library shipped next to
+# the engine (see tools/pdfium/pinned.json); this crate only binds to it at run time. Version 0.8 is the one measured in
+# T0. No default features. The `image` feature brings the `image` crate with its JPEG codec only (T4: the child process draws
+# pages as JPEG pictures, the form that the picture providers take).
+pdfium-render = { version = "0.8", default-features = false, features = ["pdfium_latest", "thread_safe", "image"] }
+# Change local-sources-r2: the text of a Word file (`word/document.xml` inside the zip that `zip` opens).
+quick-xml = "0.42"
+# Change local-sources-r2: the main text of a saved web page (html5ever inside). It reads text; it fetches nothing.
+scraper = { version = "0.29", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[dev-dependencies]
+# Test PDFs are made at test time (change local-sources-r2). Test-only: it is not part of the app.
+lopdf = { version = "0.48", default-features = false }

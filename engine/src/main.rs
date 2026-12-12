@@ -21,12 +21,15 @@ mod deck;
 mod deck_convert;
 mod deck_edits;
 mod deck_structure;
+mod docx_text;
+mod documents;
 mod downloader;
 mod ffmpeg;
 mod formats;
 mod local_files;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod fixture_provider;
+mod html_text;
 mod figures;
 mod illustration;
 mod metrics;
@@ -36,6 +39,11 @@ mod most_replayed;
 mod note_labels;
 mod picture_check;
 mod picture_slides;
+mod pdf_pages;
+mod pdf_text;
+#[cfg(test)]
+#[path = "../tests/support/docx_maker.rs"]
+mod docx_maker;
 mod pictures;
 mod pipeline;
 mod process_guard;
@@ -64,6 +72,8 @@ mod test_guard;
 mod test_hooks;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod test_notes;
+#[cfg(test)]
+mod test_image_service;
 #[cfg(feature = "test-fixtures")]
 mod test_pages;
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -741,6 +751,12 @@ async fn cancel_job(State(state): State<AppState>, RoutePath(id): RoutePath<Stri
             .into_response();
     }
     let immediate = !ACTIVE_STATES.contains(&state_name);
+    if immediate && job.pointer("/input/kind").and_then(Value::as_str) == Some("pdf_pages") {
+        // A cancelled job keeps no copy of the PDF that was uploaded, and no picture.
+        if let Some(folder) = artifact_dir(&state.storage(), &id) {
+            pdf_pages::forget_files(&folder);
+        }
+    }
     let result = if immediate {
         sqlx::query("UPDATE jobs SET cancel_requested=1, state='cancelled', updated_at=? WHERE id=?")
             .bind(utcnow())
@@ -882,6 +898,13 @@ async fn retry_job(
     let language_changed = source_language.is_some()
         && source_language.as_deref() != selected.get("source_language").and_then(Value::as_str);
     let mut approval = job.get("approval").cloned().unwrap_or(Value::Null);
+    // T4: the old no of a PDF whose pages were to be read as pictures, and the old card that said to choose a provider,
+    // are not used again: the job asks its question again.
+    if input.get("kind").and_then(Value::as_str) == Some("pdf_pages")
+        && (approval.get("declined").and_then(Value::as_bool) == Some(true) || approval.get("kind").and_then(Value::as_str) == Some(pdf_pages::SETUP_KIND))
+    {
+        approval = Value::Null;
+    }
     if language_changed {
         if input.get("kind").and_then(Value::as_str) != Some("youtube") {
             return (
@@ -908,7 +931,7 @@ async fn retry_job(
     } else if changed {
         // The record of the screen step and the picture accounting stay: the readings were paid for and do not
         // depend on the text provider, so a retry must not send the same frames again.
-        clear_checkpoints(pool, &id, &["source", "screen_step", "screen_reading"]).await;
+        clear_checkpoints(pool, &id, &["source", "screen_step", "screen_reading", pdf_pages::RECORD]).await;
     }
     input.insert("preferences".into(), Value::Object(selected));
     let progress = json!({"stage": "queued", "message": "Queued. Completed work will be reused where compatible."});
@@ -1056,7 +1079,7 @@ async fn answer_picture_card(pool: &SqlitePool, id: &str, job: &Value, yes: bool
     if let Some(object) = body.as_object() {
         if let Some(key) = object
             .keys()
-            .find(|key| !["approved", "dont_ask_again", "provider", "model", "frames"].contains(&key.as_str()))
+            .find(|key| !["approved", "dont_ask_again", "provider", "model", "frames", "confirm_many"].contains(&key.as_str()))
         {
             return invalid_body(&format!("body.{key}"));
         }
@@ -1083,6 +1106,13 @@ async fn answer_picture_card(pool: &SqlitePool, id: &str, job: &Value, yes: bool
             })),
         )
             .into_response();
+    }
+    // T4: more than 100 pages of a PDF need a second tick, which this route checks itself: the page cannot skip it.
+    if yes && approval.get("needs_second_tick").and_then(Value::as_bool) == Some(true) && body.get("confirm_many").and_then(Value::as_bool) != Some(true) {
+        return detail_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &format!("This PDF has more than {} pages. Tick the second box to confirm that you want to send them.", pdf_pages::MANY_PAGES),
+        );
     }
     match screen_read::answer_card(pool, id, &approval, yes, dont_ask_again).await {
         Ok(true) => match job_row(pool, id).await {
@@ -1437,6 +1467,16 @@ fn made_as(values: &Value) -> (String, String) {
     ("lecture".into(), theme.to_string())
 }
 
+/// The price per picture of a connection (part B of local-sources-r2), in US dollars: a number from 0 to 1000. `None`
+/// when the field is absent or `null` (no price); `Err` when it is anything else.
+fn price_per_picture_field(value: Option<&Value>) -> Result<Option<f64>, ()> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Number(number)) => number.as_f64().filter(|price| price.is_finite() && (0.0..=1000.0).contains(price)).map(Some).ok_or(()),
+        Some(_) => Err(()),
+    }
+}
+
 fn api_connection_value(value: &Value, parent: &str) -> Result<Map<String, Value>, Vec<String>> {
     let Some(object) = value.as_object() else {
         return Err(vec![parent.to_string()]);
@@ -1449,6 +1489,7 @@ fn api_connection_value(value: &Value, parent: &str) -> Result<Map<String, Value
         "json_mode",
         "token_parameter",
         "requires_key",
+        "price_per_picture",
     ];
     let mut errors = Vec::new();
     let mut connection = Map::new();
@@ -1528,6 +1569,13 @@ fn api_connection_value(value: &Value, parent: &str) -> Result<Map<String, Value
         },
     };
     connection.insert("requires_key".into(), json!(requires_key));
+    match price_per_picture_field(object.get("price_per_picture")) {
+        Ok(Some(price)) => {
+            connection.insert("price_per_picture".into(), json!(price));
+        }
+        Ok(None) => {}
+        Err(()) => errors.push(format!("{parent}.price_per_picture")),
+    }
     for key in object.keys() {
         if !allowed.contains(&key.as_str()) {
             errors.push(format!("{parent}.{key}"));
@@ -2282,8 +2330,8 @@ async fn pick_local_file(State(state): State<AppState>) -> Response {
             let extensions: Vec<String> = formats::all().iter().map(|format| format.ext.trim_start_matches('.').to_string()).collect();
             tokio::task::spawn_blocking(move || {
                 rfd::FileDialog::new()
-                    .set_title("Choose an audio, video or transcript file")
-                    .add_filter("Audio, video and transcripts", &extensions)
+                    .set_title("Choose an audio, video, transcript or document file")
+                    .add_filter("Audio, video, transcripts and documents", &extensions)
                     .pick_file()
             })
             .await
@@ -2368,12 +2416,32 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
                 Err(_) => Err(detail_error(StatusCode::CONFLICT, local_files::CHANGED)),
             }
         }
+        Some(formats::DOCUMENT) => {
+            // The same check as before the one full read of a video: the file is as it was when it was chosen.
+            if local_files::unchanged(&local_files::record(&chosen)).is_err() {
+                Err(detail_error(StatusCode::CONFLICT, local_files::CHANGED))
+            } else {
+                let mut fields = Map::new();
+                for key in ["title", "language"] {
+                    if object.contains_key(key) {
+                        fields.insert(key.into(), json!(text(key)));
+                    }
+                }
+                fields.insert("preference_json".into(), json!(preference_json));
+                fields.insert("paid_usage_approved".into(), json!(paid_usage_approved.to_string()));
+                document_job(&state, pool, &fields, &chosen.name, DocumentInput::Path(chosen.clone())).await
+            }
+        }
+        _ if formats::refusal_of(&chosen.name).is_some() => {
+            Err(detail_error(StatusCode::UNPROCESSABLE_ENTITY, formats::refusal_of(&chosen.name).unwrap_or_default()))
+        }
         _ => Err(detail_error(
             StatusCode::UNPROCESSABLE_ENTITY,
             &format!(
-                "This kind of file is not supported. Choose one of these: {}, {}.",
+                "This kind of file is not supported. Choose one of these: {}, {}, {}.",
                 formats::accepted_text(formats::AUDIO).replace(" or ", ", "),
-                formats::accepted_text(formats::TRANSCRIPT)
+                formats::accepted_text(formats::TRANSCRIPT).replace(" or ", ", "),
+                formats::accepted_text(formats::DOCUMENT)
             ),
         )),
     };
@@ -3111,11 +3179,17 @@ fn parse_import(data: &[u8], filename: &str, mut meta: Map<String, Value>) -> Re
     if text.trim().is_empty() {
         return Err(());
     }
-    let extension = Path::new(filename)
-        .extension()
-        .and_then(|value| value.to_str())
-        .map(|value| format!(".{}", value.to_lowercase()))
-        .unwrap_or_default();
+    // A written document (change local-sources-r2) arrives as the text that its reader took out of it, with the key
+    // `document_kind` set by the engine (a file cannot set it): it follows the path of plain text.
+    let extension = if meta.contains_key("document_kind") {
+        ".txt".to_string()
+    } else {
+        Path::new(filename)
+            .extension()
+            .and_then(|value| value.to_str())
+            .map(|value| format!(".{}", value.to_lowercase()))
+            .unwrap_or_default()
+    };
     let mut video_id = match meta.get("video_id").and_then(Value::as_str) {
         Some(value) => Some(parse_youtube_id(value).map_err(|_| ())?),
         None => match meta.get("url").and_then(Value::as_str) {
@@ -3316,6 +3390,14 @@ async fn import_transcript(State(state): State<AppState>, UploadForm(multipart):
         Ok(form) => form,
         Err(response) => return response,
     };
+    if let Some(message) = formats::refusal_of(&filename) {
+        return detail_error(StatusCode::UNPROCESSABLE_ENTITY, message);
+    }
+    if formats::of(&filename).is_some_and(|format| format.route == formats::DOCUMENT) {
+        return match document_job(&state, pool, &fields, &filename, DocumentInput::Bytes(std::sync::Arc::new(data))).await {
+            Ok(response) | Err(response) => response,
+        };
+    }
     transcript_job(&state, pool, &fields, &filename, &data).await
 }
 
@@ -3352,7 +3434,140 @@ async fn transcript_job(state: &AppState, pool: &SqlitePool, fields: &Map<String
         Ok(source) => source,
         Err(_) => return server_error(),
     };
-    let values = match import_preferences(&form_text(&fields, "preference_json", "{}")) {
+    import_job(state, pool, &fields, paid_usage_approved, source, None).await
+}
+
+/// The refusal of a document as an answer: its status and its words.
+fn refusal_response(refusal: &documents::Refusal) -> Response {
+    detail_error(StatusCode::from_u16(refusal.status()).unwrap_or(StatusCode::UNPROCESSABLE_ENTITY), &refusal.message())
+}
+
+/// Where a document is read from: the bytes of an upload, or the original file in place.
+#[derive(Clone)]
+enum DocumentInput {
+    Bytes(std::sync::Arc<Vec<u8>>),
+    Path(local_files::Chosen),
+}
+
+/// A written document (PDF, ...) as a source (change local-sources-r2). The document is read (a PDF by the child
+/// process), its text goes through the path of a `.txt` file, and the job is made as for a transcript. `Err` is a
+/// refusal of the file itself (the handle of a chosen file ends); `Ok` holds the job or a refusal of the form.
+async fn document_job(
+    state: &AppState,
+    pool: &SqlitePool,
+    fields: &Map<String, Value>,
+    filename: &str,
+    input: DocumentInput,
+) -> Result<Response, Response> {
+    let paid_usage_approved = match form_bool(fields, "paid_usage_approved") {
+        Ok(value) => value,
+        Err(response) => return Ok(response),
+    };
+    let name = filename.to_string();
+    let reading = input.clone();
+    let read = tokio::task::spawn_blocking(move || match reading {
+        DocumentInput::Bytes(bytes) => documents::read_upload(&bytes, &name),
+        DocumentInput::Path(chosen) => documents::read_file(&chosen.path, &name),
+    })
+    .await;
+    let extracted = match read {
+        Ok(Ok(extracted)) => extracted,
+        // T4: a PDF whose pages mostly fail is not refused. A job keeps the good pages and asks to read the others as
+        // pictures; nothing is drawn or sent before the person says yes.
+        Ok(Err(documents::Refusal::NoReadableText(unreadable))) if !unreadable.detection.failed.is_empty() => {
+            return Ok(pdf_pages_job(state, pool, fields, paid_usage_approved, filename, &input, &unreadable).await);
+        }
+        Ok(Err(documents::Refusal::NoReadableText(_))) => return Err(refusal_response(&documents::Refusal::Unreadable)),
+        // A missing reader is not the file's fault: the choice stays.
+        Ok(Err(refusal)) if refusal == documents::Refusal::ReaderMissing => return Ok(refusal_response(&refusal)),
+        Ok(Err(refusal)) => return Err(refusal_response(&refusal)),
+        Err(_) => return Ok(server_error()),
+    };
+    let mut metadata = Map::new();
+    metadata.insert("title".into(), json!(import_title(&form_text(fields, "title", ""), filename)));
+    metadata.insert("language".into(), json!(form_text(fields, "language", "unknown")));
+    metadata.insert("document_kind".into(), json!(extracted.kind));
+    if let Some(note) = &extracted.note {
+        metadata.insert("document_note".into(), json!(note));
+    }
+    let source = match parse_import(extracted.text.as_bytes(), filename, metadata) {
+        Ok(source) => source,
+        Err(_) => return Err(refusal_response(&documents::Refusal::Unreadable)),
+    };
+    Ok(import_job(state, pool, fields, paid_usage_approved, source, Some(extracted.kind)).await)
+}
+
+/// The job of a PDF whose pages mostly have no usable text (T4): the good pages and the failed pages are kept in its
+/// checkpoint, the file is kept for the drawing (a copy of an upload, or the record of the original read in place),
+/// and the job is queued; the worker asks the question. Nothing is sent and nothing is drawn here.
+async fn pdf_pages_job(
+    state: &AppState,
+    pool: &SqlitePool,
+    fields: &Map<String, Value>,
+    paid_usage_approved: bool,
+    filename: &str,
+    origin: &DocumentInput,
+    unreadable: &pdf_text::Unreadable,
+) -> Response {
+    let values = match import_preferences(&form_text(fields, "preference_json", "{}")) {
+        Ok(values) => values,
+        Err(response) => return response,
+    };
+    let selected = match resolve_preferences(state, values, paid_usage_approved).await {
+        Ok(selected) => selected,
+        Err(response) => return response,
+    };
+    let record = pdf_pages::Record::new(filename, unreadable);
+    let mut input = Map::new();
+    input.insert("kind".into(), json!("pdf_pages"));
+    input.insert("document_kind".into(), json!("pdf"));
+    input.insert("video_id".into(), Value::Null);
+    input.insert("url".into(), Value::Null);
+    input.insert("preferences".into(), Value::Object(selected));
+    input.insert("title".into(), json!(import_title(&form_text(fields, "title", ""), filename)));
+    input.insert("pdf".into(), json!({"name": filename, "pages": record.total, "to_read": record.failed.len()}));
+    if let DocumentInput::Path(chosen) = origin {
+        input.insert("local_source".into(), json!({"name": chosen.name, "size": chosen.size, "kind": "document"}));
+    }
+    let job_id = match create_job_row(pool, &Value::Object(input), "queued").await {
+        Ok(job_id) => job_id,
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
+    };
+    let stored = (|| -> std::io::Result<()> {
+        let folder = artifact_dir(&state.storage(), &job_id).ok_or_else(|| std::io::Error::other("no job folder"))?;
+        std::fs::create_dir_all(&folder)?;
+        match origin {
+            DocumentInput::Bytes(bytes) => std::fs::write(folder.join(pdf_pages::COPY), bytes.as_slice()),
+            // Read in place: the job keeps the record of the original (path, size, time of last change) as an audio
+            // file does; the file is checked against it before every drawing.
+            DocumentInput::Path(chosen) => std::fs::write(folder.join(local_files::RECORD_FILE), local_files::record(chosen).to_string()),
+        }
+    })();
+    let raw = serde_json::to_string(&record.to_value()).unwrap_or_else(|_| "{}".into());
+    let saved = stored.is_ok()
+        && sqlx::query("INSERT INTO checkpoints(job_id,name,value,updated_at) VALUES(?,?,?,?)")
+            .bind(&job_id)
+            .bind(pdf_pages::RECORD)
+            .bind(&raw)
+            .bind(utcnow())
+            .execute(pool)
+            .await
+            .is_ok();
+    if !saved {
+        let _ = sqlx::query("UPDATE jobs SET state='cancelled', cancel_requested=1, updated_at=? WHERE id=?").bind(utcnow()).bind(&job_id).execute(pool).await;
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    }
+    match job_row(pool, &job_id).await {
+        Ok(Some(job)) => (StatusCode::CREATED, Json(json!({"job": job}))).into_response(),
+        _ => missing(StatusCode::SERVICE_UNAVAILABLE),
+    }
+}
+
+/// The job of an imported source: its preferences, the job row, the source checkpoint and the saved copy.
+/// `document_kind` is set for a written document (`pdf`, `docx`, `html`, `md`): the job says so, and the job view names
+/// its first stop "Document".
+async fn import_job(state: &AppState, pool: &SqlitePool, fields: &Map<String, Value>, paid_usage_approved: bool, source: Value, document_kind: Option<&str>) -> Response {
+    let values = match import_preferences(&form_text(fields, "preference_json", "{}")) {
         Ok(values) => values,
         Err(response) => return response,
     };
@@ -3362,6 +3577,9 @@ async fn transcript_job(state: &AppState, pool: &SqlitePool, fields: &Map<String
     };
     let mut input = Map::new();
     input.insert("kind".into(), json!("import"));
+    if let Some(kind) = document_kind {
+        input.insert("document_kind".into(), json!(kind));
+    }
     input.insert(
         "video_id".into(),
         source.get("video_id").cloned().unwrap_or(Value::Null),
@@ -3837,6 +4055,9 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let picture_providers = screen_read::picture_options(&preferences, deepseek_set_up);
+    let illustration_providers = illustration::provider_options(&preferences, &|id| {
+        credentials.get(id).and_then(|status| status.get("configured")).and_then(Value::as_bool).unwrap_or(false)
+    });
     Json(json!({
         "preferences": preferences,
         "credentials": credentials,
@@ -3844,9 +4065,16 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
         "storage": info,
         "looks": looks_value(state.pool().as_ref()).await,
         "picture_providers": picture_providers,
-        // Task I2: what Settings offers for the illustration tool (styles with their availability, providers).
-        "illustration_styles": illustration::style_options(),
-        "illustration_providers": illustration::provider_options(&preferences),
+        // Task A of local-sources-r2: the model that each subscription tool runs when its model field is empty. The model
+        // fields of Settings show these names as their placeholders.
+        "default_models": {"codex": providers::CODEX_DEFAULT_MODEL, "claude_code": providers::CLAUDE_DEFAULT_MODEL},
+        // Task I2, and part B of local-sources-r2: what Settings offers for the illustration tool: the styles with their
+        // availability for the service chosen now, and the services (Claude Code, Codex, each saved Gemini and
+        // OpenAI-compatible connection), each with what is missing.
+        "illustration_styles": illustration::style_options(
+            illustration::settings(&preferences).provider.as_deref().and_then(|id| illustration::service_kind(&preferences, id)),
+        ),
+        "illustration_providers": illustration_providers,
     }))
 }
 
@@ -3921,22 +4149,28 @@ async fn settings_put(State(state): State<AppState>, Json(body): Json<Value>) ->
             );
         }
     }
-    // Task I2: the same rule for the illustration tool. A style that has no service ("realistic") and a provider
-    // that cannot make illustrations (anything but Claude Code) cannot be chosen. The check runs when the choice
-    // changes, so a saved choice that later becomes unusable never blocks an unrelated save (the tool checks
-    // again at call time, and a "realistic" choice can never cause a call).
+    // Task I2, and part B of local-sources-r2: the same rule for the illustration tool. A provider that is no picture
+    // service (Claude Code, Codex, a saved Gemini or OpenAI-compatible connection) cannot be chosen, and a style
+    // that the service cannot make cannot be chosen with it (Claude makes drawings only; with no service the picture
+    // style has none to make it). The check runs when the choice changes, so a saved choice that later becomes
+    // unusable never blocks an unrelated save (the tool checks again at call time).
     let (before, after) = (illustration::settings(&previous), illustration::settings(&merged));
-    if after.style != before.style && illustration::style_available(after.style).is_err() {
+    if after.provider != before.provider && after.provider.as_deref().is_some_and(|id| !illustration::can_be_chosen(&merged, id)) {
         return detail_error(
             StatusCode::CONFLICT,
-            "This illustration style needs an image service, which is not set up yet. Choose Illustration.",
+            "This provider cannot make illustration pictures. Choose Claude Code, Codex, a Gemini or OpenAI-compatible connection, or turn illustration pictures off.",
         );
     }
-    if after.provider != before.provider && after.provider.as_deref().is_some_and(|id| !illustration::can_be_chosen(id)) {
-        return detail_error(
-            StatusCode::CONFLICT,
-            "This provider cannot make illustration pictures. Choose Claude Code or turn illustration pictures off.",
-        );
+    let service = after.provider.as_deref().and_then(|id| illustration::service_kind(&merged, id));
+    let combination_changed = after.style != before.style || (after.provider != before.provider && after.provider.is_some());
+    if combination_changed {
+        if let Err(reason) = illustration::style_available(after.style, service) {
+            let detail = match reason {
+                illustration::SVG_ONLY => "Claude makes drawings (SVG) only, so this illustration style cannot be made with it. Choose the style Illustration, or another service.",
+                _ => "This illustration style needs a picture service. Choose a service first, or choose the style Illustration.",
+            };
+            return detail_error(StatusCode::CONFLICT, detail);
+        }
     }
     // "Do not ask again" is given for one provider, one model and one address: a save that changes any of
     // them puts the question back on, and a tick given now is recorded for the target it is given for.
@@ -4073,6 +4307,7 @@ struct ConnectionBody {
     json_mode: bool,
     token_parameter: String,
     requires_key: bool,
+    price_per_picture: Option<f64>,
     api_key: String,
 }
 
@@ -4147,6 +4382,7 @@ fn connection_body(body: &Value) -> Result<ConnectionBody, Response> {
         "json_mode",
         "token_parameter",
         "requires_key",
+        "price_per_picture",
         "api_key",
     ];
     let mut fields: Vec<String> = Vec::new();
@@ -4223,6 +4459,13 @@ fn connection_body(body: &Value) -> Result<ConnectionBody, Response> {
             }
         },
     };
+    let price_per_picture = match price_per_picture_field(object.get("price_per_picture")) {
+        Ok(price) => price,
+        Err(()) => {
+            fields.push("body.price_per_picture".into());
+            None
+        }
+    };
     let api_key = match object.get("api_key") {
         None => String::new(),
         Some(Value::String(value)) if value.chars().count() <= 4096 => value.clone(),
@@ -4247,6 +4490,7 @@ fn connection_body(body: &Value) -> Result<ConnectionBody, Response> {
         json_mode,
         token_parameter,
         requires_key,
+        price_per_picture,
         api_key,
     })
 }
@@ -4303,7 +4547,7 @@ async fn save_connection(
             );
         }
     }
-    let connection = json!({
+    let mut connection = json!({
         "name": body.name,
         "endpoint": body.endpoint,
         "model": body.model,
@@ -4312,6 +4556,9 @@ async fn save_connection(
         "token_parameter": body.token_parameter,
         "requires_key": body.requires_key,
     });
+    if let Some(price) = body.price_per_picture {
+        connection["price_per_picture"] = json!(price);
+    }
     let previous = load_settings(Some(pool)).await;
     let mut connections = previous
         .get("api_connections")
@@ -6662,6 +6909,8 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         // Task F4b: a YouTube job with its captions fixed, run through the real screen step with fake tools.
         .route("/api/_test/screen-job", post(test_hooks::create_screen_job))
         .route("/api/_test/screen-card", post(test_hooks::change_screen_card))
+        // Change local-sources-r2, T4: a queued job for the pages of a PDF that are to be read as pictures.
+        .route("/api/_test/pdf-pages-job", post(test_hooks::create_pdf_pages_job))
         .route("/api/_test/screen-piece", post(test_hooks::create_screen_piece))
         // Task I1 of change ai-illustrations: a lecture deck that holds picture slides, drawn by code.
         .route("/api/_test/picture-piece", post(test_hooks::create_picture_piece))
@@ -6724,6 +6973,8 @@ fn take_stdin() -> Box<dyn std::io::Read + Send> {
 
 #[tokio::main]
 async fn main() {
+    // The PDF reader child process (change local-sources-r2): it opens no library, so it runs before everything else.
+    pdf_text::run_worker_if_requested();
     // First of all, before any folder or database is opened or created: a test build never runs on a real library.
     #[cfg(feature = "test-fixtures")]
     test_guard::enforce();

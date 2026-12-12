@@ -416,7 +416,7 @@ pub struct Target {
 }
 
 impl Target {
-    fn of(provider_id: &str, label: &str, provider: &Provider) -> Self {
+    pub(crate) fn of(provider_id: &str, label: &str, provider: &Provider) -> Self {
         Self { provider: provider_id.into(), label: label.into(), model: provider.model.clone(), endpoint: provider.endpoint() }
     }
 
@@ -496,14 +496,14 @@ pub enum JobReading {
     Done(Reading),
 }
 
-fn provider_settings(settings: &Map<String, Value>, provider_id: &str, paid_usage_approved: bool) -> Map<String, Value> {
+pub(crate) fn provider_settings(settings: &Map<String, Value>, provider_id: &str, paid_usage_approved: bool) -> Map<String, Value> {
     let mut chosen = settings.clone();
     chosen.insert("provider".into(), json!(provider_id));
     chosen.insert("paid_usage_approved".into(), json!(paid_usage_approved));
     chosen
 }
 
-async fn job_approval(pool: &SqlitePool, job_id: &str) -> Value {
+pub(crate) async fn job_approval(pool: &SqlitePool, job_id: &str) -> Value {
     crate::job_row(pool, job_id)
         .await
         .ok()
@@ -535,7 +535,7 @@ async fn save_outcome(pool: &SqlitePool, job_id: &str, owner: Option<&str>, outc
 
 /// Puts the job to wait with the card: state `awaiting_approval`, the card in `approval`. The card
 /// replaces any earlier answer of this job.
-async fn hold_for_card(pool: &SqlitePool, job_id: &str, owner: Option<&str>, card: &Value) {
+pub(crate) async fn hold_for_card(pool: &SqlitePool, job_id: &str, owner: Option<&str>, card: &Value) {
     let progress = json!({
         "stage": "awaiting_approval",
         "message": card.get("reason").and_then(Value::as_str).unwrap_or("Approve sending pictures."),

@@ -2,6 +2,7 @@ param(
     [string]$OutDir = '',
     [string]$YtDlp = '',
     [string]$Transcribe = '',
+    [string]$Pdfium = '',
     [switch]$SkipBuild,
     [switch]$SkipInstaller,
     [string]$Makensis = ''
@@ -58,10 +59,26 @@ if (-not $ytdlpExe) {
 & $ytdlpExe --version | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'yt-dlp does not run. Download it again.' }
 
+# PDF reader (change local-sources-r2): pdfium.dll goes next to distill-engine.exe, which binds to it at run time.
+# The release is pinned in tools\pdfium\pinned.json; a file with another SHA-256 is refused. Nothing is downloaded here.
+$pdfiumPin = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'tools\pdfium\pinned.json') -Raw | ConvertFrom-Json
+$pdfiumDll = Resolve-Tool $Pdfium 'DISTILL_PDFIUM' @((Join-Path $PSScriptRoot 'tools\pdfium\pdfium.dll')) 'pdfium.dll'
+if (-not $pdfiumDll) { throw "pdfium.dll was not found. Pass -Pdfium, set DISTILL_PDFIUM, or put it in tools\pdfium\ (release $($pdfiumPin.release), see tools\pdfium\pinned.json)." }
+$pdfiumHash = (Get-FileHash -LiteralPath $pdfiumDll -Algorithm SHA256).Hash
+if ($pdfiumHash -ne $pdfiumPin.library.sha256) { throw "pdfium.dll at $pdfiumDll has SHA-256 $pdfiumHash; the pinned release $($pdfiumPin.release) has $($pdfiumPin.library.sha256)." }
+foreach ($licence in @('tools\pdfium\LICENSE', 'tools\pdfium\licenses')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot $licence))) { throw "Missing licence text of PDFium: $licence" }
+}
+
 if (Test-Path -LiteralPath $OutDir) { Remove-Item -LiteralPath $OutDir -Recurse -Force }
 New-Item -ItemType Directory -Path $OutDir, (Join-Path $OutDir 'tools') | Out-Null
 Copy-Item -LiteralPath $shellExe -Destination (Join-Path $OutDir 'Distill.exe')
 Copy-Item -LiteralPath $engineExe -Destination (Join-Path $OutDir 'distill-engine.exe')
+Copy-Item -LiteralPath $pdfiumDll -Destination (Join-Path $OutDir 'pdfium.dll')
+$licenceDir = Join-Path $OutDir 'pdfium-licenses'
+New-Item -ItemType Directory -Path $licenceDir | Out-Null
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tools\pdfium\LICENSE') -Destination (Join-Path $licenceDir 'LICENSE.txt')
+Copy-Item -Path (Join-Path $PSScriptRoot 'tools\pdfium\licenses\*') -Destination $licenceDir
 Copy-Item -LiteralPath $webDir -Destination (Join-Path $OutDir 'ui') -Recurse
 Copy-Item -LiteralPath $ytdlpExe -Destination (Join-Path $OutDir 'tools\yt-dlp.exe')
 Copy-Item -LiteralPath $transcribeExe -Destination (Join-Path $OutDir 'tools\transcribe-cli.exe')

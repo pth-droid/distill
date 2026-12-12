@@ -82,6 +82,10 @@ pub enum Fault {
     TooMany,
     /// Elements nested deeper than the cap.
     TooDeep,
+    /// What a picture service sent is not a PNG or a JPEG that is whole: it is empty, of another kind, cut or damaged.
+    NotPicture,
+    /// A picture of a service with a side under 256 pixels.
+    TooSmall,
 }
 
 impl Fault {
@@ -103,6 +107,8 @@ impl Fault {
             Fault::ViewBox => "view_box",
             Fault::TooMany => "too_many",
             Fault::TooDeep => "too_deep",
+            Fault::NotPicture => "not_a_picture",
+            Fault::TooSmall => "too_small",
         }
     }
 }
@@ -158,6 +164,102 @@ pub fn jpeg_dimensions(bytes: &[u8], max_bytes: usize, max_width: u32, max_heigh
 /// The check of a realistic picture: the limits of a kept screen frame.
 pub fn check_jpeg(bytes: &[u8]) -> Result<(u32, u32), Fault> {
     jpeg_dimensions(bytes, MAX_KEPT_FRAME_BYTES, MAX_WIDTH, MAX_HEIGHT)
+}
+
+// ---------------------------------------------------------------------------------------------------------
+// The picture that a service makes (part B of change `local-sources-r2`)
+// ---------------------------------------------------------------------------------------------------------
+
+/// The most bytes of a picture that a service sends.
+pub const MAX_SERVICE_PICTURE_BYTES: usize = 10 * 1024 * 1024;
+/// The fewest pixels on each side of a picture that a service sends.
+pub const MIN_SERVICE_PICTURE_SIDE: u32 = 256;
+/// The most pixels on a side: a limit of sanity, so that no decoder is asked to open a picture of absurd size.
+pub const MAX_SERVICE_PICTURE_SIDE: u32 = 16384;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PictureFormat {
+    Png,
+    Jpeg,
+}
+
+/// What the check found out about a picture that passed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ServicePicture {
+    pub format: PictureFormat,
+    pub width: u32,
+    pub height: u32,
+}
+
+fn crc32(bytes: &[u8]) -> u32 {
+    let mut table = [0u32; 256];
+    for (index, entry) in table.iter_mut().enumerate() {
+        let mut value = index as u32;
+        for _ in 0..8 {
+            value = if value & 1 == 1 { (value >> 1) ^ 0xEDB8_8320 } else { value >> 1 };
+        }
+        *entry = value;
+    }
+    !bytes.iter().fold(0xFFFF_FFFFu32, |crc, &byte| table[((crc ^ u32::from(byte)) & 0xFF) as usize] ^ (crc >> 8))
+}
+
+/// The size of a PNG, read from its chunks. The file starts with the PNG signature; the first chunk is the header
+/// (`IHDR`, 13 bytes); every chunk is whole and its CRC fits; at least one data chunk (`IDAT`) comes before the last
+/// chunk, which is `IEND` and ends the file. The data is not decoded.
+fn png_dimensions(bytes: &[u8]) -> Result<(u32, u32), Fault> {
+    const SIGNATURE: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+    if bytes.len() < SIGNATURE.len() || bytes[..8] != SIGNATURE {
+        return Err(Fault::NotPicture);
+    }
+    let (mut at, mut size, mut data_seen) = (8usize, None, false);
+    loop {
+        let Some(head) = bytes.get(at..at + 8) else { return Err(Fault::NotPicture) };
+        let length = u32::from_be_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let kind = &head[4..8];
+        let end = at.checked_add(12).and_then(|value| value.checked_add(length)).ok_or(Fault::NotPicture)?;
+        if end > bytes.len() {
+            return Err(Fault::NotPicture);
+        }
+        let covered = &bytes[at + 4..at + 8 + length];
+        let stored = u32::from_be_bytes([bytes[end - 4], bytes[end - 3], bytes[end - 2], bytes[end - 1]]);
+        if crc32(covered) != stored {
+            return Err(Fault::NotPicture);
+        }
+        match (size, kind) {
+            (None, b"IHDR") if length == 13 => {
+                let data = &bytes[at + 8..at + 21];
+                size = Some((u32::from_be_bytes([data[0], data[1], data[2], data[3]]), u32::from_be_bytes([data[4], data[5], data[6], data[7]])));
+            }
+            (None, _) => return Err(Fault::NotPicture),
+            (Some(_), b"IDAT") => data_seen = true,
+            (Some(found), b"IEND") => return if data_seen && length == 0 && end == bytes.len() { Ok(found) } else { Err(Fault::NotPicture) },
+            (Some(_), _) => {}
+        }
+        at = end;
+    }
+}
+
+/// The check of a picture that a service sent (Codex, Gemini, an OpenAI-compatible service): a real PNG or JPEG, not
+/// empty, at most 10 MB, and at least 256 pixels on each side. The check reads the structure of the file and does not
+/// decode it. A picture that fails is refused whole and never stored.
+pub fn check_service_picture(bytes: &[u8]) -> Result<ServicePicture, Fault> {
+    if bytes.len() > MAX_SERVICE_PICTURE_BYTES {
+        return Err(Fault::TooBig);
+    }
+    let (format, (width, height)) = if bytes.starts_with(&[0xFF, 0xD8]) {
+        let size = jpeg_dimensions(bytes, MAX_SERVICE_PICTURE_BYTES, MAX_SERVICE_PICTURE_SIDE, MAX_SERVICE_PICTURE_SIDE)
+            .map_err(|fault| if fault == Fault::NotJpeg { Fault::NotPicture } else { fault })?;
+        (PictureFormat::Jpeg, size)
+    } else {
+        (PictureFormat::Png, png_dimensions(bytes)?)
+    };
+    if width > MAX_SERVICE_PICTURE_SIDE || height > MAX_SERVICE_PICTURE_SIDE {
+        return Err(Fault::TooLarge);
+    }
+    if width < MIN_SERVICE_PICTURE_SIDE || height < MIN_SERVICE_PICTURE_SIDE {
+        return Err(Fault::TooSmall);
+    }
+    Ok(ServicePicture { format, width, height })
 }
 
 // ---------------------------------------------------------------------------------------------------------

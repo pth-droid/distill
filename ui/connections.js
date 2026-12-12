@@ -76,6 +76,7 @@ function openConnectionEditor(id='') {
   $('connection-json-mode').checked=value.json_mode!==false;
   $('connection-token-parameter').value=value.token_parameter||'max_tokens';
   $('connection-no-key').checked=value.requires_key===false||id==='selfhost'&&value.requires_key===undefined;
+  $('connection-picture-price').value=value.price_per_picture??'';
   if(id)$('connection-key').placeholder='Leave blank to keep the saved key';
   $('connection-error').hidden=true;
   form.hidden=false;$('add-connection').hidden=true;
@@ -91,7 +92,7 @@ async function saveConnection() {
   if(button.disabled)return;
   button.disabled=true;$('connection-error').hidden=true;
   const id=$('connection-editor').dataset.connection;
-  const value={name:$('connection-name').value.trim(),endpoint:$('connection-endpoint').value.trim(),model:$('connection-model').value.trim(),protocol:$('connection-protocol').value,api_key:$('connection-key').value.trim(),requires_key:!$('connection-no-key').checked,json_mode:$('connection-json-mode').checked,token_parameter:$('connection-token-parameter').value};
+  const value={name:$('connection-name').value.trim(),endpoint:$('connection-endpoint').value.trim(),model:$('connection-model').value.trim(),protocol:$('connection-protocol').value,api_key:$('connection-key').value.trim(),requires_key:!$('connection-no-key').checked,json_mode:$('connection-json-mode').checked,token_parameter:$('connection-token-parameter').value,price_per_picture:$('connection-picture-price').value===''||$('connection-protocol').value==='anthropic'?null:Number($('connection-picture-price').value)};
   try {
     await json(id?`/api/connections/${id}`:'/api/connections',{method:id?'PUT':'POST',body:JSON.stringify(value)});
     $('connection-key').value='';

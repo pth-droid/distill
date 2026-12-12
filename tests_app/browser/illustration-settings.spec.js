@@ -2,10 +2,11 @@ const {test, expect} = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
 
-// Task I3 of change ai-illustrations: the Settings section "AI illustrations". The style choice (the illustration, and the
+// Task I3 of change ai-illustrations: the Settings section "AI illustrations" (named "Illustration Image" since task A of local-sources-r2). The style choice (the illustration, and the
 // realistic picture shown as not available with its reason), the service choice (off, or Claude Code when it is set up;
-// Codex is not listed), and one plain sentence that the text of a slide goes to the service. The words follow the
-// language of the Settings, and none of them is a file-format word. Set I3_SHOTS to a folder to keep a screenshot of each case.
+// Codex is not listed), and one plain sentence that the text of a slide goes to the service. The words of this section are
+// English whatever the language of the Settings (owner, 2026-12-11 and 2026-12-12: like the other tabs of Settings), and none
+// of them is a file-format word. Set I3_SHOTS to a folder to keep a screenshot of each case.
 const SHOTS = process.env.I3_SHOTS || '';
 async function shoot(page, name) {
   if (!SHOTS) return;
@@ -13,14 +14,16 @@ async function shoot(page, name) {
   await page.screenshot({path: path.join(SHOTS, `${name}.png`)});
 }
 
+// The Vietnamese Settings show the same English words (a Vietnamese letter anywhere in the section is a fault).
+const VIETNAMESE = /[ạảãàáâậầấẩẫăặằắẳẵẹẻẽèéêệềếểễịỉĩìíọỏõòóôộồốổỗơợờớởỡụủũùúưựừứửữỵỷỹỳýđ]/i;
 const WORDS = {
   vi: {
-    title: 'Ảnh minh họa do AI tạo', style: 'Ảnh minh họa', hint: 'Hình phẳng, đúng màu của bài. Dùng gói thuê bao, không tốn thêm tiền.',
-    realistic: 'Ảnh tả thực', reason: 'Cần một dịch vụ tạo ảnh; chưa có dịch vụ nào được cài.', off: 'Tắt (mặc định)',
-    leaves: /Chữ của slide được gửi tới dịch vụ bạn chọn ở đây/,
+    title: 'Illustration Image', style: 'Illustration', hint: 'Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.',
+    realistic: 'Realistic picture', reason: 'Needs an image service; none is set up.', off: 'Off (default)',
+    leaves: /The text of a slide goes to the service you choose here/,
   },
   en: {
-    title: 'AI illustrations', style: 'Illustration', hint: 'Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.',
+    title: 'Illustration Image', style: 'Illustration', hint: 'Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.',
     realistic: 'Realistic picture', reason: 'Needs an image service; none is set up.', off: 'Off (default)',
     leaves: /The text of a slide goes to the service you choose here/,
   },
@@ -51,7 +54,9 @@ for (const language of ['vi', 'en']) {
       await open(page);
       const section = page.locator('#settings-illustrations');
       await expect(section.getByRole('heading', {name: words.title, level: 2})).toBeVisible();
-      await expect(page.locator('.settings-nav a[data-section="illustrations"]')).toContainText(language === 'vi' ? 'Ảnh minh họa' : 'AI illustrations');
+      await expect(page.locator('.settings-nav a[data-section="illustrations"]')).toHaveText(/Illustration Image$/);
+      expect(await section.innerText(), 'no Vietnamese word in the section').not.toMatch(VIETNAMESE);
+      expect(await section.locator('#settings-illustration-provider option').allTextContents(), 'no Vietnamese word in the list').not.toContain('Tắt (mặc định)');
       // The style: the illustration is chosen; the realistic picture is shown, cannot be chosen, and says why.
       const style = section.getByRole('radio', {name: new RegExp(`^${words.style}`)});
       await expect(style).toBeChecked();
@@ -62,17 +67,21 @@ for (const language of ['vi', 'en']) {
       await expect(section.locator('label').filter({has: page.locator('input[value="realistic"]')})).toContainText(words.realistic);
       await expect(section.getByText(words.reason, {exact: true})).toBeVisible();
       await expect(realistic).toHaveAttribute('aria-describedby', 'settings-realistic-reason');
-      // The service: off, or Claude Code. Codex is not listed.
+      // The service: off, Claude Code (SVG only) and Codex (change local-sources-r2, part B); no connection is saved here.
       const service = page.locator('#settings-illustration-provider');
       const options = await service.locator('option').allTextContents();
       expect(options[0]).toBe(words.off);
-      expect(options.length).toBe(2);
+      // No connection is saved: after the two tools come the hint rows of Gemini and OpenAI compatible (owner, 2026-12-12).
+      expect(options.length).toBe(5);
       expect(options[1]).toMatch(/^Claude Code/);
-      expect(options.join(' ')).not.toMatch(/codex/i);
+      expect(options[2]).toMatch(/^Codex/);
+      expect(options.slice(3)).toEqual(['Gemini – add a connection in AI Analyzer', 'OpenAI compatible – add a connection in AI Analyzer']);
       await expect(service).toHaveValue('off');
       await expect(page.locator('#settings-illustration-leave')).toHaveText(words.leaves);
-      // No file-format word anywhere in the section.
-      expect((await section.innerText())).not.toMatch(/svg|vector|raster/i);
+      // No file-format word anywhere in the section, except the two phrases that the owner approved for Claude (part B of
+      // local-sources-r2): "(SVG only)" in the list and "Claude makes drawings (SVG) only." as the reason of the style.
+      const allowed = (await section.innerText()).replace(/\(SVG only\)/g, '').replace(/Claude makes drawings \(SVG\) only\./g, '');
+      expect(allowed).not.toMatch(/svg|vector|raster/i);
       await shoot(page, `settings-section-${language}`);
 
       // Choosing the service shows the save bar; saving keeps the choice, and Off puts it back.

@@ -488,8 +488,9 @@ impl Provider {
     // ---- Claude Code ----
 
     /// The command line of a Claude Code picture call. The text call's lock-down flags, as one list; the formats of
-    /// a stream (a picture can only come in as a message on standard input), the schema, the system prompt and the
-    /// model. There is no `--effort`: the measured call (2026-12-10) had none.
+    /// a stream (a picture can only come in as a message on standard input), the schema, the effort, the system
+    /// prompt and the model. The effort is set on purpose (the provider's own, `low`, as in the text call): the call
+    /// measured on 2026-12-10 had none, and the tool then ran at its own default effort.
     pub(crate) fn claude_picture_args(&self, prefix: &[String], schema: &Value) -> Vec<String> {
         self.claude_stream_args(prefix, schema, PICTURE_SYSTEM_PROMPT)
     }
@@ -501,8 +502,9 @@ impl Provider {
         args.extend(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"].map(String::from));
         args.extend(["--json-schema".into(), serde_json::to_string(&strict_schema(schema)).unwrap_or_default()]);
         args.extend(CLAUDE_LOCKDOWN.iter().map(|flag| flag.to_string()));
+        args.extend(["--effort".into(), self.reasoning_effort.clone()]);
         args.extend(["--system-prompt".into(), system_prompt.into()]);
-        if self.model != "CLI default" {
+        if self.model != CLI_DEFAULT_MODEL {
             args.push("--model".into());
             args.push(self.model.clone());
         }
@@ -566,7 +568,7 @@ impl Provider {
     ) -> Vec<String> {
         let mut args: Vec<String> = prefix.to_vec();
         args.extend(codex_exec_args(call_dir, schema_path, output_path));
-        if self.model != "CLI default" {
+        if self.model != CLI_DEFAULT_MODEL {
             args.push("--model".into());
             args.push(self.model.clone());
         }
@@ -770,9 +772,19 @@ const CODEX_EVENTS: [&str; 8] =
 /// type needs one of these; any other kind of item, or an item with no kind, is refused.
 const CODEX_ALLOWED_ITEMS: [&str; 3] = ["agent_message", "reasoning", "error"];
 
+/// The item kinds of a Codex call that makes a picture (part B of change `local-sources-r2`, decision B-D3a): the same, and the
+/// one that the owner allowed for it, its image tool. A command (it has no shell), a file change, a search and every other kind of
+/// item, and an item of no kind, end the call.
+const CODEX_IMAGE_ITEMS: [&str; 4] = ["agent_message", "reasoning", "error", "image_generation"];
+
 /// What the stream of a Codex call has shown so far.
 #[derive(Default)]
 struct CodexStream {
+    /// The call makes a picture: the items of `CODEX_IMAGE_ITEMS` are allowed, and the answer is a file that the tool saved, not text.
+    image: bool,
+    /// The paths that the image items of the stream reported for the file of the picture (`saved_path`). They are only
+    /// candidates: `picture_of_call` takes one only when it is inside the image folder of Codex.
+    saved_paths: Vec<String>,
     usage: Value,
     /// The text of the error events, lower case, bounded: only read for the words of a spent limit or a missing
     /// sign-in, never shown.
@@ -792,8 +804,17 @@ impl CodexStream {
         // An item event must carry an item of an allowed kind; any other event that carries an item must as well.
         if kind.starts_with("item.") || event.get("item").is_some() {
             let item_kind = event.get("item").and_then(|item| item.get("type")).and_then(Value::as_str).unwrap_or_default();
-            if !CODEX_ALLOWED_ITEMS.contains(&item_kind) {
+            let allowed: &[&str] = if self.image { &CODEX_IMAGE_ITEMS } else { &CODEX_ALLOWED_ITEMS };
+            if !allowed.contains(&item_kind) {
                 return Err(lockdown_failed(provider, "unknown_item"));
+            }
+            if item_kind == "image_generation" {
+                let path = event.get("item").and_then(|item| item.get("saved_path").or_else(|| item.get("savedPath"))).and_then(Value::as_str);
+                if let Some(path) = path.filter(|path| !path.is_empty() && path.len() <= 4096) {
+                    if self.saved_paths.len() < 16 && !self.saved_paths.iter().any(|known| known == path) {
+                        self.saved_paths.push(path.to_string());
+                    }
+                }
             }
         }
         match kind {

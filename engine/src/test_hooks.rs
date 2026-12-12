@@ -81,7 +81,16 @@ pub fn fixture_provider(cancelled: Option<Cancelled>) -> Provider {
 pub fn picture_provider(settings: &Map<String, Value>) -> Result<Provider, ProviderError> {
     let real = crate::providers::make_provider(&Value::Object(settings.clone()), None)?;
     let can_read = real.picture_capability() == PictureCapability::Yes;
-    Ok(Provider::picture_fixture(&real.name, &real.model, can_read, |_call: &PictureCall| {
+    Ok(Provider::picture_fixture(&real.name, &real.model, can_read, |call: &PictureCall| {
+        // A page of a PDF (change local-sources-r2, T4): the answer names the picture that was really sent, so that a test
+        // sees a JPEG of the width the app draws.
+        if call.instruction == crate::pdf_pages::INSTRUCTION {
+            let (width, height) = jpeg_size(call.jpeg).unwrap_or((0, 0));
+            return PictureAnswer::WithUsage(
+                json!({"text": format!("Fixture page picture: JPEG {width}x{height}, {} bytes.\n\nSecond paragraph of the fixture page.", call.jpeg.len())}).to_string(),
+                json!({"prompt_tokens": 1459, "completion_tokens": 300}),
+            );
+        }
         PictureAnswer::WithUsage(
             json!({"kind": "table", "title": "Authored fixture frame", "items": [
                 {"text": "Quý 1: 4,2 tỷ đồng", "label": "Quý 1", "number": "4,2", "unit": "tỷ đồng",
@@ -93,6 +102,20 @@ pub fn picture_provider(settings: &Map<String, Value>) -> Result<Provider, Provi
     })
     // The fixture sits where the real connection points, so the gate sees the real address.
     .at_endpoint(&real.endpoint()))
+}
+
+/// The width and the height of a JPEG, from its first frame header.
+fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut at = 2;
+    while at + 9 < bytes.len() && bytes.get(at) == Some(&0xFF) {
+        let marker = bytes[at + 1];
+        let length = u16::from_be_bytes([bytes[at + 2], bytes[at + 3]]) as usize;
+        if matches!(marker, 0xC0 | 0xC1 | 0xC2) {
+            return Some((u16::from_be_bytes([bytes[at + 7], bytes[at + 8]]) as u32, u16::from_be_bytes([bytes[at + 5], bytes[at + 6]]) as u32));
+        }
+        at += 2 + length;
+    }
+    None
 }
 
 /// `POST /api/_test/screen-read-job`: creates a queued `screen_read_test` job. Body (all optional):
@@ -165,6 +188,72 @@ pub async fn create_screen_job(State(state): State<crate::AppState>) -> Response
         .bind(&id)
         .bind("source")
         .bind(serde_json::to_string(&source).unwrap_or_else(|_| "{}".into()))
+        .bind(crate::utcnow())
+        .execute(pool)
+        .await;
+    if saved.is_err() {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    Json(json!({"id": id})).into_response()
+}
+
+/// `POST /api/_test/pdf-pages-job {"total": 6, "failed": [0, 2, 4, 5], "name": "scan.pdf"}` (change local-sources-r2, T4): a
+/// queued job of the kind that an import makes for a PDF whose pages mostly have no usable text: the good pages with
+/// invented paragraphs, a copy of the PDF that is not a PDF (the card and a refusal never draw it). Answers 404 unless the
+/// test switch is on.
+pub async fn create_pdf_pages_job(State(state): State<crate::AppState>, Json(body): Json<Value>) -> Response {
+    if !enabled() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let pool_handle = state.pool();
+    let Some(pool) = pool_handle.as_ref() else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let total = body.get("total").and_then(Value::as_u64).unwrap_or(6).clamp(1, 500) as usize;
+    let failed: Vec<usize> = match body.get("failed").and_then(Value::as_array) {
+        Some(list) => list.iter().filter_map(Value::as_u64).map(|page| page as usize).filter(|page| *page < total).collect(),
+        None => (0..total).collect(),
+    };
+    let name = body.get("name").and_then(Value::as_str).unwrap_or("scan.pdf").to_string();
+    let record = crate::pdf_pages::Record {
+        name: name.clone(),
+        total,
+        // "faults": "scan", "font" or "mixed" names why the failed pages failed; without it the record knows no fault, like
+        // a record made before the faults were kept.
+        faults: failed
+            .iter()
+            .enumerate()
+            .filter_map(|(index, page)| {
+                use crate::pdf_text::Fault;
+                match body.get("faults").and_then(Value::as_str) {
+                    Some("scan") => Some((*page, Fault::NoTextLayer)),
+                    Some("font") => Some((*page, Fault::UnreadableFont)),
+                    Some("mixed") => Some((*page, if index % 2 == 0 { Fault::NoTextLayer } else { Fault::UnreadableFont })),
+                    _ => None,
+                }
+            })
+            .collect(),
+        good: (0..total).filter(|page| !failed.contains(page)).map(|page| (page, vec![format!("Text of good page {}.", page + 1)])).collect(),
+        failed,
+        read: std::collections::BTreeMap::new(),
+        read_by: None,
+    };
+    let input = json!({
+        "kind": "pdf_pages", "document_kind": "pdf", "video_id": null, "url": null, "title": "PDF pages test",
+        "preferences": crate::load_settings(Some(pool)).await,
+        "pdf": {"name": name, "pages": total, "to_read": record.failed.len()},
+    });
+    let Ok(id) = crate::create_job_row(pool, &input, "queued").await else {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    if let Some(folder) = crate::artifact_dir(&state.storage(), &id) {
+        let _ = std::fs::create_dir_all(&folder);
+        let _ = std::fs::write(folder.join(crate::pdf_pages::COPY), b"not a PDF: this test job is never drawn");
+    }
+    let saved = sqlx::query("INSERT INTO checkpoints(job_id,name,value,updated_at) VALUES(?,?,?,?)")
+        .bind(&id)
+        .bind(crate::pdf_pages::RECORD)
+        .bind(record.to_value().to_string())
         .bind(crate::utcnow())
         .execute(pool)
         .await;
