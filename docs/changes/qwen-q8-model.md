@@ -1,0 +1,75 @@
+# Change: local transcription uses Qwen3-ASR-1.7B Q8_0 (qwen-q8-model)
+
+- Status: **APPROVED by the owner on 2026-12-13 ("Chot nhu de xuat": D1-D4 as recommended below). A builder may be dispatched.**
+- Opened: 2026-12-13 by the lead from the owner's request "viet mo ta de giao nhiem vu update distill", after a measured comparison on the owner's own lecture audio (see Evidence).
+- Lane: STANDARD, risk MEDIUM (it reverses a recorded decision, and the model download grows from 1.3 GB to 2.2 GB).
+- Worktree / branch / base / evidence root: filled in by the lead at dispatch.
+
+## Goal
+When the person picks **Local (Qwen3-ASR)**, Distill transcribes with the Q8_0 build of Qwen3-ASR-1.7B instead of Q4_K_M, so lecture recordings with Vietnamese speech and English coffee terms come out readable. Everything else about local transcription stays as it is.
+
+## Why this reverses a recorded decision
+The rewrite spec (`docs/superpowers/specs/2026-11-08-distill-rust-rewrite-design.md`, sections 10 and 11) and decision D10 of the audit brief chose Q4_K_M as the only local model. They based it on one 190 s clean TEDx clip and one 11 s English clip. Line 96 of the spec says: "only look again if real accuracy errors appear". They have appeared:
+
+## Evidence (owner's audio, 2026-12-13, Ryzen CPU, 32 threads, no speaker ground truth)
+Three 90 s clips, cut from the recordings with `ffmpeg -ss <start> -t 90 -ac 1 -ar 16000`:
+1. Turbo-shot Q&A, from `Vo Nguyen Giap 15`, start 60 s.
+2. Blend design, from `Training course 3`, start 1500 s.
+3. Fermentation talk, from `Vo Nguyen Giap 16`, start 1200 s.
+
+Same engine (`dist\Distill\tools\transcribe-cli.exe`), same flags as `audio.rs` (`--batch --batch-jsonl -q`), no language hint:
+
+| Words out (clip 1 / 2 / 3) | Q4_K_M | Q8_0 (Distill engine) | Q8_0 (MeVoice app) | Whisper large-v3-turbo |
+|---|---|---|---|---|
+| Words | 320 / 159 / 113 | 335 / 240 / 164 | 339 / 257 / 174 | 292 / 239 / 154 |
+| Wall time, 3 clips (270 s audio) | 70 s | 104 s | 97 s | not re-run |
+
+- On clips 2 and 3 Q4_K_M returns about a third fewer words, with looped phrases ("nguoi nong nguoi nong nguoi nong") and wrong words ("bao dieu dac biet"). Q8_0 writes "body nang", "body nhe", "burlap" in the same place.
+- Clip 1: Q4_K_M "viec bat dau no muon van tai"; Q8_0 (MeVoice) "dang bi nut vao dau do" (channeling).
+- Word counts are not accuracy. The lead read the texts. No transcript was checked by a native listener. Three clips are a trend, not proof.
+- Q8_0 cost: about 50% more time on the same audio, weights about 2.1 GB resident instead of 1.25 GB.
+- Q8_0 file facts (taken from the MeVoice download, `%LOCALAPPDATA%\hex\models`): 2,185,030,624 bytes, SHA-256 `9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7`. **Not yet checked against upstream.** MeVoice's catalog names the upstream as Hugging Face `handy-computer/Qwen3-ASR-1.7B-gguf`, file `Qwen3-ASR-1.7B-Q8_0.gguf`. Distill's current Q4 file comes from a different repository (`epapanita/Qwen3-ASR-1.7B-gguf`).
+
+## Non-goals
+- No integration with the MeVoice app. Distill keeps calling its own `transcribe-cli.exe`.
+- No change to the installer (the model is not bundled), to Soniox or Groq, to the chunk planner (`plan_chunks`, `speech_spans_of`) or to the `transcribe-cli` binary.
+- No quant picker in Settings. One local model stays the rule.
+- The audit brief and the rewrite spec stay as history. This record states that it replaces D10.
+- No deletion of anyone's existing Q4 file.
+
+## Decisions (all four decided by the owner on 2026-12-13: each as recommended in the right-hand column)
+| ID | Question | Recommendation |
+| --- | --- | --- |
+| D1 | Replace Q4_K_M, or offer both? | Replace. One local model keeps Settings and support simple; the evidence says Q4 is the worse one on real lectures. |
+| D2 | Keep the id `qwen3-asr-1.7b` or use a new id (for example `qwen3-asr-1.7b-q8`)? | New id. The checkpoint signature and the saved chunk answers are keyed on the id; with the same id a resumed job would silently mix Q4 and Q8 text. |
+| D3 | Language hint: `-l vi` when the person picks Vietnamese, or automatic detection? | Decide from AC-Q7. MeVoice documents that a forced `vi` can translate English speech into Vietnamese; Q4 showed no visible difference on the three clips, Q8 is untested. |
+| D4 | What happens to a Q4 file already on disk? | Leave it, show the model as not ready until Q8 is downloaded, and say in the download message and APP_GUIDE that the old file can be deleted. |
+
+## Acceptance criteria
+- AC-Q1 `audio.rs` names the Q8_0 file, its exact size and its SHA-256, and the SHA-256 and size were checked against the upstream file page before commit. If upstream differs from the values above, return BLOCKED with both values.
+- AC-Q2 On an empty models folder the first local job downloads the Q8_0 file, checks size and hash, and runs; a wrong-size or wrong-hash file is rejected and removed (the existing behaviour). The download message and the 3600 s request limit still fit 2.2 GB.
+- AC-Q3 Per D2: an approval, a checkpoint or a saved chunk answer made under the old model id is refused or restarted with a clear message, never reused. A test proves it.
+- AC-Q4 Every text that states the size or the model matches Q8_0 (about 2.2 GB): engine messages, `ui/app.js`, `ui/index.html`, `APP_GUIDE.md`, `docs/handoff-media-status.md`. `model_ready()` is true only for the Q8_0 file; an existing Q4 file is never reported ready and is left untouched (D4).
+- AC-Q5 The three reference clips run through Distill's own local path with Q8_0. The three outputs are saved as evidence. Each has at least 80% of the word count of the MeVoice Q8_0 result above (272 / 206 / 140 words or more), and no phrase repeats three times in a row.
+- AC-Q6 Time and peak memory are recorded for one real lecture of at least 10 minutes, Q8_0 against Q4_K_M, on this machine. The job deadline in `transcribe_sections` is not exceeded. A slower, weaker machine cannot be tested here: say so in the return.
+- AC-Q7 One clip with English coffee terms is run with and without the language hint on Q8_0. The two outputs are saved and the difference is described. D3 is settled from this.
+- AC-Q8 `cargo test` and `cargo test --features test-fixtures` in `engine`, `cargo test` in `src-tauri`, and the Playwright suite pass as they did before the change. New tests cover the constants (file name, size, hash and URL agree), the model id check (AC-Q3) and `model_ready()` with only a Q4 file present.
+
+## Safe checks
+Use the test fixtures and isolated library folders as in APP_GUIDE "Developer verification". For the real-audio checks use `DISTILL_MODEL_DIR` and `DISTILL_CONFIG_DIR` pointing to temporary folders, never the person's library at `%LOCALAPPDATA%\VisualLearning`. The two reference clips and the original recordings are read-only inputs.
+
+## Worker brief (paste into the assignment; the lead fills the bracketed fields)
+Task QW1. Outcome: the Goal above. Approved spec: this file, revision [filled at approval]. The full text of AC-Q1 to AC-Q8 is in this file; restate them in your first step and answer with one line per AC (met / not met / not checked, with the evidence pointer).
+
+Context you need: Distill calls `transcribe-cli.exe --batch <list> --batch-jsonl -q [-l xx] -m <model.gguf>` (`engine/src/audio.rs`, `transcribe_sections`). The model constants are at the top of `audio.rs` (`LOCAL_MODEL`, `MODEL_FILE`, `MODEL_SIZE`, `MODEL_SHA256`, `MODEL_URL`). The checkpoint signature uses `LOCAL_MODEL` (`transcribe_local`). Settings reads `model_ready()` (`main.rs`).
+
+Owned scope: `engine/src/audio.rs`, the tests it needs, the UI strings that carry the model size or name, `APP_GUIDE.md`, `docs/handoff-media-status.md`, this change record. Not in scope: everything under Non-goals.
+
+Decisions D1-D4 (owner, 2026-12-13): D1 replace Q4_K_M with Q8_0, no second model; D2 new model id; D3 decided from the AC-Q7 comparison (report the numbers and your pick; keep the hint behaviour that does not translate English into Vietnamese); D4 leave an existing Q4 file untouched and report the model as not ready until Q8_0 is downloaded.
+
+Worktree, branch, base, skill path, ledger path, model and effort: [filled by the lead]. Commit each finished task on the assigned branch with exact files staged; no commit on main, no push, no amend of a reviewed commit.
+
+Return: READY_FOR_REVIEW or BLOCKED; candidate commit SHA; changed files; one line per AC; exact commands and results; evidence file paths (the three clip outputs, the timing table, the language-hint comparison); limitations; the next useful question. On any point this spec does not settle, send the lead a short message (context, question, options, your recommendation) and work only on parts that do not depend on the answer.
+
+## State
+APPROVED (2026-12-13), not yet built. Nothing in `engine/` or `ui/` has been changed. Not verified: the Q8_0 hash against upstream; any Distill run through the app window; quality on more than three clips.
