@@ -2374,6 +2374,21 @@ async fn transcribe_audio(
     }
 }
 
+/// The command line for one batch run of the local engine. There is no language option on purpose (change
+/// qwen-q8-model, D3): a forced language made the model write English speech as Vietnamese, while the engine's own
+/// detection kept English terms in English and read Vietnamese the same. The caption language in Settings is still
+/// recorded in the transcript, but it does not steer the speech model.
+fn engine_arguments(model: &Path, list: &Path) -> Vec<std::ffi::OsString> {
+    vec![
+        "-m".into(),
+        model.into(),
+        "--batch".into(),
+        list.into(),
+        "--batch-jsonl".into(),
+        "-q".into(),
+    ]
+}
+
 /// One batch run transcribes every missing section; saved responses let a
 /// retry skip the work that already finished.
 async fn transcribe_sections(
@@ -2382,7 +2397,6 @@ async fn transcribe_sections(
     chunks: &[(f64, f64)],
     files: &[PathBuf],
     work_dir: &Path,
-    language: Option<&str>,
     ctx: &RunCtx,
 ) -> Result<Vec<Value>, AudioError> {
     let response_dir = work_dir.join("responses");
@@ -2417,18 +2431,7 @@ async fn transcribe_sections(
         })?;
         let mut command = tokio::process::Command::new(engine);
         command
-            .arg("-m")
-            .arg(model)
-            .arg("--batch")
-            .arg(&list_path)
-            .args(["--batch-jsonl", "-q"]);
-        let hint = language
-            .map(|value| value.split('-').next().unwrap_or_default().to_lowercase())
-            .filter(|value| (2..=3).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_lowercase()));
-        if let Some(hint) = hint {
-            command.arg("-l").arg(hint);
-        }
-        command
+            .args(engine_arguments(model, &list_path))
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -2639,7 +2642,6 @@ async fn transcribe_local(
             &chunks,
             &files,
             work_dir,
-            language.as_deref(),
             ctx,
         )
         .await
@@ -3161,8 +3163,31 @@ mod tests {
         assert!(with_old.contains("Qwen3-ASR-1.7B-Q4_K_M.gguf"), "message: {with_old}");
     }
 
+    /// AC-Q7 (D3): the local engine is never given a language hint. On the same Q8_0 model a forced `vi` turned
+    /// English speech into Vietnamese (evidence: qw1-evidence/q7-english-hint-vi) and changed almost nothing on
+    /// Vietnamese speech, so the engine detects the language itself, whatever the Settings caption language says.
+    #[test]
+    fn the_local_engine_is_never_given_a_language_hint() {
+        let model = Path::new("model.gguf");
+        let list = Path::new("batch.txt");
+        let arguments: Vec<String> = engine_arguments(model, list)
+            .iter()
+            .map(|value| value.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            !arguments.iter().any(|value| value == "-l" || value == "--language"),
+            "arguments: {arguments:?}"
+        );
+        // The rest of the command line stays as it was.
+        assert_eq!(
+            arguments,
+            ["-m", "model.gguf", "--batch", "batch.txt", "--batch-jsonl", "-q"]
+        );
+    }
+
     /// Live check: set DISTILL_AUDIO, DISTILL_AUDIO_WORK, DISTILL_MODEL_DIR and
     /// DISTILL_TRANSCRIBE, then `cargo test local_audio_live -- --ignored --nocapture`.
+    /// DISTILL_AUDIO_LANG (for example `vi`) asks for a language hint, as the person's Settings can.
     #[tokio::test]
     #[ignore]
     async fn local_audio_live() {
@@ -3185,9 +3210,11 @@ mod tests {
             "provider": "local",
             "model": LOCAL_MODEL,
             "retain_audio": false,
-            "source_language": "",
+            "source_language": std::env::var("DISTILL_AUDIO_LANG").unwrap_or_default(),
         });
+        let started = std::time::Instant::now();
         let result = transcribe_file(&path, &work_dir, &approval, &ctx).await;
+        println!("WALL_SECONDS {:.1}", started.elapsed().as_secs_f64());
         println!("{}", serde_json::to_string_pretty(&result.unwrap()).unwrap());
     }
 

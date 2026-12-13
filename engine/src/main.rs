@@ -3782,7 +3782,7 @@ fn approval_request(
             request.insert("local".into(), json!(true));
             request.insert(
                 "quota".into(),
-                json!("Free. Runs on this computer's processor with Qwen3-ASR; the audio is not uploaded. Takes a few minutes for each hour of audio."),
+                json!("Free. Runs on this computer's processor with Qwen3-ASR; the audio is not uploaded. Takes about 25 minutes for each hour of audio on a fast computer, and longer on a slower one."),
             );
         }
         _ => {
