@@ -72,4 +72,15 @@ Worktree, branch, base, skill path, ledger path, model and effort: [filled by th
 Return: READY_FOR_REVIEW or BLOCKED; candidate commit SHA; changed files; one line per AC; exact commands and results; evidence file paths (the three clip outputs, the timing table, the language-hint comparison); limitations; the next useful question. On any point this spec does not settle, send the lead a short message (context, question, options, your recommendation) and work only on parts that do not depend on the answer.
 
 ## State
-APPROVED (2026-12-13), not yet built. Nothing in `engine/` or `ui/` has been changed. Not verified: the Q8_0 hash against upstream; any Distill run through the app window; quality on more than three clips.
+BUILT on branch `claude/determined-archimedes-333d6a` (task QW1), waiting for the lead's review. Nothing is pushed or merged. The changed files are `engine/src/audio.rs`, `engine/src/main.rs` (one approval text), `ui/app.js` (one size), `APP_GUIDE.md`, `docs/handoff-media-status.md` and this record.
+
+Checked 2026-12-13 on the owner's machine (Ryzen, 32 threads); the evidence is outside the repository, in `qw1-evidence` of the shared notes folder:
+- AC-Q1: upstream Hugging Face `handy-computer/Qwen3-ASR-1.7B-gguf` gives size 2,185,030,624 and SHA-256 `9a0d8179...26b7` for `Qwen3-ASR-1.7B-Q8_0.gguf`, the same as the values above; a fresh download in Distill hashed to the same value.
+- D2: the model id is `qwen3-asr-1.7b-q8`. An approval, a saved checkpoint or a finished transcript under the id `qwen3-asr-1.7b` is refused with a message that names the old model (a test proves it). The new model folder is `models\qwen3-asr-1.7b-q8`, so an old Q4 file in `models\qwen3-asr-1.7b` is never read as the model and never touched.
+- D4: `model_ready()` is true only for the Q8_0 file at its exact size. The download message names an existing Q4_K_M file and says it can be deleted; APP_GUIDE says the same.
+- AC-Q5: word counts 341 / 254 / 166 (needed 272 / 206 / 140; Q4_K_M gave 344 / 131 / 101 on the same path). The "no phrase three times in a row" rule is **not met** on clips 2 and 3 ("cái cái cái"; "đây là" four times). The first is probably in the speech; the second may be a decoder loop. Nobody listened.
+- AC-Q6: lecture of 24.7 min: Q8_0 606 s and 2.80 GB peak working set against Q4_K_M 419 s and 1.94 GB. The deadline for that file is 5936 s. Slower machines were not tested.
+- AC-Q7 and D3: with a forced `vi` hint Q8_0 turned a 30 s English clip (synthetic speech) into Vietnamese and changed the two Vietnamese clips by 2 words each. Decision applied: the local engine gets no language hint, whatever the caption language says.
+- The approval text now says about 25 minutes per audio hour on a fast computer (it said "a few minutes").
+- AC-Q8: `cargo test` in `engine` 818 unit tests and the integration tests pass; with `--features test-fixtures` 849 unit tests and the integration tests pass (the PDF tests need `DISTILL_PDFIUM` pointing to a `pdfium.dll`, which this worktree does not have); `cargo test` in `src-tauri` 9 passed; Playwright 414 passed, 1 skipped.
+Not verified: a run through the app window; quality on more than three clips and one lecture; a machine slower than this one.
