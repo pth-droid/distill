@@ -33,6 +33,7 @@ mod html_text;
 mod figures;
 mod illustration;
 mod metrics;
+mod model_catalog;
 mod model_profiles;
 mod models;
 mod most_replayed;
@@ -4001,6 +4002,22 @@ async fn finish_audio_job(
     }
 }
 
+/// The models each subscription tool offers, for the badges of Settings > AI providers: the newest model of each class.
+/// Codex is asked (`codex debug models`, a second or less); a tool that cannot answer gives an empty list, and the badge
+/// then only shows the model in use.
+async fn models_get() -> Response {
+    let codex = tokio::task::spawn_blocking(|| {
+        providers::codex_model_catalog().map(|text| model_catalog::codex_options(&text)).unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+    Json(json!({
+        "codex": {"default": providers::CODEX_DEFAULT_MODEL, "options": codex},
+        "claude_code": {"default": providers::CLAUDE_DEFAULT_MODEL, "options": model_catalog::claude_options()},
+    }))
+    .into_response()
+}
+
 fn tool_status() -> Value {
     json!({
         "codex": on_path("codex"),
@@ -6862,6 +6879,7 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/local-files/{id}", post(local_file_info))
         .route("/api/local-import", post(local_import))
         .route("/api/settings", get(settings_get).put(settings_put))
+        .route("/api/models", get(models_get))
         .route("/api/looks", get(read_looks))
         .route("/api/looks/{look}", put(save_look).delete(reset_look))
         .route("/api/looks/{look}/preview/{id}", get(preview_look))

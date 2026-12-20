@@ -2015,6 +2015,34 @@ fn claude_environment() -> Vec<(String, String)> {
     environment
 }
 
+/// The model catalog of the Codex tool (`codex debug models`), as the JSON text it prints. It answers from the tool's own
+/// list and sends no model request. `None` when the tool is missing, fails, or takes longer than 10 s.
+pub(crate) fn codex_model_catalog() -> Option<String> {
+    let program = codex_command().ok()?;
+    let mut command = Command::new(&program.0);
+    command.args(&program.1).args(["debug", "models"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    configure_child(&mut command);
+    let mut child = command.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stdout.read_to_string(&mut text);
+        let _ = sender.send(text);
+    });
+    match receiver.recv_timeout(Duration::from_secs(10)) {
+        Ok(text) => {
+            let _ = child.wait();
+            (!text.trim().is_empty()).then_some(text)
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            None
+        }
+    }
+}
+
 fn configure_child(command: &mut Command) {
     command.env_clear();
     for (key, value) in safe_environment() {

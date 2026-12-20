@@ -172,3 +172,45 @@ test('desktop home and explicit navigation work after reload', async ({page}) =>
   await page.reload();
   await expect(page.locator('#view-new')).toBeVisible();
 });
+
+test('Ctrl+V pastes a link on the start page even when the field is not focused', async ({page}) => {
+  await page.goto('/');
+  await expect(page.locator('#create-button')).toBeEnabled();
+  await page.locator('#video-url').blur();
+  await page.evaluate(link => {
+    const data = new DataTransfer();
+    data.setData('text/plain', link);
+    document.body.dispatchEvent(new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
+  }, videoUrl);
+  await expect(page.locator('#video-url')).toHaveValue(videoUrl);
+  await expect(page.locator('#video-url')).toBeFocused();
+});
+
+test('the Paste button fills the link field from the clipboard', async ({page, context}) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.goto('/');
+  await expect(page.locator('#paste-button')).toHaveText('Paste');
+  await page.evaluate(link => navigator.clipboard.writeText(link), videoUrl);
+  await page.locator('#paste-button').click();
+  await expect(page.locator('#video-url')).toHaveValue(videoUrl);
+});
+
+test('the default chips change the options for one page', async ({page, request}) => {
+  await page.goto('/');
+  await expect(page.locator('#create-button')).toBeEnabled();
+  const saved = (await (await request.get('/api/settings')).json()).preferences;
+  const language = saved.language === 'en' ? 'vi' : 'en';
+  const level = saved.knowledge_level === 'advanced' ? 'beginner' : 'advanced';
+  await page.locator('#defaults-summary [data-pick="language"]').selectOption(language);
+  await expect(page.locator('#new-language')).toHaveValue(language);
+  await expect(page.locator('#defaults-summary [data-pick="language"]')).toHaveValue(language);
+  await page.locator('#defaults-summary [data-pick="knowledge_level"]').selectOption(level);
+  await expect(page.locator('#new-level')).toHaveValue(level);
+  await expect(page.locator('#defaults-label')).toHaveText('Using options for this page');
+  const unchanged = (await (await request.get('/api/settings')).json()).preferences;
+  expect(unchanged).toEqual(saved);
+  await page.getByText('Options for this page', {exact: true}).click();
+  await page.getByRole('button', {name: 'Use saved defaults', exact: true}).click();
+  await expect(page.locator('#defaults-label')).toHaveText('Using your saved defaults');
+  await expect(page.locator('#defaults-summary [data-pick="language"]')).toHaveValue(saved.language);
+});
