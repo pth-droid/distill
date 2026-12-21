@@ -331,11 +331,16 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .recording-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 4px}
 /* The link field is the most used control: a 64px pill with the create button inside its right end. */
 .quick-start{position:relative}
-.link-field{display:flex;align-items:center;gap:12px;height:64px;padding:0 260px 0 22px;border-radius:999px;border:1px solid var(--line-strong);background:var(--sheet-2);transition:border-color .18s,box-shadow .18s}
+.link-field{display:flex;align-items:center;gap:12px;height:64px;padding:0 260px 0 10px;border-radius:999px;border:1px solid var(--line-strong);background:var(--sheet-2);transition:border-color .18s,box-shadow .18s}
 .link-field:hover{border-color:color-mix(in srgb,var(--ink) 30%,transparent)}
 .link-field:focus-within{border-color:var(--amber);box-shadow:0 0 0 4px var(--amber-soft)}
 .link-field:has([aria-invalid=true]){border-color:var(--bad);box-shadow:0 0 0 4px var(--bad-soft)}
 .link-field svg{width:20px;height:20px;color:var(--muted)}
+/* The Paste button stands where the link icon was, at the left end of the field. */
+.paste-button{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:44px;height:44px;padding:0;border-radius:50%;border:1px solid var(--line-strong);background:var(--sheet);color:var(--ink);cursor:pointer;transition:border-color .18s,background .18s}
+.paste-button:hover{border-color:var(--amber)}
+.paste-button:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+.paste-button svg{color:inherit}
 .link-field input:not([type=checkbox]){flex:1;height:100%;min-height:0;padding:0;border:0;border-radius:0;background:transparent;font-size:1rem;box-shadow:none}
 .link-field input:not([type=checkbox]):focus-visible{box-shadow:none;outline:none}
 /* Change local-sources: one drop zone for a local file, with the accepted kinds in three columns. */
@@ -362,10 +367,19 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .is-import .create-button{position:static;width:100%;height:52px;margin-top:22px}
 #import-fields>label:first-of-type,#import-fields>.recording-row+label{margin-top:4px}
 .start-defaults{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
+.estimate{display:flex;align-items:center;gap:8px;margin:12px 0 0 6px;font-size:.8125rem;font-weight:500;color:var(--ink)}
+.estimate::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--amber);flex-shrink:0}
 .defaults-label{margin:0 0 8px;font-size:.75rem;color:var(--muted)}
 .defaults-summary{display:flex;flex-wrap:wrap;gap:8px}
 .chip{display:inline-flex;align-items:baseline;gap:7px;max-width:100%;padding:6px 12px;border-radius:999px;background:var(--sheet-2);border:1px solid var(--line);font-size:.8125rem;font-weight:500;overflow-wrap:anywhere}
 .chip small{font-size:.6875rem;font-weight:500;color:var(--muted)}
+/* A chip is a picker: a native select drawn as plain text, or a button that opens the matching field. */
+.chip-pick{align-items:center;color:inherit;cursor:pointer;transition:border-color .18s,box-shadow .18s}
+.chip-pick:hover{border-color:color-mix(in srgb,var(--ink) 30%,transparent)}
+.chip-pick:focus-within,.chip-pick:focus-visible{border-color:var(--amber);box-shadow:0 0 0 3px var(--amber-soft);outline:none}
+.chip-pick select{display:block;width:auto;min-height:0;height:auto;padding:0;border:0;border-radius:0;background:none;box-shadow:none;font-weight:600;overflow:visible;field-sizing:content}
+.chip-pick select:focus-visible{outline:none;box-shadow:none}
+.chip-pick svg{width:12px;height:12px;flex-shrink:0;color:var(--muted)}
 .start-defaults>.button{flex-shrink:0;margin-bottom:-6px}
 .page-options{margin-top:16px}
 #reset-page-options{margin-top:14px;margin-left:-12px}
@@ -654,7 +668,16 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .provider-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:22px 0 4px}
 .provider-access{display:grid;grid-template-columns:40px minmax(0,1fr);align-items:start;gap:4px 12px;padding:16px;border:1px solid var(--line);border-radius:var(--r-tile);background:var(--sheet-2);font-size:.875rem}
 .provider-access p{margin:4px 0 0;font-size:.8125rem;line-height:1.5;color:var(--muted)}
-.provider-access .badge{grid-column:2;justify-self:start;margin-top:8px}
+.provider-access>.badge{grid-column:2;justify-self:start;margin-top:8px}
+/* The status badge and the model badge stand side by side; the model badge is a picker: a native select drawn as text. */
+.provider-badges{grid-column:2;align-self:start;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin-top:8px}
+.model-pick{position:relative;margin:0;gap:6px;color:var(--ink);cursor:pointer;transition:border-color .18s,box-shadow .18s}
+.model-pick::before{display:none}
+.model-pick:hover{border-color:color-mix(in srgb,var(--ink) 30%,transparent)}
+.model-pick:focus-within{border-color:var(--amber);box-shadow:0 0 0 3px var(--amber-soft)}
+.model-pick select{margin:0;width:auto;min-height:0;height:auto;padding:0;border:0;border-radius:0;background:none;box-shadow:none;font-size:inherit;font-weight:600;line-height:inherit;overflow:visible;field-sizing:content}
+.model-pick select:focus-visible{outline:none;box-shadow:none}
+.model-pick svg{width:12px;height:12px;flex-shrink:0;color:var(--muted)}
 .connection-editor{margin:22px 0;padding:22px;border:1px solid var(--line);border-radius:24px;background:var(--sheet-2)}
 .connection-editor h3{margin:0;font-size:1.0625rem}
 .connection-kind-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:16px 0 4px}

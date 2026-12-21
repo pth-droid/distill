@@ -961,6 +961,16 @@ enum PublishError {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// What the estimate on the start page needs from a finished run: the provider, the seconds the run took, the length of its
+/// source, and whether it ran without reusing any cached stage. `None` when the run record lacks them (an older page).
+fn run_summary(generation_path: &std::path::Path, provider: &str) -> Option<Value> {
+    let record: Value = serde_json::from_str(&std::fs::read_to_string(generation_path).ok()?).ok()?;
+    let seconds = record.get("duration_seconds")?.as_f64()?;
+    let source_seconds = record.get("source_seconds")?.as_f64()?;
+    let fresh = record.get("cached_stages").and_then(Value::as_array).map_or(true, Vec::is_empty);
+    Some(json!({"provider": provider, "seconds": seconds, "source_seconds": source_seconds, "fresh": fresh}))
+}
+
 async fn publish_generation(
     storage: &Path,
     pool: &SqlitePool,
@@ -1014,6 +1024,10 @@ async fn publish_generation(
         .get("provider")
         .and_then(Value::as_str)
         .unwrap_or("codex");
+    // The time of this run, kept for the estimate on the start page (change estimate).
+    if let Some(run) = run_summary(&result.generation_path, provider) {
+        metadata.insert("run".into(), run);
+    }
     metadata.insert(
         "provider_name".into(),
         json!(crate::provider_config::provider_label(

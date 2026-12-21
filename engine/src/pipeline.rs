@@ -2265,6 +2265,7 @@ impl Pipeline {
             "cached_stages": self.cached_stages.lock().map(|stages| stages.iter().cloned().collect::<Vec<_>>()).unwrap_or_default(),
             "request_sizes": self.call_sizes.lock().map(|sizes| sizes.clone()).unwrap_or_default(),
             "source_snippets": array(&source, "snippets").len(),
+            "source_seconds": crate::estimate::source_seconds_of(&source),
             "covered_snippets": coverage.len(),
             "display_metrics": display_metrics(&source, &knowledge, &presentation),
             "limitations": knowledge.get("limitations").cloned().unwrap_or(json!([])),

@@ -24,6 +24,7 @@ mod deck_structure;
 mod docx_text;
 mod documents;
 mod downloader;
+mod estimate;
 mod ffmpeg;
 mod formats;
 mod local_files;
@@ -33,6 +34,7 @@ mod html_text;
 mod figures;
 mod illustration;
 mod metrics;
+mod model_catalog;
 mod model_profiles;
 mod models;
 mod most_replayed;
@@ -4001,6 +4003,101 @@ async fn finish_audio_job(
     }
 }
 
+/// The models each subscription tool offers, for the badges of Settings > AI providers: the newest model of each class.
+/// Codex is asked (`codex debug models`, a second or less); a tool that cannot answer gives an empty list, and the badge
+/// then only shows the model in use.
+async fn models_get() -> Response {
+    let codex = tokio::task::spawn_blocking(|| {
+        providers::codex_model_catalog().map(|text| model_catalog::codex_options(&text)).unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+    Json(json!({
+        "codex": {"default": providers::CODEX_DEFAULT_MODEL, "options": codex},
+        "claude_code": {"default": providers::CLAUDE_DEFAULT_MODEL, "options": model_catalog::claude_options()},
+    }))
+    .into_response()
+}
+
+/// The length of a YouTube video in seconds, from yt-dlp (`video_info`, the same call a job makes). The answer is kept for the
+/// run of the engine, so a change of provider or output on the start page asks YouTube only once. A build with the test
+/// fixtures answers without the network.
+async fn youtube_seconds(video_id: &str) -> Option<f64> {
+    static KNOWN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, f64>>> = std::sync::OnceLock::new();
+    let known = KNOWN.get_or_init(Default::default);
+    if let Some(seconds) = known.lock().ok().and_then(|map| map.get(video_id).copied()) {
+        return Some(seconds);
+    }
+    #[cfg(feature = "test-fixtures")]
+    if test_hooks::enabled() {
+        return Some(1800.0);
+    }
+    let info = tokio::time::timeout(std::time::Duration::from_secs(25), downloader::video_info(video_id)).await.ok()?.ok()?;
+    let seconds = info.get("duration").and_then(Value::as_f64).filter(|value| *value > 0.0)?;
+    if let Ok(mut map) = known.lock() {
+        map.insert(video_id.to_string(), seconds);
+    }
+    Some(seconds)
+}
+
+/// `POST /api/estimate`: how long a page will take, roughly, for a link (`{"url"}`) or a chosen file (`{"file": {kind,
+/// extension, size, seconds?, recording_type?}}`), with the options of the page (`preferences`: provider, output_format).
+/// The answer is `{"seconds", "source_seconds", "basis"}`; `seconds` is null when the length of a link cannot be read.
+async fn estimate_post(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    let saved = load_settings(state.pool().as_ref()).await;
+    let chosen = body.get("preferences").and_then(Value::as_object);
+    let text = |key: &str| -> String {
+        chosen
+            .and_then(|map| map.get(key))
+            .and_then(Value::as_str)
+            .or_else(|| saved.get(key).and_then(Value::as_str))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let provider = if text("provider").is_empty() { "codex".to_string() } else { text("provider") };
+    let lecture = text("output_format") == "lecture";
+    let (source_seconds, extra_seconds) = if let Some(url) = body.get("url").and_then(Value::as_str) {
+        let Ok(video_id) = parse_youtube_id(url) else {
+            return invalid_body("url");
+        };
+        match youtube_seconds(&video_id).await {
+            Some(seconds) => (seconds, 0.0),
+            None => return Json(json!({"seconds": null, "source_seconds": null, "basis": null})).into_response(),
+        }
+    } else if let Some(file) = body.get("file").and_then(Value::as_object) {
+        let kind = file.get("kind").and_then(Value::as_str).unwrap_or_default();
+        let extension = file.get("extension").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+        let size = file.get("size").and_then(Value::as_u64).unwrap_or(0);
+        let seconds = file.get("seconds").and_then(Value::as_f64);
+        let source_seconds = estimate::file_source_seconds(kind, &extension, size, seconds);
+        let extra = if kind == "audio" || kind == "video" {
+            let recording = file.get("recording_type").and_then(Value::as_str).unwrap_or("meeting");
+            let service = saved
+                .get("transcription_providers")
+                .and_then(|map| map.get(recording))
+                .and_then(Value::as_str)
+                .unwrap_or("local");
+            estimate::transcription_seconds(service, source_seconds)
+        } else {
+            0.0
+        };
+        (source_seconds, extra)
+    } else {
+        return invalid_body("body");
+    };
+    let metadata_texts: Vec<String> = match state.pool() {
+        Some(pool) => sqlx::query_scalar::<_, String>("SELECT metadata FROM generations WHERE provider = ? ORDER BY created_at DESC LIMIT 60")
+            .bind(&provider)
+            .fetch_all(&pool)
+            .await
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let samples = estimate::samples_of(&metadata_texts, &provider, lecture);
+    let (analysis, basis) = estimate::analysis_seconds(source_seconds, &provider, lecture, &samples);
+    Json(json!({"seconds": (analysis + extra_seconds).round(), "source_seconds": source_seconds.round(), "basis": basis})).into_response()
+}
+
 fn tool_status() -> Value {
     json!({
         "codex": on_path("codex"),
@@ -6862,6 +6959,8 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/local-files/{id}", post(local_file_info))
         .route("/api/local-import", post(local_import))
         .route("/api/settings", get(settings_get).put(settings_put))
+        .route("/api/models", get(models_get))
+        .route("/api/estimate", post(estimate_post))
         .route("/api/looks", get(read_looks))
         .route("/api/looks/{look}", put(save_look).delete(reset_look))
         .route("/api/looks/{look}/preview/{id}", get(preview_look))
