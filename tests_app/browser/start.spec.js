@@ -189,7 +189,8 @@ test('Ctrl+V pastes a link on the start page even when the field is not focused'
 test('the Paste button fills the link field from the clipboard', async ({page, context}) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto('/');
-  await expect(page.locator('#paste-button')).toHaveText('Paste');
+  await expect(page.getByRole('button', {name: 'Paste link', exact: true})).toBeVisible();
+  await expect(page.locator('#paste-button')).toHaveText('');
   await page.evaluate(link => navigator.clipboard.writeText(link), videoUrl);
   await page.locator('#paste-button').click();
   await expect(page.locator('#video-url')).toHaveValue(videoUrl);
