@@ -97,7 +97,8 @@ impl Speech {
                 }
                 Ok(engine) => match run(engine).await {
                     Ok(value) => return Ok(value),
-                    Err(error) if engine_failed(&error) => {
+                    // A card that hangs ends as a time-out; the processor can still do the job.
+                    Err(error) if engine_failed(&error) || error.code == "timeout" => {
                         let reason = "The graphics card failed during a transcription, so Distill now uses the processor.";
                         card_problem = Some(self.drop_card(reason.into()));
                         say("The graphics card failed. Trying again on the processor.".into());

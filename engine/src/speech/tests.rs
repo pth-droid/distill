@@ -705,15 +705,18 @@ async fn with_the_option_on_a_job_runs_on_the_card_number_listed_for_that_job() 
 
 #[tokio::test]
 async fn when_the_card_fails_the_job_runs_on_the_processor_and_the_option_turns_off() {
-    let (rig, _github) = with_card().await;
-    let (result, tried, said) = job(&rig.speech, &[("0.6.0 card 1", "provider_failed")]).await;
-    assert_eq!(result.unwrap(), "built-in");
-    assert_eq!(tried, ["0.6.0 card 1", "built-in"]);
-    assert!(said.iter().any(|message| message.contains("processor")), "{said:?}");
-    let (on, problem) = card_is(&rig);
-    assert!(!on && problem.contains("graphics card failed"), "{problem}");
-    let (_, tried, _) = job(&rig.speech, &[]).await;
-    assert_eq!(tried, ["built-in"]);
+    // A card that hangs ends as a time-out: the processor can still do the job.
+    for code in ["provider_failed", "timeout"] {
+        let (rig, _github) = with_card().await;
+        let (result, tried, said) = job(&rig.speech, &[("0.6.0 card 1", code)]).await;
+        assert_eq!(result.unwrap(), "built-in", "{code}");
+        assert_eq!(tried, ["0.6.0 card 1", "built-in"], "{code}");
+        assert!(said.iter().any(|message| message.contains("processor")), "{said:?}");
+        let (on, problem) = card_is(&rig);
+        assert!(!on && problem.contains("graphics card failed"), "{problem}");
+        let (_, tried, _) = job(&rig.speech, &[]).await;
+        assert_eq!(tried, ["built-in"], "{code}");
+    }
 }
 
 #[tokio::test]
@@ -734,14 +737,12 @@ async fn a_card_that_is_gone_or_has_no_files_turns_the_option_off() {
 }
 
 #[tokio::test]
-async fn cancel_or_a_time_out_on_the_card_leaves_the_option_on() {
-    for code in ["cancelled", "timeout"] {
-        let (rig, _github) = with_card().await;
-        let (result, tried, _) = job(&rig.speech, &[("0.6.0 card 1", code)]).await;
-        assert_eq!(result.unwrap_err().code, code);
-        assert_eq!(tried, ["0.6.0 card 1"]);
-        assert!(card_is(&rig).0);
-    }
+async fn cancel_on_the_card_leaves_the_option_on() {
+    let (rig, _github) = with_card().await;
+    let (result, tried, _) = job(&rig.speech, &[("0.6.0 card 1", "cancelled")]).await;
+    assert_eq!(result.unwrap_err().code, "cancelled");
+    assert_eq!(tried, ["0.6.0 card 1"]);
+    assert!(card_is(&rig).0);
 }
 
 #[tokio::test]

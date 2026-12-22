@@ -74,7 +74,7 @@ Automatic updates or checks without a click; CUDA; better time estimates; a remo
 - AC-06, "removal" is read as the removal of the speech model (AC-15). No button removes a downloaded engine; older ones are deleted automatically.
 - AC-04: "Use previous version" swaps the version in use and the previous one.
 - AC-13: a go-back to a version whose graphics card files are not on this computer switches at once, turns the option off and says why. It downloads nothing.
-- AC-12: a card run that times out is an error, as in AC-05. It starts no run on the CPU and the option stays on.
+- AC-12: a card run that times out counts as a failure of the card: the job runs again on the CPU and the option turns off. A time-out on the CPU starts no fallback (AC-05).
 - Turning the graphics card off works at any time, also during a transcription.
 - Test builds do not download the speech model, so the ignored live audio tests need the model on the computer (`DISTILL_MODEL_DIR`).
 - Checked by hand on the computer of the measured facts: install of the official package from GitHub, refusal of built-in graphics, go-back, and one local job with engine 0.6.0 and the real model. Not checked: a dedicated graphics card.
