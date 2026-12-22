@@ -700,12 +700,16 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .storage-details{margin:18px 0 0;padding:12px 16px;border-radius:var(--r-field);background:var(--sheet-2);border:1px solid var(--line);font:.8125rem/1.5 var(--mono);overflow-wrap:anywhere}
 .folder-actions{margin-top:16px}
 .tool-row{display:grid;grid-template-columns:40px minmax(0,1fr) auto;align-items:start;gap:16px;margin-top:24px;padding-top:22px;border-top:1px solid var(--line)}
-.tool-row h3{margin:0 0 4px;font-size:1rem}
+.tool-row h3,.tool-row h4{margin:0 0 4px;font-size:1rem}
 .tool-row .hint{margin:4px 0 0;max-width:60ch}
 .tool-row>.button,.tool-row>.button-row{flex-shrink:0}
+.part-group{margin-top:24px;padding-top:22px;border-top:1px solid var(--line)}
+.part-group>h3{margin:0 0 4px;font-size:1.0625rem}
+.part-group>.hint{margin:0;max-width:60ch}
 /* Rows with several actions put them under their words, so the words keep their width. */
-.speech-panel>.button-row{grid-column:2/-1}
+.speech-panel>.button-row,.model-panel>.button-row{grid-column:2/-1}
 .speech-problem{color:var(--amber-ink)}
+.speech-panel .check{margin:14px 0 0}
 .settings-savebar{position:sticky;bottom:20px;z-index:20;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:10px 10px 10px 24px;border-radius:999px;background:var(--primary);color:var(--on-primary);box-shadow:0 22px 44px -16px rgb(0 0 0 / .6);animation:rise .22s var(--ease)}
 .settings-savebar p{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 10px;margin:0;font-size:.875rem}
 .settings-savebar p span{font-size:.8125rem;opacity:.7}
