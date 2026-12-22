@@ -27,9 +27,9 @@ const MEDIA_INPUT_LIMITS: [&str; 4] = [
 ];
 const AUDIO_EXTENSIONS: [&str; 6] = ["webm", "m4a", "mp3", "ogg", "opus", "wav"];
 const MODEL_FILE: &str = "Qwen3-ASR-1.7B-Q4_K_M.gguf";
-const MODEL_SIZE: u64 = 1_319_830_496;
-const MODEL_SHA256: &str = "b7afe3674f653fa84f712ed2440353c6e7cf7f93697fef76b05a26538b24844e";
-const MODEL_URL: &str =
+pub(crate) const MODEL_SIZE: u64 = 1_319_830_496;
+pub(crate) const MODEL_SHA256: &str = "b7afe3674f653fa84f712ed2440353c6e7cf7f93697fef76b05a26538b24844e";
+pub(crate) const MODEL_URL: &str =
     "https://huggingface.co/epapanita/Qwen3-ASR-1.7B-gguf/resolve/main/Qwen3-ASR-1.7B-Q4_K_M.gguf";
 const MIN_CHUNK_SECONDS: f64 = 20.0;
 const MAX_CHUNK_SECONDS: f64 = 40.0;
@@ -78,7 +78,7 @@ impl AudioError {
         }
     }
 
-    fn cancelled() -> Self {
+    pub(crate) fn cancelled() -> Self {
         Self::new("cancelled", "Audio processing was cancelled.")
     }
 }
@@ -809,121 +809,12 @@ fn detected_language(raw: &str) -> Option<String> {
     language_code(name.trim()).map(str::to_string)
 }
 
-/// The model is 1.2 GB, so it arrives on first use rather than in the installer.
+/// The model is 1.2 GB, so it arrives on first use rather than in the installer. Settings shares the same download
+/// (change speech-engine-updates, AC-15).
 async fn ensure_model(ctx: &RunCtx) -> Result<PathBuf, AudioError> {
-    let path = model_path();
-    if model_ready() {
-        return Ok(path);
-    }
-    let Some(folder) = path.parent() else {
-        return Err(AudioError::new(
-            "missing_dependency",
-            "The local speech model folder is unavailable.",
-        ));
-    };
-    std::fs::create_dir_all(folder).map_err(|_| {
-        AudioError::new(
-            "missing_dependency",
-            "The local speech model folder could not be created.",
-        )
-    })?;
-    let temporary = PathBuf::from(format!("{}.partial", path.display()));
-    let _ = std::fs::remove_file(&temporary);
-    ctx.say("Downloading the local speech model (1.2 GB)");
-    let response = reqwest::Client::new()
-        .get(MODEL_URL)
-        .timeout(Duration::from_secs(3600))
-        .send()
+    crate::speech::model::Model::current()
+        .ensure(&|message| ctx.say(message), &|| ctx.cancelled())
         .await
-        .map_err(|_| {
-            AudioError::new(
-                "temporary",
-                "The local speech model could not be downloaded. Check the connection and retry.",
-            )
-        })?;
-    if !response.status().is_success() {
-        return Err(AudioError::new(
-            "temporary",
-            "The local speech model could not be downloaded. Retry later.",
-        ));
-    }
-    let total = response.content_length().unwrap_or(MODEL_SIZE).max(1);
-    let mut response = response;
-    let mut file = tokio::fs::File::create(&temporary).await.map_err(|_| {
-        AudioError::new(
-            "missing_dependency",
-            "The local speech model could not be saved.",
-        )
-    })?;
-    use tokio::io::AsyncWriteExt;
-    let mut written = 0u64;
-    let mut reported = 0u64;
-    while let Some(chunk) = response.chunk().await.map_err(|_| {
-        AudioError::new(
-            "temporary",
-            "The local speech model download was interrupted. Retry the job.",
-        )
-    })? {
-        if ctx.cancelled() {
-            let _ = tokio::fs::remove_file(&temporary).await;
-            return Err(AudioError::cancelled());
-        }
-        file.write_all(&chunk).await.map_err(|_| {
-            AudioError::new(
-                "missing_dependency",
-                "The local speech model could not be saved.",
-            )
-        })?;
-        written += chunk.len() as u64;
-        if written - reported >= total / 10 {
-            reported = written;
-            ctx.say(format!(
-                "Downloading the local speech model: {}%",
-                (written * 100 / total).min(99)
-            ));
-        }
-    }
-    file.flush().await.ok();
-    drop(file);
-    if written != MODEL_SIZE {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(AudioError::new(
-            "temporary",
-            "The local speech model download is incomplete. Retry the job.",
-        ));
-    }
-    let temporary_copy = temporary.clone();
-    let verified = tokio::task::spawn_blocking(move || {
-        let mut file = std::fs::File::open(&temporary_copy)?;
-        let mut hasher = sha2::Sha256::new();
-        let mut buffer = vec![0u8; 1_048_576];
-        loop {
-            let read = file.read(&mut buffer)?;
-            if read == 0 {
-                break;
-            }
-            hasher.update(&buffer[..read]);
-        }
-        Ok::<String, std::io::Error>(format!("{:x}", hasher.finalize()))
-    })
-    .await
-    .map_err(|_| AudioError::new("temporary", "The local speech model could not be checked."))?
-    .map_err(|_| AudioError::new("temporary", "The local speech model could not be checked."))?;
-    if verified != MODEL_SHA256 {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(AudioError::new(
-            "temporary",
-            "The local speech model failed its integrity check. Retry the job.",
-        ));
-    }
-    std::fs::rename(&temporary, &path).map_err(|_| {
-        AudioError::new(
-            "missing_dependency",
-            "The local speech model could not be installed.",
-        )
-    })?;
-    ctx.say("Local speech model ready");
-    Ok(path)
 }
 
 /// The engine must be there before the model is downloaded. Gives the model file.

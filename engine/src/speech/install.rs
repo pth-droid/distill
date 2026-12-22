@@ -20,11 +20,11 @@ pub struct SpeechError {
     pub message: String,
 }
 
-fn refused(message: &str) -> SpeechError {
+pub(super) fn refused(message: &str) -> SpeechError {
     SpeechError { refused: true, message: message.into() }
 }
 
-fn failed(message: &str) -> SpeechError {
+pub(super) fn failed(message: &str) -> SpeechError {
     SpeechError { refused: false, message: message.into() }
 }
 

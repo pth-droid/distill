@@ -19,6 +19,7 @@ mod archive;
 mod device;
 mod install;
 mod job;
+pub mod model;
 mod release;
 pub mod routes;
 #[cfg(test)]

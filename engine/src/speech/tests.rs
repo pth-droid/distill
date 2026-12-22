@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 
 use super::device::says_the_clip;
 use super::install::SpeechError;
+use super::model::Model;
 use super::*;
 use crate::audio::AudioError;
 
@@ -813,6 +814,142 @@ async fn an_engine_named_by_distill_transcribe_never_uses_the_card() {
     assert_eq!(tried, ["built-in"]);
     let error = card(&rig, true).await.unwrap_err();
     assert!(error.refused && error.message.contains("DISTILL_TRANSCRIBE"), "{}", error.message);
+}
+
+const WEIGHTS: &[u8] = b"the weights of a very small speech model";
+
+/// A server of the model file that answers after a moment, and counts how often it is asked.
+async fn model_server(body: &'static [u8]) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    let asked = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let count = asked.clone();
+    let app = axum::Router::new().route(
+        "/model",
+        axum::routing::get(move || {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            async move {
+                tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+                body
+            }
+        }),
+    );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = format!("http://{}/model", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (address, asked)
+}
+
+fn model(rig: &Rig, url: Option<String>) -> Model {
+    use sha2::Digest;
+    Model {
+        path: rig.folder.join("models").join("model.gguf"),
+        url,
+        size: WEIGHTS.len() as u64,
+        sha256: format!("{:x}", sha2::Sha256::digest(WEIGHTS)),
+        own: true,
+        shared: Default::default(),
+    }
+}
+
+fn model_files(rig: &Rig) -> Vec<String> {
+    let folder = rig.folder.join("models");
+    if folder.exists() { files_of(&folder) } else { Vec::new() }
+}
+
+async fn settled(model: &Model) -> Value {
+    for _ in 0..500 {
+        let status = model.status();
+        if status["downloading"] == false {
+            return status;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("the download did not end");
+}
+
+#[tokio::test]
+async fn a_job_and_settings_never_download_the_model_twice() {
+    let rig = Rig::new("");
+    let (url, asked) = model_server(WEIGHTS).await;
+    let model = model(&rig, Some(url));
+    let status = model.status();
+    assert_eq!((status["present"].clone(), status["downloading"].clone()), (json!(false), json!(false)));
+    assert_eq!(status["size"], WEIGHTS.len());
+    model.clone().start_download().unwrap();
+    assert_eq!(model.status()["downloading"], true, "Settings sees the download at once");
+    model.clone().start_download().unwrap();
+    let said = std::sync::Mutex::new(Vec::new());
+    let say = |message: String| said.lock().unwrap().push(message);
+    let (first, second) = tokio::join!(model.ensure(&say, &|| false), model.ensure(&say, &|| false));
+    assert_eq!(std::fs::read(first.unwrap()).unwrap(), WEIGHTS);
+    second.unwrap();
+    assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(model_files(&rig), ["model.gguf"]);
+    assert_eq!(settled(&model).await["present"], true);
+}
+
+#[tokio::test]
+async fn a_wrong_model_download_installs_nothing_and_settings_says_why() {
+    let rig = Rig::new("");
+    let (url, _) = model_server(b"the weights of another very small model!").await;
+    let model = model(&rig, Some(url));
+    model.clone().start_download().unwrap();
+    let status = settled(&model).await;
+    assert_eq!(status["present"], false);
+    assert!(status["error"].as_str().is_some_and(|error| error.contains("integrity check")), "{status}");
+    assert!(model_files(&rig).is_empty(), "{:?}", model_files(&rig));
+    let error = model.ensure(&|_| {}, &|| false).await.unwrap_err();
+    assert_eq!(error.code, "temporary");
+}
+
+#[tokio::test]
+async fn a_cancelled_model_download_stops_and_leaves_nothing() {
+    let rig = Rig::new("");
+    let (url, _) = model_server(WEIGHTS).await;
+    let model = model(&rig, Some(url));
+    let error = model.ensure(&|_| {}, &|| true).await.unwrap_err();
+    assert_eq!(error.code, "cancelled");
+    assert!(model_files(&rig).is_empty());
+    assert_eq!(model.status()["downloading"], false);
+    // A build without a source never downloads.
+    let none = self::model(&rig, None);
+    assert!(none.ensure(&|_| {}, &|| false).await.is_err());
+    assert!(none.clone().start_download().unwrap_err().refused);
+}
+
+#[tokio::test]
+async fn removing_the_model_takes_only_the_model_and_its_partial_download() {
+    let rig = Rig::new("");
+    let model = model(&rig, None);
+    let folder = rig.folder.join("models");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(&model.path, WEIGHTS).unwrap();
+    std::fs::write(folder.join("model.gguf.partial"), b"half").unwrap();
+    std::fs::write(folder.join("notes.txt"), b"mine").unwrap();
+    {
+        let _job = rig.speech.for_a_job(&|_| {}, &|| false).await.unwrap();
+        let error = model.remove(&rig.speech).unwrap_err();
+        assert!(error.refused && error.message.contains("local transcription"), "{}", error.message);
+    }
+    let mut foreign = model.clone();
+    foreign.own = false;
+    assert!(foreign.remove(&rig.speech).unwrap_err().message.contains("DISTILL_MODEL_DIR"));
+    assert_eq!(foreign.status()["removable"], false);
+    assert_eq!(model_files(&rig).len(), 3);
+    assert_eq!(model.status()["removable"], true);
+    let status = model.remove(&rig.speech).unwrap();
+    assert_eq!((status["present"].clone(), status["removable"].clone()), (json!(false), json!(false)));
+    assert_eq!(model_files(&rig), ["notes.txt"]);
+}
+
+#[tokio::test]
+async fn the_model_is_not_removed_while_it_downloads() {
+    let rig = Rig::new("");
+    let (url, _) = model_server(WEIGHTS).await;
+    let model = model(&rig, Some(url));
+    model.clone().start_download().unwrap();
+    let error = model.remove(&rig.speech).unwrap_err();
+    assert!(error.refused && error.message.contains("still downloading"), "{}", error.message);
+    assert_eq!(settled(&model).await["present"], true);
 }
 
 /// Manual: downloads the official package of the built-in version from GitHub (18 MB) into a temporary folder and

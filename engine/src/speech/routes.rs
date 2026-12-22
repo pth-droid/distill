@@ -1,4 +1,4 @@
-//! What Settings asks about the speech engine.
+//! What Settings asks about the speech engine and the speech model.
 
 use std::collections::HashMap;
 use std::future::Future;
@@ -10,6 +10,7 @@ use axum::Json;
 use serde_json::Value;
 
 use super::install::SpeechError;
+use super::model::Model;
 use super::Speech;
 
 /// `GET /api/tools/speech-engine`. With `check=true`, after a click, GitHub is asked for the newest version.
@@ -26,10 +27,7 @@ where
 {
     match tokio::spawn(run(Speech::current())).await {
         Ok(Ok(status)) => Json(status).into_response(),
-        Ok(Err(error)) => {
-            let code = if error.refused { StatusCode::CONFLICT } else { StatusCode::BAD_GATEWAY };
-            crate::detail_error(code, &error.message)
-        }
+        Ok(Err(error)) => refusal(error),
         Err(_) => crate::detail_error(StatusCode::INTERNAL_SERVER_ERROR, "The change of the speech engine stopped unexpectedly."),
     }
 }
@@ -51,6 +49,33 @@ pub async fn graphics_card(Json(body): Json<Value>) -> Response {
         return crate::detail_error(StatusCode::UNPROCESSABLE_ENTITY, "Say whether the graphics card is used.");
     };
     change(move |speech| async move { speech.set_graphics_card(on, &|_| {}).await }).await
+}
+
+fn refusal(error: SpeechError) -> Response {
+    let code = if error.refused { StatusCode::CONFLICT } else { StatusCode::BAD_GATEWAY };
+    crate::detail_error(code, &error.message)
+}
+
+/// `GET /api/tools/speech-model`
+pub async fn model_status() -> Json<Value> {
+    Json(Model::current().status())
+}
+
+/// `POST /api/tools/speech-model/download`: starts the download and returns; Settings then reads the progress.
+pub async fn model_download() -> Response {
+    let model = Model::current();
+    match model.clone().start_download() {
+        Ok(()) => Json(model.status()).into_response(),
+        Err(error) => refusal(error),
+    }
+}
+
+/// `DELETE /api/tools/speech-model`, after the person confirmed it.
+pub async fn model_remove() -> Response {
+    match Model::current().remove(&Speech::current()) {
+        Ok(status) => Json(status).into_response(),
+        Err(error) => refusal(error),
+    }
 }
 
 #[cfg(test)]
