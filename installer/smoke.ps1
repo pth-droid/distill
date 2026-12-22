@@ -74,7 +74,7 @@ try {
     $installStarted = $true
     $install = Start-Process -FilePath $Setup -ArgumentList '/S', "/D=$installDir" -Wait -PassThru
     Check ($install.ExitCode -eq 0) "silent install exit code 0 (got $($install.ExitCode))"
-    foreach ($file in 'Distill.exe', 'distill-engine.exe', 'pdfium.dll', 'pdfium-licenses\LICENSE.txt', 'pdfium-licenses\pdfium.txt', 'ui\index.html', 'tools\yt-dlp.exe', 'tools\transcribe-cli.exe', 'tools\transcribe.dll', 'tools\ggml.dll', 'tools\ggml-base.dll', 'tools\ggml-cpu-x64.dll', 'tools\ggml-cpu-haswell.dll', 'Uninstall.exe') {
+    foreach ($file in 'Distill.exe', 'distill-engine.exe', 'pdfium.dll', 'pdfium-licenses\LICENSE.txt', 'pdfium-licenses\pdfium.txt', 'ui\index.html', 'tools\yt-dlp.exe', 'tools\transcribe-cli.exe', 'tools\transcribe.dll', 'tools\ggml.dll', 'tools\ggml-base.dll', 'tools\ggml-cpu-x64.dll', 'tools\ggml-cpu-haswell.dll', 'transcribe-licenses\LICENSE.txt', 'transcribe-licenses\ggml.txt', 'transcribe-licenses\miniz.txt', 'transcribe-licenses\silero_vad.txt', 'Uninstall.exe') {
         Check (Test-Path -LiteralPath (Join-Path $installDir $file)) "installed file $file"
     }
     # The installed engine finds its PDF reader library next to itself (change local-sources-r2): for a file that is not

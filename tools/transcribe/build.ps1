@@ -8,7 +8,9 @@ param(
     [string]$Repository = 'https://github.com/handy-computer/transcribe.cpp'
 )
 $ErrorActionPreference = 'Stop'
-$commit = 'adfc50210a3f026a655a3e19937d90ef2bf0728c'
+# transcribe.cpp 0.6.0 (tag v0.6.0). Another version also needs BUILT_IN_VERSION in engine\src\speech.rs
+# (package.ps1 refuses a difference) and, when the authors change them, the texts in tools\transcribe\licenses.
+$commit = 'fcdf11ce393741db1bf7a84c9d3b6d74c6684866'
 $source = Join-Path $WorkDir 'src-dl'
 $build = Join-Path $WorkDir 'bdl'
 $patch = Join-Path $PSScriptRoot 'load-backends.patch'
@@ -35,11 +37,33 @@ if ($LASTEXITCODE -ne 0) { throw "Commit $commit is not in $Repository." }
 git -C $source apply --ignore-whitespace $patch
 if ($LASTEXITCODE -ne 0) { throw 'load-backends.patch does not apply.' }
 
+# The installer ships the copies in tools\transcribe\licenses; a newer source must not leave an old text there.
+$licences = @{
+    'LICENSE'                             = 'LICENSE.txt'
+    'ggml\LICENSE'                        = 'ggml.txt'
+    'src\third_party\miniz\LICENSE'       = 'miniz.txt'
+    'src\third_party\silero_vad\LICENSE'  = 'silero_vad.txt'
+}
+foreach ($name in $licences.Keys) {
+    $theirs = (Get-Content -LiteralPath (Join-Path $source $name) -Raw) -replace "`r", ''
+    $ours = (Get-Content -LiteralPath (Join-Path $PSScriptRoot "licenses\$($licences[$name])") -Raw) -replace "`r", ''
+    if ($theirs -cne $ours) { throw "tools\transcribe\licenses\$($licences[$name]) differs from $name of the source." }
+}
+
+# The version of this source, as its own header states it.
+$header = Get-Content -LiteralPath (Join-Path $source 'include\transcribe.h') -Raw
+$version = @(foreach ($part in 'MAJOR', 'MINOR', 'PATCH') {
+        if ($header -notmatch "#define\s+TRANSCRIBE_VERSION_$part\s+(\d+)") { throw 'The version is not in include\transcribe.h.' }
+        $Matches[1]
+    }) -join '.'
+
 & $cmake -S $source -B $build -G 'Visual Studio 17 2022' -A x64 `
     -DTRANSCRIBE_BUILD_SHARED=ON -DTRANSCRIBE_GGML_BACKEND_DL=ON -DGGML_CPU_ALL_VARIANTS=ON `
     -DTRANSCRIBE_X86_CONSERVATIVE=ON -DTRANSCRIBE_VULKAN=OFF -DTRANSCRIBE_BUILD_TESTS=OFF
 if ($LASTEXITCODE -ne 0) { throw 'CMake configure failed.' }
 & $cmake --build $build --config Release --parallel
 if ($LASTEXITCODE -ne 0) { throw 'The speech engine build failed.' }
+# package.ps1 compares this with the version that distill-engine.exe expects.
+Set-Content -LiteralPath (Join-Path $build 'bin\Release\transcribe-version.txt') -Value $version -Encoding ascii
 
-Write-Host ("Speech engine ready: {0}" -f (Join-Path $build 'bin\Release\transcribe-cli.exe'))
+Write-Host ("Speech engine {0} ready: {1}" -f $version, (Join-Path $build 'bin\Release\transcribe-cli.exe'))

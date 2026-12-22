@@ -66,6 +66,7 @@ mod skills;
 mod slide_export;
 mod slide_picture;
 mod source_card;
+mod speech;
 mod storyboard;
 // A build with the test-fixtures feature refuses to start without two isolated folders (small-fixes, item D).
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -7074,6 +7075,7 @@ fn take_stdin() -> Box<dyn std::io::Read + Send> {
 async fn main() {
     // The PDF reader child process (change local-sources-r2): it opens no library, so it runs before everything else.
     pdf_text::run_worker_if_requested();
+    speech::print_version_if_requested();
     // First of all, before any folder or database is opened or created: a test build never runs on a real library.
     #[cfg(feature = "test-fixtures")]
     test_guard::enforce();

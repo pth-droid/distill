@@ -56,6 +56,13 @@ $transcribeDir = Split-Path -Parent $transcribeExe
 foreach ($library in $transcribeLibraries) {
     if (-not (Test-Path -LiteralPath (Join-Path $transcribeDir $library))) { throw "$library is not next to $transcribeExe. Build the speech engine with tools\transcribe\build.ps1." }
 }
+# build.ps1 writes the version of what it built. It must be the version that distill-engine.exe calls the built-in one,
+# or a downloaded engine would be compared with the wrong number (checked below, on the staged engine).
+$versionFile = Join-Path $transcribeDir 'transcribe-version.txt'
+if (-not (Test-Path -LiteralPath $versionFile)) { throw "$versionFile is missing. Build the speech engine with tools\transcribe\build.ps1." }
+$speechVersion = (Get-Content -LiteralPath $versionFile -Raw).Trim()
+$speechLicences = Join-Path $PSScriptRoot 'tools\transcribe\licenses'
+if (-not (Test-Path -LiteralPath (Join-Path $speechLicences 'LICENSE.txt'))) { throw "Missing licence texts of the speech engine: $speechLicences" }
 
 $ytdlpExe = Resolve-Tool $YtDlp 'DISTILL_YTDLP' @() 'yt-dlp.exe'
 if (-not $ytdlpExe) {
@@ -87,6 +94,9 @@ $licenceDir = Join-Path $OutDir 'pdfium-licenses'
 New-Item -ItemType Directory -Path $licenceDir | Out-Null
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'tools\pdfium\LICENSE') -Destination (Join-Path $licenceDir 'LICENSE.txt')
 Copy-Item -Path (Join-Path $PSScriptRoot 'tools\pdfium\licenses\*') -Destination $licenceDir
+$speechLicenceDir = Join-Path $OutDir 'transcribe-licenses'
+New-Item -ItemType Directory -Path $speechLicenceDir | Out-Null
+Copy-Item -Path (Join-Path $speechLicences '*') -Destination $speechLicenceDir
 Copy-Item -LiteralPath $webDir -Destination (Join-Path $OutDir 'ui') -Recurse
 Copy-Item -LiteralPath $ytdlpExe -Destination (Join-Path $OutDir 'tools\yt-dlp.exe')
 Copy-Item -LiteralPath $transcribeExe -Destination (Join-Path $OutDir 'tools\transcribe-cli.exe')
@@ -102,6 +112,10 @@ $probe = Join-Path $env:TEMP ('distill-package-' + [guid]::NewGuid().ToString('N
 $env:DISTILL_CONFIG_DIR = $probe
 $env:DISTILL_DATA_DIR = $probe
 try {
+    # An engine without this switch starts its server instead; the closed standard input ends it again.
+    $expected = (($null | & (Join-Path $OutDir 'distill-engine.exe') --speech-version --exit-on-stdin-close) -join "`n").Trim()
+    if ($expected -ne $speechVersion) { throw "The speech engine is $speechVersion; distill-engine.exe expects '$expected'. Change tools\transcribe\build.ps1 or BUILT_IN_VERSION in engine\src\speech.rs." }
+
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = Join-Path $OutDir 'distill-engine.exe'
     $info.Arguments = '--ui "' + (Join-Path $OutDir 'ui') + '" --exit-on-stdin-close'
