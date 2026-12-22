@@ -4,15 +4,28 @@
 //! The engine that ships with Distill is never changed. A newer one from the author is kept in
 //! `<config>\tools\speech\<version>\cpu` (with the graphics card module in `...\gpu`), each a complete folder: a
 //! copy of Distill's program and the libraries (D1). `state.json` there says which one is in use (D2).
+//!
+//! `install` changes those folders, `job` runs a transcription with them, `device` talks to the program, and
+//! `routes` is what Settings asks.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 
 mod archive;
+mod device;
+mod install;
+mod job;
 mod release;
+pub mod routes;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
+
+pub use device::Device;
+pub use job::{Engine, UNSUPPORTED_LANGUAGE};
 
 /// The version of the speech engine that ships with this Distill (`tools/transcribe/build.ps1` builds it).
 /// `package.ps1` refuses to package another version.
@@ -45,7 +58,7 @@ impl std::fmt::Display for Version {
 
 /// One engine that a person can use: the one that came with Distill, or a downloaded one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Slot {
+enum Slot {
     BuiltIn,
     Downloaded(Version),
 }
@@ -99,9 +112,30 @@ impl Default for State {
 
 /// Where releases are asked for and downloaded from.
 #[derive(Debug, Clone)]
-pub struct Source {
-    pub api: String,
-    pub downloads: String,
+struct Source {
+    api: String,
+    downloads: String,
+}
+
+impl Source {
+    /// The author's releases on GitHub.
+    fn author() -> Self {
+        Self {
+            api: "https://api.github.com/repos/handy-computer/transcribe.cpp/releases".into(),
+            downloads: "https://github.com/handy-computer/transcribe.cpp/releases/download/".into(),
+        }
+    }
+}
+
+/// Keeps changes of the speech engine files and local transcriptions apart (AC-06).
+#[derive(Default)]
+struct Locks {
+    /// A transcription reads; a change writes.
+    files: tokio::sync::RwLock<()>,
+    /// A change holds the files now: a refusal says so.
+    changing: AtomicBool,
+    /// Jobs that run at once may both write `state.json`.
+    state: std::sync::Mutex<()>,
 }
 
 /// The speech engine on this computer.
@@ -115,6 +149,9 @@ pub struct Speech {
     fixed: bool,
     /// The speech model, when it is on this computer: a new engine is then checked with it too.
     model: Option<PathBuf>,
+    /// None: this build never uses the network (D6).
+    source: Option<Source>,
+    locks: Arc<Locks>,
 }
 
 /// The state as it works now.
@@ -125,6 +162,21 @@ struct Effective {
 }
 
 impl Speech {
+    /// The speech engine of this computer.
+    pub fn current() -> Self {
+        static LOCKS: std::sync::OnceLock<Arc<Locks>> = std::sync::OnceLock::new();
+        Self {
+            root: crate::app_config_dir().join("tools").join("speech"),
+            built_in: crate::audio::engine_path(),
+            built_in_version: Version::parse(BUILT_IN_VERSION).expect("three numbers"),
+            fixed: std::env::var_os("DISTILL_TRANSCRIBE").is_some_and(|path| Path::new(&path).is_file()),
+            model: crate::audio::model_ready().then(crate::audio::model_path),
+            // Test builds never use the network (D6).
+            source: (!cfg!(any(test, feature = "test-fixtures"))).then(Source::author),
+            locks: LOCKS.get_or_init(Default::default).clone(),
+        }
+    }
+
     fn state_file(&self) -> PathBuf {
         self.root.join("state.json")
     }
@@ -162,7 +214,7 @@ impl Speech {
     }
 
     /// The name of the program in every engine folder.
-    fn program(&self) -> std::ffi::OsString {
+    fn program(&self) -> OsString {
         self.built_in
             .as_ref()
             .and_then(|path| path.file_name())
@@ -220,7 +272,7 @@ impl Speech {
         Effective { state: State { active, previous, ..saved }, note }
     }
 
-    /// What Settings shows (AC-01).
+    /// What Settings shows (AC-01). Nothing here asks the network.
     pub fn status(&self) -> Value {
         let Effective { state, note } = self.effective();
         json!({
@@ -231,6 +283,7 @@ impl Speech {
             "graphics_card": state.graphics_card,
             "problem": note.or(state.problem),
             "fixed": self.fixed,
+            "changing": self.locks.changing.load(Ordering::SeqCst),
         })
     }
 }

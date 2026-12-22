@@ -5,6 +5,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use serde_json::Value;
+use sha2::Digest;
+use tokio::io::AsyncWriteExt;
 
 use super::Version;
 
@@ -49,6 +51,61 @@ pub fn read(body: &Value, downloads: &str) -> Result<Release, String> {
         return Err(unusable("the download address is not the author's"));
     }
     Ok(Release { version, url, size, sha256 })
+}
+
+const ATTEMPTS: u32 = 3;
+const PAUSE: Duration = if cfg!(test) { Duration::from_millis(10) } else { Duration::from_secs(3) };
+
+/// Downloads the package into the file `into` and checks its size and SHA-256 against the release data (AC-02).
+/// A connection can drop part way: the download starts again, a few times.
+pub async fn download(release: &Release, into: &Path, say: &(dyn Fn(String) + Send + Sync)) -> Result<(), String> {
+    let mut attempt = 1;
+    loop {
+        match download_once(release, into, say).await {
+            Err(error) if attempt < ATTEMPTS => {
+                attempt += 1;
+                say(format!("{error} Trying again ({attempt} of {ATTEMPTS})"));
+                tokio::time::sleep(PAUSE).await;
+            }
+            result => return result,
+        }
+    }
+}
+
+async fn download_once(release: &Release, into: &Path, say: &(dyn Fn(String) + Send + Sync)) -> Result<(), String> {
+    let network = || "The speech engine could not be downloaded. Check the internet connection and try again.".to_string();
+    let disk = |_| "The speech engine could not be saved. Check the free space on the disk.".to_string();
+    let wrong = || "The download of the speech engine failed its integrity check, so it was not installed.".to_string();
+    let mut response = crate::http_client()
+        .get(&release.url)
+        .header("User-Agent", "distill")
+        .timeout(Duration::from_secs(1800))
+        .send()
+        .await
+        .map_err(|_| network())?;
+    if !response.status().is_success() {
+        return Err(network());
+    }
+    let mut file = tokio::fs::File::create(into).await.map_err(disk)?;
+    let mut hasher = sha2::Sha256::new();
+    let (mut written, mut reported) = (0u64, 0u64);
+    while let Some(chunk) = response.chunk().await.map_err(|_| network())? {
+        written += chunk.len() as u64;
+        if written > release.size {
+            return Err(wrong());
+        }
+        hasher.update(&chunk);
+        file.write_all(&chunk).await.map_err(disk)?;
+        if written - reported >= release.size / 10 {
+            reported = written;
+            say(format!("Downloading speech engine {}: {}%", release.version, (written * 100 / release.size).min(99)));
+        }
+    }
+    file.flush().await.map_err(disk)?;
+    if written != release.size || format!("{:x}", hasher.finalize()) != release.sha256 {
+        return Err(wrong());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

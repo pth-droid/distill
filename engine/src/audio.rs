@@ -926,15 +926,32 @@ async fn ensure_model(ctx: &RunCtx) -> Result<PathBuf, AudioError> {
     Ok(path)
 }
 
-async fn ensure_engine(ctx: &RunCtx) -> Result<(PathBuf, PathBuf), AudioError> {
-    let engine = engine_path().ok_or_else(|| {
-        AudioError::new(
+/// The engine must be there before the model is downloaded. Gives the model file.
+async fn ensure_engine(ctx: &RunCtx) -> Result<PathBuf, AudioError> {
+    if engine_path().is_none() {
+        return Err(AudioError::new(
             "missing_dependency",
             "The local speech engine is not installed. Reinstall the app.",
-        )
-    })?;
-    let model = ensure_model(ctx).await?;
-    Ok((engine, model))
+        ));
+    }
+    ensure_model(ctx).await
+}
+
+/// Held while a local job needs the speech engine and model: a change of those files waits until the job is done,
+/// and a job that starts during a change waits for it to end (change speech-engine-updates, AC-06, AC-15).
+async fn hold_speech_files<'a>(
+    speech: &'a crate::speech::Speech,
+    provider: &str,
+    ctx: &RunCtx,
+) -> Result<Option<tokio::sync::RwLockReadGuard<'a, ()>>, AudioError> {
+    if provider != "local" {
+        return Ok(None);
+    }
+    speech
+        .for_a_job(&|message| ctx.say(message), &|| ctx.cancelled())
+        .await
+        .map(Some)
+        .ok_or_else(AudioError::cancelled)
 }
 
 fn requested_language(approval: &Value) -> Option<String> {
@@ -2340,7 +2357,7 @@ async fn transcribe_audio(
 /// One batch run transcribes every missing section; saved responses let a
 /// retry skip the work that already finished.
 async fn transcribe_sections(
-    engine: &Path,
+    engine: &crate::speech::Engine,
     model: &Path,
     chunks: &[(f64, f64)],
     files: &[PathBuf],
@@ -2378,13 +2395,15 @@ async fn transcribe_sections(
         std::fs::write(&list_path, list).map_err(|_| {
             AudioError::new("audio_failed", "The audio working folder could not be written.")
         })?;
-        let mut command = tokio::process::Command::new(engine);
+        let mut command = tokio::process::Command::new(&engine.program);
         command
             .arg("-m")
             .arg(model)
             .arg("--batch")
             .arg(&list_path)
-            .args(["--batch-jsonl", "-q"]);
+            .args(["--batch-jsonl", "-q"])
+            // Never left to the program: it would take weak built-in graphics when it can (AC-11).
+            .args(engine.device.args());
         let hint = language
             .map(|value| value.split('-').next().unwrap_or_default().to_lowercase())
             .filter(|value| (2..=3).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_lowercase()));
@@ -2417,6 +2436,7 @@ async fn transcribe_sections(
             text
         });
         let mut seen = 0usize;
+        let mut unsupported_language = false;
         let started = Instant::now();
         let duration = chunks
             .last()
@@ -2435,6 +2455,8 @@ async fn transcribe_sections(
                         let Some(index) = missing.iter().copied().find(|index| {
                             files[*index].to_string_lossy().as_ref() == file
                         }) else { continue };
+                        unsupported_language |= value.get("error").and_then(Value::as_str)
+                            == Some(crate::speech::UNSUPPORTED_LANGUAGE);
                         if value.get("text").and_then(Value::as_str).is_some() {
                             responses[index] = Some(json!({
                                 "text": value.get("text").cloned().unwrap_or(Value::Null),
@@ -2489,6 +2511,8 @@ async fn transcribe_sections(
                     "tool": "transcribe-cli",
                     "exit_code": status.as_ref().ok().and_then(|value| value.code()),
                     "error_lines": tail,
+                    // Another engine version would not know the language either (AC-05).
+                    "reason": unsupported_language.then_some(crate::speech::UNSUPPORTED_LANGUAGE),
                 }),
             });
         }
@@ -2585,17 +2609,14 @@ async fn transcribe_local(
     let result = if fixture_asr() {
         fixture_sections(&files)
     } else {
-        let (engine, model) = ensure_engine(ctx).await?;
-        transcribe_sections(
-            &engine,
-            &model,
-            &chunks,
-            &files,
-            work_dir,
-            language.as_deref(),
-            ctx,
-        )
-        .await
+        let model = ensure_engine(ctx).await?;
+        // The engine in use, then the ones before it when it fails (change speech-engine-updates, AC-05).
+        let (chunks, files, model, language) = (&chunks, &files, &model, language.as_deref());
+        crate::speech::Speech::current()
+            .transcribe(&|message| ctx.say(message), |engine| async move {
+                transcribe_sections(&engine, model, chunks, files, work_dir, language, ctx).await
+            })
+            .await
     };
     let _ = std::fs::remove_dir_all(&batch_dir);
     let responses = result?;
@@ -2778,6 +2799,8 @@ pub async fn transcribe_file(
         ));
     }
     let approved = validate_approval(approval, source)?;
+    let speech = crate::speech::Speech::current();
+    let _speech_files = hold_speech_files(&speech, &approved.provider, ctx).await?;
     ensure_ffmpeg(ctx).await?;
     transcribe_audio(audio_path, work_dir, approval, source, &approved, ctx).await
 }
@@ -2791,6 +2814,8 @@ pub async fn transcribe_youtube(
     let video_id = video_id_of(video_id)
         .ok_or_else(|| AudioError::new("invalid_url", "Enter a valid YouTube video link."))?;
     let approved = validate_approval(approval, &video_id)?;
+    let speech = crate::speech::Speech::current();
+    let _speech_files = hold_speech_files(&speech, &approved.provider, ctx).await?;
     // Check the key or local engine before any media download.
     if approved.provider == "local" {
         if !fixture_asr() {
@@ -2863,6 +2888,37 @@ pub async fn transcribe_youtube(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Change speech-engine-updates (AC-05, AC-11): the real batch run against the stub engine.
+    #[tokio::test]
+    async fn each_local_run_names_the_processor_and_an_unsupported_language_is_told_apart() {
+        let folder = std::env::temp_dir().join(format!("distill-asr-test-{}", crate::random_hex(8)));
+        let clip = folder.join("chunk-00000.wav");
+        let (progress, _messages) = tokio::sync::mpsc::unbounded_channel();
+        let ctx = RunCtx { cancel: Arc::new(AtomicBool::new(false)), progress };
+        for mode in ["", "unsupported"] {
+            let engine_folder = folder.join(format!("engine-{mode}"));
+            std::fs::create_dir_all(&engine_folder).unwrap();
+            let program = engine_folder.join("transcribe-cli.exe");
+            std::fs::copy(crate::speech::tests::stub_engine(), &program).unwrap();
+            std::fs::write(engine_folder.join("transcribe.dll"), mode).unwrap();
+            std::fs::write(&clip, b"clip").unwrap();
+            let engine = crate::speech::Engine { program, device: crate::speech::Device::Cpu };
+            let work = folder.join(format!("work-{mode}"));
+            let files = [clip.clone()];
+            let result = transcribe_sections(&engine, &clip, &[(0.0, 5.0)], &files, &work, Some("uk"), &ctx).await;
+            let calls = std::fs::read_to_string(engine_folder.join("calls.log")).unwrap();
+            assert!(calls.contains("--batch-jsonl -q --backend cpu -l uk"), "{calls}");
+            if mode.is_empty() {
+                assert!(result.unwrap()[0]["text"].as_str().unwrap().contains("fellow Americans"));
+            } else {
+                let error = result.unwrap_err();
+                assert_eq!(error.code, "provider_failed");
+                assert_eq!(error.diagnostics["reason"], crate::speech::UNSUPPORTED_LANGUAGE);
+            }
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn plans_chunks_at_silence() {

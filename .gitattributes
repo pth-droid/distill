@@ -5,3 +5,4 @@ tools/transcribe/*.patch text eol=lf
 *.ico binary
 *.woff binary
 *.woff2 binary
+*.wav binary
