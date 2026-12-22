@@ -84,6 +84,41 @@ test('settings say that the newest version is in use, or why GitHub could not be
   await expect(page.locator('#speech-status')).toContainText('GitHub could not be asked');
 });
 
+test('the graphics card option is off, marked experimental, and turns on or says why it stays off', async ({page}) => {
+  const state = start();
+  await stub(page, state);
+  const choices = [];
+  await page.route('**/api/tools/speech-engine/gpu', route => {
+    const {on} = route.request().postDataJSON();
+    choices.push(on);
+    if (on && state.noCard) {
+      state.current = {...state.current, problem: 'The graphics card stays off: only the built-in graphics of the processor were found.'};
+      return route.fulfill({status: 502, json: {detail: state.current.problem}});
+    }
+    state.current = {...state.current, graphics_card: on, problem: null};
+    return route.fulfill({json: state.current});
+  });
+  await page.goto('/#settings/library');
+  const card = page.getByRole('checkbox', {name: 'Use the graphics card Experimental'});
+  await expect(card).not.toBeChecked();
+  await expect(card).toHaveAccessibleDescription(/dedicated graphics card/);
+
+  await card.focus();
+  await page.keyboard.press('Space');
+  await expect(page.locator('#notice')).toContainText('now use the graphics card');
+  await expect(card).toBeChecked();
+  await card.click();
+  await expect(page.locator('#notice')).toContainText('now use the processor');
+  await expect(card).not.toBeChecked();
+
+  state.noCard = true;
+  await card.click();
+  await expect(page.locator('#notice')).toContainText('only the built-in graphics');
+  await expect(page.locator('#speech-problem')).toContainText('The graphics card stays off');
+  await expect(card).not.toBeChecked();
+  expect(choices).toEqual([true, false, true]);
+});
+
 test('an engine named by DISTILL_TRANSCRIBE has no buttons, and a running change holds them', async ({page}) => {
   const state = start({fixed: true});
   await stub(page, state);
