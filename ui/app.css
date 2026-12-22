@@ -703,6 +703,9 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .tool-row h3{margin:0 0 4px;font-size:1rem}
 .tool-row .hint{margin:4px 0 0;max-width:60ch}
 .tool-row>.button,.tool-row>.button-row{flex-shrink:0}
+/* Rows with several actions put them under their words, so the words keep their width. */
+.speech-panel>.button-row{grid-column:2/-1}
+.speech-problem{color:var(--amber-ink)}
 .settings-savebar{position:sticky;bottom:20px;z-index:20;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:10px 10px 10px 24px;border-radius:999px;background:var(--primary);color:var(--on-primary);box-shadow:0 22px 44px -16px rgb(0 0 0 / .6);animation:rise .22s var(--ease)}
 .settings-savebar p{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 10px;margin:0;font-size:.875rem}
 .settings-savebar p span{font-size:.8125rem;opacity:.7}
