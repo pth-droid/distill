@@ -209,6 +209,22 @@ impl Speech {
         std::fs::rename(&temporary, self.state_file())
     }
 
+    /// Held around a read and write of `state.json`.
+    fn lock_state(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.locks.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Saves whether the graphics card is used and, when it was turned off for a reason, the reason.
+    fn save_card(&self, on: bool, reason: Option<&str>) -> std::io::Result<()> {
+        let _state = self.lock_state();
+        let mut state = self.load();
+        state.graphics_card = on;
+        if on || reason.is_some() {
+            state.problem = reason.map(str::to_string);
+        }
+        self.save(&state)
+    }
+
     fn folder(&self, version: Version, kind: Kind) -> PathBuf {
         self.root.join(version.to_string()).join(kind.folder())
     }

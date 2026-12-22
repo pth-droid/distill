@@ -44,6 +44,15 @@ pub async fn previous() -> Response {
     change(|speech| async move { speech.use_previous(&|_| {}).await }).await
 }
 
+/// `POST /api/tools/speech-engine/gpu` with `{"on": true}` or `{"on": false}`: "Use the graphics card".
+pub async fn graphics_card(Json(body): Json<Value>) -> Response {
+    let fields = body.as_object().filter(|fields| fields.len() == 1);
+    let Some(on) = fields.and_then(|fields| fields.get("on")).and_then(Value::as_bool) else {
+        return crate::detail_error(StatusCode::UNPROCESSABLE_ENTITY, "Say whether the graphics card is used.");
+    };
+    change(move |speech| async move { speech.set_graphics_card(on, &|_| {}).await }).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

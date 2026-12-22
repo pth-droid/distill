@@ -5,7 +5,8 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use super::{Device, Kind, Slot, Speech, State};
+use super::device::card_number;
+use super::{Device, Kind, Slot, Speech, State, Version};
 use crate::audio::AudioError;
 
 /// One engine to run a transcription with.
@@ -57,9 +58,27 @@ impl Speech {
         }
     }
 
-    /// Runs one local transcription with the engine in use. When the engine fails, it runs again with the previous
-    /// version and then with the one that came with Distill, and the first that works stays in use (AC-05).
-    /// `run` is one complete transcription with the engine it is given.
+    /// The graphics card folder of a version and the number of the card for this job.
+    async fn card_engine(&self, version: Version) -> Result<Engine, String> {
+        let folder = self.folder(version, Kind::Gpu);
+        if !self.complete(&folder) {
+            return Err("its files are missing or damaged. Turn the option on again to download them.".into());
+        }
+        let program = folder.join(self.program());
+        let device = Device::Card(card_number(&program).await?);
+        Ok(Engine { program, device })
+    }
+
+    /// The card does not work: the option turns off and Settings says why (AC-12).
+    fn drop_card(&self, reason: String) -> String {
+        let _ = self.save_card(false, Some(&reason));
+        reason
+    }
+
+    /// Runs one local transcription with the engine in use: on the graphics card when that option is on, and on the
+    /// processor when the card fails (AC-12). When the engine fails, it runs again with the previous version and then
+    /// with the one that came with Distill, and the first that works stays in use (AC-05). `run` is one complete
+    /// transcription with the engine it is given.
     pub async fn transcribe<T, F, Run>(&self, say: &(dyn Fn(String) + Send + Sync), mut run: F) -> Result<T, AudioError>
     where
         F: FnMut(Engine) -> Run,
@@ -69,6 +88,24 @@ impl Speech {
             return Err(AudioError::new("missing_dependency", "The local speech engine is not installed. Reinstall the app."));
         }
         let state = self.effective().state;
+        let mut card_problem = None;
+        if state.graphics_card {
+            match self.card_engine(self.version_of(state.active)).await {
+                Err(reason) => {
+                    card_problem = Some(self.drop_card(format!("The graphics card was turned off: {reason}")));
+                    say("The graphics card cannot be used. Using the processor.".into());
+                }
+                Ok(engine) => match run(engine).await {
+                    Ok(value) => return Ok(value),
+                    Err(error) if engine_failed(&error) => {
+                        let reason = "The graphics card failed during a transcription, so Distill now uses the processor.";
+                        card_problem = Some(self.drop_card(reason.into()));
+                        say("The graphics card failed. Trying again on the processor.".into());
+                    }
+                    Err(error) => return Err(error),
+                },
+            }
+        }
         let mut slots = vec![state.active];
         for slot in [state.previous, (!self.fixed).then_some(Slot::BuiltIn)].into_iter().flatten() {
             if !slots.contains(&slot) {
@@ -85,7 +122,7 @@ impl Speech {
             match run(Engine { program, device: Device::Cpu }).await {
                 Ok(value) => {
                     if position > 0 {
-                        self.adopt(state.active, slot);
+                        self.adopt(state.active, slot, card_problem);
                     }
                     return Ok(value);
                 }
@@ -97,14 +134,18 @@ impl Speech {
     }
 
     /// A fallback that worked becomes the version in use, and Settings says why.
-    fn adopt(&self, failed: Slot, worked: Slot) {
-        let _state = self.locks.state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    fn adopt(&self, failed: Slot, worked: Slot, card_problem: Option<String>) {
+        let _state = self.lock_state();
         let saved = self.load();
-        let problem = format!(
+        let switched = format!(
             "Speech engine {} failed during a transcription, so Distill now uses version {}.",
             self.version_of(failed),
             self.version_of(worked)
         );
+        let problem = match card_problem {
+            Some(card) => format!("{card} {switched}"),
+            None => switched,
+        };
         let _ = self.save(&State { active: worked, previous: Some(failed), problem: Some(problem), ..saved });
     }
 }

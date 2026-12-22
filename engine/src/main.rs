@@ -7004,7 +7004,8 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/tools/ffmpeg/install", post(ffmpeg_install))
         .route("/api/tools/speech-engine", get(speech::routes::status))
         .route("/api/tools/speech-engine/update", post(speech::routes::update))
-        .route("/api/tools/speech-engine/previous", post(speech::routes::previous));
+        .route("/api/tools/speech-engine/previous", post(speech::routes::previous))
+        .route("/api/tools/speech-engine/gpu", post(speech::routes::graphics_card));
     // Task F3: the route that starts the test-only picture job exists only in test-fixtures builds.
     #[cfg(feature = "test-fixtures")]
     let router = router

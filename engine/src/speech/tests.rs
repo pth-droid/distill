@@ -473,11 +473,20 @@ fn engine_error(code: &str) -> AudioError {
     AudioError::new(code, "Local transcription stopped before finishing")
 }
 
-/// Which engine a job was given: the version folder, or `built-in`.
+/// Which engine a job was given: the version folder or `built-in`, and the card number on the graphics card.
 fn label(engine: &Engine) -> String {
     let text = engine.program.to_string_lossy().replace('\\', "/");
-    let version = text.split("/speech/").nth(1).and_then(|rest| rest.split('/').next());
-    version.unwrap_or("built-in").to_string()
+    let version = text.split("/speech/").nth(1).and_then(|rest| rest.split('/').next()).unwrap_or("built-in");
+    match engine.device {
+        Device::Cpu => {
+            assert!(!text.contains("/gpu/"), "the processor never runs beside the graphics card module: {text}");
+            version.to_string()
+        }
+        Device::Card(index) => {
+            assert!(text.contains("/gpu/"), "{text}");
+            format!("{version} card {index}")
+        }
+    }
 }
 
 /// A job whose engines fail as listed: each version with the error code it gives, others succeed.
@@ -487,7 +496,6 @@ async fn job(speech: &Speech, failing: &[(&str, &str)]) -> (Result<String, Audio
     let result = speech
         .transcribe(&|message| said.lock().unwrap().push(message), |engine| {
             let name = label(&engine);
-            assert_eq!(engine.device, Device::Cpu);
             tried.lock().unwrap().push(name.clone());
             let code = failing.iter().find(|failure| failure.0 == name).map(|failure| failure.1.to_string());
             async move {
@@ -580,6 +588,231 @@ async fn an_engine_named_by_distill_transcribe_has_no_fallback() {
     let (result, tried, _) = job(&rig.speech, &[]).await;
     assert_eq!(result.unwrap_err().code, "missing_dependency");
     assert!(tried.is_empty());
+}
+
+const BUILT_IN: &str = "0.6.0";
+
+fn cpu_folder(rig: &Rig, version: &str) -> PathBuf {
+    rig.speech.folder(Version::parse(version).unwrap(), Kind::Cpu)
+}
+
+fn gpu_folder(rig: &Rig, version: &str) -> PathBuf {
+    rig.speech.folder(Version::parse(version).unwrap(), Kind::Gpu)
+}
+
+fn card_is(rig: &Rig) -> (bool, String) {
+    let status = rig.speech.status();
+    (status["graphics_card"].as_bool().unwrap(), status["problem"].as_str().unwrap_or_default().to_string())
+}
+
+async fn card(rig: &Rig, on: bool) -> Result<Value, SpeechError> {
+    rig.speech.set_graphics_card(on, &|_| {}).await
+}
+
+#[tokio::test]
+async fn the_card_is_off_at_first_and_turning_it_on_downloads_the_package_of_the_version_in_use() {
+    let mut rig = Rig::new("");
+    let github = rig.github().await;
+    rig.publish(&github, BUILT_IN, "two-cards");
+    rig.publish(&github, "0.7.0", "card");
+    assert_eq!(card_is(&rig), (false, String::new()));
+    let status = card(&rig, true).await.unwrap();
+    assert_eq!(status["graphics_card"], true);
+    assert_eq!(status["version"], BUILT_IN, "the version in use stays");
+    let folder = gpu_folder(&rig, BUILT_IN);
+    assert!(folder.join(archive::VULKAN).is_file() && folder.join("transcribe-cli.exe").is_file());
+    assert!(!cpu_folder(&rig, BUILT_IN).exists(), "the processor runs keep the engine that came with Distill");
+    // The dedicated card is number 1, after the built-in graphics, and the clip was written on it.
+    let calls = std::fs::read_to_string(folder.join("calls.log")).unwrap();
+    assert!(calls.contains("--backend vulkan --device 1"), "{calls}");
+    assert_eq!(github.lock().unwrap().downloads, 1);
+
+    card(&rig, false).await.unwrap();
+    assert_eq!(card_is(&rig), (false, String::new()));
+    card(&rig, true).await.unwrap();
+    assert_eq!(github.lock().unwrap().downloads, 1, "the package is on this computer");
+}
+
+#[tokio::test]
+async fn the_card_stays_off_without_a_dedicated_card_or_when_it_writes_the_clip_wrong() {
+    for (mode, says) in [
+        ("builtin-graphics", "only the built-in graphics"),
+        ("", "no dedicated graphics card"),
+        ("card card-garbled", "did not write the test clip"),
+        ("card card-fails", "failed on the test clip"),
+    ] {
+        let mut rig = Rig::new("");
+        let github = rig.github().await;
+        rig.publish(&github, BUILT_IN, mode);
+        let error = card(&rig, true).await.unwrap_err();
+        assert!(!error.refused && error.message.contains(says), "{mode}: {}", error.message);
+        let (on, problem) = card_is(&rig);
+        assert!(!on && problem.contains(says), "{mode}: {problem}");
+        assert!(rig.folders().is_empty(), "{mode}: {:?}", rig.folders());
+    }
+}
+
+#[tokio::test]
+async fn without_the_speech_model_a_listed_card_is_enough() {
+    let mut rig = Rig::new("");
+    rig.speech.model = None;
+    let github = rig.github().await;
+    rig.publish(&github, BUILT_IN, "card card-garbled");
+    assert_eq!(card(&rig, true).await.unwrap()["graphics_card"], true);
+}
+
+#[tokio::test]
+async fn the_card_download_is_checked_like_an_update_and_is_refused_during_a_transcription() {
+    let mut rig = Rig::new("");
+    let github = rig.github().await;
+    rig.publish(&github, BUILT_IN, "card");
+    {
+        let _job = rig.speech.for_a_job(&|_| {}, &|| false).await.unwrap();
+        let error = card(&rig, true).await.unwrap_err();
+        assert!(error.refused && error.message.contains("local transcription"), "{}", error.message);
+    }
+    github.lock().unwrap().releases[0].2["assets"][0]["digest"] = json!(format!("sha256:{}", "0".repeat(64)));
+    let error = card(&rig, true).await.unwrap_err();
+    assert!(error.message.contains("integrity check"), "{}", error.message);
+    assert!(!card_is(&rig).0 && rig.folders().is_empty(), "{:?}", rig.folders());
+}
+
+/// A computer with the card turned on for the version in use: built-in graphics is number 0, the card number 1.
+async fn with_card() -> (Rig, Shared) {
+    let mut rig = Rig::new("");
+    let github = rig.github().await;
+    rig.publish(&github, BUILT_IN, "two-cards");
+    card(&rig, true).await.unwrap();
+    (rig, github)
+}
+
+/// What the engine of the card folder does from now on. Nine characters, so its size stays as installed.
+fn card_becomes(rig: &Rig, mode: &str) {
+    std::fs::write(gpu_folder(rig, BUILT_IN).join("transcribe.dll"), format!("{mode:9}")).unwrap();
+}
+
+#[tokio::test]
+async fn with_the_option_on_a_job_runs_on_the_card_number_listed_for_that_job() {
+    let (rig, _github) = with_card().await;
+    let (result, tried, _) = job(&rig.speech, &[]).await;
+    assert_eq!(result.unwrap(), "0.6.0 card 1");
+    assert_eq!(tried, ["0.6.0 card 1"]);
+    card_becomes(&rig, "card");
+    let (result, _, _) = job(&rig.speech, &[]).await;
+    assert_eq!(result.unwrap(), "0.6.0 card 0", "the number is read again for each job");
+}
+
+#[tokio::test]
+async fn when_the_card_fails_the_job_runs_on_the_processor_and_the_option_turns_off() {
+    let (rig, _github) = with_card().await;
+    let (result, tried, said) = job(&rig.speech, &[("0.6.0 card 1", "provider_failed")]).await;
+    assert_eq!(result.unwrap(), "built-in");
+    assert_eq!(tried, ["0.6.0 card 1", "built-in"]);
+    assert!(said.iter().any(|message| message.contains("processor")), "{said:?}");
+    let (on, problem) = card_is(&rig);
+    assert!(!on && problem.contains("graphics card failed"), "{problem}");
+    let (_, tried, _) = job(&rig.speech, &[]).await;
+    assert_eq!(tried, ["built-in"]);
+}
+
+#[tokio::test]
+async fn a_card_that_is_gone_or_has_no_files_turns_the_option_off() {
+    for change in ["card gone", "files gone"] {
+        let (rig, _github) = with_card().await;
+        if change == "files gone" {
+            std::fs::remove_file(gpu_folder(&rig, BUILT_IN).join(archive::VULKAN)).unwrap();
+        } else {
+            card_becomes(&rig, "");
+        }
+        let (result, tried, _) = job(&rig.speech, &[]).await;
+        assert_eq!(result.unwrap(), "built-in", "{change}");
+        assert_eq!(tried, ["built-in"], "{change}");
+        let (on, problem) = card_is(&rig);
+        assert!(!on && !problem.is_empty(), "{change}: {problem}");
+    }
+}
+
+#[tokio::test]
+async fn cancel_or_a_time_out_on_the_card_leaves_the_option_on() {
+    for code in ["cancelled", "timeout"] {
+        let (rig, _github) = with_card().await;
+        let (result, tried, _) = job(&rig.speech, &[("0.6.0 card 1", code)]).await;
+        assert_eq!(result.unwrap_err().code, code);
+        assert_eq!(tried, ["0.6.0 card 1"]);
+        assert!(card_is(&rig).0);
+    }
+}
+
+#[tokio::test]
+async fn after_the_card_and_the_engine_version_fail_both_reasons_are_said() {
+    let mut rig = Rig::new("");
+    let github = rig.github().await;
+    rig.publish(&github, "0.7.0", "card");
+    rig.update().await.unwrap();
+    card(&rig, true).await.unwrap();
+    let (result, tried, _) = job(&rig.speech, &[("0.7.0 card 0", "provider_failed"), ("0.7.0", "provider_failed")]).await;
+    assert_eq!(result.unwrap(), "built-in");
+    assert_eq!(tried, ["0.7.0 card 0", "0.7.0", "built-in"]);
+    let (on, problem) = card_is(&rig);
+    assert!(!on && problem.contains("graphics card failed") && problem.contains("0.7.0 failed"), "{problem}");
+}
+
+#[tokio::test]
+async fn an_update_with_the_option_on_checks_the_card_from_one_download() {
+    let mut rig = Rig::new("");
+    let github = rig.github().await;
+    rig.publish(&github, BUILT_IN, "card");
+    card(&rig, true).await.unwrap();
+    rig.publish(&github, "0.7.0", "card");
+    let status = rig.update().await.unwrap();
+    assert_eq!((status["version"].clone(), status["graphics_card"].clone()), (json!("0.7.0"), json!(true)));
+    assert!(gpu_folder(&rig, "0.7.0").join(archive::VULKAN).is_file());
+    assert!(!cpu_folder(&rig, "0.7.0").join(archive::VULKAN).exists());
+    assert_eq!(github.lock().unwrap().downloads, 2);
+
+    // A version whose card check fails: the update stays and the option turns off.
+    rig.publish(&github, "0.8.0", "card card-garbled");
+    // The new engine writes the clip correctly on the processor only.
+    let status = rig.update().await.unwrap();
+    assert_eq!((status["version"].clone(), status["graphics_card"].clone()), (json!("0.8.0"), json!(false)));
+    let problem = status["problem"].as_str().unwrap();
+    assert!(problem.contains("0.8.0") && problem.contains("did not write the test clip"), "{problem}");
+    assert!(!gpu_folder(&rig, "0.8.0").exists());
+}
+
+#[tokio::test]
+async fn after_a_go_back_the_card_is_checked_for_that_version_and_nothing_is_downloaded() {
+    let mut rig = Rig::new("");
+    let github = rig.github().await;
+    rig.publish(&github, "0.7.0", "card");
+    rig.update().await.unwrap();
+    card(&rig, true).await.unwrap();
+    let downloads = github.lock().unwrap().downloads;
+    // The version that came with Distill has no card files here: the change stays, the option turns off.
+    let status = rig.speech.use_previous(&|_| {}).await.unwrap();
+    assert_eq!((status["version"].clone(), status["graphics_card"].clone()), (json!(BUILT_IN), json!(false)));
+    assert!(status["problem"].as_str().unwrap().contains("Turn the option on again"), "{status}");
+    assert_eq!(github.lock().unwrap().downloads, downloads);
+    // Back to 0.7.0 with the option on: its card folder is there and is checked.
+    rig.publish(&github, BUILT_IN, "card");
+    card(&rig, true).await.unwrap();
+    let status = rig.speech.use_previous(&|_| {}).await.unwrap();
+    assert_eq!((status["version"].clone(), status["graphics_card"].clone()), (json!("0.7.0"), json!(true)));
+    std::fs::write(gpu_folder(&rig, BUILT_IN).join("calls.log"), "").unwrap();
+    let status = rig.speech.use_previous(&|_| {}).await.unwrap();
+    assert_eq!((status["version"].clone(), status["graphics_card"].clone()), (json!(BUILT_IN), json!(true)));
+    let calls = std::fs::read_to_string(gpu_folder(&rig, BUILT_IN).join("calls.log")).unwrap();
+    assert!(calls.contains("--list-devices") && calls.contains("--backend vulkan --device 0"), "{calls}");
+}
+
+#[tokio::test]
+async fn an_engine_named_by_distill_transcribe_never_uses_the_card() {
+    let (mut rig, _github) = with_card().await;
+    rig.speech.fixed = true;
+    let (_, tried, _) = job(&rig.speech, &[]).await;
+    assert_eq!(tried, ["built-in"]);
+    let error = card(&rig, true).await.unwrap_err();
+    assert!(error.refused && error.message.contains("DISTILL_TRANSCRIBE"), "{}", error.message);
 }
 
 /// Manual: downloads the official package of the built-in version from GitHub (18 MB) into a temporary folder and

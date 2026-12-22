@@ -222,9 +222,18 @@ impl Speech {
     }
 
     fn note_problem(&self, problem: &str) {
+        let _state = self.lock_state();
         let mut state = self.load();
         state.problem = Some(problem.to_string());
         let _ = self.save(&state);
+    }
+
+    /// Saves a new choice of version. The card option is read again: it may have been turned off meanwhile.
+    fn switch_to(&self, active: Slot, previous: Slot, card_works: bool, problem: Option<String>) -> Result<State, SpeechError> {
+        let _state = self.lock_state();
+        let next = State { active, previous: Some(previous), graphics_card: card_works && self.load().graphics_card, problem };
+        self.save(&next).map_err(|_| failed(NOT_SAVED))?;
+        Ok(next)
     }
 
     /// What Settings shows (AC-01), with the newest release asked from GitHub. Only a click asks.
@@ -258,9 +267,12 @@ impl Speech {
         if release.version <= in_use {
             return Ok(self.answer(false));
         }
-        let staging = self.fetch(&release, &[Kind::Cpu], say).await?;
+        // With the graphics card on, the same download gives both folders.
+        let kinds: &[Kind] = if state.graphics_card { &[Kind::Cpu, Kind::Gpu] } else { &[Kind::Cpu] };
+        let staging = self.fetch(&release, kinds, say).await?;
+        let program = |kind: Kind| staging.0.join(kind.folder()).join(self.program());
         say("Checking the new speech engine".into());
-        if let Err(reason) = self.check(&staging.0.join(Kind::Cpu.folder()).join(self.program()), Kind::Cpu).await {
+        if let Err(reason) = self.check(&program(Kind::Cpu), Kind::Cpu).await {
             let problem = format!(
                 "Speech engine {} did not work on this computer: {reason} Distill keeps version {in_use}.",
                 release.version
@@ -268,26 +280,77 @@ impl Speech {
             self.note_problem(&problem);
             return Err(failed(&problem));
         }
+        // AC-13: the new version stays even when the card does not work with it.
+        let mut problem = None;
+        if state.graphics_card {
+            say("Checking the graphics card with the new speech engine".into());
+            if let Err(reason) = self.check(&program(Kind::Gpu), Kind::Gpu).await {
+                problem = Some(format!("The graphics card was turned off for speech engine {}: {reason}", release.version));
+            }
+        }
         self.keep(&staging, release.version, Kind::Cpu)?;
-        let next = State {
-            active: Slot::Downloaded(release.version),
-            previous: Some(state.active),
-            graphics_card: state.graphics_card,
-            problem: None,
-        };
-        self.save(&next).map_err(|_| failed(NOT_SAVED))?;
+        if state.graphics_card && problem.is_none() {
+            self.keep(&staging, release.version, Kind::Gpu)?;
+        }
+        let next = self.switch_to(Slot::Downloaded(release.version), state.active, problem.is_none(), problem)?;
         drop(staging);
         self.prune(&next);
         Ok(self.answer(true))
     }
 
+    /// AC-09, AC-10: "Use the graphics card". Turning it on needs the package of the version in use and a dedicated
+    /// card that works with it. Turning it off only saves the choice, so it works at any time.
+    pub async fn set_graphics_card(&self, on: bool, say: Say<'_>) -> Result<Value, SpeechError> {
+        if !on {
+            self.save_card(false, None).map_err(|_| failed(NOT_SAVED))?;
+            return Ok(self.status());
+        }
+        let _change = self.change()?;
+        let version = self.version_of(self.effective().state.active);
+        let folder = self.folder(version, Kind::Gpu);
+        let staging = if self.complete(&folder) {
+            None
+        } else {
+            say("Asking GitHub for the graphics card files".into());
+            let release = self.ask(Some(version)).await?;
+            Some(self.fetch(&release, &[Kind::Gpu], say).await?)
+        };
+        let folder = staging.as_ref().map_or(folder, |staging| staging.0.join(Kind::Gpu.folder()));
+        say("Checking the graphics card".into());
+        if let Err(reason) = self.check(&folder.join(self.program()), Kind::Gpu).await {
+            let problem = format!("The graphics card stays off: {reason}");
+            let _ = self.save_card(false, Some(&problem));
+            return Err(failed(&problem));
+        }
+        if let Some(staging) = &staging {
+            self.keep(staging, version, Kind::Gpu)?;
+        }
+        self.save_card(true, None).map_err(|_| failed(NOT_SAVED))?;
+        let mut status = self.status();
+        // The change that answers is over.
+        status["changing"] = json!(false);
+        Ok(status)
+    }
+
     /// AC-04: back to the version before, at once and without a download.
-    pub async fn use_previous(&self, _say: Say<'_>) -> Result<Value, SpeechError> {
+    pub async fn use_previous(&self, say: Say<'_>) -> Result<Value, SpeechError> {
         let _change = self.change()?;
         let state = self.effective().state;
         let target = state.previous.ok_or_else(|| refused("There is no previous version of the speech engine to go back to."))?;
-        let next = State { active: target, previous: Some(state.active), graphics_card: state.graphics_card, problem: None };
-        self.save(&next).map_err(|_| failed(NOT_SAVED))?;
+        // AC-13: the card is checked for this version too, with the files that are here.
+        let mut problem = None;
+        if state.graphics_card {
+            let version = self.version_of(target);
+            let folder = self.folder(version, Kind::Gpu);
+            let checked = if self.complete(&folder) {
+                say("Checking the graphics card".into());
+                self.check(&folder.join(self.program()), Kind::Gpu).await
+            } else {
+                Err("its files for this version are not on this computer. Turn the option on again to download them.".into())
+            };
+            problem = checked.err().map(|reason| format!("The graphics card was turned off for speech engine {version}: {reason}"));
+        }
+        let next = self.switch_to(target, state.active, problem.is_none(), problem)?;
         self.prune(&next);
         Ok(self.answer(true))
     }

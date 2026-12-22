@@ -82,6 +82,11 @@ async fn devices(program: &Path) -> Result<Vec<Found>, String> {
     Ok(read_devices(&String::from_utf8_lossy(&output.stdout)))
 }
 
+/// The number of the dedicated card, read for this run: numbers move when devices change (AC-11).
+pub(super) async fn card_number(program: &Path) -> Result<u32, String> {
+    card_of(&devices(program).await?)
+}
+
 /// The built-in clip: the first words of President Kennedy's inaugural speech (public domain), 11 seconds.
 const CLIP: &[u8] = include_bytes!("../../assets/speech-check/jfk.wav");
 /// Parts of the clip that any good transcription holds, whatever its punctuation and capitals.
