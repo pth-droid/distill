@@ -977,6 +977,12 @@ async fn installs_the_real_package() {
     for name in files_of(&speech.folder(version, Kind::Cpu)) {
         println!("  {name}");
     }
+    // The graphics card: on a computer without a dedicated card it stays off and says why.
+    match speech.set_graphics_card(true, &|message| println!("{message}")).await {
+        Ok(status) => println!("card on: {status}"),
+        Err(error) => println!("card: {}", error.message),
+    }
+    println!("{}", speech.use_previous(&|message| println!("{message}")).await.unwrap());
     std::fs::remove_dir_all(&folder).unwrap();
 }
 
