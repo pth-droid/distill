@@ -38,6 +38,8 @@ getrandom = "0.2"
 rfd = "0.15"
 sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# Change speech-engine-updates: the speech engine package is a gzip'd tar file. Already in Cargo.lock through `zip`.
+flate2 = "1"
 sha2 = "0.10"
 chrono = "0.4"
 html-escape = "0.2"
