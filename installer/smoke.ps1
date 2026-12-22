@@ -74,13 +74,16 @@ try {
     $installStarted = $true
     $install = Start-Process -FilePath $Setup -ArgumentList '/S', "/D=$installDir" -Wait -PassThru
     Check ($install.ExitCode -eq 0) "silent install exit code 0 (got $($install.ExitCode))"
-    foreach ($file in 'Distill.exe', 'distill-engine.exe', 'pdfium.dll', 'pdfium-licenses\LICENSE.txt', 'pdfium-licenses\pdfium.txt', 'ui\index.html', 'tools\yt-dlp.exe', 'tools\transcribe-cli.exe', 'Uninstall.exe') {
+    foreach ($file in 'Distill.exe', 'distill-engine.exe', 'pdfium.dll', 'pdfium-licenses\LICENSE.txt', 'pdfium-licenses\pdfium.txt', 'ui\index.html', 'tools\yt-dlp.exe', 'tools\transcribe-cli.exe', 'tools\transcribe.dll', 'tools\ggml.dll', 'tools\ggml-base.dll', 'tools\ggml-cpu-x64.dll', 'tools\ggml-cpu-haswell.dll', 'Uninstall.exe') {
         Check (Test-Path -LiteralPath (Join-Path $installDir $file)) "installed file $file"
     }
     # The installed engine finds its PDF reader library next to itself (change local-sources-r2): for a file that is not
     # there it answers 'unreadable'; without pdfium.dll it would answer 'reader_missing'.
     $pdfAnswer = (& (Join-Path $installDir 'distill-engine.exe') --pdf-text (Join-Path $work 'no-such-file.pdf')) -join ''
     Check ($pdfAnswer -match '"status":"unreadable"') "installed PDF reader finds pdfium.dll (answer: $pdfAnswer)"
+    # The installed speech engine loads a CPU module from its own folder.
+    $devices = (& (Join-Path $installDir 'tools\transcribe-cli.exe') --list-devices -q) -join ' '
+    Check ($devices -match 'kind=cpu') "installed speech engine loads a CPU module (answer: $devices)"
     Check (Test-Path -LiteralPath $shortcut) 'Start menu shortcut created'
     Check (Test-Path $uninstKey) 'HKCU uninstall key created'
     if (Test-Path $uninstKey) {

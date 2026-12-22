@@ -46,8 +46,16 @@ foreach ($required in @($engineExe, $shellExe)) {
 }
 if (-not (Test-Path -LiteralPath (Join-Path $webDir 'index.html'))) { throw "Missing UI files: $webDir" }
 
-$transcribeExe = Resolve-Tool $Transcribe 'DISTILL_TRANSCRIBE' @('C:\bv\build\bin\Release\transcribe-cli.exe') 'transcribe-cli.exe'
-if (-not $transcribeExe) { throw 'transcribe-cli.exe was not found. Pass -Transcribe or set DISTILL_TRANSCRIBE.' }
+$transcribeExe = Resolve-Tool $Transcribe 'DISTILL_TRANSCRIBE' @('C:\bv\bdl\bin\Release\transcribe-cli.exe') 'transcribe-cli.exe'
+if (-not $transcribeExe) { throw 'transcribe-cli.exe was not found. Run tools\transcribe\build.ps1, pass -Transcribe or set DISTILL_TRANSCRIBE.' }
+# The speech engine loads its libraries from its own folder, one CPU module for each processor level
+# (tools\transcribe\build.ps1). All of them go into the installer; a missing one would break some computers only.
+$transcribeLibraries = @('transcribe.dll', 'ggml.dll', 'ggml-base.dll') +
+    @('x64', 'sse42', 'sandybridge', 'haswell', 'skylakex', 'cannonlake', 'cascadelake', 'icelake', 'alderlake' | ForEach-Object { "ggml-cpu-$_.dll" })
+$transcribeDir = Split-Path -Parent $transcribeExe
+foreach ($library in $transcribeLibraries) {
+    if (-not (Test-Path -LiteralPath (Join-Path $transcribeDir $library))) { throw "$library is not next to $transcribeExe. Build the speech engine with tools\transcribe\build.ps1." }
+}
 
 $ytdlpExe = Resolve-Tool $YtDlp 'DISTILL_YTDLP' @() 'yt-dlp.exe'
 if (-not $ytdlpExe) {
@@ -82,6 +90,12 @@ Copy-Item -Path (Join-Path $PSScriptRoot 'tools\pdfium\licenses\*') -Destination
 Copy-Item -LiteralPath $webDir -Destination (Join-Path $OutDir 'ui') -Recurse
 Copy-Item -LiteralPath $ytdlpExe -Destination (Join-Path $OutDir 'tools\yt-dlp.exe')
 Copy-Item -LiteralPath $transcribeExe -Destination (Join-Path $OutDir 'tools\transcribe-cli.exe')
+foreach ($library in $transcribeLibraries) {
+    Copy-Item -LiteralPath (Join-Path $transcribeDir $library) -Destination (Join-Path $OutDir "tools\$library")
+}
+# The staged speech engine must load a CPU module from the staged folder.
+$devices = (& (Join-Path $OutDir 'tools\transcribe-cli.exe') --list-devices -q) -join "`n"
+if ($LASTEXITCODE -ne 0 -or $devices -notmatch 'kind=cpu') { throw 'The staged speech engine did not load a CPU module.' }
 
 # Smoke test: the staged engine must start, serve the staged UI, and stop on stdin close.
 $probe = Join-Path $env:TEMP ('distill-package-' + [guid]::NewGuid().ToString('N'))
