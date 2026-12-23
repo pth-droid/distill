@@ -96,6 +96,24 @@ fn assemble(staging: &Path, version: Version, kinds: &[Kind], program: &Path, na
     Ok(())
 }
 
+/// How long a new engine folder waits for another program that has a file in it open.
+const LET_GO: Duration = Duration::from_secs(5);
+
+/// Renames an engine folder. Windows refuses it (access denied, sharing violation) while any program has a file in
+/// the folder open, as a virus scanner can have for a moment after the check ran the new program. So a refusal is
+/// final only when `LET_GO` has passed: a package that works is not thrown away and downloaded again for that.
+async fn move_folder(from: &Path, to: &Path) -> std::io::Result<()> {
+    let end = std::time::Instant::now() + LET_GO;
+    loop {
+        match std::fs::rename(from, to) {
+            Err(error) if matches!(error.raw_os_error(), Some(5 | 32)) && std::time::Instant::now() < end => {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+            done => return done,
+        }
+    }
+}
+
 /// Removes a leftover. It is renamed first, so a folder that is in use stays whole.
 fn discard(path: &Path) {
     let Some(name) = path.file_name() else {
@@ -183,16 +201,16 @@ impl Speech {
     }
 
     /// Gives a checked staging folder its final name. A folder with its final name is always complete.
-    fn keep(&self, staging: &Staging, version: Version, kind: Kind) -> Result<(), SpeechError> {
+    async fn keep(&self, staging: &Staging, version: Version, kind: Kind) -> Result<(), SpeechError> {
         let disk = |_| failed("The speech engine could not be saved. Another program may be using its folder.");
         let target = self.folder(version, kind);
         std::fs::create_dir_all(self.root.join(version.to_string())).map_err(disk)?;
         let old = target.with_extension(format!("old-{}", crate::random_hex(4)));
         let replaced = target.exists();
         if replaced {
-            std::fs::rename(&target, &old).map_err(disk)?;
+            move_folder(&target, &old).await.map_err(disk)?;
         }
-        if let Err(error) = std::fs::rename(staging.0.join(kind.folder()), &target) {
+        if let Err(error) = move_folder(&staging.0.join(kind.folder()), &target).await {
             if replaced {
                 let _ = std::fs::rename(&old, &target);
             }
@@ -300,9 +318,9 @@ impl Speech {
                 problem = Some(format!("The graphics card was turned off for speech engine {}: {reason}", release.version));
             }
         }
-        self.keep(&staging, release.version, Kind::Cpu)?;
+        self.keep(&staging, release.version, Kind::Cpu).await?;
         if state.graphics_card && problem.is_none() {
-            self.keep(&staging, release.version, Kind::Gpu)?;
+            self.keep(&staging, release.version, Kind::Gpu).await?;
         }
         let next = self.switch_to(Slot::Downloaded(release.version), state.active, problem.is_none(), problem)?;
         drop(staging);
@@ -335,7 +353,7 @@ impl Speech {
             return Err(failed(&problem));
         }
         if let Some(staging) = &staging {
-            self.keep(staging, version, Kind::Gpu)?;
+            self.keep(staging, version, Kind::Gpu).await?;
         }
         self.save_card(true, None).map_err(|_| failed(NOT_SAVED))?;
         let mut status = self.status();
