@@ -19,6 +19,9 @@ async function openList(page, select, frame) {
   await expect.poll(async () => { const now = JSON.stringify(await read()), rest = now === last; last = now; return rest; }, {intervals: [250]}).toBe(true);
   const list = JSON.parse(last);
   await page.keyboard.press('Escape');
+  // The browser keeps the side of a list for as long as its box is there, and the box stays until the closing movement
+  // (under 0.2 s) has ended. Only then is the next opening a new choice of the side.
+  await expect.poll(() => select.evaluate(node => getComputedStyle(node, '::picker(select)').display)).toBe('none');
   return {...list, left: list.left - EDGE, right: list.right + EDGE, top: list.top - EDGE, bottom: list.bottom + EDGE, height: list.bottom - list.top + 2 * EDGE};
 }
 
