@@ -34,7 +34,9 @@ function brokenKit(name, file, change) {
 
 // The parts run side by side, and each of them starts few browsers: the whole run takes a few minutes and leaves room for
 // other work on the computer.
-describe("the kit", { concurrency: 3 }, () => {
+// TEST_JOBS=1 keeps the number of browsers small when other work needs the computer.
+const jobs = Number(process.env.TEST_JOBS) || 4;
+describe("the kit", { concurrency: Math.min(3, jobs) }, () => {
 describe("the recipe: one map entry and one template file", { concurrency: true }, () => {
   const map = JSON.parse(readFileSync(join(REPO, "engine/src/video/video_map.json"), "utf8"));
   map.kinds.pair = {
@@ -95,17 +97,19 @@ describe("the recipe: one map entry and one template file", { concurrency: true 
   });
 });
 
-describe("the check fails when a rule is broken", { concurrency: 4 }, () => {
+describe("the check fails when a rule is broken", { concurrency: jobs }, () => {
   const style = (css) => (text) => text.replace("</style>", `${css}\n</style>`);
   const swap = (from, to) => (text) => text.replace(from, to);
   const P = "element.style.setProperty('--p', clamp(since";
   const FAR = ".hill{left:-470px;top:1470px;width:1060px";
+  const HOLDER = ".holder{left:127px;top:322px;width:256px;--ring:1}"; // The small body of the second composition.
   for (const [name, kind, file, change, expected] of [
     ["text outside its box", "idea", "templates/idea.html", style(".second p{margin-left:300px;width:900px}"), /support outside_box/],
     ["text outside the safe area", "hook", "templates/hook.html", style(".video-safe{left:20px}"), /letters outside the safe area/],
     ["text that is cut", "hook", "templates/hook.html", style(".video-title{clip-path:inset(0 40% 0 0)}"), /letters are cut or covered at the right/],
     ["text at the edge of a body", "quote", "templates/quote.html", style(".light{top:1000px!important}"), /quote.*: ".+" lies over the edge of the body/],
     ["two texts that nearly touch", "idea", "templates/idea.html", swap("top:1352px", "top:1318px"), /only -?\d+ px between support and label/],
+    ["a ring that touches the headline", "idea", "templates/idea.html", swap(HOLDER, ".holder{left:110px;top:330px;width:290px;--ring:1}"), /idea \(full box, composition 2\): only -?\d+ px between the ring and "Ẩm"/],
     ["a CSS transition", "quote", "templates/quote.html", style(".light{transition:opacity 1s}"), /quote.html: a CSS animation or transition/],
     ["a CSS animation in the stage", "hook", "stage.css", (css) => `${css}@keyframes x{to{opacity:0}}`, /stage.css: a CSS animation or transition/],
     ["a script in a template", "hook", "templates/hook.html", (text) => `${text}<script>1</script>`, /hook.html: a script/],
@@ -132,7 +136,7 @@ describe("the check fails when a rule is broken", { concurrency: 4 }, () => {
 });
 
 // After the encoder: the limits are for a film of 90 seconds, so this one is short but has the same bit rate.
-describe("the film after its encoder", { concurrency: 2 }, () => {
+describe("the film after its encoder", { concurrency: Math.min(2, jobs) }, () => {
   const short = ["--look", "slate", "--format", "wide", "--seconds", "4"];
   test("the film moves and has no bands", async () => {
     const { code, out } = await film(...short);

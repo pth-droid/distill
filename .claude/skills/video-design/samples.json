@@ -18,6 +18,9 @@
     "quote": {"quote": "Những nguyên liệu thường xuyên được chuyển trước buổi nghiệm thu khiến chương trình nghiên cứu nghiêng về phương hướng chuyên nghiệp."},
     "takeaway": {"line": "Thường xuyên nghiệm thu nguồn nguyên liệu trước, những trường hợp nghiêm trọng thường chuyển hướng."}
   },
+  "full": {
+    "idea": {"headline": "Ẩm độ đổi hương thơm", "support": "Hạt hút ẩm trong vài ngày, và hương thơm yếu đi rất nhanh."}
+  },
   "usual": {
     "hook": {"line": "Vì sao cùng một hạt cà phê lại cho hai hương vị khác hẳn?"},
     "idea": [
