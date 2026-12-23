@@ -706,8 +706,8 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .part-group{margin-top:24px;padding-top:22px;border-top:1px solid var(--line)}
 .part-group>h3{margin:0 0 4px;font-size:1.0625rem}
 .part-group>.hint{margin:0;max-width:60ch}
-/* Rows with several actions put them under their words, so the words keep their width. */
-.speech-panel>.button-row,.model-panel>.button-row{grid-column:2/-1}
+/* Up to three actions beside the words: one below the other, so the words keep their width. */
+.speech-panel>.button-row{flex-direction:column;align-items:flex-end}
 .speech-problem{color:var(--amber-ink)}
 .speech-panel .check{margin:14px 0 0}
 .settings-savebar{position:sticky;bottom:20px;z-index:20;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;padding:10px 10px 10px 24px;border-radius:999px;background:var(--primary);color:var(--on-primary);box-shadow:0 22px 44px -16px rgb(0 0 0 / .6);animation:rise .22s var(--ease)}
@@ -900,6 +900,7 @@ input[type=color]::-moz-color-swatch{border:0;border-radius:50%}
   .look-cards .look-hint{display:none}
   .tool-row{grid-template-columns:40px minmax(0,1fr)}
   .tool-row>.button,.tool-row>.button-row{grid-column:1/-1}
+  .speech-panel>.button-row{flex-direction:row;align-items:center}
   .settings-nav{scroll-padding-inline:6px}
   .settings-savebar{bottom:calc(96px + env(safe-area-inset-bottom));border-radius:26px;padding:12px 12px 12px 18px}
   .look-header{display:block}

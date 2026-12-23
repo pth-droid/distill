@@ -89,3 +89,23 @@ test('a model folder named by DISTILL_MODEL_DIR has no remove button', async ({p
   await expect(page.locator('#model-status')).toContainText('DISTILL_MODEL_DIR');
   await expect(page.locator('#model-remove')).toBeHidden();
 });
+
+test('the buttons of every part stand beside its words, at the same right edge', async ({page}) => {
+  await stub(page, start());
+  await page.route(/\/api\/tools\/speech-engine(\?.*)?$/, route => route.fulfill({json: {installed: true, version: '0.7.0', source: 'downloaded', previous: '0.6.0', graphics_card: false, problem: null, fixed: false, changing: false, latest: '0.8.0', update_available: true}}));
+  await page.goto('/#settings/library');
+  await expect(page.locator('#speech-update')).toBeVisible();
+  await expect(page.locator('#model-download')).toBeVisible();
+  // Measured at one moment: a status above that arrives later moves every row below it.
+  const rows = await page.evaluate(() => ['downloader', 'speech', 'model'].map(name => {
+    const panel = document.querySelector(`.${name}-panel`);
+    const [buttons, words] = [panel.querySelector('.button-row'), panel.querySelector('h4')].map(part => part.getBoundingClientRect());
+    return {edge: Math.round(buttons.right), beside: buttons.left >= words.right, drop: Math.round(buttons.top - words.top)};
+  }));
+  expect(rows).toEqual([rows[0], rows[0], rows[0]]);
+  expect(rows[0].beside).toBe(true);
+  await page.locator('.part-group').screenshot({path: test.info().outputPath('wide.png')});
+  await page.setViewportSize({width: 390, height: 900});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('.speech-panel').screenshot({path: test.info().outputPath('narrow.png')});
+});
