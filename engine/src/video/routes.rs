@@ -7,7 +7,7 @@ use axum::Json;
 use serde_json::{json, Map, Value};
 use sqlx::SqlitePool;
 
-use super::job::{self, FORMATS, KIND};
+use super::job::{self, Saved, FORMATS, KIND};
 use super::VideoError;
 use crate::AppState;
 
@@ -63,9 +63,13 @@ pub(crate) async fn status(State(state): State<AppState>, RoutePath(id): RoutePa
         let version: String = video["made_at"].as_str().unwrap_or_default().chars().filter(char::is_ascii_digit).collect();
         video["url"] = json!(format!("/api/generations/{id}/video/{format}?v={version}"));
     }
-    let script = folder.as_deref().and_then(|folder| job::records(folder).ok().map(|(_, knowledge)| job::saved_script(folder, &knowledge)));
+    let script = folder.as_deref().map_or(Saved::None, |folder| match job::records(folder) {
+        Ok((_, knowledge)) => job::saved_script(folder, &knowledge),
+        Err(_) => Saved::None,
+    });
     let mut answer = possible(&state, &crate::load_settings(Some(&pool)).await);
-    answer.insert("script".into(), json!(matches!(script, Some(job::Saved::Good(_)))));
+    answer.insert("script".into(), json!(matches!(script, Saved::Good(_))));
+    answer.insert("script_outdated".into(), json!(matches!(script, Saved::Outdated)));
     answer.insert("videos".into(), json!(videos));
     answer.insert("job".into(), newest_job(&pool, &id).await);
     Json(answer).into_response()
@@ -114,6 +118,18 @@ pub(crate) async fn make(State(state): State<AppState>, RoutePath(id): RoutePath
     if let Err(error) = check(&state, voice, yes).await {
         return refused(error);
     }
+    let folder = job::piece_folder(&state.storage(), &generation);
+    let usable = match folder.as_deref().map(|folder| (folder, job::records(folder))) {
+        Some((folder, Ok((_, knowledge)))) => match job::saved_script(folder, &knowledge) {
+            Saved::Outdated if !rewrite => Err(job::script_outdated()),
+            _ => Ok(()),
+        },
+        Some((_, Err(error))) => Err(error),
+        None => return crate::missing(StatusCode::NOT_FOUND),
+    };
+    if let Err(error) = usable {
+        return refused(error);
+    }
     let made_with = match crate::made_with(&pool, &id).await {
         Ok(preferences) => preferences,
         Err(status) => return crate::missing(status),
@@ -126,13 +142,48 @@ pub(crate) async fn make(State(state): State<AppState>, RoutePath(id): RoutePath
     if again {
         press(&mut input);
     }
-    let Ok(job_id) = crate::create_job_row(&pool, &input, "queued").await else {
-        return crate::missing(StatusCode::SERVICE_UNAVAILABLE);
+    let job_id = match queue(&pool, &input).await {
+        Ok(Some(job_id)) => job_id,
+        Ok(None) => return running(),
+        Err(_) => return crate::missing(StatusCode::SERVICE_UNAVAILABLE),
     };
     match crate::job_row(&pool, &job_id).await {
         Ok(Some(job)) => (StatusCode::CREATED, Json(json!({ "job": job }))).into_response(),
         _ => crate::missing(StatusCode::SERVICE_UNAVAILABLE),
     }
+}
+
+/// A video job of the same piece that waits or works. A job whose row has ended counts while its worker still holds it, so
+/// two jobs never work in one folder. `mine` is the job that is not counted.
+const OTHER_JOB: &str = "SELECT 1 FROM jobs other WHERE json_extract(other.input,'$.kind')='video' AND json_extract(other.input,'$.generation_id')=piece.id AND other.id<>mine.id AND (other.state NOT IN ('complete','failed','cancelled') OR other.lease_until>=unixepoch())";
+
+/// Queues a video job. One statement looks for another job and adds this one, so of two requests at the same moment one
+/// wins. `None`: there is one, or the piece is gone.
+async fn queue(pool: &SqlitePool, input: &Value) -> Result<Option<String>, sqlx::Error> {
+    let (id, stamp) = (crate::random_hex(16), crate::utcnow());
+    let sql = format!(
+        "INSERT INTO jobs(id,state,input,created_at,updated_at) SELECT mine.id,'queued',?,?,? FROM (SELECT ? AS id) mine, generations piece WHERE piece.id=? AND NOT EXISTS({OTHER_JOB})"
+    );
+    let added = sqlx::query(&sql)
+        .bind(input.to_string())
+        .bind(&stamp)
+        .bind(&stamp)
+        .bind(&id)
+        .bind(input["generation_id"].as_str())
+        .execute(pool)
+        .await?;
+    Ok((added.rows_affected() == 1).then_some(id))
+}
+
+/// What the database step of "retry" also asks for when the job makes a video.
+pub(crate) fn may_queue_again() -> String {
+    format!(
+        " AND jobs.id IN (SELECT mine.id FROM jobs mine, generations piece WHERE piece.id=json_extract(mine.input,'$.generation_id') AND mine.state IN ('failed','cancelled','waiting_for_quota','awaiting_approval') AND (mine.lease_until IS NULL OR mine.lease_until<unixepoch()) AND NOT EXISTS({OTHER_JOB}))"
+    )
+}
+
+pub(crate) fn running() -> Response {
+    refused(VideoError::new("running", "A video of this piece is already being made. Wait for it, or cancel it first."))
 }
 
 /// The input of a video job (plan, section 3.7).

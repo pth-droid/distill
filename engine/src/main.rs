@@ -767,6 +767,11 @@ async fn cancel_job(State(state): State<AppState>, RoutePath(id): RoutePath<Stri
             pdf_pages::forget_files(&folder);
         }
     }
+    if immediate && job.pointer("/input/kind").and_then(Value::as_str) == Some(video::job::KIND) {
+        if let Some(folder) = artifact_dir(&state.storage(), &id) {
+            video::job::forget(&folder);
+        }
+    }
     let result = if immediate {
         sqlx::query("UPDATE jobs SET cancel_requested=1, state='cancelled', updated_at=? WHERE id=?")
             .bind(utcnow())
@@ -949,10 +954,11 @@ async fn retry_job(
             return response;
         }
     }
+    let only_one = if job_input["kind"] == video::job::KIND { video::routes::may_queue_again() } else { String::new() };
     let progress = json!({"stage": "queued", "message": "Queued. Completed work will be reused where compatible."});
-    let result = sqlx::query(
-        "UPDATE jobs SET input=?, state='queued', approval=?, cancel_requested=0, error=NULL, lease_owner=NULL, lease_until=NULL, next_run_at=0, progress=?, updated_at=? WHERE id=?",
-    )
+    let result = sqlx::query(&format!(
+        "UPDATE jobs SET input=?, state='queued', approval=?, cancel_requested=0, error=NULL, lease_owner=NULL, lease_until=NULL, next_run_at=0, progress=?, updated_at=? WHERE id=?{only_one}",
+    ))
     .bind(serde_json::to_string(&job_input).unwrap_or_else(|_| "{}".into()))
     .bind(if approval.is_null() { None } else { Some(serde_json::to_string(&approval).unwrap_or_else(|_| "{}".into())) })
     .bind(serde_json::to_string(&progress).unwrap_or_else(|_| "{}".into()))
@@ -960,8 +966,10 @@ async fn retry_job(
     .bind(&id)
     .execute(pool)
     .await;
-    if result.is_err() {
-        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    match result {
+        Ok(done) if done.rows_affected() == 0 && !only_one.is_empty() => return video::routes::running(),
+        Ok(_) => {}
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
     }
     match job_row(pool, &id).await {
         Ok(Some(job)) => Json(job).into_response(),
@@ -1208,10 +1216,15 @@ async fn delete_generation(State(state): State<AppState>, RoutePath(id): RoutePa
     let job_id: String = row.try_get("job_id").unwrap_or_default();
     let result = async {
         let mut transaction = pool.begin().await?;
-        // Jobs that added slides to this deck go with it; a running one finds the deck gone and
-        // stops with a plain message, so none is left waiting on a deck that is not there.
+        // Jobs that added slides to this deck or made its videos go with it; a running one finds the
+        // deck gone and stops with a plain message, so none is left waiting on a deck that is not there.
+        // A video can take minutes, so a running one is told to stop.
+        sqlx::query("UPDATE jobs SET cancel_requested=1 WHERE json_extract(input,'$.kind')='video' AND json_extract(input,'$.generation_id')=? AND lease_owner IS NOT NULL")
+            .bind(&id)
+            .execute(&mut *transaction)
+            .await?;
         let edits: Vec<String> = sqlx::query(
-            "SELECT id FROM jobs WHERE json_extract(input,'$.kind')='slide_add' AND json_extract(input,'$.generation_id')=? AND lease_owner IS NULL",
+            "SELECT id FROM jobs WHERE json_extract(input,'$.kind') IN ('slide_add','video') AND json_extract(input,'$.generation_id')=? AND lease_owner IS NULL",
         )
         .bind(&id)
         .fetch_all(&mut *transaction)
@@ -3658,6 +3671,9 @@ async fn recover_import(
             StatusCode::CONFLICT,
             "Adding slides uses no transcript. Retry it, or ask for the slides again.",
         );
+    }
+    if job.pointer("/input/kind").and_then(Value::as_str) == Some(video::job::KIND) {
+        return detail_error(StatusCode::CONFLICT, "A video uses no transcript. Try the video again.");
     }
     if ACTIVE_STATES.contains(&job_state) || job_state == "queued" || job_state == "complete" {
         return detail_error(

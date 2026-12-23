@@ -386,3 +386,361 @@ async fn try_again_asks_for_the_yes_that_was_never_given() {
     assert!(studio.run().await);
     assert_eq!(studio.job(&id).await["state"], "complete");
 }
+
+/// Starts the next job on its own task and waits until the stand-in reaches a step.
+async fn started(studio: &Studio, step: &str) -> tokio::task::JoinHandle<bool> {
+    let already = studio.steps.seen().iter().filter(|seen| *seen == step).count();
+    let running = tokio::spawn(worker::run_next_job_with(studio.library.state.clone(), studio.seams()));
+    for _ in 0..500 {
+        if studio.steps.seen().iter().filter(|seen| *seen == step).count() > already {
+            return running;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    panic!("the job did not reach {step}: {:?}", studio.steps.seen());
+}
+
+async fn cancel(studio: &Studio, id: &str) -> StatusCode {
+    cancel_job(State(studio.library.state.clone()), RoutePath(id.to_string())).await.status()
+}
+
+/// One at a time (AC-V01): while a video of the piece waits or runs, a second request gets a message and no job, also
+/// when two requests come at the same moment, and so does "Try again" of an older one.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_video_of_a_piece_at_a_time() {
+    let studio = Studio::new().await;
+    studio.steps.set("draw", Act::Fail("drawing_stopped"));
+    let failed = studio.made(silent("upright")).await;
+    assert_eq!(failed["state"], "failed", "{failed}");
+    let answers = tokio::join!(studio.post(silent("upright")), studio.post(silent("wide")), studio.post(silent("wide")));
+    let mut statuses = [answers.0 .0, answers.1 .0, answers.2 .0];
+    statuses.sort();
+    assert_eq!(statuses, [StatusCode::CREATED, StatusCode::CONFLICT, StatusCode::CONFLICT]);
+    let (status, value) = studio.post(silent("wide")).await;
+    assert_eq!((status, value["code"].as_str()), (StatusCode::CONFLICT, Some("running")), "{value}");
+    assert_eq!(job_count(&studio).await, 2);
+    let (status, value) = retry(&studio, failed["id"].as_str().unwrap(), json!({})).await;
+    assert_eq!((status, value["code"].as_str()), (StatusCode::CONFLICT, Some("running")), "{value}");
+    assert_eq!(studio.job(failed["id"].as_str().unwrap()).await["state"], "failed");
+
+    // The same while it runs, and after its row says "cancelled" but its worker still works.
+    studio.steps.set("draw", Act::Wait);
+    let running = started(&studio, "draw").await;
+    assert_eq!(studio.post(silent("wide")).await.0, StatusCode::CONFLICT);
+    let id = studio.status().await["job"]["id"].as_str().unwrap().to_string();
+    sqlx::query("UPDATE jobs SET state='cancelled' WHERE id=?").bind(&id).execute(&studio.pool()).await.unwrap();
+    assert_eq!(studio.post(silent("wide")).await.0, StatusCode::CONFLICT);
+    studio.steps.set("draw", Act::Work);
+    assert!(running.await.unwrap());
+    assert_eq!(studio.post(silent("wide")).await.0, StatusCode::CREATED);
+}
+
+/// AC-V10: Cancel ends the drawing and leaves no part of a video; the good one of the same format is still there.
+#[tokio::test(flavor = "multi_thread")]
+async fn cancel_and_failure_leave_no_part_and_keep_the_earlier_video() {
+    let studio = Studio::new().await;
+    assert_eq!(studio.made(spoken("upright")).await["state"], "complete");
+    let good = studio.text("upright.mp4");
+    let list = studio.text("videos.json");
+    let paid = studio.voice.seen().len();
+    let folder = names(&studio.folder.join("video"));
+
+    studio.steps.set("draw", Act::Wait);
+    let id = studio.queue(silent("upright")).await;
+    let running = started(&studio, "draw").await;
+    assert!(studio.left_in(&id).contains(&"pictures.h264".to_string()), "the unfinished drawing is in the folder of the job");
+    assert_eq!(cancel(&studio, &id).await, StatusCode::OK);
+    assert!(running.await.unwrap());
+    assert_eq!(studio.job(&id).await["state"], "cancelled");
+    assert!(studio.left_in(&id).is_empty(), "{:?}", studio.left_in(&id));
+
+    // A drawing that fails, one of the wrong length, and a file that fails.
+    for (step, code) in [("draw", "browser_lacks_feature"), ("mux", "drawing_wrong_length"), ("sound", "sound_bad")] {
+        studio.steps.set("draw", Act::Work);
+        studio.steps.set(step, Act::Fail(code));
+        let job = studio.made(spoken("upright")).await;
+        studio.steps.set(step, Act::Work);
+        assert_eq!((job["state"].as_str(), job["error"]["code"].as_str()), (Some("failed"), Some(code)), "{job}");
+        assert!(studio.left_in(job["id"].as_str().unwrap()).is_empty());
+        let shown = studio.status().await;
+        assert_eq!((shown["job"]["state"].as_str(), shown["job"]["error"]["code"].as_str()), (Some("failed"), Some(code)), "{shown}");
+        assert_eq!(shown["videos"]["upright"]["voice"], true, "the earlier video is not offered");
+    }
+    assert_eq!((studio.text("upright.mp4"), studio.text("videos.json")), (good, list));
+    assert_eq!(names(&studio.folder.join("video")), folder);
+    assert_eq!((studio.asked().len(), studio.voice.seen().len()), (1, paid), "a repeat after a failed drawing was paid for");
+}
+
+/// The voice service's own "wait" codes must not make the worker ask again by itself: the calls cost money.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_worker_never_repeats_a_paid_step_by_itself() {
+    let studio = Studio::new().await;
+    for answer in [Answer::Status(429), Answer::Status(503), Answer::Cut] {
+        studio.voice.answer_next([answer.clone()]);
+        let mut body = spoken("upright");
+        body["again"] = json!(true);
+        let job = studio.made(body).await;
+        assert_eq!(job["state"], "failed", "{answer:?}: {job}");
+        assert!(!studio.run().await, "{answer:?} left something in the queue");
+    }
+    assert_eq!(studio.asked().len(), 1);
+}
+
+/// A wait of the text AI keeps today's behaviour, and it is safe: the script comes before every paid call, so nothing has
+/// been paid for when it fails.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_ai_that_must_wait_fails_before_the_voice() {
+    #[derive(Debug)]
+    struct Code(String);
+    impl From<crate::providers::ProviderError> for Code {
+        fn from(error: crate::providers::ProviderError) -> Self {
+            Self(error.code)
+        }
+    }
+    impl From<video::VideoError> for Code {
+        fn from(error: video::VideoError) -> Self {
+            Self(format!("video {}", error.code))
+        }
+    }
+    let studio = Studio::new().await;
+    let work = studio.library.root.join("jobs").join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let input = json!({"kind": "video", "generation_id": studio.id, "format": "wide", "voice": true, "voice_approved": true});
+    let cancelled: crate::providers::Cancelled = Arc::new(|| false);
+    let ended = video::job::run::<Code>(&video::job::Job {
+        pool: &studio.pool(),
+        storage: &studio.library.state.storage(),
+        input: &input,
+        work: &work,
+        steps: studio.steps.as_ref(),
+        cancelled: &cancelled,
+        say: &|_, _, _| {},
+        provider: &|| Err(crate::providers::ProviderError::new("rate_limit", "Wait.").into()),
+    })
+    .await;
+    assert_eq!(ended.unwrap_err().0, "rate_limit");
+    assert!(studio.voice.seen().is_empty() && !studio.video("script.json").exists());
+}
+
+/// Puts a job back as a crash leaves it: still running, with a lease that ended.
+async fn crashed(studio: &Studio, id: &str) {
+    sqlx::query("UPDATE jobs SET state='rendering', generation_id=NULL, lease_owner='gone', lease_until=1 WHERE id=?").bind(id).execute(&studio.pool()).await.unwrap();
+}
+
+/// A crash while the video is saved: the file is there and the list is not, or the file is still in the folder of the job,
+/// or only the job's row is behind. The next run ends the save and draws nothing again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_crash_while_saving_is_put_right_without_a_new_drawing() {
+    let studio = Studio::new().await;
+    assert_eq!(studio.made(silent("upright")).await["state"], "complete");
+    let old_list = studio.text("videos.json");
+    let job = studio.made(spoken("upright")).await;
+    let id = job["id"].as_str().unwrap();
+    let (list, bytes, steps) = (studio.text("videos.json"), studio.text("upright.mp4"), studio.steps.seen());
+    let work = studio.library.root.join("jobs").join(id);
+    // 1. The file moved, the list did not follow. Until the next run no wrong entry is offered.
+    std::fs::write(studio.video("videos.json"), &old_list).unwrap();
+    crashed(&studio, id).await;
+    assert!(studio.status().await["videos"].as_object().unwrap().is_empty(), "the list describes another file");
+    assert!(studio.run().await);
+    assert_eq!((studio.job(id).await["state"].as_str(), studio.text("videos.json")), (Some("complete"), list.clone()));
+    // 2. The file is ready and did not move.
+    std::fs::rename(studio.video("upright.mp4"), work.join("upright.mp4")).unwrap();
+    std::fs::write(studio.video("videos.json"), &old_list).unwrap();
+    crashed(&studio, id).await;
+    assert!(studio.run().await);
+    assert_eq!((studio.text("videos.json"), studio.text("upright.mp4")), (list.clone(), bytes.clone()));
+    // 3. All is saved, only the row is behind.
+    crashed(&studio, id).await;
+    assert!(studio.run().await);
+    assert_eq!((studio.job(id).await["state"].as_str(), studio.text("videos.json")), (Some("complete"), list));
+    assert_eq!(studio.steps.seen(), steps, "something was made again");
+    // 4. A crash in the drawing: a part is left, and the job draws again from the start.
+    std::fs::remove_file(work.join("finished.json")).unwrap();
+    std::fs::write(work.join("pictures.h264"), "part").unwrap();
+    std::fs::write(work.join("upright.mp4"), "part").unwrap();
+    crashed(&studio, id).await;
+    assert!(studio.run().await);
+    assert_eq!((studio.job(id).await["state"].as_str(), studio.text("upright.mp4")), (Some("complete"), bytes));
+    assert_eq!(studio.asked().len(), 1);
+}
+
+/// AC-V20, spec section 9: "Write a new script" takes the old script, clips and videos away, but only when the new script
+/// passed its check. A drawing that fails after it, and "Try again", use the new script and write no third one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_script_replaces_the_old_one_only_when_it_is_good() {
+    let studio = Studio::new().await;
+    studio.made(spoken("upright")).await;
+    studio.made(spoken("wide")).await;
+    let everything = |studio: &Studio| {
+        let own = studio.folder.join("video");
+        let mut all = records(&own);
+        all.extend(records(&own.join("voice")));
+        all
+    };
+    let before = everything(&studio);
+    let paid = studio.voice.seen().len();
+    let mut rewrite = spoken("upright");
+    rewrite["rewrite"] = json!(true);
+
+    let bad = json!({"scenes": []});
+    *studio.scripts.lock().unwrap() = vec![bad.clone(), bad];
+    let job = studio.made(rewrite.clone()).await;
+    assert_eq!(job["error"]["code"], "script_refused", "{job}");
+    assert_eq!(everything(&studio), before, "a refused script took something away");
+    assert_eq!(studio.asked().len(), 3);
+
+    // The same script with other words to say in its first scene.
+    let mut script: Value = serde_json::from_str(&studio.text("script.json")).unwrap();
+    let scenes = script["scenes"].as_array_mut().unwrap();
+    scenes.pop();
+    for scene in scenes.iter_mut() {
+        let scene = scene.as_object_mut().unwrap();
+        scene.retain(|key, _| ["kind", "unit_ids", "texts", "say"].contains(&key.as_str()));
+    }
+    scenes[0]["say"] = json!("Cà phê thay đổi thế nào?");
+    *studio.scripts.lock().unwrap() = vec![json!({ "scenes": scenes })];
+    studio.steps.set("draw", Act::Fail("drawing_stopped"));
+    let job = studio.made(rewrite).await;
+    assert_eq!(job["error"]["code"], "drawing_stopped", "{job}");
+    assert_eq!(studio.asked().len(), 4);
+    assert!(studio.text("script.json").contains("Cà phê thay đổi thế nào?"));
+    assert!(studio.status().await["videos"].as_object().unwrap().is_empty(), "a video of the old script is still offered");
+    assert_eq!(names(&studio.folder.join("video")), ["script.json", "voice"]);
+    let spoken_now = studio.voice.seen().len();
+    assert_eq!(spoken_now, paid * 2, "the clips of the old script went with it");
+
+    studio.steps.set("draw", Act::Work);
+    let id = job["id"].as_str().unwrap();
+    assert_eq!(retry(&studio, id, json!({})).await.0, StatusCode::OK);
+    assert!(studio.run().await);
+    assert_eq!(studio.job(id).await["state"], "complete");
+    assert_eq!((studio.asked().len(), studio.voice.seen().len()), (4, spoken_now), "Try again wrote or read something again");
+}
+
+/// A saved script that cannot be used is never used and never replaced in silence: it is damaged, of an older version, or
+/// the piece changed after it. The status says so, a request is refused before a job, and "Write a new script" helps.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_script_that_no_longer_fits_is_not_used_in_silence() {
+    let studio = Studio::new().await;
+    assert_eq!(studio.made(silent("upright")).await["state"], "complete");
+    let good = studio.text("script.json");
+    let id = studio.queue(silent("wide")).await;
+    let mut other_words: Value = serde_json::from_str(&good).unwrap();
+    other_words["scenes"][0]["texts"] = json!({"line": "<b>no</b>"});
+    let mut other_units: Value = serde_json::from_str(&good).unwrap();
+    other_units["scenes"][1]["unit_ids"] = json!(["a_unit_that_is_gone"]);
+    for bad in ["{\"version\": 1, \"sce".to_string(), good.replacen("\"version\":1", "\"version\":0", 1), other_words.to_string(), other_units.to_string()] {
+        assert_ne!(bad, good);
+        std::fs::write(studio.video("script.json"), &bad).unwrap();
+        let status = studio.status().await;
+        assert_eq!((status["script"].as_bool(), status["script_outdated"].as_bool()), (Some(false), Some(true)), "{bad}");
+        assert_eq!(status["videos"]["upright"]["voice"], false, "the saved video can still be watched");
+    }
+    assert!(studio.run().await);
+    let job = studio.job(&id).await;
+    assert_eq!((job["state"].as_str(), job["error"]["code"].as_str()), (Some("failed"), Some("script_refused")), "{job}");
+    let (status, value) = studio.post(silent("wide")).await;
+    assert_eq!((status, value["code"].as_str()), (StatusCode::CONFLICT, Some("script_refused")), "{value}");
+    assert_eq!(studio.asked().len(), 1, "a new script was asked for in silence");
+    let job = studio.made(json!({"format": "wide", "voice": false, "rewrite": true})).await;
+    assert_eq!((job["state"].as_str(), studio.asked().len()), (Some("complete"), 2), "{job}");
+    let status = studio.status().await;
+    assert_eq!((status["script"].as_bool(), status["script_outdated"].as_bool()), (Some(true), Some(false)));
+}
+
+/// AC-V15: deleting the piece takes its script, clips and videos away, with the jobs that made them. One that runs is
+/// stopped and leaves nothing behind.
+#[tokio::test(flavor = "multi_thread")]
+async fn deleting_a_piece_takes_its_videos_and_stops_the_one_that_runs() {
+    let studio = Studio::new().await;
+    let done = studio.made(spoken("upright")).await;
+    studio.steps.set("draw", Act::Wait);
+    let id = studio.queue(silent("wide")).await;
+    let running = started(&studio, "draw").await;
+    let answer = delete_generation(State(studio.library.state.clone()), RoutePath(studio.id.clone())).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    assert!(!studio.folder.exists());
+    assert!(!studio.library.root.join("jobs").join(done["id"].as_str().unwrap()).exists());
+    let ended = tokio::time::timeout(std::time::Duration::from_secs(10), running).await;
+    assert!(ended.expect("the running job was not stopped").unwrap());
+    assert_eq!(studio.job(&id).await["state"], "cancelled");
+    assert!(!studio.folder.exists(), "the job made the folder of the piece again");
+    assert!(studio.left_in(&id).is_empty());
+    assert_eq!(job_count(&studio).await, 1, "only the row of the stopped job is left, as with added slides");
+
+    // A piece that goes while its clips are being saved.
+    let studio = Studio::new().await;
+    studio.steps.set("ffmpeg", Act::Wait);
+    let id = studio.queue(spoken("wide")).await;
+    let running = started(&studio, "ffmpeg").await;
+    let voice = studio.folder.join("video").join("voice");
+    delete_generation(State(studio.library.state.clone()), RoutePath(studio.id.clone())).await;
+    std::fs::create_dir_all(&voice).unwrap(); // a clip that was being written
+    std::fs::write(voice.join("late.wav"), "late").unwrap();
+    assert!(running.await.unwrap());
+    assert_ne!(studio.job(&id).await["state"], "complete");
+    assert!(!studio.folder.exists(), "a late clip kept the folder of a deleted piece");
+}
+
+/// AC-V15: a backup of the library holds the script, the clips and the videos.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_holds_the_videos() {
+    let studio = Studio::new().await;
+    studio.made(spoken("upright")).await;
+    let answer = backup_library(State(studio.library.state.clone())).await;
+    assert!(answer.status().is_success(), "{}", answer.status());
+    let backups = studio.library.root.join("backups");
+    let file = std::fs::File::open(backups.join(names(&backups).pop().unwrap())).unwrap();
+    let mut archive = zip::ZipArchive::new(file).unwrap();
+    let held: Vec<String> = (0..archive.len()).map(|at| archive.by_index(at).unwrap().name().replace('\\', "/")).collect();
+    for name in ["/video/upright.mp4", "/video/script.json", "/video/videos.json"] {
+        assert!(held.iter().any(|held| held.ends_with(name)), "{name}: {held:?}");
+    }
+    assert!(held.iter().any(|held| held.contains("/video/voice/") && held.ends_with(".wav")), "{held:?}");
+}
+
+/// AC-V19: the piece is whole whatever becomes of its video, and a video job is not an import that a transcript can save.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_video_never_touches_the_piece() {
+    let studio = Studio::with("lecture", Some("navy")).await;
+    let before = records(&studio.folder);
+    let row = || async { crate::generation_record(&studio.pool(), &studio.id).await.unwrap() };
+    let saved = row().await;
+    studio.steps.set("draw", Act::Fail("text_does_not_fit"));
+    let job = studio.made(silent("wide")).await;
+    assert_eq!(job["state"], "failed");
+    assert_eq!((records(&studio.folder), row().await), (before, saved));
+    let boundary = "x";
+    let request = axum::http::Request::builder()
+        .method("POST")
+        .uri(format!("/api/jobs/{}/recover", job["id"].as_str().unwrap()))
+        .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+        .body(axum::body::Body::from("--x--\r\n"))
+        .unwrap();
+    let multipart = <UploadForm as axum::extract::FromRequest<AppState>>::from_request(request, &studio.library.state).await.unwrap_or_else(|_| panic!("no form"));
+    let answer = recover_import(State(studio.library.state.clone()), RoutePath(job["id"].as_str().unwrap().to_string()), multipart).await;
+    let (status, value) = body_of(answer).await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::CONFLICT, Some("A video uses no transcript. Try the video again.")));
+}
+
+/// AC-V09 (job): a deck's video has the look of the deck and the colours that the person changed in it; a page's has the
+/// look of the settings.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_video_has_the_look_of_its_piece() {
+    let studio = Studio::with("lecture", Some("navy")).await;
+    sqlx::query("INSERT INTO looks(id, changes, updated_at) VALUES('navy', ?, '')")
+        .bind(json!({"light": {"brand": "#123456"}, "dark": {"brand": "#654321"}}).to_string())
+        .execute(&studio.pool())
+        .await
+        .unwrap();
+    put_settings(&studio.library, json!({"slide_theme": "maroon"})).await;
+    studio.made(silent("wide")).await;
+    let show = &studio.steps.shows()[0];
+    assert_eq!((show["look"].as_str(), &show["colours"], show["format"].as_str()), (Some("navy"), &json!({"brand": "#123456"}), Some("wide")));
+    let studio = Studio::new().await;
+    put_settings(&studio.library, json!({"slide_theme": "maroon"})).await;
+    studio.made(silent("wide")).await;
+    let show = &studio.steps.shows()[0];
+    assert_eq!((show["look"].as_str(), &show["colours"]), (Some("maroon"), &json!({})));
+}

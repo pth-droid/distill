@@ -21,7 +21,7 @@ use crate::providers::{Cancelled, Provider, ProviderError};
 mod files;
 mod steps;
 
-pub(crate) use files::{piece_folder, records, saved_script, videos, Saved};
+pub(crate) use files::{forget, piece_folder, records, saved_script, videos, Saved};
 pub(crate) use steps::{Step, StepSet, Steps};
 
 /// The `kind` in the input of a video job.
@@ -50,9 +50,22 @@ pub(crate) struct Job<'a, E> {
 
 /// Makes the video of a finished piece and saves it with the piece.
 pub(crate) async fn run<E: From<VideoError> + From<ProviderError>>(job: &Job<'_, E>) -> Result<(), E> {
+    let id = job.input["generation_id"].as_str().unwrap_or_default();
+    let generation = crate::generation_record(job.pool, id).await.map_err(|_| deleted())?;
+    let folder = piece_folder(job.storage, &generation).ok_or_else(deleted)?;
+    if files::end_save(&folder, job.work) {
+        return Ok(());
+    }
     files::clear(job.work);
-    let made = job.make().await;
-    files::clear(job.work);
+    let made = job.make(&generation, &folder).await;
+    if made.is_err() {
+        files::forget(job.work);
+    } else {
+        files::clear(job.work);
+    }
+    if job.piece_is_gone(id).await {
+        files::forget_piece(&folder);
+    }
     made
 }
 
@@ -61,25 +74,26 @@ impl<E: From<VideoError> + From<ProviderError>> Job<'_, E> {
         if (self.cancelled)() { Err(VideoError::cancelled()) } else { Ok(()) }
     }
 
-    async fn make(&self) -> Result<(), E> {
-        let id = self.input["generation_id"].as_str().unwrap_or_default();
+    async fn piece_is_gone(&self, id: &str) -> bool {
+        matches!(crate::generation_record(self.pool, id).await, Err(axum::http::StatusCode::NOT_FOUND))
+    }
+
+    async fn make(&self, generation: &Value, folder: &Path) -> Result<(), E> {
         let format = self.input["format"].as_str().filter(|format| FORMATS.contains(format)).ok_or_else(|| lost("This video job cannot be read."))?;
         (self.say)("script", "Getting ready", Value::Null);
-        let generation = crate::generation_record(self.pool, id).await.map_err(|_| deleted())?;
-        let folder = piece_folder(self.storage, &generation).ok_or_else(deleted)?;
-        let (source, knowledge) = records(&folder)?;
+        let (source, knowledge) = records(folder)?;
         let settings = crate::load_settings(Some(self.pool)).await;
         let browser = self.steps.browser()?;
         self.steps.ffmpeg(&|words| (self.say)("script", &words, Value::Null), self.cancelled).await?;
 
-        let script = self.script(&folder, &generation, &source, &knowledge, &settings).await?;
+        let script = self.script(folder, generation, &source, &knowledge, &settings).await?;
         self.check_cancelled()?;
 
-        let clips = if self.voice() { self.clips(&folder, &script, &settings).await? } else { BTreeMap::new() };
+        let clips = if self.voice() { self.clips(folder, &script, &settings).await? } else { BTreeMap::new() };
         let seconds = clips.iter().map(|(scene, clip)| (scene.clone(), clip.seconds)).collect();
         let timeline = timing::timeline(map::catalogue(), &script, &seconds);
         let fps = timeline["fps"].as_f64().unwrap_or(30.0);
-        let (look, colours) = look(self.pool, self.storage, &generation, &settings).await;
+        let (look, colours) = look(self.pool, self.storage, generation, &settings).await;
         let show = self.steps.show(&script, &timeline, format, &look, &colours);
         let frames = timeline["frames"].as_u64().unwrap_or(0);
         let sound = if clips.is_empty() { None } else { Some(self.sound(&clips, &timeline, frames as f64 / fps).await?) };
@@ -101,12 +115,15 @@ impl<E: From<VideoError> + From<ProviderError>> Job<'_, E> {
         (self.say)("save", "Saving", Value::Null);
         let video = self.work.join(files::name(format));
         self.steps.mux(&pictures, sound.as_deref(), frames, &video, self.cancelled).await?;
-        self.check_cancelled()?;
         let entry = json!({
             "voice": sound.is_some(), "seconds": frames as f64 / fps,
             "bytes": files::size(&video).ok_or_else(files::storage)?, "made_at": crate::utcnow(), "look": look,
         });
-        files::commit(&folder, self.work, format, &entry)?;
+        self.check_cancelled()?;
+        if self.piece_is_gone(generation["id"].as_str().unwrap_or_default()).await {
+            Err(deleted())?;
+        }
+        files::save(folder, self.work, format, &entry)?;
         Ok(())
     }
 
@@ -144,16 +161,23 @@ impl<E: From<VideoError> + From<ProviderError>> Job<'_, E> {
         Ok(track)
     }
 
-    /// The script of the piece: the saved one, or a new one when there is none.
+    /// The script of the piece: the saved one, or a new one when there is none or when a person asked for a new one.
     async fn script(&self, folder: &Path, generation: &Value, source: &Value, knowledge: &Value, settings: &Map<String, Value>) -> Result<Value, E> {
-        if let Saved::Good(script) = saved_script(folder, knowledge) {
-            return Ok(script);
+        let rewrite = self.input["rewrite"] == true && !files::replaced(self.work);
+        match saved_script(folder, knowledge) {
+            Saved::Good(script) if !rewrite => return Ok(script),
+            Saved::Outdated if !rewrite => return Err(script_outdated().into()),
+            _ => {}
         }
         // A new script has no clips yet, so the voice must be able to follow. With a saved script the clips say what is
         // missing, before they ask for any (`voice::clips`).
         if self.voice() {
             voice_ready(self.steps, settings)?;
             voice_allowed(self.steps, settings, self.input["voice_approved"] == true)?;
+        }
+        if let Some(script) = files::new_script(self.work, knowledge).filter(|_| rewrite) {
+            files::replace_script(folder, self.work, &script)?;
+            return Ok(script);
         }
         (self.say)("script", "Writing the script", Value::Null);
         let provider = (self.provider)()?;
@@ -164,7 +188,13 @@ impl<E: From<VideoError> + From<ProviderError>> Job<'_, E> {
                 ScriptError::Provider(error) => E::from(error),
                 ScriptError::Video(error) => E::from(error),
             })?;
-        files::save_script(folder, &script)?;
+        if rewrite {
+            files::keep_new_script(self.work, &script)?;
+            self.check_cancelled()?;
+            files::replace_script(folder, self.work, &script)?;
+        } else {
+            files::save_script(folder, &script)?;
+        }
         Ok(script)
     }
 }
@@ -192,6 +222,11 @@ pub(crate) fn voice_allowed(steps: &dyn Steps, settings: &Map<String, Value>, ye
     }
     let service = service_name(steps, settings);
     Err(VideoError::new("paid_approval", format!("{service} reads the words aloud and can charge for it. Approve this use, or turn the voice off.")))
+}
+
+/// The words and the code for a saved script that is not used (`Saved::Outdated`).
+pub(crate) fn script_outdated() -> VideoError {
+    VideoError::new("script_refused", "The saved script no longer fits this piece. Choose \"Write a new script\" to go on.")
 }
 
 fn lost(message: &str) -> VideoError {
