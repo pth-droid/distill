@@ -7221,6 +7221,7 @@ async fn main() {
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.expect("bind");
     let port = listener.local_addr().unwrap().port();
+    video::draw::served_at(port);
     println!("READY {port}");
     use std::io::Write;
     std::io::stdout().flush().ok();

@@ -7,6 +7,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
 use super::*;
 use crate::video::draw::page::{Kit, KitFile};
+use crate::video::draw::{watch, Limits};
 use crate::video::draw::route::{Opened, Opening, MOST_IN_A_PART, POLICY};
 
 struct MemoryListener(tokio::sync::mpsc::UnboundedReceiver<DuplexStream>);
@@ -363,4 +364,63 @@ async fn only_a_later_picture_is_a_sign_of_life() {
         desk.post(&format!("{place}/alive?frame={frame}"), b"").await;
         assert_eq!(opened.seen().signs, signs, "picture {frame}");
     }
+}
+
+/// How `watch` ended for a drawing, with short limits, and the numbers it gave to `progress`.
+async fn watched(opened: &Opened, start: u64, quiet: u64, cancelled: Option<&crate::providers::Cancelled>, gone: bool) -> (Result<u64, video::VideoError>, Vec<u64>) {
+    let limits = Limits { start: Duration::from_millis(start), quiet: Duration::from_millis(quiet), ..Limits::default() };
+    let told = std::sync::Mutex::new(Vec::new());
+    let ended = tokio::time::timeout(Duration::from_secs(20), watch(opened, limits, cancelled, &|frames| told.lock().unwrap().push(frames), || gone)).await;
+    (ended.expect("the watch goes on"), told.into_inner().unwrap())
+}
+
+/// AC-V11: 30 seconds without a sign end the drawing. The start has a longer limit of its own.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_that_stops_sending_is_given_up() {
+    let real = Limits::default();
+    assert_eq!((real.quiet, real.bytes), (Duration::from_secs(30), 40_000_000));
+    assert!(real.start > real.quiet);
+
+    let desk = Desk::new().await;
+    let opened = desk.open(1 << 20);
+    let begun = std::time::Instant::now();
+    assert_eq!(watched(&opened, 300, 60_000, None, false).await.0.unwrap_err().code, "drawing_stopped", "a page that never starts");
+    assert!(begun.elapsed() >= Duration::from_millis(300));
+
+    let opened = desk.open(1 << 20);
+    assert_eq!(desk.post(&format!("{}/part?n=0", opened.path()), &picture(1)).await, 204);
+    let (ended, told) = watched(&opened, 60_000, 300, None, false).await;
+    assert_eq!((ended.unwrap_err().code, told), ("drawing_stopped", vec![1]), "a page that stops after its first part");
+}
+
+/// A computer that draws slowly but goes on is waited for, far longer than the limit between two signs.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_slow_page_that_goes_on_is_waited_for() {
+    let desk = Desk::new().await;
+    let opened = desk.open(1 << 20);
+    let place = opened.path();
+    let work = async {
+        for (request, body) in [
+            ("part?n=0", picture(1)), ("alive?frame=2", vec![]), ("alive?frame=3", vec![]), ("part?n=1", picture(1).repeat(2)), ("alive?frame=4", vec![]),
+            ("part?n=2", picture(1)), ("done", vec![]),
+        ] {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            assert_eq!(desk.post(&format!("{place}/{request}"), &body).await, 204, "{request}");
+        }
+    };
+    let ((ended, told), ()) = tokio::join!(watched(&opened, 1500, 1500, None, false), work);
+    assert_eq!((ended, told), (Ok(4), vec![1, 3, 4]));
+}
+
+/// A cancel, and a browser that ended by itself, end the watch at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_or_a_dead_browser_ends_the_wait_at_once() {
+    let desk = Desk::new().await;
+    let opened = desk.open(1 << 20);
+    let cancelled: crate::providers::Cancelled = std::sync::Arc::new(|| true);
+    assert_eq!(watched(&opened, 60_000, 60_000, Some(&cancelled), false).await.0.unwrap_err().code, "cancelled");
+    assert_eq!(watched(&opened, 60_000, 60_000, None, true).await.0.unwrap_err().code, "drawing_stopped");
+    // What the page said last still counts when the browser is gone.
+    desk.post(&format!("{}/failed", opened.path()), br#"{"code":"browser_lacks_feature"}"#).await;
+    assert_eq!(watched(&opened, 60_000, 60_000, None, true).await.0.unwrap_err().code, "browser_lacks_feature");
 }
