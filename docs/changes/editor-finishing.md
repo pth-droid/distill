@@ -130,7 +130,7 @@ All are builder decisions inside the criteria; the lead or the owner can change 
 - Found by the owner in the check and fixed (262423a): the edit hint was long, so the edit bar grew by 8 px and moved the page below.
 - Found by the owner, kept for M4: the wordmark and the deck title in the deck's own bar are about 2 px out of line (older than this change). Lead note for M4: the reader's title is cut to one letter in a narrow window while the edit bar shows.
 
-## M3 — Ask AI on the selection (draft criteria, waiting for the owner)
+## M3 — Ask AI on the selection (criteria approved by the owner 2026-12-23)
 Scope: the slide editor and the page editor. Decisions D2 (Before/After, Apply, one undo step) and D6 (box next to the selection) apply.
 - AC-A1 Ask: with a block (deck) or an editable part (page) selected, its toolbar shows Ask AI. A box opens next to the selection (a bottom sheet at 760 px and narrower) with quick requests (Shorter, Simpler, More formal, Fix the wording) and a free-text request. The deck's slide tools bar also offers Ask AI for the whole slide (G3).
 - AC-A2 What the AI may change (G1): only the texts of the selection that a person can also type over. It keeps the number of blocks, the layout and the order. Quotes, the transcript, times, a figure's numbers and a picture are never sent as text to change and never changed.
@@ -141,8 +141,15 @@ Scope: the slide editor and the page editor. Decisions D2 (Before/After, Apply, 
 - AC-A7 Mark for review (G4): a text applied from the AI shows a small mark "AI edit" in edit mode until a person types in it or accepts it. The mark is edit-only: not in a schema, not in the presented deck, the page, the export or the phone copy.
 - AC-A8 Existing behaviour stays; tests use the fixture provider only, no paid call; both cargo suites and the Playwright suite as for M1; DESIGN.md and APP_GUIDE.md describe Ask AI. A short skill or template note is not needed: the request is one fixed prompt per quick request (lead judgement against the templates rule).
 
-Open decisions for the owner
-- G1 Reach of version 1: texts only (recommended), or also add, remove and reorder blocks.
-- G2 Paid use: the gate of today, as for Add slides with AI (recommended), or one approval for a whole edit session.
-- G3 Whole slide: Ask AI for the whole slide too (recommended), or for one block only.
-- G4 Review mark "AI edit" in edit mode (recommended), or no mark.
+Owner decisions (2026-12-23, "Chốt cả bốn")
+- G1: version 1 changes texts only. The number of blocks, the layout and the order stay.
+- G2: paid use goes through the gate of today, as for Add slides with AI.
+- G3: Ask AI is offered for one block and for the whole slide.
+- G4: a text applied from the AI carries the edit-only mark "AI edit" until a person types in it or accepts it.
+
+| Task | Outcome | Criteria | Evidence |
+| --- | --- | --- | --- |
+| A1 | Engine: the ask job, grounding check, preview record, apply as one undo step (deck and page) | AC-A2, AC-A3, AC-A5, AC-A6 | Rust tests with the fixture provider |
+| A2 | Deck editor: Ask AI on a block and on the slide, box, Before/After, Apply, Try again, Discard, mark | AC-A1, AC-A4, AC-A7 | Playwright; screenshots light and dark |
+| A3 | Page editor: the same on an editable part | AC-A1, AC-A4, AC-A7 | Playwright; screenshots |
+| A4 | Lead review, owner check | AC-A8 | lead; the owner |
