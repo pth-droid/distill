@@ -110,6 +110,8 @@ fn kit(mode: &str) -> Kit {
 struct Studio {
     folder: PathBuf,
     setup: Setup,
+    /// What a page told a test (`scenes::PROBE`).
+    told: Arc<std::sync::Mutex<Vec<Value>>>,
 }
 
 impl Studio {
@@ -132,10 +134,13 @@ impl Studio {
         };
         let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
-        let app = crate::build_router(state, &folder.join("ui"));
+        let told: Arc<std::sync::Mutex<Vec<Value>>> = Arc::default();
+        let hear = told.clone();
+        let hear = move |body: axum::Json<Value>| async move { hear.lock().unwrap().push(body.0) };
+        let app = crate::build_router(state, &folder.join("ui")).route("/told-by-a-page", axum::routing::post(hear));
         tokio::spawn(async move { axum::serve(listener, app).await });
         let setup = Setup { port, kit: kit(mode), temp: folder.join("temp"), limits: Limits::default() };
-        Self { folder, setup }
+        Self { folder, setup, told }
     }
 
     fn work(&self, name: &str) -> PathBuf {
@@ -647,3 +652,5 @@ async fn the_voice_of_a_scene_begins_with_its_picture_live() {
         assert!((shown - last as f64 / 30.0).abs() < 1e-4);
     }
 }
+
+mod scenes;
