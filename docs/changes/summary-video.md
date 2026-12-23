@@ -211,7 +211,9 @@ Other defaults of the lead (can be changed): 6 to 10 scenes; the timing and word
 - AC-V31 A clip that is silent or much too short for its words fails the job with a message, and no file is saved.
 - AC-V32 (added 2026-12-23, asked by the owner for this PR: "để gộp chung với PR sắp tới luôn"; not a part of the video) On every customizable select the list opens below its field when it fits there, and above only when it does not. The list of a start-page chip (Language, Level, AI, Look) starts at the left edge of the chip, 6 px from its border, and is at least as wide as the chip. A browser test in `tests_app/browser/` measures both cases. Source: commit `6e1737d`.
 
-## 11. Tasks (R1; none started)
+## 11. Tasks (R1)
+
+State on 2026-12-23: T1, T3, T4, T5, T6 and part A of T2 are done, reviewed and merged. T0 (the scenes, fourth version) waits for the owner check of AC-V22. Part B of T2, which joins these scenes to the drawing, follows that check.
 
 | ID | Outcome | AC | Needs | Evidence runs |
 | --- | --- | --- | --- | --- |
