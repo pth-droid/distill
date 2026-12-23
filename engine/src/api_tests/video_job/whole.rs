@@ -192,7 +192,8 @@ fn say(words: usize, text: &str) -> String {
 fn ninety_seconds() -> Value {
     let idea = |at: usize| {
         let (id, title, summary, ..) = IDEAS[at];
-        json!({"kind": "idea", "unit_ids": [id], "texts": {"headline": title, "support": summary}, "say": say(27, summary)})
+        let support = summary.split_whitespace().take(16).collect::<Vec<_>>().join(" ");
+        json!({"kind": "idea", "unit_ids": [id], "texts": {"headline": title, "support": support}, "say": say(27, summary)})
     };
     let hook = "Vì sao hai mẻ rang giống nhau lại cho hai vị khác nhau?";
     let conclusion = "Nhiệt, thời gian và nguồn gốc hạt cùng định hình ly cà phê của bạn.";
@@ -211,6 +212,9 @@ fn ninety_seconds() -> Value {
 /// AC-V16: from "script and clips are ready" to the saved file of 90 seconds, under two minutes; three runs.
 async fn ninety_seconds_in_time(format: &str) {
     let (studio, steps) = real_studio("maroon").await;
+    let knowledge: Value = serde_json::from_str(&std::fs::read_to_string(studio.folder.join("knowledge.json")).unwrap()).unwrap();
+    // A refused script would be written again by the fixture provider, and that one is shorter.
+    assert_eq!(crate::video::script::check(crate::video::map::catalogue(), &ninety_seconds(), &knowledge), Ok(()));
     *studio.scripts.lock().unwrap() = vec![ninety_seconds()];
     let mut slowest = 0.0_f64;
     for run in 1..=3 {
