@@ -1,7 +1,7 @@
 /* What the summary-video specs share: the stand-ins of the test engine (drawing and voice), the key of the voice service,
  * and a finished piece. API calls go through the page's own fetch, as in the other specs. The key is a test text that the
  * test engine keeps in memory; the Credential Manager of this computer is never read or written, and the engine must run
- * without GEMINI_VOICE_API_KEY (`noRealKey` stops the run otherwise). */
+ * without GEMINI_VOICE_API_KEY, GEMINI_API_KEY and SONIOX_API_KEY (`noRealKey` stops the run otherwise). */
 const {test: base, expect} = require('@playwright/test');
 const path = require('node:path');
 
@@ -21,22 +21,29 @@ const answers = async (page, list) => { const answer = await call(page, '/api/_t
 const voiceRequests = async page => (await call(page, '/api/_test/voice')).body.requests.length;
 const setKey = async page => { expect((await call(page, '/api/credentials/gemini_voice', 'PUT', {key: KEY})).status).toBe(200); };
 const removeKey = page => call(page, '/api/credentials/gemini_voice', 'DELETE');
+// Soniox has no key of its own for the voice: it is the one of the transcription.
+const setSonioxKey = async page => { expect((await call(page, '/api/credentials/soniox', 'PUT', {key: KEY})).status).toBe(200); };
+const removeSonioxKey = page => call(page, '/api/credentials/soniox', 'DELETE');
+// The service that each recorded voice request was for.
+const voiceServices = async page => (await call(page, '/api/_test/voice')).body.requests.map(request => request.service);
 const videoOf = async (page, id) => (await call(page, `/api/generations/${id}/video`)).body;
 const waitFor = (page, id, state) => expect.poll(async () => (await videoOf(page, id)).job?.state, {timeout: 25000}).toBe(state);
 
 async function noRealKey(page) {
-  const status = (await settings(page)).credentials.gemini_voice;
-  if (status.configured && status.source === 'environment') throw new Error('Run the suite without GEMINI_VOICE_API_KEY.');
+  const {credentials} = await settings(page);
+  for (const [name, variables] of [['gemini_voice', 'GEMINI_VOICE_API_KEY and GEMINI_API_KEY'], ['soniox', 'SONIOX_API_KEY']])
+    if (credentials[name].configured && credentials[name].source === 'environment') throw new Error(`Run the suite without ${variables}.`);
 }
 
-/* Every test starts with a stand-in that works, no voice key and English words, and leaves the engine as it found it. */
+/* Every test starts with a stand-in that works, no voice key, Gemini and English words, and leaves the engine as it found it. */
 const test = base.extend({
   clean: [async ({page}, use) => {
     await page.goto('/#library');
     await noRealKey(page);
     const saved = (await settings(page)).preferences;
     await removeKey(page);
-    await prefer(page, {language: 'en', provider: 'codex', allow_paid_llm: false});
+    await removeSonioxKey(page);
+    await prefer(page, {language: 'en', provider: 'codex', allow_paid_llm: false, voice_service: 'gemini'});
     await steer(page, {on: true, browser: 'ok', ffmpeg: 'ok', sound: 'ok', draw: 'ok', mux: 'ok', file: MP4('upright')});
     await answers(page, []);
     // The page loads again in the test, with these settings.
@@ -50,6 +57,7 @@ const test = base.extend({
       await steer(page, {on: false});
       await answers(page, []);
       await removeKey(page);
+      await removeSonioxKey(page);
       const back = await call(page, '/api/settings', 'PUT', saved);
       expect(back.status).toBe(200);
     }
@@ -111,4 +119,4 @@ const language = (page, value) => prefer(page, {language: value});
 // The interface is English whatever the language of the Settings (owner decision Q-01): no Vietnamese letter in our words.
 const VIETNAMESE = /[ạảãàáâậầấẩẫăặằắẳẵẹẻẽèéêệềếểễịỉĩìíọỏõòóôộồốổỗơợờớởỡụủũùúưựừứửữỵỷỹỳýđ]/i;
 
-module.exports = {VIETNAMESE, test, expect, MP4, KEY, call, settings, steer, answers, voiceRequests, setKey, removeKey, videoOf, waitFor, srt, openStart, chooseFile, makePiece, makeVideo, openPiece, prefer, language};
+module.exports = {VIETNAMESE, test, expect, MP4, KEY, call, settings, steer, answers, voiceRequests, setKey, removeKey, setSonioxKey, removeSonioxKey, voiceServices, videoOf, waitFor, srt, openStart, chooseFile, makePiece, makeVideo, openPiece, prefer, language};

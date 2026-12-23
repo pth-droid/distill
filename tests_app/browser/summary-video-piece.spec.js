@@ -204,7 +204,7 @@ test('AC-V29: in the dialog the yes names the voice service, and a clip that fai
   await yes.check();
   await button(page, 'Try again').click();
   await waitFor(page, id, 'complete');
-  expect(sent[1].body).toEqual({paid_usage_approved: true});
+  expect(sent[1].body).toEqual({paid_usage_approved: true, voice_service: 'gemini'});
   // Only the missing clips were asked for: the first one was kept.
   const scenes = (await call(page, '/api/_test/voice')).body.requests.map(item => JSON.stringify(item));
   expect(scenes.filter(item => item === scenes[0])).toHaveLength(1);
@@ -339,7 +339,7 @@ test('AC-V29: Processing asks the yes for the voice again before a new try', asy
   await detail.getByRole('checkbox', {name: /Gemini reads this video aloud/}).check();
   await detail.getByRole('button', {name: 'Try again'}).click();
   await waitFor(page, id, 'complete');
-  expect(sent.map(item => item.body)).toEqual([{paid_usage_approved: true}]);
+  expect(sent.map(item => item.body)).toEqual([{paid_usage_approved: true, voice_service: 'gemini'}]);
 });
 
 test('AC-V29: with a paid text AI the words of the dialog name both, and "Make without voice" still asks for the text AI', async ({page}) => {

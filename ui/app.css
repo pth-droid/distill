@@ -334,9 +334,10 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .video-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;margin:0 0 16px}
 .video-choice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .video-row>.hint{flex-basis:100%;margin:0}
-/* The note has the room of its longest words, unseen behind the words shown. */
+/* The note has the room of its longest words with either voice service, unseen behind the words shown. */
 .video-note{display:grid}
-.video-note>span,.video-note::after{grid-area:1/1}
+.video-note>span,.video-note::before,.video-note::after{grid-area:1/1}
+.video-note::before{content:attr(data-room-soniox);visibility:hidden}
 .video-note::after{content:attr(data-room);visibility:hidden}
 .segmented-tabs button:disabled:hover{color:var(--muted)}
 .video-dialog .callout{margin:14px 0 0}
@@ -742,9 +743,14 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .connection-actions .button{min-height:38px;font-size:.8125rem;padding:0 14px}
 #legacy-deepseek{margin-top:18px}
 .key-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:14px}
-.key-grid .credential-form{margin:0;padding:2px 16px 16px;border:1px solid var(--line);border-radius:var(--r-tile);background:var(--sheet-2)}
+.key-grid .credential-form,.key-card{margin:0;padding:2px 16px 16px;border:1px solid var(--line);border-radius:var(--r-tile);background:var(--sheet-2)}
 .key-grid .credential-form input{background-color:var(--sheet)}
-.credential-form label svg{color:var(--muted)}
+.credential-form label svg,.key-title svg{color:var(--muted)}
+/* A card for a key that is entered in another section: its title stands as the label of a key field does. */
+.key-title{display:flex;align-items:center;gap:8px;margin:18px 0 8px;font-size:.8125rem;font-weight:500}
+.key-title svg{width:18px;height:18px}
+.key-card .hint{margin:0}
+.key-card .button-row{margin-top:12px}
 .credential-form .button-row{margin-top:12px}
 /* Library and tools. */
 .storage-details{margin:18px 0 0;padding:12px 16px;border-radius:var(--r-field);background:var(--sheet-2);border:1px solid var(--line);font:.8125rem/1.5 var(--mono);overflow-wrap:anywhere}
