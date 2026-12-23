@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::Browser;
 use crate::video::VideoError;
@@ -14,6 +14,8 @@ const LEAST_VERSION: u16 = 157;
 const PREFIX: &str = "distill-drawing-";
 const ID_BYTES: usize = 12;
 const OWNER: &str = "owner";
+/// How long the end of a browser is waited for. It takes some milliseconds.
+const END_LIMIT: Duration = Duration::from_secs(5);
 
 /// The first browser that is new enough. An old Edge does not hide a newer Chrome: it is passed over.
 pub(super) fn find() -> Result<Browser, VideoError> {
@@ -219,17 +221,15 @@ impl Running {
         !matches!(self.child.try_wait(), Ok(None))
     }
 
-    #[cfg(test)]
-    pub(super) fn processes(&self) -> Vec<u32> {
-        self.job.processes()
-    }
 }
 
 impl Drop for Running {
     fn drop(&mut self) {
-        for _ in 0..200 {
-            self.job.end_all();
-            if self.has_ended() && self.job.is_empty() {
+        let until = Instant::now() + END_LIMIT;
+        loop {
+            // Once more when a process was started while the others ended.
+            self.job.end_all(until);
+            if (self.has_ended() && self.job.is_empty()) || Instant::now() >= until {
                 return;
             }
             std::thread::sleep(Duration::from_millis(25));
@@ -241,13 +241,15 @@ impl Drop for Running {
 /// ends them all when its handle closes, so also when the engine is killed.
 #[cfg(windows)]
 mod job {
-    use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation, JobObjectExtendedLimitInformation,
-        QueryInformationJobObject, SetInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation, JobObjectBasicProcessIdList,
+        JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject, JOBOBJECT_BASIC_ACCOUNTING_INFORMATION,
         JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
+    use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
 
     pub struct Job(HANDLE);
 
@@ -276,10 +278,16 @@ mod job {
             }
         }
 
-        pub fn end_all(&self) {
+        /// Ends every process of the job and waits until they are gone, at the latest until `until`. The count of the job
+        /// does not say that: it is zero some milliseconds before the last process is really gone.
+        pub fn end_all(&self, until: Instant) {
+            let processes = self.processes();
             // SAFETY: the handle is the job this value owns.
             unsafe {
                 TerminateJobObject(self.0, 1);
+            }
+            for process in processes {
+                process.is_gone(until.saturating_duration_since(Instant::now()));
             }
         }
 
@@ -294,17 +302,28 @@ mod job {
             }
         }
 
-        #[cfg(test)]
-        pub fn processes(&self) -> Vec<u32> {
-            use windows_sys::Win32::System::JobObjects::JobObjectBasicProcessIdList;
+        /// The processes of the job that live now. A held process keeps its number, so it is never taken for another one.
+        pub fn processes(&self) -> Vec<Process> {
             // Two counters of 32 bits, then the ids, each as wide as a pointer.
             let mut list = [0_usize; 257];
-            // SAFETY: the buffer is as long as the size that is given, and aligned for the ids.
+            // SAFETY: the buffer is as long as the size that is given, and aligned for the ids. Each handle is checked and
+            // then owned by one `Process`.
             unsafe {
                 QueryInformationJobObject(self.0, JobObjectBasicProcessIdList, list.as_mut_ptr() as _, std::mem::size_of_val(&list) as u32, std::ptr::null_mut());
+                let count = (list[0] >> 32).min(256);
+                let opened = list[1..=count].iter().map(|pid| OpenProcess(PROCESS_SYNCHRONIZE, 0, *pid as u32));
+                opened.filter(|handle| !handle.is_null()).map(|handle| Process(OwnedHandle::from_raw_handle(handle as _))).collect()
             }
-            let count = (list[0] >> 32).min(256);
-            list[1..=count].iter().map(|pid| *pid as u32).collect()
+        }
+    }
+
+    pub struct Process(OwnedHandle);
+
+    impl Process {
+        /// Whether the process is gone, at the latest after `limit`.
+        pub fn is_gone(&self, limit: Duration) -> bool {
+            // SAFETY: the handle is the process this value owns.
+            unsafe { WaitForSingleObject(self.0.as_raw_handle() as HANDLE, limit.as_millis() as u32) == WAIT_OBJECT_0 }
         }
     }
 
@@ -327,9 +346,21 @@ mod job {
             Err(std::io::ErrorKind::Unsupported.into())
         }
 
-        pub fn end_all(&self) {}
+        pub fn end_all(&self, _: std::time::Instant) {}
 
         pub fn is_empty(&self) -> bool {
+            true
+        }
+
+        pub fn processes(&self) -> Vec<Process> {
+            Vec::new()
+        }
+    }
+
+    pub struct Process;
+
+    impl Process {
+        pub fn is_gone(&self, _: std::time::Duration) -> bool {
             true
         }
     }
@@ -441,38 +472,26 @@ mod tests {
     /// The process and what it started end together, also when a stranger's process of the same program runs beside it.
     #[test]
     fn everything_that_was_started_ends_with_the_drop() {
+        let gone = |process: &job::Process| process.is_gone(Duration::ZERO);
         let folder = Folder::new("tree");
         let shell = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\cmd.exe");
         let running = Running::start(&shell, |_| ["/d", "/c", "ping -n 60 127.0.0.1 & ping -n 60 127.0.0.1"].map(OsString::from).to_vec(), &folder.0).unwrap();
         let mut most = 0;
         for _ in 0..100 {
-            most = most.max(running.processes().len());
+            most = most.max(running.job.processes().len());
             if most >= 3 {
                 break;
             }
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(most >= 3, "the shell, its console and its child are not all held: {most}");
-        let (held, root) = (running.processes(), running._profile.root.clone());
-        assert!(root.is_dir() && held.iter().all(|pid| lives(*pid)));
+        let (held, root) = (running.job.processes(), running._profile.root.clone());
+        assert!(root.is_dir() && held.len() >= 3 && !held.iter().any(gone));
+        // The step of the drop that ends them: what the drop does after it would hide a process that still lives.
+        running.job.end_all(Instant::now() + END_LIMIT);
+        assert_eq!(held.iter().filter(|process| !gone(process)).count(), 0, "a process lives on");
         drop(running);
-        assert_eq!(held.iter().filter(|pid| lives(**pid)).count(), 0, "a process lives on");
         assert!(!root.exists(), "the profile stayed");
-    }
-
-    fn lives(pid: u32) -> bool {
-        use windows_sys::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
-        use windows_sys::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
-        // SAFETY: the handle is opened here, checked, and closed once.
-        unsafe {
-            let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
-            if process.is_null() {
-                return false;
-            }
-            let running = WaitForSingleObject(process, 0) == WAIT_TIMEOUT;
-            CloseHandle(process);
-            running
-        }
     }
 
     struct Folder(PathBuf);

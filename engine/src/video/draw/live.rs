@@ -158,7 +158,8 @@ impl Studio {
         loop {
             let more: Vec<Process> = all
                 .iter()
-                .filter(|process| own.iter().any(|known| known.pid == process.parent) && !own.iter().any(|known| known.pid == process.pid))
+                // A parent that is gone can have had the number of one of ours: a child is not older than its parent.
+                .filter(|process| own.iter().any(|known| known.pid == process.parent && known.started <= process.started) && !own.iter().any(|known| known.pid == process.pid))
                 .cloned()
                 .collect();
             if more.is_empty() {
@@ -439,7 +440,7 @@ async fn the_browser_dies_with_the_engine_live() {
     engine.kill().unwrap();
     engine.wait().unwrap();
     for _ in 0..20 {
-        if studio.browsers().is_empty() {
+        if studio.browsers().is_empty() && !processes().iter().any(|process| had.contains(process)) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -484,21 +485,23 @@ async fn the_page_runs_with_the_lowest_rights_live() {
     let (_, kinds) = tokio::join!(studio.draw_until(&show, Some(&cancelled), &count), look);
     println!("live rights (trust level, restricted) {kinds:x?}");
     let of = |wanted: &str| kinds.iter().filter(|(kind, _)| kind == wanted).map(|(_, rights)| *rights).collect::<Vec<_>>();
+    assert!(kinds.iter().all(|(_, rights)| rights.is_some()), "{kinds:x?}");
     assert!(!of("renderer").is_empty() && of("renderer").iter().all(|rights| *rights == Some((0, true))), "{kinds:x?}");
     assert!(of("gpu-process").iter().all(|rights| rights.is_some_and(|(level, _)| level < 0x2000)), "{kinds:x?}");
 }
 
-/// The trust level of a process (0 untrusted, 0x1000 low, 0x2000 medium) and whether its token is restricted.
+/// The trust level of a process (0 untrusted, 0x1000 low, 0x2000 medium) and whether its token is restricted. It is opened
+/// with the right to wait for it too, which the end of a browser needs also for the processes in the sandbox.
 fn rights(pid: u32) -> Option<(u32, bool)> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::Security::{
         GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, IsTokenRestricted, TokenIntegrityLevel, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
     };
-    use windows_sys::Win32::System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE};
     // SAFETY: every handle is opened here, checked and closed once; the buffer is aligned and as long as Windows is told,
     // and the label in it is read only after the call succeeded.
     unsafe {
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, 0, pid);
         if process.is_null() {
             return None;
         }
