@@ -208,6 +208,7 @@ Other defaults of the lead (can be changed): 6 to 10 scenes; the timing and word
 - AC-V29 Without the yes and without the standing setting, no voice request is made. With a subscription text tool and Voice on, the yes is asked. A failed clip stops the job; "Try again" asks only for the missing clips; "Make without voice" gives a silent video with no further voice request.
 - AC-V30 Settings has the Voice section: set, replace and remove the key. Automated tests use a fixture voice service and never read the owner's credential store or call the real service. One live check with the real service runs only with the owner's yes: the owner listens to one Vietnamese and one English video.
 - AC-V31 A clip that is silent or much too short for its words fails the job with a message, and no file is saved.
+- AC-V32 (added 2026-12-23, asked by the owner for this PR: "để gộp chung với PR sắp tới luôn"; not a part of the video) On every customizable select the list opens below its field when it fits there, and above only when it does not. The list of a start-page chip (Language, Level, AI, Look) starts at the left edge of the chip, 6 px from its border, and is at least as wide as the chip. A browser test in `tests_app/browser/` measures both cases. Source: commit `6e1737d`.
 
 ## 11. Tasks (R1; none started)
 
