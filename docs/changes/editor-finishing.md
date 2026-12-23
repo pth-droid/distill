@@ -182,7 +182,7 @@ All are builder decisions inside the criteria; the lead or the owner can change 
 - Kept for M4: the mark "AI sửa" of a list line lies partly over the Add control; the notice "AI text applied and saved" lies over the hint line for some seconds.
 - Not verified: a real AI and the quality of its writing; the lead did not walk the page editor path, the paid approval dialog, Try again, a refused answer or the phone width (builder tests and screenshots only).
 
-## M4 — Release copy and Reviewed state (DRAFT, waiting for the owner; 2026-12-23)
+## M4 — Release copy and Reviewed state (criteria approved by the owner 2026-12-23)
 
 ### What the code has today (read at fcba6da; the app was not run for this)
 - No export or share route takes a release option. HTML, PDF and PNG come from the saved presented file; the phone copy is drawn from the records at every share.
@@ -208,3 +208,17 @@ All are builder decisions inside the criteria; the lead or the owner can change 
 - H2 "Review notes" = the lines "Source review: ..." and "Read by software... check it against the frame" in the presenter notes of a deck, and on a page the label "Overview needs source review" with the "Source review:" caveats. Recommended: yes; the badge Uncertain and the same reasons in "Source scope and limitations" stay.
 - H3 (changed) The export dialog remembers the last release choice of each piece (recommended), or the switch is off at every export.
 - H4 A release copy of a piece that is not reviewed: warn and let the person go on (recommended) or refuse. A look change (colours only) does not clear Reviewed (recommended).
+
+### Owner decisions (2026-12-23, "Chốt, xây Đợt 4")
+- H1 approved: a release copy keeps the one sentence about added slides on the limits slide; the foot marks go.
+- H2 approved as written above.
+- H3 approved: the export dialog remembers the last release choice of each piece. The dialog always shows the state of the switch before the export.
+- H4 approved: a release copy of a piece that is not reviewed gives a warning and the person can go on; a look change does not clear Reviewed.
+- Share to phone is out of M4.
+
+### Tasks
+- R1 Release copy of a deck: the engine draws HTML, PDF and PNG from the records without the foot marks and the review notes (AC-R1 to AC-R4).
+- R2 Release copy of a page: HTML without the review notes (AC-R1, AC-R3, AC-R4).
+- R3 Reviewed state: set, shown, taken back, cleared by a content change (AC-R5, AC-R6).
+- R4 Export dialog: the switch, the remembered choice, the warning for a piece that is not reviewed, the unfilled texts named (AC-R1, AC-R7).
+- R5 Small repairs (AC-R8), then documents and full suites (AC-R9).
