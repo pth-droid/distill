@@ -1,4 +1,5 @@
-//! Arranging the blocks inside a slide (change `editor-finishing`, M1): a block takes a new place in its list.
+//! Arranging the blocks inside a slide (change `editor-finishing`, M1): a block takes a new place in its list, and a
+//! part of the slide that stands on its own moves off its layout place by an offset.
 //!
 //! A block is named as the edit page names it: `parts.P.slides.S` and then `points.N`, `entries.N`, `columns.K`,
 //! `columns.K.points.N` or a table's `rows.N`, or `objectives.N` and `takeaways.N`. The order lives in the records,
@@ -7,6 +8,7 @@
 use serde_json::{json, Map, Value};
 
 use crate::deck_edits::{self, EditError};
+use crate::models;
 
 fn gone() -> EditError {
     EditError::new("This block is no longer in the slides. Reload the editor.", 409)
@@ -65,6 +67,58 @@ pub fn reorder(lecture: &mut Value, op: &Value) -> Result<Option<String>, EditEr
     Ok(slide_of(list))
 }
 
+/// The moved parts of one slide in the records: in the slide itself, or under the name of a slide outside the parts.
+fn offsets_of<'a>(lecture: &'a mut Value, frame: &str) -> Result<&'a mut Map<String, Value>, EditError> {
+    if let Some((part, slide)) = frame.split_once('.') {
+        let keys = ["parts", part, "slides", slide].map(str::to_string);
+        return deck_edits::value_at(lecture, &keys)?.as_object_mut().ok_or_else(gone);
+    }
+    let map = lecture.as_object_mut().ok_or_else(gone)?;
+    map.entry("offsets").or_insert_with(|| json!({})).as_object_mut().ok_or_else(gone)
+}
+
+/// Keep where a person moved a part of a slide (`offset`), or put one part or every part back (`reset`). The offset is
+/// from the part's place in the layout it was drawn in, `on`; offsets made on another layout go.
+pub fn offset(lecture: &mut Value, op: &Value) -> Result<Option<String>, EditError> {
+    let text = |key: &str| op.get(key).and_then(Value::as_str);
+    let frame = text("frame").ok_or_else(gone)?;
+    let key = if frame.contains('.') { "offsets" } else { frame };
+    let holder = offsets_of(lecture, frame)?;
+    let mut moved = holder.get(key).and_then(Value::as_object).cloned().unwrap_or_default();
+    if op.get("type").and_then(Value::as_str) == Some("reset") {
+        let parts = |moved: &Map<String, Value>| moved.keys().filter(|key| *key != "on").count();
+        let before = parts(&moved);
+        match text("unit") {
+            Some(unit) => drop(moved.shift_remove(unit)),
+            None => moved.clear(),
+        }
+        if parts(&moved) == before {
+            return Err(EditError::new("No block of this slide was moved.", 422));
+        }
+    } else {
+        let on = text("on").ok_or_else(gone)?;
+        if moved.get("on").and_then(Value::as_str) != Some(on) {
+            moved = Map::new();
+            moved.insert("on".into(), json!(on));
+        }
+        let by = op.get("by").cloned().ok_or_else(gone)?;
+        if by == json!([0, 0]) {
+            moved.shift_remove(text("unit").ok_or_else(gone)?);
+        } else {
+            moved.insert(text("unit").ok_or_else(gone)?.into(), by);
+        }
+    }
+    if moved.keys().any(|key| key != "on") {
+        holder.insert(key.into(), Value::Object(moved));
+    } else {
+        holder.shift_remove(key);
+    }
+    if !frame.contains('.') && holder.is_empty() {
+        lecture.as_object_mut().ok_or_else(gone)?.shift_remove("offsets");
+    }
+    Ok(frame.contains('.').then(|| frame.to_string()))
+}
+
 /// The block the editor selects again after the edit, by its place in the records as saved.
 pub fn selection(op: &Value) -> Option<String> {
     let place = |key: &str| op.get(key).and_then(Value::as_u64);
@@ -73,6 +127,7 @@ pub fn selection(op: &Value) -> Option<String> {
             let (from, gap) = (place("from")?, place("gap")?);
             Some(format!("{}.{}", op.get("list")?.as_str()?, if gap > from { gap - 1 } else { gap }))
         }
+        "offset" | "reset" => Some(format!("unit:{}", op.get("unit")?.as_str()?)),
         _ => None,
     }
 }
@@ -83,11 +138,24 @@ pub fn check_op(op: &Map<String, Value>, fields: &mut Vec<String>) {
     let kind = op.get("type").and_then(Value::as_str).unwrap_or_default();
     let wants = |key: &str| match key {
         "list" | "from" | "gap" => kind == "reorder",
+        "frame" | "unit" => kind == "offset" || kind == "reset",
+        "by" | "on" => kind == "offset",
         _ => false,
     };
-    for key in ["list", "from", "gap"] {
+    for key in ["list", "from", "gap", "frame", "unit", "by", "on"] {
         let fits = match (key, op.get(key)) {
+            ("unit", None) => kind != "offset",
             (_, None) => !wants(key),
+            ("frame", Some(Value::String(frame))) => {
+                let place = |text: &str| (1..=2).contains(&text.len()) && text.bytes().all(|byte| byte.is_ascii_digit());
+                wants(key) && frame.split_once('.').map_or(models::is_frame_name(frame), |(part, slide)| place(part) && place(slide))
+            }
+            ("unit", Some(Value::String(unit))) => wants(key) && models::MOVED_PARTS.contains(&unit.as_str()),
+            ("on", Some(Value::String(on))) => wants(key) && models::is_drawn_name(on),
+            ("by", Some(Value::Array(by))) => {
+                let inside = |value: &Value, limit: i64| value.as_i64().is_some_and(|number| number.abs() <= limit);
+                wants(key) && by.len() == 2 && inside(&by[0], 1280) && inside(&by[1], 720)
+            }
             ("list", Some(Value::String(list))) => {
                 wants(key) && !list.is_empty() && list.len() <= 80
                     && list.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'.')

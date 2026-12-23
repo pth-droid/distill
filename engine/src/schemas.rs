@@ -60,7 +60,7 @@ mod tests {
         for schema in [lecture_parts(), lecture_frame(), added_slides()] {
             assert!(!schema.is_null());
             let text = schema.to_string();
-            assert!(!text.contains("\"added\"") && !text.contains("placeholders"), "{text}");
+            assert!(!text.contains("\"added\"") && !text.contains("placeholders") && !text.contains("offsets"), "{text}");
         }
         assert_eq!(added_slides()["title"], "AddedSlides");
         assert_eq!(added_slides()["properties"]["slides"]["maxItems"], 6);

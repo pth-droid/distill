@@ -1386,6 +1386,58 @@ pub fn check_added_stats(
     stats_against(slide, units, stated_numbers(content))
 }
 
+/// The parts of a slide a person may move off its layout place in edit mode (change `editor-finishing`, M1). The blocks a
+/// layout joins by arrows, lines or a shared shape are in one of them, so they move together.
+pub const MOVED_PARTS: [&str; 8] = ["title", "list", "lead", "meta", "parts", "quote", "picture", "figure"];
+
+/// The name of a drawn layout and variant, such as `bullets-2`; empty for a figure, which has none.
+pub fn is_drawn_name(name: &str) -> bool {
+    name.len() <= 40 && name.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+}
+
+/// The offsets of a slide's moved parts, in pixels of the 1280x720 canvas, in their saved form: the layout they were
+/// moved on, then each moved part. None when no part is off its place.
+fn moved_parts(value: Option<&Value>) -> Result<Option<Value>, String> {
+    let map = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(map)) => map,
+        Some(_) => return Err("offsets must name the moved parts of a slide".into()),
+    };
+    if map.keys().any(|key| key != "on" && !MOVED_PARTS.contains(&key.as_str())) {
+        return Err("offsets names a part that no slide has".into());
+    }
+    let mut moved = Map::new();
+    for part in MOVED_PARTS {
+        let Some(by) = map.get(part) else { continue };
+        let by: Vec<i64> = by.as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
+        if by.len() != 2 || map[part].as_array().map(Vec::len) != Some(2) || by[0].abs() > 1280 || by[1].abs() > 720 {
+            return Err("an offset must be two whole numbers inside the slide".into());
+        }
+        if by != [0, 0] {
+            moved.insert(part.into(), json!(by));
+        }
+    }
+    if moved.is_empty() {
+        return Ok(None);
+    }
+    let on = map.get("on").and_then(Value::as_str).filter(|on| is_drawn_name(on));
+    let mut saved = Map::new();
+    saved.insert("on".into(), json!(on.ok_or("offsets must name the layout they were made on")?));
+    saved.extend(moved);
+    Ok(Some(Value::Object(saved)))
+}
+
+/// A slide of the deck that is not in the plan's parts, such as the summary or a figure.
+pub fn is_frame_name(name: &str) -> bool {
+    let (kind, number) = name.split_once('-').map_or((name, None), |(kind, number)| (kind, Some(number)));
+    let counted = number.is_none_or(|number| (1..=2).contains(&number.len()) && number.bytes().all(|byte| byte.is_ascii_digit()));
+    counted && match kind {
+        "part" => number.is_some(),
+        "title" | "objectives" | "question" | "agenda" | "figure" | "recap" | "limits" => true,
+        _ => false,
+    }
+}
+
 fn normalize_lecture_slide(value: &mut Value, from: SlideFrom) -> Result<(), String> {
     let map = object_mut(value)?;
     let mut keys = vec![
@@ -1404,9 +1456,10 @@ fn normalize_lecture_slide(value: &mut Value, from: SlideFrom) -> Result<(), Str
     }
     // The picture of a slide is a saved key: the app puts it there, a model never writes it.
     if from == SlideFrom::Saved {
-        keys.push("picture");
+        keys.extend(["picture", "offsets"]);
     }
     check_keys(map, &keys)?;
+    let offsets = moved_parts(map.get("offsets"))?;
     let layout = enum_field(map, "layout", layouts_for(from), "points")?;
     let picture = match map.get("picture") {
         None | Some(Value::Null) => None,
@@ -1579,6 +1632,9 @@ fn normalize_lecture_slide(value: &mut Value, from: SlideFrom) -> Result<(), Str
     if let Some(id) = picture {
         rebuilt.insert("picture".into(), json!(id));
     }
+    if let Some(offsets) = offsets {
+        rebuilt.insert("offsets".into(), offsets);
+    }
     *object_mut(value)? = rebuilt;
     Ok(())
 }
@@ -1634,8 +1690,19 @@ pub fn normalize_lecture_plan(value: &mut Value) -> Result<(), String> {
             "schema_version",
             "parts",
             "layout_seed",
+            "offsets",
         ],
     )?;
+    // The moved parts of the slides that are not in the parts, by the slide's name. Edit-only, as a slide's own offsets.
+    let mut frames = Map::new();
+    for (name, offsets) in map.get("offsets").and_then(Value::as_object).into_iter().flatten() {
+        if !is_frame_name(name) {
+            return Err("offsets names a slide that no deck has".into());
+        }
+        if let Some(offsets) = moved_parts(Some(offsets))? {
+            frames.insert(name.clone(), offsets);
+        }
+    }
     let _ = text(map, "title", 1, 160)?;
     let objectives = array(map, "objectives")?;
     if objectives.len() < 2 || objectives.len() > 5 {
@@ -1682,7 +1749,7 @@ pub fn normalize_lecture_plan(value: &mut Value) -> Result<(), String> {
     }
     default_text(map, "layout_seed", "");
     let _ = text(map, "layout_seed", 0, 160)?;
-    let rebuilt = canonical(
+    let mut rebuilt = canonical(
         map,
         &[
             "title",
@@ -1693,6 +1760,9 @@ pub fn normalize_lecture_plan(value: &mut Value) -> Result<(), String> {
             "layout_seed",
         ],
     );
+    if !frames.is_empty() {
+        rebuilt.insert("offsets".into(), Value::Object(frames));
+    }
     *map = rebuilt;
     Ok(())
 }
@@ -4856,6 +4926,50 @@ mod tests {
         let mut plan = saved_plan(vec![with_null]);
         normalize_lecture_plan(&mut plan).unwrap();
         assert!(plan["parts"][0]["slides"][0].get("picture").is_none());
+    }
+
+    /// AC-M3, AC-M8: a moved part of a slide is kept as an offset from its layout place, with the layout it was moved
+    /// on. Only a slide that carries one writes it, last, and a plan that nobody rearranged keeps its bytes.
+    #[test]
+    fn a_saved_slide_keeps_the_offsets_of_its_moved_parts_and_a_draft_has_none() {
+        let mut moved = points_slide("T", json!(["u"]));
+        moved["offsets"] = json!({"title": [16, -8], "list": [0, 0], "on": "bullets-2"});
+        let mut plan = saved_plan(vec![moved, points_slide("U", json!(["u"]))]);
+        plan["offsets"] = json!({"recap": {"on": "bullets-3", "title": [0, 24]}, "part-1": {"on": "section-2"}});
+        normalize_lecture_plan(&mut plan).unwrap();
+        let slides = plan["parts"][0]["slides"].clone();
+        assert_eq!(slides[0]["offsets"].to_string(), r#"{"on":"bullets-2","title":[16,-8]}"#);
+        assert_eq!(slides[0].as_object().unwrap().keys().last().unwrap(), "offsets");
+        assert!(slides[1].get("offsets").is_none());
+        assert_eq!(plan["offsets"].to_string(), r#"{"recap":{"on":"bullets-3","title":[0,24]}}"#);
+        assert_eq!(plan.as_object().unwrap().keys().last().unwrap(), "offsets");
+        let saved = plan.clone();
+        normalize_lecture_plan(&mut plan).unwrap();
+        assert_eq!(plan, saved);
+        // An empty map is no map, on a slide and on the deck.
+        let mut plan = saved_plan(vec![points_slide("T", json!(["u"]))]);
+        let mut same = plan.clone();
+        plan["offsets"] = json!({});
+        plan["parts"][0]["slides"][0]["offsets"] = json!({"on": "bullets-2"});
+        normalize_lecture_plan(&mut plan).unwrap();
+        normalize_lecture_plan(&mut same).unwrap();
+        assert_eq!(plan.to_string(), same.to_string());
+        for bad in [json!([1, 2]), json!({"on": "bullets-2", "point": [1, 2]}), json!({"on": "bullets-2", "title": [1]}), json!({"title": [8, 8]}),
+                    json!({"on": "a\"b", "title": [8, 8]}), json!({"on": "bullets-2", "title": [1281, 0]}), json!({"on": "bullets-2", "title": [1.5, 0]})] {
+            let mut slide = points_slide("T", json!(["u"]));
+            slide["offsets"] = bad.clone();
+            assert!(normalize_lecture_plan(&mut saved_plan(vec![slide])).is_err(), "{bad}");
+        }
+        let mut plan = saved_plan(vec![points_slide("T", json!(["u"]))]);
+        plan["offsets"] = json!({"a frame": {"on": "bullets-3", "title": [0, 24]}});
+        assert!(normalize_lecture_plan(&mut plan).is_err());
+        assert!(["title", "recap-2", "figure-3", "part-0"].into_iter().all(is_frame_name));
+        assert!(!["part", "screen", "recap-", "recap-123", "recap-x", "0.1", ""].into_iter().any(is_frame_name));
+        // The AI's own slides cannot carry one.
+        let mut draft = points_slide("T", json!(["u"]));
+        draft["offsets"] = json!({"on": "bullets-2", "title": [16, -8]});
+        assert!(normalize_lecture_parts(&mut json!({"parts": [{"chapter_id": "overview", "slides": [draft.clone()]}]})).is_err());
+        assert!(normalize_added_slides(&mut json!({"slides": [draft]})).is_err());
     }
 
     #[test]

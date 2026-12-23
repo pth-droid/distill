@@ -71,9 +71,78 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
     written += write_screen_display(&spec, out)?;
     written += write_picture_display(&spec, out)?;
     written += write_review_notes(&spec, out)?;
+    written += write_arrange(&spec, out)?;
     Ok(written)
 }
 
+
+/// Every layout and variant that joins its blocks by arrows, lines or a shared shape (change `editor-finishing`, M1).
+const JOINED: [&str; 30] = [
+    "arrows-1", "arrows-2", "arrows-3", "arrows-4", "timeline-1", "timeline-2", "timeline-3", "timeline-v-1", "timeline-v-2",
+    "timeline-v-3", "funnel-1", "funnel-2", "funnel-3", "pyramid-1", "pyramid-2", "pyramid-3", "pyramid-4", "pyramid-outline-1",
+    "pyramid-outline-2", "pyramid-outline-3", "pyramid-outline-4", "pyramid-left-1", "pyramid-left-2", "pyramid-left-3",
+    "pyramid-left-4", "icons-4", "small-icons-4", "four-col-4", "bullets-3", "two-col-head-3",
+];
+
+/// `arrange-display/`: a deck with one slide in each joined layout as the layout draws it (`joined.html`), with the title
+/// and the list moved by an offset (`joined-moved.html`, and its phone copy), and with the first block of each list moved
+/// last (`joined-reordered.html`); and the four variant decks and a figure deck as edit pages, for the check of a move.
+fn write_arrange(spec: &Value, out: &Path) -> Result<usize, String> {
+    let Some(variants) = spec.get("variants") else { return Ok(0) };
+    let (source, knowledge) = (part(variants, "source")?, part(variants, "knowledge")?);
+    let decks = part(variants, "decks")?.as_array().ok_or("decks is not a list")?;
+    let output = folder(out, "arrange-display")?;
+    let slides: Vec<Value> = JOINED
+        .iter()
+        .map(|on| {
+            // Texts of one length, so a block has the same size in every place.
+            let entries = |labels: [&str; 4]| json!(labels.map(|label| json!({"label": label, "text": "Một câu ngắn"})));
+            let points = |text: &dyn Fn(&str) -> String| json!(["A", "B", "C", "D"].map(text));
+            let mut slide = json!({"layout": "points", "title": on, "points": [], "columns": [], "entries": [], "unit_ids": ["heat"], "notes": "", "hidden": false, "offsets": {"on": on}});
+            match on.rsplit_once('-').map_or(*on, |(layout, _)| layout) {
+                "arrows" | "timeline-v" => { slide["layout"] = json!("steps"); slide["points"] = points(&|name| format!("Khâu {name}")); }
+                "timeline" => { slide["layout"] = json!("timeline"); slide["entries"] = entries(["08:00", "08:20", "08:40", "09:00"]); }
+                "funnel" => { slide["layout"] = json!("funnel"); slide["entries"] = entries(["Mức A", "Mức B", "Mức C", "Mức D"]); }
+                "pyramid" | "pyramid-outline" | "pyramid-left" => { slide["layout"] = json!("pyramid"); slide["entries"] = entries(["Mức A", "Mức B", "Mức C", "Mức D"]); }
+                "two-col-head" => {
+                    slide["layout"] = json!("compare");
+                    slide["columns"] = json!(["Bên A", "Bên B"].map(|heading| json!({"heading": heading, "points": ["Một câu ngắn", "Hai câu ngắn"]})));
+                }
+                _ => slide["points"] = points(&|name| format!("Phần {name}: một câu ngắn")),
+            }
+            slide
+        })
+        .collect();
+    let mut lecture = decks.first().ok_or("no deck")?["lecture"].clone();
+    lecture["parts"] = json!(slides.chunks(12).zip(["heat_paths", "inside_bean", "water_flow"]).map(|(slides, chapter)| json!({"chapter_id": chapter, "slides": slides})).collect::<Vec<_>>());
+    let (mut moved, mut reordered) = (lecture.clone(), lecture.clone());
+    for (index, slide) in slides.iter().enumerate() {
+        let (part, place) = (index / 12, index % 12);
+        let offsets = &mut moved["parts"][part]["slides"][place]["offsets"];
+        (offsets["title"], offsets["list"]) = (json!([24, -8]), json!([-16, 32]));
+        let list = ["points", "entries", "columns"].into_iter().find(|key| slide[*key].as_array().is_some_and(|items| !items.is_empty())).unwrap_or("points");
+        let last = slide[list].as_array().map_or(0, Vec::len);
+        crate::deck_blocks::reorder(&mut reordered, &json!({"type": "reorder", "list": format!("parts.{part}.slides.{place}.{list}"), "from": 0, "gap": last}))
+            .map_err(|error| error.message)?;
+    }
+    let page = |name: &str, lecture: &Value, phone: bool, editable: bool| -> Result<(), String> {
+        let page = crate::renderer::lecture_page(source, knowledge, lecture, None, "forest", phone, editable)?;
+        crate::renderer::write_page(&output.join(format!("{name}.html")), &page).map(|_| ())
+    };
+    page("joined", &lecture, false, false)?;
+    page("joined-edit", &lecture, false, true)?;
+    page("joined-moved", &moved, false, false)?;
+    page("joined-phone", &lecture, true, false)?;
+    page("joined-moved-phone", &moved, true, false)?;
+    page("joined-reordered", &reordered, false, false)?;
+    for deck in decks {
+        page(&format!("edit-{}", part(deck, "first")?), part(deck, "lecture")?, false, true)?;
+    }
+    let figures = part(spec, "figures")?;
+    let page = crate::renderer::lecture_page(part(figures, "source")?, part(figures, "knowledge")?, part(figures, "lecture")?, Some(&figures["plans"]["roast"]), "forest", false, true)?;
+    crate::renderer::write_page(&output.join("edit-figures.html"), &page)?;
+    Ok(7 + decks.len())
+}
 
 const PICTURE_LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "slate", "workshop"];
 

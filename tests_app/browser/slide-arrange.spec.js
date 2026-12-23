@@ -180,3 +180,109 @@ test('columns, points of a column and table rows take new places; an objective d
   await expect.poll(() => objectives.allTextContents()).toEqual(before);
   expect(errors).toEqual([]);
 });
+
+// How far a part of the slide in view stands off its layout place, in canvas pixels; empty when it was not moved.
+const offsetOf = (slide, part) => slide.evaluate((node, name) => node.classList.contains(`moved-${name}`)
+  ? ['x', 'y'].map(axis => parseFloat(node.style.getPropertyValue(`--${name}-${axis}`))) : [], part);
+
+test('a title moves off its place with guides, free with Alt, along one axis with Shift, by the arrow keys, and goes back', async ({page}) => {
+  const {deck, errors, slide} = await openEditor(page, 'Move deck');
+  await addSlide(page, deck, 'steps');
+  const title = slide.locator('h2'), scale = (await slide.boundingBox()).width / 1280;
+  const home = await title.boundingBox();
+  const word = [home.x + 40, home.y + home.height / 2];
+  // Near its own height it stays in line with its place: only the other axis moves, to the grid or a line.
+  await title.click({position: {x: 40, y: home.height / 2}});
+  await page.mouse.move(...word);
+  await page.mouse.down();
+  await page.mouse.move(word[0] + 203 * scale, word[1] + 3 * scale, {steps: 6});
+  await expect(slide.locator('h2[data-shifted]')).toHaveCount(1);
+  await page.mouse.up();
+  await expect(page.locator('#notice')).toHaveText('Block moved. Reset position puts it back.');
+  await expect.poll(() => offsetOf(slide, 'title')).not.toEqual([]);
+  const first = await offsetOf(slide, 'title');
+  expect(first[1]).toBe(0);
+  expect(Math.abs(first[0] - 203)).toBeLessThanOrEqual(12);
+  // The page draws it there, and the block is selected again.
+  await expect.poll(async () => Math.abs((await title.boundingBox()).x - home.x - first[0] * scale)).toBeLessThan(1);
+  await expect(deck.locator('[data-block="reset"]')).toBeVisible();
+  // One step of an arrow key is one step of the grid; several steps are one edit.
+  await expect(deck.locator('[data-block="grip"]')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => offsetOf(slide, 'title')).toEqual([first[0] + 16, 0]);
+  await expect(deck.locator('[data-tool="undo"]')).toHaveText('Undo (3)');
+  // Alt: no snap. The numbers are where the pointer let go.
+  const at = await title.boundingBox(), from = [at.x + 40, at.y + at.height / 2];
+  await page.mouse.move(...from);
+  await page.mouse.down();
+  await page.keyboard.down('Alt');
+  await page.mouse.move(from[0] + 51 * scale, from[1] + 3 * scale, {steps: 6});
+  await expect(deck.locator('.block-guide')).toHaveCount(0);
+  await page.mouse.up();
+  await page.keyboard.up('Alt');
+  await expect.poll(async () => (await offsetOf(slide, 'title'))[1]).toBeGreaterThanOrEqual(2);
+  const free = await offsetOf(slide, 'title');
+  expect(Math.abs(free[0] - first[0] - 67)).toBeLessThanOrEqual(1);
+  // Shift: one axis only.
+  const now = await title.boundingBox(), grab = [now.x + 40, now.y + now.height / 2];
+  await page.mouse.move(...grab);
+  await page.mouse.down();
+  await page.keyboard.down('Shift');
+  await page.mouse.move(grab[0] + 100 * scale, grab[1] + 40 * scale, {steps: 6});
+  await page.mouse.up();
+  await page.keyboard.up('Shift');
+  await expect.poll(async () => (await offsetOf(slide, 'title'))[0]).toBeGreaterThan(free[0] + 50);
+  expect((await offsetOf(slide, 'title'))[1]).toBe(free[1]);
+  // Undo takes back one move; Reset position the rest.
+  await deck.locator('[data-tool="undo"]').click();
+  await expect.poll(() => offsetOf(slide, 'title')).toEqual(free);
+  await title.click({position: {x: 40, y: home.height / 2}});
+  await deck.locator('[data-block="reset"]').click();
+  await expect(page.locator('#notice')).toHaveText('Back on the layout place.');
+  await expect.poll(() => offsetOf(slide, 'title')).toEqual([]);
+  await expect(deck.locator('[data-tool="reset"]')).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
+test('a drop on other text is refused and goes back; a whole chain moves as one; a layout change clears the moves and says so', async ({page}) => {
+  const {deck, errors, slide} = await openEditor(page, 'Safe deck');
+  await addSlide(page, deck, 'steps');
+  const title = slide.locator('h2'), home = await title.boundingBox();
+  const word = [home.x + 40, home.y + home.height / 2];
+  const middle = await centre(slide.locator('[data-field$=".points.0"]'));
+  await title.click({position: {x: 40, y: home.height / 2}});
+  await drag(page, word, [word[0], middle[1]], {before: () => expect(deck.locator('.block-outline')).toHaveAttribute('data-unsafe', '')});
+  await expect(deck.locator('.block-say')).toHaveText(/^Không đặt được:/);
+  await expect.poll(async () => (await title.boundingBox()).y).toBeCloseTo(home.y, 0);
+  expect(await offsetOf(slide, 'title')).toEqual([]);
+  // The whole list, from the toolbar of one of its blocks, by the keyboard: every step moves.
+  await slide.locator('[data-field$=".points.1"]').click();
+  await deck.locator('[data-block="wider"]').click();
+  const steps = slide.locator('[data-field*=".points."]');
+  const before = await steps.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().y));
+  const scale = (await slide.boundingBox()).width / 1280;
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => offsetOf(slide, 'list')).toEqual([0, -8]);
+  const after = await steps.evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().y));
+  after.forEach((y, index) => expect(y - before[index]).toBeCloseTo(-8 * scale, 0));
+  // A new order inside the moved chain keeps the offset.
+  await slide.locator('[data-field$=".points.0"]').click();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect.poll(() => texts(slide, 'points')).toEqual(['Bước 2', 'Bước 1', 'Bước 3']);
+  expect(await offsetOf(slide, 'list')).toEqual([0, -8]);
+  // Another layout: the moves mean nothing there.
+  await deck.locator('[data-tool="layout"]').click();
+  await page.locator('.layout-option[data-layout="points"]').click();
+  await page.locator('#layout-apply').click();
+  await expect(page.locator('#notice')).toContainText('The moved blocks of this slide are back on their layout places.');
+  expect(await offsetOf(slide, 'list')).toEqual([]);
+  // Reset positions on the slide tools bar, on a slide that is not in a part.
+  await deck.locator('.rail-open').nth(1).click();
+  await slide.locator('h2').click();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => offsetOf(slide, 'title')).toEqual([8, 0]);
+  await deck.locator('[data-tool="reset"]').click();
+  await expect.poll(() => offsetOf(slide, 'title')).toEqual([]);
+  expect(errors).toEqual([]);
+});

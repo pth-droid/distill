@@ -1,5 +1,6 @@
 /* Arranging the blocks of a slide, in edit mode only (change editor-finishing, M1). A click selects a block: an outline
-   and a small toolbar lie over it. A block of a list takes a new place in that list by a drag or from the keyboard;
+   and a small toolbar lie over it. A block of a list takes a new place in that list by a drag or from the keyboard; a
+   part of the slide that stands on its own moves off its layout place, with guides, and can be put back there;
    the workspace saves the new order in the deck's records and loads this page again, so arrows and lines are drawn
    again for it. Loaded after lecture-edit.js, which gives it the deck's fields, blocks and messages (distillEdit). */
 (() => {
@@ -41,23 +42,25 @@
 
   // What is drawn in an element, as boxes on the screen: each line of text, each picture, each painted box (a fill or a
   // border, its own or that of its ::before and ::after, which draw the layouts' lines and shapes).
+  const scaleOf = slide => slide.getBoundingClientRect().width / slide.offsetWidth || 1;
   const SKIP = '.edit-remove, .sr-only, .cut-mark, .chart-data, script, style';
   const clear = colour => !colour || colour === 'transparent' || /,\s*0\)$|\/\s*0\)$/.test(colour);
   const painted = css => !clear(css.backgroundColor) || css.backgroundImage !== 'none'
     || ['Top', 'Right', 'Bottom', 'Left'].some(side => css[`border${side}Style`] !== 'none' && parseFloat(css[`border${side}Width`]) > 0 && !clear(css[`border${side}Color`]));
   const box = rect => ({left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom});
-  function ink(root) {
+  function ink(root, without = null) {
     const found = {texts: [], media: [], panels: []};
     const visit = node => {
       if (node.nodeType === Node.TEXT_NODE) {
         if (!node.data.trim()) return;
-        const range = document.createRange();
+        const range = document.createRange(), css = getComputedStyle(node.parentElement);
         range.selectNodeContents(node);
-        // A line box is higher than its letters; the letters are what covers or is covered.
-        for (const rect of range.getClientRects()) if (rect.width >= 1) found.texts.push({left: rect.left, right: rect.right, top: rect.top + rect.height * .16, bottom: rect.bottom - rect.height * .16});
+        // The line as it is set, with its leading: display faces draw higher boxes than the lines they stand in.
+        const high = (parseFloat(css.lineHeight) || parseFloat(css.fontSize) * 1.2) * scaleOf(root.closest('.slide')) / 2;
+        for (const rect of range.getClientRects()) if (rect.width >= 1) { const middle = (rect.top + rect.bottom) / 2; found.texts.push({left: rect.left, right: rect.right, top: middle - high, bottom: middle + high}); }
         return;
       }
-      if (node.nodeType !== Node.ELEMENT_NODE || node.matches(SKIP)) return;
+      if (node.nodeType !== Node.ELEMENT_NODE || node === without || node.matches(SKIP)) return;
       const css = getComputedStyle(node);
       if (css.display === 'none' || css.visibility === 'hidden') return;
       const rect = node.getBoundingClientRect();
@@ -124,7 +127,8 @@
   bar.setAttribute('role', 'toolbar');
   bar.setAttribute('aria-label', t('Block tools', 'Công cụ của khối'));
   say.setAttribute('role', 'status');
-  layer.append(slot, outline, bar, say);
+  const guides = make('div', 'block-guides');
+  layer.append(slot, guides, outline, bar, say);
   document.body.append(layer);
   const control = (name, path) => {
     const button = make('button', `block-tool block-${name}`);
@@ -139,8 +143,18 @@
   const wider = control('wider', 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5');
   const drop = control('remove', 'M6 6l12 12M18 6L6 18');
   const reset = control('reset', 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3');
-  reset.hidden = true;
 
+  // ---------- Where a part stands ----------
+  // The slide's name in the records, the layout it is drawn in, and how far a part is off its place there, in pixels of
+  // the 1280x720 canvas. A slide with no name (a frame of the talk) has no parts to move.
+  const frameName = slide => { const {slide: at, frame, divider} = slide.closest('.slide-frame').dataset; return at || frame || (divider === undefined ? '' : `part-${divider}`); };
+  const drawnOn = slide => { const layout = slide.className.match(/(?:^| )layout-([a-z0-9-]+)/)?.[1], variant = slide.className.match(/(?:^| )variant-(\d+)/)?.[1]; return layout && variant ? `${layout}-${variant}` : ''; };
+  const isMoved = (slide, unit) => slide.classList.contains(`moved-${unit}`);
+  const offsetOf = (slide, unit) => ['x', 'y'].map(axis => isMoved(slide, unit) ? parseFloat(slide.style.getPropertyValue(`--${unit}-${axis}`)) || 0 : 0);
+  // The canvas exists only while the deck presents; the stacked reading has no places to move to.
+  const movable = selection => Boolean(selection?.unit) && wide.matches && Boolean(frameName(selection.slide));
+
+  slot.hidden = true;
   let chosen = null, chain = [], busy = false, drag = null;
   const cross = place => [...chosen?.slide.querySelectorAll('.edit-remove') || []].find(button => button.dataset.remove === place);
   const showing = selection => selection.slide.isConnected && (!wide.matches || selection.slide.closest('.slide-frame').classList.contains('is-current'));
@@ -169,8 +183,10 @@
     if (at) {
       const all = siblings(at, chosen.slide);
       name(grip, t(`Move this ${label} (${all.indexOf(at) + 1} of ${all.length}): drag it, or press an arrow key`, `Chuyển ${label} này (${all.indexOf(at) + 1} trên ${all.length}): kéo, hoặc nhấn phím mũi tên`));
-    } else name(grip, t(`The ${label}`, `Khối: ${label}`));
-    grip.hidden = !at;
+    } else name(grip, t(`Move the ${label}: drag it, or press an arrow key`, `Chuyển ${label}: kéo, hoặc nhấn phím mũi tên`));
+    grip.hidden = !at && !movable(chosen);
+    reset.hidden = !movable(chosen) || !isMoved(chosen.slide, chosen.unit);
+    name(reset, t(`Reset position: put the ${label} back on its layout place`, `Đặt lại vị trí: đưa ${label} về chỗ của bố cục`));
     wider.hidden = !outer;
     if (outer) name(wider, t(`Select the ${outer.label}`, `Chọn ${outer.label}`));
     const own = at && spare(at) ? cross(at) : null, gone = at && removed.has(at);
@@ -179,6 +195,7 @@
     name(drop, gone ? t(`Put back this ${label}`, `Giữ lại ${label} này`) : t(`Remove this ${label}`, `Xoá ${label} này`));
   }
   function select(next, focus = true, from = null) {
+    if (nudge && next?.key !== nudge.key) flush();
     for (const button of document.querySelectorAll('.edit-remove[data-covered]')) delete button.dataset.covered;
     chosen = next;
     chain = from || (next ? [next] : []);
@@ -205,8 +222,11 @@
   function send(op) { busy = true; tell(op); }
   function restore() {
     busy = false;
+    nudge = null;
     slot.hidden = true;
-    for (const node of document.querySelectorAll('[data-shifted]')) { node.style.translate = ''; delete node.dataset.shifted; }
+    guides.replaceChildren();
+    delete outline.dataset.unsafe;
+    for (const node of document.querySelectorAll('[data-shifted]')) { node.style.translate = ''; delete node.dataset.shifted; delete node.dataset.raised; }
     paint();
   }
   addEventListener('message', event => { if (event.source === window.parent && event.data?.type === 'distill-refused') restore(); });
@@ -239,8 +259,9 @@
     });
     return spots;
   }
-  const scaleOf = slide => slide.getBoundingClientRect().width / slide.offsetWidth || 1;
   const shift = (elements, x, y, scale) => { for (const element of elements) { element.dataset.shifted = ''; element.style.translate = `${x / scale}px ${y / scale}px`; } };
+  // The moving block lies over the blocks it passes. A block with a translate already is the frame of what is placed in it.
+  const raise = element => { if (element.dataset.raised === undefined) element.dataset.raised = getComputedStyle(element).position === 'static' ? 'static' : ''; element.dataset.shifted = 'held'; };
   function startReorder(selection) {
     const all = siblings(selection.place, selection.slide), from = all.indexOf(selection.place);
     const elements = all.map(at => elementsOf(at, selection.slide));
@@ -259,7 +280,7 @@
         const spots = layOut(rects, order);
         elements.forEach((list, index) => { if (index !== from) shift(list, spots[index].x, spots[index].y, scale); });
         shift(elements[from], x, y, scale);
-        for (const element of elements[from]) element.dataset.shifted = 'held';
+        for (const element of elements[from]) raise(element);
         const land = spots[from];
         place(slot, {left: own.left + land.x, top: own.top + land.y, right: own.right + land.x, bottom: own.bottom + land.y});
       },
@@ -268,11 +289,139 @@
     };
   }
 
+  // ---------- Moving a part of the slide ----------
+  const LEFT = 72, RIGHT = 1208, TOP = 44, BOTTOM = 686, MIDDLE = [640, 360], GRID = 8, NEAR = 7;
+  const COVERS = t('Not placed: it would cover other text or a shape. The block is back where it was.', 'Không đặt được: khối sẽ che chữ hoặc hình khác. Khối đã về chỗ cũ.');
+  const LEAVES = t('Not placed: it would leave the safe area of the slide. The block is back where it was.', 'Không đặt được: khối sẽ ra ngoài vùng an toàn của slide. Khối đã về chỗ cũ.');
+  const by = (r, x, y) => ({left: r.left + x, top: r.top + y, right: r.right + x, bottom: r.bottom + y});
+  const meets = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+  const holds = (outer, r) => r.left >= outer.left - 1 && r.top >= outer.top - 1 && r.right <= outer.right + 1 && r.bottom <= outer.bottom + 1;
+  // How a box stands to a painted shape: beside it, on it, round it, or across its edge.
+  const stands = (r, shape) => !meets(r, shape) ? 'beside' : holds(shape, r) ? 'on' : holds(r, shape) ? 'round' : 'across';
+  // Everything a move is measured against, in canvas pixels, read once: the part's own drawing on its layout place, all
+  // else on the slide, and the other parts as boxes.
+  function survey({slide, unit, elements}) {
+    const frame = slide.getBoundingClientRect(), scale = scaleOf(slide), base = offsetOf(slide, unit);
+    const canvas = (r, x = 0, y = 0) => ({left: (r.left - frame.left) / scale - x, top: (r.top - frame.top) / scale - y, right: (r.right - frame.left) / scale - x, bottom: (r.bottom - frame.top) / scale - y});
+    const own = ink(elements[0]), rest = {texts: [], shapes: []};
+    for (const child of slide.children) if (child !== elements[0]) {
+      const found = ink(child, elements[0]);
+      rest.texts.push(...[...found.texts, ...found.media].map(r => canvas(r)));
+      rest.shapes.push(...found.panels.map(r => canvas(r)));
+    }
+    const words = [...own.texts, ...own.media].map(r => canvas(r, ...base)), shapes = own.panels.map(r => canvas(r, ...base));
+    const others = Object.values(unitsOf(slide)).filter(other => other.name !== unit).map(other => drawnIn(other.element)).filter(Boolean).map(r => canvas(r));
+    const edge = name => { const bar = slide.querySelector(`:scope > ${name}`), r = bar && drawnIn(bar); return r ? [canvas(r)] : []; };
+    return {scale, base, words, shapes, home: hull([...words, ...shapes]), rest, others, bounds: [...edge('.slide-head'), ...edge('.slide-foot')], screen: r => ({left: r.left * scale + frame.left, top: r.top * scale + frame.top, right: r.right * scale + frame.left, bottom: r.bottom * scale + frame.top})};
+  }
+  // Why a part may not stand at this offset; empty when it may. What the layout itself lets touch is not a fault.
+  function fault({words, shapes, home, rest}, [x, y]) {
+    const now = by(home, x, y);
+    if (now.left < Math.min(LEFT, home.left) - 1 || now.right > Math.max(RIGHT, home.right) + 1 || now.top < Math.min(TOP, home.top) - 1 || now.bottom > Math.max(BOTTOM, home.bottom) + 1) return LEAVES;
+    const covers = [...words, ...shapes].some(r => rest.texts.some(other => meets(by(r, x, y), other) && !meets(r, other)))
+      || [...words, ...shapes].some(r => rest.shapes.some(shape => stands(by(r, x, y), shape) !== stands(r, shape)));
+    return covers ? COVERS : '';
+  }
+  // The nearest line a part can stand on along one axis: its own place, the margins and the centre line, the edges and
+  // the centres of the other parts, and a gap equal to one that is there. Each is [how far off, the guides to draw].
+  function snapAxis(plan, wish, axis) {
+    const [start, end] = axis ? ['top', 'bottom'] : ['left', 'right'], own = [plan.home[start] + wish, plan.home[end] + wish], size = own[1] - own[0];
+    // Its own place comes first, then a line, then a gap: places a pixel apart must not compete.
+    if (Math.abs(wish) * plan.scale <= NEAR) return {value: 0, guides: []};
+    const found = [];
+    const line = (at, value, reach) => found.push({off: value - at, lines: [{at: value, reach}]});
+    line(own[0], [LEFT, TOP][axis]); line(own[1], [RIGHT, BOTTOM][axis]); line((own[0] + own[1]) / 2, MIDDLE[axis]);
+    for (const other of plan.others) {
+      for (const at of own) for (const side of [start, end]) line(at, other[side], other);
+      line((own[0] + own[1]) / 2, (other[start] + other[end]) / 2, other);
+    }
+    const spans = [...plan.others, ...(axis ? plan.bounds : [])].map(r => [r[start], r[end]]).sort((a, b) => a[0] - b[0]);
+    for (const a of spans) for (const b of spans) {
+      const gap = b[0] - a[1];
+      if (gap < 4) continue;
+      if (gap > size + 4) { const room = (gap - size) / 2; found.push({off: a[1] + room - own[0], gaps: [[a[1], a[1] + room], [b[0] - room, b[0]]]}); }
+      found.push({off: b[1] + gap - own[0], gaps: [[a[1], b[0]], [b[1], b[1] + gap]]}, {off: a[0] - gap - own[1], gaps: [[a[0] - gap, a[0]], [a[1], b[0]]]});
+    }
+    const close = found.filter(({off}) => Math.abs(off) * plan.scale <= NEAR), lines = close.filter(({gaps}) => !gaps), near = lines.length ? lines : close;
+    if (!near.length) return {value: Math.round(wish / GRID) * GRID, guides: []};
+    const best = near.reduce((a, b) => Math.abs(b.off) < Math.abs(a.off) - .01 ? b : a);
+    return {value: Math.round(wish + best.off), guides: best.lines || best.gaps.map(gap => ({gap}))};
+  }
+  function drawGuides(plan, spot, sides) {
+    const now = by(plan.home, ...spot), found = [];
+    sides.forEach((list, axis) => {
+      for (const {at, reach, gap} of list) {
+        const node = make('div', gap ? 'block-guide block-gap' : 'block-guide');
+        const across = axis ? [now.left, now.right] : [now.top, now.bottom], full = axis ? [0, 1280] : [0, 720];
+        const [low, high] = gap ? [(across[0] + across[1]) / 2, (across[0] + across[1]) / 2]
+          : reach ? [Math.min(across[0], axis ? reach.left : reach.top) - 12, Math.max(across[1], axis ? reach.right : reach.bottom) + 12] : full;
+        const [from, to] = gap || [at, at];
+        const r = plan.screen(axis ? {left: low, right: high, top: from, bottom: to} : {left: from, right: to, top: low, bottom: high});
+        node.dataset.axis = axis ? 'y' : 'x';
+        place(node, r);
+        found.push(node);
+      }
+    });
+    guides.replaceChildren(...found);
+  }
+  // The part is drawn at a new offset: its own transform holds the saved one, so only the difference is added.
+  function hold(selection, plan, spot) {
+    shift(selection.elements, spot[0] - plan.base[0], spot[1] - plan.base[1], 1);
+    raise(selection.elements[0]);
+    const why = fault(plan, spot);
+    if (why) outline.dataset.unsafe = ''; else delete outline.dataset.unsafe;
+    return why;
+  }
+  const sendOffset = (selection, spot) => send({type: 'offset', frame: frameName(selection.slide), unit: selection.unit, by: spot, on: drawnOn(selection.slide)});
+  function startMove(selection) {
+    const plan = survey(selection);
+    let spot = plan.base;
+    return {
+      move(dx, dy, event) {
+        const wish = [plan.base[0] + dx / plan.scale, plan.base[1] + dy / plan.scale], still = event.shiftKey ? (Math.abs(dx) >= Math.abs(dy) ? 1 : 0) : -1;
+        const axes = wish.map((value, axis) => axis === still ? {value: plan.base[axis], guides: []} : event.altKey ? {value: Math.round(value), guides: []} : snapAxis(plan, value, axis));
+        spot = axes.map(axis => axis.value);
+        drawGuides(plan, spot, axes.map(axis => axis.guides));
+        hold(selection, plan, spot);
+      },
+      drop() {
+        guides.replaceChildren();
+        const why = fault(plan, spot);
+        if (spot.every((value, axis) => value === plan.base[axis])) restore();
+        else if (why) { restore(); tellPerson(why); }
+        else sendOffset(selection, spot);
+      },
+    };
+  }
+  // The arrow keys move a part one grid step. The steps are saved as one edit once the keys rest.
+  let nudge = null;
+  function push(x, y) {
+    if (!nudge) { const plan = survey(chosen); nudge = {key: chosen.key, selection: chosen, plan, spot: plan.base}; }
+    const spot = [nudge.spot[0] + x * GRID, nudge.spot[1] + y * GRID];
+    clearTimeout(nudge.wait);
+    if (hold(chosen, nudge.plan, spot)) {
+      const why = fault(nudge.plan, spot);
+      hold(chosen, nudge.plan, nudge.spot);
+      paint();
+      tellPerson(why === LEAVES ? t('It cannot go farther: the safe area of the slide ends here.', 'Không đi tiếp được: hết vùng an toàn của slide.') : t('It cannot go farther: it would cover other text or a shape.', 'Không đi tiếp được: khối sẽ che chữ hoặc hình khác.'));
+    } else { nudge.spot = spot; say.textContent = ''; paint(); }
+    nudge.wait = setTimeout(flush, 700);
+  }
+  function flush() {
+    if (!nudge) return;
+    const {selection, plan, spot, wait} = nudge;
+    nudge = null;
+    clearTimeout(wait);
+    if (spot.some((value, axis) => value !== plan.base[axis])) sendOffset(selection, spot); else restore();
+  }
+  bar.addEventListener('focusout', event => { if (!bar.contains(event.relatedTarget)) flush(); });
+  reset.addEventListener('click', () => { nudge = null; if (ready()) send({type: 'reset', frame: frameName(chosen.slide), unit: chosen.unit}); });
+
   // ---------- Pointer and keyboard ----------
   let press = null, dragged = false;
   function begin(selection, event) {
     if (chosen?.key !== selection.key || chosen.slide !== selection.slide) select(selection, true, press?.chain);
-    const moving = selection.place ? startReorder(selection) : null;
+    const moving = selection.place ? startReorder(selection) : movable(selection) ? startMove(selection) : null;
     if (!moving) return;
     drag = {...moving, x: press.x, y: press.y};
     document.documentElement.dataset.dragging = '';
@@ -285,6 +434,7 @@
     const done = drag;
     drag = null;
     press = null;
+    delete outline.dataset.unsafe;
     delete document.documentElement.dataset.dragging;
     slot.hidden = true;
     if (keep) done.drop(); else restore();
@@ -293,6 +443,7 @@
   addEventListener('pointerdown', event => {
     press = null;
     dragged = false;
+    flush();
     if (event.button !== 0 || !ready()) return;
     if (event.target.closest?.('.block-grip')) {
       press = {x: event.clientX, y: event.clientY, chain, hold: chosen, grip: true};
@@ -354,6 +505,8 @@
   drop.addEventListener('click', () => { cross(chosen.place)?.click(); describe(); paint(); });
   const ARROWS = {ArrowUp: -1, ArrowLeft: -1, ArrowDown: 1, ArrowRight: 1};
   addEventListener('keydown', event => {
+    // Alt alone would open the window's menu; during a drag it means "do not snap".
+    if (drag && (event.key === 'Alt' || event.key === 'Shift')) { event.preventDefault(); return; }
     if (event.key === 'Escape' && drag) { event.preventDefault(); event.stopPropagation(); finish(false); return; }
     if (!chosen) return;
     const field = event.target.closest?.('[data-field]'), own = !event.target.closest || event.target === document.body || bar.contains(event.target) || (slideOf(event.target) && event.target.matches('[data-unit]'));
@@ -363,10 +516,12 @@
       if (field) select(chosen, true, chain); else unselect();
       return;
     }
-    const by = ARROWS[event.key];
-    if (!by || event.ctrlKey || event.metaKey || (field && !(event.altKey && /Up|Down/.test(event.key)))) return;
+    const way = ARROWS[event.key];
+    if (!way || event.ctrlKey || event.metaKey || (field && !(event.altKey && /Up|Down/.test(event.key)))) return;
     event.preventDefault();
-    if (!event.repeat && ready() && chosen.place) step(by);
+    if (!ready()) return;
+    if (chosen.place) { if (!event.repeat) step(way); }
+    else if (movable(chosen) && !field) push(/Left|Right/.test(event.key) ? way : 0, /Up|Down/.test(event.key) ? way : 0);
   }, true);
 
   // ---------- Keeping the outline on the block ----------

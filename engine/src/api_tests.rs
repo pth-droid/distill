@@ -753,6 +753,55 @@ async fn a_block_moves_in_its_list_with_the_unsaved_work_and_undo_puts_it_back()
     assert_eq!(std::fs::read(folder.join("lecture.json")).unwrap(), start);
 }
 
+/// AC-M3, AC-M6, AC-M8 (`editor-finishing`): a moved title is saved as an offset, the deck page shows it there and the
+/// phone copy does not, and a reset leaves the records as they were, byte for byte.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_moved_title_is_an_offset_that_a_reset_takes_away_without_a_trace() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let send = |op: Value| {
+        let version = deck_edits::records_version(&folder).unwrap();
+        structure_op(&library, &id, json!({"version": version, "op": op}))
+    };
+    let (status, value) = send(json!({"type": "show", "slide": [0, 0]})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let records = std::fs::read(folder.join("lecture.json")).unwrap();
+    let page = std::fs::read_to_string(folder.join("page.html")).unwrap();
+    assert!(!page.contains("moved-") && !String::from_utf8_lossy(&records).contains("offsets"));
+    let start = page.find(r#"data-slide="0.0""#).unwrap();
+    let class = page[start..].split(r#"<section class="slide "#).nth(1).unwrap().split('"').next().unwrap();
+    let word = |name: &str| class.split(' ').find_map(|word| word.strip_prefix(name)).unwrap().to_string();
+    let on = format!("{}-{}", word("layout-"), word("variant-"));
+    let offset = |by: Value| json!({"type": "offset", "frame": "0.0", "unit": "title", "by": by, "on": on});
+    for op in [
+        offset(json!([1281, 0])), offset(json!([1.5, 0])), offset(json!([1])),
+        json!({"type": "offset", "frame": "0.0", "unit": "point", "by": [8, 8], "on": on}),
+        json!({"type": "offset", "frame": "somewhere", "unit": "title", "by": [8, 8], "on": on}),
+        json!({"type": "offset", "frame": "0.0", "unit": "title", "by": [8, 8], "on": "\"><script>"}),
+        json!({"type": "reset", "frame": "0.0", "by": [8, 8]}),
+        json!({"type": "hide", "slide": [0, 0], "unit": "title"}),
+    ] {
+        let (status, value) = send(op.clone()).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{op} {value}");
+    }
+    let (status, value) = send(offset(json!([24, -8]))).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!((value["at"].as_str(), value["select"].as_str()), (Some("0.0"), Some("unit:title")));
+    assert_eq!(saved_plan(&folder)["parts"][0]["slides"][0]["offsets"], json!({"on": on, "title": [24, -8]}));
+    let moved = std::fs::read_to_string(folder.join("page.html")).unwrap();
+    assert!(moved.contains(&format!(r#"{class} moved-title" style="--title-x:24px;--title-y:-8px">"#)));
+    let pool = library.state.pool().unwrap();
+    let generation = generation_record(&pool, &id).await.unwrap();
+    share::render_phone(Some(&pool), &library.root, &generation).await.unwrap();
+    let phone = std::fs::read_to_string(folder.join(share::PHONE_PAGE)).unwrap();
+    assert!(!phone.contains("moved-") && !phone.contains("--title-x"));
+    let (status, value) = send(json!({"type": "reset", "frame": "0.0"})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(std::fs::read(folder.join("lecture.json")).unwrap(), records);
+    assert_eq!(std::fs::read_to_string(folder.join("page.html")).unwrap(), page);
+}
+
 /// RM-D10, AC-R9: several slides move in one request as one edit step, with the unsaved text; one Undo
 /// puts them all back and Redo moves them again; a stale version or a refused move changes nothing.
 #[tokio::test(flavor = "multi_thread")]

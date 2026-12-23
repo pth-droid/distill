@@ -333,6 +333,12 @@
   tool('unpicture', t('Remove picture', 'Xóa ảnh'), t('Take the picture off this slide; Undo brings it back', 'Bỏ ảnh khỏi slide này; Hoàn tác sẽ đưa ảnh trở lại'),
     () => { if (offers[at(selected())]?.has && !adding) tell({type: 'picture_clear', slide: here()}); });
   // The same choice as the bar on the bottom edge of the slide in view: a blank template, or slides by the AI.
+  // Parts of the slide that a person moved off their layout places (lecture-blocks.js) go back there.
+  const movedHere = () => /(^| )moved-/.test(selected().querySelector('.slide').className);
+  tool('reset', 'Reset positions', 'Put every moved block of this slide back on its layout place', () => {
+    const {slide, frame, divider} = frames[position()].dataset;
+    tell({type: 'reset', frame: slide || frame || `part-${divider}`});
+  });
   tool('add', 'Add slide', 'Add a slide after this one: a blank template or slides written by the AI', () => insertAt(position() + 1, 'after'));
   tools.append(element('span', 'tools-gap'));
   tool('undo', `Undo${history[0] ? ` (${history[0]})` : ''}`, 'Undo the last saved edit', () => tell({type: 'undo'}));
@@ -426,6 +432,7 @@
     buttons.picture.title = offer?.has ? t('Draw this slide’s picture again; Undo brings the earlier one back', 'Vẽ lại ảnh của slide này; Hoàn tác sẽ đưa ảnh cũ trở lại')
       : t('Have the AI draw a picture for this slide', 'Nhờ AI vẽ một ảnh minh họa cho slide này');
     // While the AI writes slides for this deck, no other edit can start.
+    buttons.reset.disabled = adding || !movedHere();
     buttons.picture.disabled = buttons.unpicture.disabled = adding;
     if (adding) for (const name of ['up', 'down', 'hide', 'title', 'duplicate', 'layout', 'delete', 'undo', 'redo']) buttons[name].disabled = true;
     else { buttons.undo.disabled = !history[0]; buttons.redo.disabled = !history[1]; }

@@ -5992,12 +5992,12 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
     };
     let mut fields = Vec::new();
     for key in map.keys() {
-        if !["type", "slide", "slides", "to", "part", "index", "layout", "picture", "list", "from", "gap"].contains(&key.as_str()) {
+        if !["type", "slide", "slides", "to", "part", "index", "layout", "picture", "list", "from", "gap", "frame", "unit", "by", "on"].contains(&key.as_str()) {
             fields.push(format!("body.op.{key}"));
         }
     }
     if map.get("type").and_then(Value::as_str).map_or(true, |kind| {
-        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set", "picture_clear", "reorder"]
+        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set", "picture_clear", "reorder", "offset", "reset"]
             .contains(&kind)
     }) {
         fields.push("body.op.type".into());

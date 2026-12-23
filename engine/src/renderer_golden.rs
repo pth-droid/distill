@@ -26,15 +26,15 @@ const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "
 /// `54e9f8a1...3247` and `7fd67286...8c2b`. `overflow` holds no edit page and kept its hash, so no page that is not an
 /// edit page changed.
 ///
-/// Task T1 of `editor-finishing` re-pinned the same three groups for the same reason (the edit pages gained
-/// `lecture-blocks.js` and `lecture-blocks.css`) and added the group `presented`: every page of the other groups that is
+/// Tasks T1 to T3 of `editor-finishing` re-pinned the same three groups for the same reason (the edit pages gained
+/// `lecture-blocks.js`, `lecture-blocks.css`, `lecture-move.css` and the names of their slides) and T1 added the group `presented`: every page of the other groups that is
 /// not an edit page. Its hash is from the build of `dbb925c`, the commit before that task, by running this file there.
 const GOLDEN: &[(&str, &str)] = &[
-    ("figures", "ea9ce4e988daa99ca505fafa93bc0bbc58e77a9676c9b4582bcacd1c7ea9a3c8"),
-    ("variants", "dc06144e535f5e57a989fc969e522f196945805a8acdd20c1fdca996025aa801"),
+    ("figures", "9eb84c15388a61777cb5680172a9ed61f302577e003f9757dccdb2eb0d835197"),
+    ("variants", "8eca248c4d399ae3df98a0ff47d33ae662bced878faf6d94db958d9cb6708a6d"),
     // From `origin/master` `089b57c` (see the header); the base build `5fdfefe` gave e9a1af38...57bb.
     ("overflow", "fe82c0ad416de071a83c945e7c5a0882bce3baa68a34d22e74899c9694a662db"),
-    ("screen", "2d6e73f8d1a39769a917cb1aedc0183fdbead48122490548b66cbd33f4f1c8ff"),
+    ("screen", "86478796c1a68825d37d8b4cf08c5f70da33407cb3d74f4c40a3b016fe2f9524"),
     ("presented", "946bf6634ed31fc4b58ba4aa3cfda0380248d39c55eacb68848a86f3339af879"),
 ];
 

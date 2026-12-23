@@ -30,6 +30,7 @@ const CHARTS_CSS: &str = include_str!("../assets/reader/charts.css");
 const CHARTS_JS: &str = include_str!("../assets/reader/charts.js");
 const LECTURE_EDIT_CSS: &str = include_str!("../assets/reader/lecture-edit.css");
 const LECTURE_EDIT_JS: &str = include_str!("../assets/reader/lecture-edit.js");
+const LECTURE_MOVE_CSS: &str = include_str!("../assets/reader/lecture-move.css");
 const LECTURE_BLOCKS_CSS: &str = include_str!("../assets/reader/lecture-blocks.css");
 const LECTURE_BLOCKS_JS: &str = include_str!("../assets/reader/lecture-blocks.js");
 const SOURCE_CARD_CSS: &str = include_str!("../assets/reader/source-card.css");
@@ -916,6 +917,50 @@ fn lecture_css(layouts: &HashSet<String>, figures: bool) -> String {
         css.push_str(FIGURES_CSS);
     }
     css
+}
+
+/// The name of a slide in the records: "P.S" for a slide of a part, else its kind, counted from the second on. A screen
+/// slide has none: its frame stands where the talk showed it.
+fn frame_names(slides: &[deck::Slide]) -> Vec<String> {
+    let mut seen: std::collections::HashMap<&str, usize> = Default::default();
+    slides
+        .iter()
+        .map(|slide| {
+            if slide.kind == "screen" {
+                return String::new();
+            }
+            if !slide.at.is_empty() {
+                return if slide.at.contains('.') { slide.at.clone() } else { format!("part-{}", slide.at) };
+            }
+            let count = seen.entry(slide.kind.as_str()).or_default();
+            *count += 1;
+            if *count == 1 { slide.kind.clone() } else { format!("{}-{count}", slide.kind) }
+        })
+        .collect()
+}
+
+/// The layout and variant a slide is drawn in, as an offset names it; empty for a figure.
+fn drawn_name(slide: &deck::Slide) -> String {
+    match (&slide.layout, slide.variant) {
+        (Some(layout), Some(variant)) => format!("{layout}-{variant}"),
+        _ => String::new(),
+    }
+}
+
+/// The class and the style that move a slide's parts off their layout places. Nothing for a slide nobody moved, and
+/// nothing when the slide is no longer drawn in the layout the parts were moved on.
+fn moved_marks(offsets: Option<&Value>, drawn: &str) -> (String, String) {
+    let (mut class, mut style) = (String::new(), Vec::new());
+    if let Some(offsets) = offsets.filter(|offsets| offsets.get("on").and_then(Value::as_str) == Some(drawn)) {
+        for part in crate::models::MOVED_PARTS {
+            let by = |axis: usize| offsets.get(part).and_then(|by| by.get(axis)).and_then(Value::as_i64);
+            if let (Some(x), Some(y)) = (by(0), by(1)) {
+                class.push_str(&format!(" moved-{part}"));
+                style.push(format!("--{part}-x:{x}px;--{part}-y:{y}px"));
+            }
+        }
+    }
+    if style.is_empty() { Default::default() } else { (class, format!(r#" style="{}""#, style.join(";"))) }
 }
 
 /// A phone copy presents at any width: the fixed 1280x720 canvas always applies.
@@ -1835,10 +1880,34 @@ pub fn lecture_page(
         16,
     )
     .unwrap_or(0);
-    deck::arrange(&mut slides, seed);
+    // The parts a person moved, by slide. Such a slide keeps the layout they were moved on.
+    let mut names = frame_names(&slides);
+    let mut offsets: Vec<Option<&Value>> = names
+        .iter()
+        .map(|name| match name.split_once('.') {
+            Some((part, place)) => {
+                let index = |text: &str| text.parse::<usize>().ok();
+                lecture.get("parts")?.get(index(part)?)?.get("slides")?.get(index(place)?)?.get("offsets")
+            }
+            None => lecture.get("offsets")?.get(name),
+        })
+        .collect();
+    let pinned = offsets
+        .iter()
+        .enumerate()
+        .filter_map(|(index, offsets)| {
+            let (layout, variant) = offsets.as_ref()?.get("on")?.as_str()?.rsplit_once('-')?;
+            Some((index, (layout.to_string(), variant.parse().ok()?)))
+        })
+        .collect();
+    deck::arrange_pinned(&mut slides, seed, &pinned);
     if !editable {
+        let mut shown = slides.iter().map(|slide| !slide.hidden).collect::<Vec<_>>().into_iter();
+        offsets.retain(|_| shown.next().unwrap_or(true));
         slides.retain(|slide| !slide.hidden);
+        names.clear();
     }
+    let mut any_moved = false;
 
     let total = slides.len();
     let no_notes = format!(
@@ -1864,6 +1933,10 @@ pub fn lecture_page(
         if slide.untitled {
             layout.push_str(" untitled");
         }
+        // The phone copy keeps the layout's own places.
+        let (moved, style) = if phone { Default::default() } else { moved_marks(offsets[index - 1], &drawn_name(slide)) };
+        layout.push_str(&moved);
+        any_moved |= !moved.is_empty();
         let mut content = slide.content.clone();
         if STILL.contains(&slide.kind.as_str()) {
             content = content.replace(" data-build", "");
@@ -1873,7 +1946,10 @@ pub fn lecture_page(
             slide.eyebrow, slide.marks
         );
         let place = if slide.at.is_empty() {
-            String::new()
+            match names.get(index - 1).filter(|name| !name.is_empty()) {
+                Some(name) => format!(r#" data-frame="{name}""#),
+                None => String::new(),
+            }
         } else {
             let kind = if slide.at.contains('.') { "slide" } else { "divider" };
             format!(r#" data-{kind}="{}""#, slide.at)
@@ -1884,7 +1960,7 @@ pub fn lecture_page(
             ""
         };
         frames.push_str(&format!(
-            r#"<article class="slide-frame" id="slide-{index}"{place}{hidden} role="group" aria-roledescription="slide" aria-label="{index} / {total}: {}"><div class="slide-box"><section class="slide kind-{}{layout}">{head}{}<div class="slide-content">{content}</div><footer class="slide-foot"><span class="sources">{}</span><span class="deck-name">{}</span></footer></section></div><aside class="notes" aria-label="{}">{}</aside></article>"#,
+            r#"<article class="slide-frame" id="slide-{index}"{place}{hidden} role="group" aria-roledescription="slide" aria-label="{index} / {total}: {}"><div class="slide-box"><section class="slide kind-{}{layout}"{style}>{head}{}<div class="slide-content">{content}</div><footer class="slide-foot"><span class="sources">{}</span><span class="deck-name">{}</span></footer></section></div><aside class="notes" aria-label="{}">{}</aside></article>"#,
             escape(&slide.title),
             slide.kind,
             slide.heading,
@@ -1923,6 +1999,10 @@ pub fn lecture_page(
     if slides.iter().any(|slide| slide.kind == crate::models::PICTURE_LAYOUT) {
         css.push('\n');
         css.push_str(PICTURE_SLIDE_CSS);
+    }
+    if any_moved || editable {
+        css.push('\n');
+        css.push_str(LECTURE_MOVE_CSS);
     }
     let mut scripts = format!("<script>{LECTURE_JS}</script>");
     if has_figures {
