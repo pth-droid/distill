@@ -1,6 +1,6 @@
 # Change: summary-video (spec, approved)
 
-Status: APPROVED for round R1 by the owner on 2026-12-23 (decisions V1 to V5 and the build order, section 9). Two defaults of the lead touch money (M1, M2 in section 9): the owner confirms them at the owner check at the latest, and before any live paid call. Nothing is built yet.
+Status: APPROVED for round R1 by the owner on 2026-12-23 (decisions V1 to V5 and the build order, section 9). The two money decisions M1 and M2 (section 9) were confirmed on 2026-12-23; a live paid call still needs its own yes (AC-V30). The build started on 2026-12-23; plan, contracts and settled questions: `docs\changes\summary-video-plan.md`.
 Lane: LARGE initiative in three rounds; R1 runs as STANDARD. Risk of R1: HIGH for two parts, which get a non-author review: the voice service (a paid outside service; text leaves the computer; section 5 points 7 and 19) and the route that receives the video from a headless browser (point 14). MEDIUM for the rest.
 Workspace: the build runs in worktree `D:\Working\distill\.claude\worktrees\summary-video-d1ca85`, branch `claude/summary-video-d1ca85`, cut from the spec commit `f7a2fdf`; base `1a5c8e1` (origin/master, fetched again 2026-12-23, unchanged). Cargo build folder: `C:\Users\phant\AppData\Local\distill-build\summary-video` (`CARGO_TARGET_DIR`). Playwright port: `DISTILL_TEST_PORT=8811`. Tasks that run side by side use worktrees `D:\Working\distill-worktrees\summary-video-<task>`. The spec was written in worktree `vigorous-grothendieck-3f4044`. Evidence and resource ledger: `D:\Working\distill\.git\agent-workflow-state\summary-video\`.
 Written 2026-12-23 by the lead from the code at `1a5c8e1`. Every sentence about today's behaviour names its source or says "not checked".
@@ -90,6 +90,7 @@ A person can ask for a short summary video (about 45 to 90 seconds) with a readi
 10. **Timing.** The app computes every time. A scene stays long enough to read: letters / 15 + 1.5 seconds, at least 3 seconds (the owner's own rule, `D:\Working\MeVideo Kit\skills\which-way-short\SKILL.md:102`). With Voice on, a scene also lasts at least as long as its clip plus 0.6 seconds. The words to say are at most 30 for a scene and 220 for a script (about 80 seconds at 2.7 words per second). 30 frames per second. (Default, can be changed.)
 11. **Last card.** The app writes the last scene itself: the title of the piece and the name of the source. It has no words to say.
 12. **Look.** The video uses the deck look tokens. A deck's video uses that deck's look; a page's video uses the default look from Settings. Light version. (Default, can be changed.)
+    How a scene is designed (owner, 2026-12-23, after four rounds of remarks and two moving trials; the choice is "Hướng A: ánh sáng"): light and depth. The ground of each scene has many soft tones made from the look's colours, and its lights travel slowly; it is never white and never an empty block of colour. One shaded body in the shape of the look lives through the whole film and takes a new task in each scene: a sun behind the hook, the holder of an idea's number, one part for each step, a horizon under the quote, the ground of the takeaway, a small sign at the source. A second body, far away, fills the low part where the first one is small. The words are very large, come in one after the other and leave before the next scene. No two scenes side by side have the same layout, and something moves during the whole scene. A line at the top shows how far the film is.
 13. **Format and drawing.** Upright is 1080x1920; wide is 1920x1080. Both are 30 frames per second, H.264 in an MP4 file. A headless Edge or Chrome opens a page that the app serves. The page draws each frame from the time alone (the same time always gives the same picture), encodes it in the browser, and sends the video to the app. The browser runs with its sandbox on, in a temporary profile, with no extensions, and ends with the app. FFmpeg writes the MP4 file; if FFmpeg is missing, the app installs it as today and says so. There is no other drawing path in R1. (Default, can be changed.)
 14. **Receiving the video.** The drawing page gets a key that works once, only for its own job, only while that job is drawing. The key is not the app secret. The route takes data only with that key and only up to a fixed size. After the job, the key is refused.
 15. **Checks before saving.** The video job fails with a clear message, and saves nothing, when:
@@ -166,9 +167,9 @@ Decided by the owner on 2026-12-23, in the owner's words:
 | Kit | A Distill video skill and ready templates are part of the work. | "viết lại các skill và chuẩn bị các template sẵn phù hợp với app distill để sau này các AI agent có thể tự ráp vào template cho tiết kiệm token" |
 | Build | The lead closes the spec and hands the build to an Opus agent, which writes the detailed implementation plan, uses the dev workflow with parallel sub-agents, and works up to the PR. | "bạn chốt spec xong thì giao cho agent opus triển khai làm. agent này có thể sau đó viết implement plan chi tiết và dùng quy trình dev để gọi các sub agent làm song song để speed up và work till PR" |
 
-Defaults of the lead that touch money (the owner said "bạn chốt spec"; the owner confirms them at the owner check at the latest, and before any live paid call):
+Decided by the owner on 2026-12-23, first proposed as defaults of the lead. The owner's words, given in the spec-writing session and relayed from there to the build lead the same day: "Xác nhận M1, M2". This is not a yes to any live paid call.
 
-| ID | Default | Reason |
+| ID | Decision | Reason |
 | --- | --- | --- |
 | M1 | The first voice service is the Gemini voice, with the person's own key. | The owner's own films use it; the app already has a Gemini connection for text |
 | M2 | The yes at Create also covers the voice call of the video chosen there; the row names the service and says it can charge. | The same rule as V5, on the same screen |
@@ -208,8 +209,11 @@ Other defaults of the lead (can be changed): 6 to 10 scenes; the timing and word
 - AC-V29 Without the yes and without the standing setting, no voice request is made. With a subscription text tool and Voice on, the yes is asked. A failed clip stops the job; "Try again" asks only for the missing clips; "Make without voice" gives a silent video with no further voice request.
 - AC-V30 Settings has the Voice section: set, replace and remove the key. Automated tests use a fixture voice service and never read the owner's credential store or call the real service. One live check with the real service runs only with the owner's yes: the owner listens to one Vietnamese and one English video.
 - AC-V31 A clip that is silent or much too short for its words fails the job with a message, and no file is saved.
+- AC-V32 (added 2026-12-23, asked by the owner for this PR: "để gộp chung với PR sắp tới luôn"; not a part of the video) On every customizable select the list opens below its field when it fits there, and above only when it does not. The list of a start-page chip (Language, Level, AI, Look) starts at the left edge of the chip, 6 px from its border, and is at least as wide as the chip. A browser test in `tests_app/browser/` measures both cases. Source: commit `6e1737d`.
 
-## 11. Tasks (R1; none started)
+## 11. Tasks (R1)
+
+State on 2026-12-23: T1, T3, T4, T5, T6 and part A of T2 are done, reviewed and merged. T0 (the scenes): the owner did not accept the fourth version, saw two moving trials and chose direction A; the fifth version is being built and then goes to the owner check of AC-V22. Part B of T2, which joins these scenes to the drawing, follows that check.
 
 | ID | Outcome | AC | Needs | Evidence runs |
 | --- | --- | --- | --- | --- |

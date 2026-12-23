@@ -66,9 +66,9 @@ impl std::fmt::Display for ExportError {
 
 impl std::error::Error for ExportError {}
 
-/// The browser to print with: DISTILL_BROWSER, then Edge and Chrome in their
-/// usual folders, then the PATH.
-pub fn find_browser() -> Result<String, ExportError> {
+/// The browsers of this computer, the one to use first: DISTILL_BROWSER alone when it is set, else Edge and
+/// Chrome in their usual folders, then the PATH. The PATH is searched only when the caller asks for more.
+pub fn browsers() -> Result<Box<dyn Iterator<Item = String>>, ExportError> {
     let chosen = std::env::var("DISTILL_BROWSER")
         .unwrap_or_default()
         .trim()
@@ -76,7 +76,7 @@ pub fn find_browser() -> Result<String, ExportError> {
         .to_string();
     if !chosen.is_empty() {
         if Path::new(&chosen).is_file() {
-            return Ok(chosen);
+            return Ok(Box::new(std::iter::once(chosen)));
         }
         return Err(ExportError::new(
             format!("DISTILL_BROWSER points to {chosen}, which is not a file. Fix it or remove it."),
@@ -88,30 +88,35 @@ pub fn find_browser() -> Result<String, ExportError> {
         .filter_map(|name| std::env::var(name).ok())
         .filter(|folder| !folder.is_empty())
         .collect();
-    for suffix in [
+    let usual = [
         r"Microsoft\Edge\Application\msedge.exe",
         r"Google\Chrome\Application\chrome.exe",
-    ] {
-        for folder in &folders {
-            let path = Path::new(folder).join(suffix);
-            if path.is_file() {
-                return Ok(path.display().to_string());
-            }
-        }
-    }
-    for name in [
+    ]
+    .into_iter()
+    .flat_map(move |suffix| {
+        folders
+            .iter()
+            .map(|folder| Path::new(folder).join(suffix))
+            .collect::<Vec<_>>()
+    })
+    .filter(|path| path.is_file())
+    .map(|path| path.display().to_string());
+    let on_path = [
         "msedge",
         "chrome",
         "google-chrome",
         "google-chrome-stable",
         "chromium",
         "chromium-browser",
-    ] {
-        if let Some(found) = crate::share::which(name) {
-            return Ok(found);
-        }
-    }
-    Err(ExportError::new(NO_BROWSER, 424))
+    ]
+    .into_iter()
+    .filter_map(crate::share::which);
+    Ok(Box::new(usual.chain(on_path)))
+}
+
+/// The browser to print with: the first one.
+pub fn find_browser() -> Result<String, ExportError> {
+    browsers()?.next().ok_or_else(|| ExportError::new(NO_BROWSER, 424))
 }
 
 /// The deck page prepared for the browser; paper and projectors are light, so

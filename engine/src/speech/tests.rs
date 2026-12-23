@@ -218,6 +218,9 @@ async fn update_installs_the_newest_package_as_a_complete_folder_without_the_car
     let mut rig = Rig::new("");
     let github = rig.github().await;
     rig.publish(&github, "0.7.0", "");
+    // The author's package has no Visual C++ runtime: a computer without one needs the copy that came with Distill.
+    let beside = rig.speech.built_in.as_ref().unwrap().with_file_name("msvcp140.dll");
+    std::fs::write(&beside, b"runtime").unwrap();
     let before = rig.built_in_files();
     let status = rig.update().await.unwrap();
     assert_eq!(status["updated"], true);
@@ -234,10 +237,12 @@ async fn update_installs_the_newest_package_as_a_complete_folder_without_the_car
             "installed.json",
             "licenses/LICENSE",
             "licenses/src/third_party/miniz/LICENSE",
+            "msvcp140.dll",
             "transcribe-cli.exe",
             "transcribe.dll",
         ]
     );
+    assert_eq!(std::fs::read(folder.join("msvcp140.dll")).unwrap(), b"runtime");
     assert_eq!(std::fs::read(folder.join("transcribe-cli.exe")).unwrap(), std::fs::read(stub_engine()).unwrap());
     assert_eq!(rig.folders(), ["0.7.0"], "no staging folder or download stays");
     assert_eq!(rig.built_in_files(), before, "the engine that came with Distill is not touched");

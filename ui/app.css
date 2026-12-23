@@ -230,7 +230,10 @@ select option{background:var(--sheet);color:var(--ink)}
   /* The chevron stays a background so a long label is clipped before it, not under it. */
   select{display:flex;align-items:center;overflow:clip;overflow-clip-margin:content-box;white-space:nowrap}
   select::picker-icon{display:none}
-  select::picker(select){min-inline-size:anchor-size(inline);max-block-size:min(360px,60vh);margin-block:6px;padding:6px;overflow-y:auto;border:1px solid var(--line-strong);border-radius:18px;background:var(--sheet);color:var(--ink);box-shadow:var(--shadow-sheet);opacity:0;translate:0 -6px;transition:opacity .18s,translate .2s var(--ease),overlay .2s allow-discrete,display .2s allow-discrete}
+  /* The list opens below its field, and above only when it does not fit below. The browser's own rule
+     (position-try-order: most-block-size) opens it on the side with more room, so a field in the lower half of the
+     window opened upward even with room below. */
+  select::picker(select){position-try-order:normal;min-inline-size:anchor-size(inline);max-block-size:min(360px,60vh);margin-block:6px;padding:6px;overflow-y:auto;border:1px solid var(--line-strong);border-radius:18px;background:var(--sheet);color:var(--ink);box-shadow:var(--shadow-sheet);opacity:0;translate:0 -6px;transition:opacity .18s,translate .2s var(--ease),overlay .2s allow-discrete,display .2s allow-discrete}
   select:open::picker(select){opacity:1;translate:0 0}
   @starting-style{select:open::picker(select){opacity:0;translate:0 -6px}}
   select option{display:flex;align-items:center;gap:12px;min-height:40px;padding:9px 12px;border-radius:12px;background:transparent;font-size:.875rem;line-height:1.35;white-space:normal;cursor:pointer;transition:background .14s}
@@ -327,6 +330,13 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .look-preview .bars i{position:static;width:7px;border-radius:2px 2px 0 0}
 /* The page's CSP blocks inline style attributes, so each bar picks its series here. */
 .look-preview .bars i:nth-child(1){height:55%;background:var(--look-data-1)}.look-preview .bars i:nth-child(2){height:85%;background:var(--look-data-2)}.look-preview .bars i:nth-child(3){height:40%;background:var(--look-data-3)}.look-preview .bars i:nth-child(4){height:100%;background:var(--look-data-4)}.look-preview .bars i:nth-child(5){height:65%;background:var(--look-data-5)}
+/* The summary video: its shape and its voice stand on one line where they fit, with one line of words below. */
+.video-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;margin:0 0 16px}
+.video-choice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.video-row>.hint{flex-basis:100%;margin:0}
+.segmented-tabs button:disabled:hover{color:var(--muted)}
+.video-dialog .callout{margin:14px 0 0}
+.video-dialog .export-group>.hint{margin:8px 0 0 30px}
 .source-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 16px}
 .recording-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 4px}
 /* The link field is the most used control: a 64px pill with the create button inside its right end. */
@@ -379,6 +389,10 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .chip-pick:focus-within,.chip-pick:focus-visible{border-color:var(--amber);box-shadow:0 0 0 3px var(--amber-soft);outline:none}
 .chip-pick select{display:block;width:auto;min-height:0;height:auto;padding:0;border:0;border-radius:0;background:none;box-shadow:none;font-weight:600;overflow:visible;field-sizing:content}
 .chip-pick select:focus-visible{outline:none;box-shadow:none}
+/* A chip's list hangs from the whole chip: it starts at the chip's left edge, 6px under its border, and is at least
+   as wide. Without this it hangs from the word inside the chip and covers the chip's edge. */
+.chip-pick:has(select){anchor-name:--chip-pick;anchor-scope:--chip-pick}
+.chip-pick select::picker(select){position-anchor:--chip-pick}
 .chip-pick svg{width:12px;height:12px;flex-shrink:0;color:var(--muted)}
 .start-defaults>.button{flex-shrink:0;margin-bottom:-6px}
 .page-options{margin-top:16px}
@@ -488,8 +502,9 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .leg.live{stroke:var(--amber);stroke-width:3;stroke-dasharray:7 7;animation:flow 1s linear infinite}
 @keyframes flow{to{stroke-dashoffset:-14}}
 .stops{position:absolute;inset:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:0;padding:0;list-style:none}
+.stops.four{grid-template-columns:repeat(4,minmax(0,1fr))}
 .stop{position:relative}
-.stop:nth-child(1){--y:44px}.stop:nth-child(2){--y:20px}.stop:nth-child(3){--y:44px}.stop:nth-child(4){--y:20px}.stop:nth-child(5){--y:32px}
+.stop:nth-child(1){--y:44px}.stop:nth-child(2){--y:20px}.stop:nth-child(3){--y:44px}.stop:nth-child(4){--y:20px}.stop:nth-child(5){--y:32px}.stops.four .stop:nth-child(4){--y:32px}
 .stop-dot{position:absolute;left:50%;top:var(--y);translate:-50% -50%;display:grid;place-items:center;width:14px;height:14px;border-radius:50%;background:var(--sheet);border:2px solid var(--line-strong)}
 .stop-dot svg{width:12px;height:12px;stroke-width:2.6}
 .stop.done .stop-dot{width:22px;height:22px;background:var(--pin);border:0;color:var(--pin-ink)}
@@ -529,6 +544,32 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .edit-status.error{color:var(--bad);font-weight:600}
 .frame-wrap{position:relative;height:calc(100dvh - 132px);min-height:520px;border-radius:24px;overflow:hidden;background:var(--sheet);box-shadow:var(--shadow-sheet)}
 .frame-wrap iframe{display:block;width:100%;height:100%;border:0;background:var(--sheet)}
+/* The summary video of the open piece stands beside the page, and above it where the window is narrow. */
+.reader-body{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.reader-body.with-video{grid-template-columns:minmax(0,1fr) 344px}
+.reader-body.with-video .frame-wrap{grid-column:1;grid-row:1}
+.video-panel{grid-column:2;grid-row:1;height:calc(100dvh - 132px);min-height:520px;padding:18px 20px 22px;overflow-y:auto;border-radius:24px}
+.video-panel:focus{outline:none}
+.video-panel>header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.video-panel h2{margin:0;font-size:1.0625rem}
+#video-close{width:40px;min-height:40px;padding:0;margin-right:-8px}
+.video-panel>.callout{margin-top:12px}
+.video-panel .callout p{margin:6px 0 0}
+.video-panel .callout .form-error{margin-top:12px}
+.video-panel .callout .check{margin:14px 0 0}
+.video-failure>strong{color:var(--bad)}
+.video-ready{display:grid;justify-items:center;gap:12px;margin-top:14px}
+.video-ready>.hint{margin:0;text-align:center}
+.video-ready .button-row{margin:0}
+/* The box has the shape of the video before the video is there, so nothing jumps. */
+#video-player{display:block;max-width:100%;border-radius:16px;background:#0d1214;object-fit:contain}
+#video-player.upright{aspect-ratio:9/16;height:clamp(260px,100dvh - 440px,480px)}
+#video-player.wide{aspect-ratio:16/9;width:min(100%,560px)}
+.video-more{justify-content:center;margin-top:16px}
+.video-meter{-webkit-appearance:none;appearance:none;display:block;width:100%;height:8px;margin:12px 0 8px;border:0;border-radius:999px;overflow:hidden;background:var(--line)}
+.video-meter::-webkit-progress-bar{background:var(--line)}
+.video-meter::-webkit-progress-value{border-radius:999px;background:var(--amber);transition:inline-size .6s linear}
+.button[aria-disabled=true]{opacity:.55;cursor:not-allowed}
 /* The page on screen while its replacement loads underneath (app.js swapFrame). */
 .frame-wrap .frame-leaving{position:absolute;inset:0;z-index:1}
 
@@ -817,6 +858,9 @@ input[type=color]::-moz-color-swatch{border:0;border-radius:50%}
   .look-checks{order:1}
 }
 @media(max-width:1100px){
+  .reader-body.with-video{grid-template-columns:minmax(0,1fr)}
+  .reader-body.with-video .frame-wrap{grid-row:2}
+  .video-panel{grid-column:1;height:auto;min-height:0}
   .settings-layout{grid-template-columns:minmax(0,1fr);gap:16px}
   .settings-nav{position:static;flex-direction:row;flex-wrap:nowrap;gap:4px;overflow-x:auto;padding:6px;border-radius:999px;scrollbar-width:none}
   .settings-nav::-webkit-scrollbar{display:none}
@@ -895,6 +939,7 @@ input[type=color]::-moz-color-swatch{border:0;border-radius:50%}
   .reader-header{gap:10px}
   .reader-header h1{order:3;flex-basis:100%;font-size:1rem}
   .reader-actions{margin-left:auto}
+  #reader-video svg{display:none}
   .reader-actions .button{min-height:40px;padding:0 14px;font-size:.8125rem}
   .look-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .look-cards .look-hint{display:none}
