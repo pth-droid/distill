@@ -153,3 +153,22 @@ Owner decisions (2026-12-23, "Chốt cả bốn")
 | A2 | Deck editor: Ask AI on a block and on the slide, box, Before/After, Apply, Try again, Discard, mark | AC-A1, AC-A4, AC-A7 | Playwright; screenshots light and dark |
 | A3 | Page editor: the same on an editable part | AC-A1, AC-A4, AC-A7 | Playwright; screenshots |
 | A4 | Lead review, owner check | AC-A8 | lead; the owner |
+
+## M3 — Builder notes
+All are builder decisions inside the criteria; the lead or the owner can change them.
+- Where the answer waits: in the row of its job (`progress.answer`, only the texts that changed), for a kind of job of its own, `text_ask`. An ask writes no file of the piece. Apply takes the texts from the job, never from the browser.
+- Apply is refused when the records are not the ones the person asked about, or when the text on the screen is not the text the AI read. Nothing is saved then.
+- Typing that is not saved yet goes with the ask in memory only. Apply saves it too, as a step of its own below the step "Ask AI", so one Undo takes back the AI's texts alone.
+- Evidence sent: the source's own passages and quotes that the slide or the idea cites, not the summaries the AI wrote before. For a text that belongs to no idea (the page title, objectives, takeaways) it is the evidence of the whole piece. At most 40,000 characters go.
+- What a number or a name means (`engine/src/ask_grounding.rs`). A number is a run of digits with its separators, or a word that makes a number large (twenty, million, triệu). A name is a run of words with a capital that do not open a sentence, a word with two or more capitals, or a word of letters and digits (Q4). Each must be in the old text, in the labels beside it or in the evidence; a name must have its words together and in the same order.
+- What this check cannot find: a new name that is a single word at the start of a sentence, or has no capital; small numbers written as words (three, ba); a number of the source put in a wrong place or with a wrong unit; a false statement with no new number or name. The guide tells the person to read the text before Apply.
+- A person who asks for a new number is refused too (AC-A3 read strictly). The person can type it.
+- The figures of a key-figures slide and the times of a timeline go along to be read (`kept_beside`) and are never changed. Presenter notes are not part of Ask AI.
+- A refused answer goes back to the model with the reason, at most three tries in all, as for the other AI work. Then the job fails with the last reason. The approval of a paid provider says "at most three requests".
+- Paid use: the approval is given in a dialog of the workspace for each ask, never in the sandboxed frame. The setting that allows API use for every piece skips it, as for Add slides.
+- One ask, or one Add slides, at a time for a piece. Leaving edit mode stops a running ask. Deleting the piece removes its waiting ask.
+- A failed ask is not run again from the Jobs view, because its answer would have no reader. The Jobs view lists an ask while it waits or runs and when it failed; finished and stopped ones are left out, so they do not push the pieces out of the list.
+- The mark: `ai_texts` on the slide or the plan of a deck, and in `page_edits` of a page, written only while there is one. The AI's schemas do not hold it. It follows its text through a reorder, a removal, a duplicate and a change of layout. Accept writes the record only: no undo step, and the page is not drawn again.
+- From the request to the choice the whole piece can be read, not changed, not only the selection: the answer stands in the page, and another edit under it would mix the two.
+- The After text is shown before the fit step. The fit step runs when Apply draws the slide again, as after typed text.
+- `renderer_golden.rs`: the groups `figures`, `variants` and `screen` have new hashes, because they hold edit pages. `overflow` and `presented` (no edit page) kept theirs, so no presented page changed.

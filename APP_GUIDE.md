@@ -82,6 +82,25 @@ In **Edit slides**, click a title, a point, a column, a row, a picture or a figu
 
 Each of these is one edit that **Undo** takes back. The new order shows in every copy of the deck. Moved positions show in the deck, the HTML file, the PDF and the pictures; the phone copy keeps the layout's own places. The app checks a position when you drop the block, so look at the slide again after you make its text much longer or change its look.
 
+### Ask AI to write a text again
+
+In **Edit slides**, select a block and choose **Ask AI** on its toolbar. For all the texts of a slide, choose **Ask AI** in the bar above the slides. On an interactive page, click a text in **Edit page** and choose **Ask AI** above it.
+
+1. Choose **Shorter**, **Simpler**, **More formal** or **Fix the wording**, or type what to change.
+2. Wait, or choose **Stop**. The text cannot be changed while the AI works.
+3. Read the new text in its place. **Before** and **After** switch between the two.
+4. Choose **Apply**, **Try again** or **Discard**. Nothing is saved before you choose **Apply**. **Undo** then takes the new text back in one step. Changes you had not saved yet are saved with it, as a step of their own.
+
+What the AI can change, and what it cannot:
+
+- It changes words only. The number of blocks, their order and the layout stay. Quotes, the transcript, times, the figures of a key-figures slide, pictures and presenter notes never change.
+- It gets the selected text and the source's own words about that slide or idea. The app refuses an answer with a number or a name that is in neither, also when you asked for it. Type such a number yourself.
+- This check cannot find every mistake. It does not see a wrong statement without a new number or name, a source number in the wrong place, a small number written as a word, a new name that is only the first word of a sentence, or a name without a capital letter. Read the new text before you apply it.
+
+A text from the AI shows the mark **AI edit** in edit mode until you type in it or choose **Accept**. The mark is never in the presented slides, the page, an export or the phone copy.
+
+The provider that made the piece does the work, in the same queue as your other jobs. One request can take up to three tries. If that provider may charge, the app asks for your approval each time, unless you approved API use in Settings. If the piece changed after you asked, nothing is saved and the app says so.
+
 ### Export slides as PDF or pictures
 
 When you present a deck, **Export** opens a dialog:
@@ -158,6 +177,8 @@ Open **Generation details** on a completed job to see reported token usage. Thes
 Open a saved page and select **Edit page**. The page stays at the place you were reading.
 
 **Change text.** Every text you can change has a dashed outline: the page title, the main question, the main conclusion, a view's title, an idea's title, summary and explanation, a note, and the limitations. Select an idea to change its texts; **All ideas** lists the ideas that no view shows. Quotes, the transcript and times are the source's own and cannot be changed. An empty or too long text cannot be saved. A new page title also changes the page's name in the library, and its exported file. The source keeps its own title: type that title again, or use **Undo**, to go back to it.
+
+**Ask AI.** The toolbar over a text has **Ask AI**, which writes that text again. See [Ask AI to write a text again](#ask-ai-to-write-a-text-again).
 
 **Hide a part.** Use the eye button on a view, a figure, an idea, a quote, a note, the text from the screen, or the original transcript. In edit mode the part stays in view, dimmed, with the tag **Hidden**, and **Show** brings it back. After **Save changes** a hidden part is not in the page or the exported file at all:
 
