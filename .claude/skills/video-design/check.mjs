@@ -14,9 +14,9 @@
 // In the browser, for each kind, format and look, with each text at its limit: the stage reports no problem; every
 // letter is inside its box and the safe area, none is cut or covered; one typeface draws all the letters of a
 // text and stands out from what is really behind it (4.5:1); the same frame drawn twice is the same picture; the
-// picture never stands still; no more than a tenth of it is white or nearly white; no large area is mostly one flat
-// colour, and the design of a ground is neither too weak nor too strong; no chip lies on the heart of the figure.
-// With FLAT=1 in the environment it lists the last two values for each scene.
+// picture never stands still; no more than a tenth of it is white or nearly white; no large area is plain, and no
+// plain band runs from edge to edge; the material of a ground is neither too weak nor too strong; no text lies on a
+// figure or a giant number. With PLAIN=1 in the environment it lists the measured values for each scene.
 // Exit status: 0 all pass, 1 a check failed, 2 bad input or no browser. Start it from PowerShell on Windows.
 
 import { execFileSync } from "node:child_process";
@@ -65,7 +65,9 @@ const NAMED = new RegExp(`(?<![\\w-])(${("aliceblue antiquewhite aqua aquamarine
   "saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle " +
   "tomato turquoise violet wheat white whitesmoke yellow yellowgreen").split(" ").join("|")})(?![\\w-])`, "i");
 
+const MIX = /color-mix\(in srgb,\s*var\(--[\w-]+\)( \d+%)?,\s*var\(--[\w-]+\)( \d+%)?\)/g; // A mix of two tokens of the look.
 function checkStyle(where, css) {
+  css = css.replace(MIX, "currentColor");
   if (/(?<![\w-])(animation|transition|offset|view-transition)[\w-]*\s*:|@keyframes|@starting-style/i.test(css)) fail(where, "a CSS animation or transition");
   // Selectors and @-rules may hold a word such as [data-look=navy]; only the values can hold a colour.
   for (const [, property, value] of css.matchAll(/([\w-]+)\s*:\s*([^;{}]+)(?=[;}])/g)) {
@@ -113,10 +115,13 @@ console.log(`files: ${Object.keys(kit.templates).length} templates, ${Object.key
 const MOST_WHITE = 0.1;
 // Share of a large area (a ground, or a field) in one flat colour. Without a design of the ground it was up to 99%;
 // with it, 20% to 73%.
-const MOST_FLAT = 0.8;
-// The contrast between the tones of a design. Below 1.08 a viewer does not see it on a phone; above 1.7 it is as strong
-// as the figure and comes before the title. The looks have 1.12 (editorial, light) to 1.52 (editorial, near black).
-const DESIGN = [1.08, 1.7];
+// Plain: a tile of 100px without any edge in it. The material of each look has a sign in each such tile.
+// The largest plain area with one colour, as a share of the picture; and the highest plain band across the picture.
+const MOST_PLAIN = 0.3;
+const MOST_BAND = 0.2;
+// The contrast between a ground and its material. Below the first a viewer does not see it on a phone; above the
+// second it disturbs the reading of small text.
+const MATERIAL = [1.06, 1.7];
 function playwright() {
   for (const from of [process.env.NODE_PATH, REPO, ...(process.env.NODE_PATH || "").split(";")].filter(Boolean)) {
     for (const place of [join(from, "playwright-core"), "playwright-core"]) {
@@ -135,14 +140,15 @@ try {
 const once = Object.keys(kit.map.kinds).filter((kind) => kit.templates[kit.map.kinds[kind].template])
   .flatMap((kind) => { const list = scenesOf(kit, kind, { all: true }); while (list.length % turnsOf(kit, kind)) list.push(list[0]); return list; });
 const spare = scenesOf(kit, Object.keys(kit.map.kinds).find((kind) => turnsOf(kit, kind) === 1 && kit.templates[kit.map.kinds[kind].template]))[0];
-const cases = [...once, ...(once.length % 2 ? [] : [spare]), ...once];
-const seen = { pictures: 0, scenes: 0, white: [], flat: [], design: [], contrast: [], fonts: new Map() };
+// The first scene gives the page frame a title that fits; the titles at their limit are too long for it.
+const titled = Object.keys(kit.map.kinds).filter((kind) => kind === "source").map((kind) => scenesOf(kit, kind, { set: "usual" })[0]);
+const cases = [...titled, ...once, ...(once.length % 2 ? [] : [spare]), ...once];
+const seen = { pictures: 0, scenes: 0, white: [], plain: [], band: [], material: [], contrast: [], fonts: new Map() };
 
 /** How much of a picture is white or nearly white, 0 to 1, and the lowest contrast between each text and what is behind
-    its letters (WCAG 2). `bare` is the picture without letters. `flat` is the share of the most frequent colour of an area
-    (the ground, or a field), with all colours that are at most 3 steps of 255 away from it; the highest of the areas. */
+    its letters (WCAG 2). `bare` is the picture without letters. */
 const NEAR_WHITE = 236; // Each channel at or above this. The white tokens of the looks start at 238.
-const ground = (page, bare, full, texts, areas) => page.evaluate(async ([bare, full, texts, limit, areas]) => {
+const ground = (page, bare, full, texts) => page.evaluate(async ([bare, full, texts, limit]) => {
   const pixels = async (data) => {
     const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
     const pen = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
@@ -153,30 +159,10 @@ const ground = (page, bare, full, texts, areas) => page.evaluate(async ([bare, f
   const { data, width, height } = one;
   let white = 0;
   for (let i = 0; i < data.length; i += 4) if (data[i] >= limit && data[i + 1] >= limit && data[i + 2] >= limit) white++;
-  // Each large field for itself, and the ground outside all fields: one plain half is a plain area too.
-  const whole = { left: 0, top: 0, right: width, bottom: height };
-  const inside = (area, x, y) => x >= area.left && x < area.right && y >= area.top && y < area.bottom;
-  const flats = [null, ...areas.filter((area) => !area.plain)].map((area) => {
-    const counts = new Map(), at = area || whole;
-    let all = 0;
-    for (let y = Math.max(0, Math.round(at.top)); y < Math.min(height, at.bottom); y += 2) {
-      for (let x = Math.max(0, Math.round(at.left)); x < Math.min(width, at.right); x += 2) {
-        if (!area && areas.some((field) => inside(field, x, y))) continue;
-        const i = (y * width + x) * 4, key = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
-        counts.set(key, (counts.get(key) || 0) + 1);
-        all++;
-      }
-    }
-    if (all * 4 < width * height * 0.25) return 0; // Less than a quarter of the picture may be plain.
-    const [main] = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a));
-    let same = 0;
-    for (const [key, count] of counts) if ([16, 8, 0].every((shift) => Math.abs(((key >> shift) & 255) - ((main >> shift) & 255)) <= 3)) same += count;
-    return same / all;
-  });
   const part = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
   const light = (r, g, b) => 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b);
   const contrasts = texts.map(({ slot, colour, rects }) => {
-    const own = light(...colour.match(/[\d.]+/g).map(Number));
+    const own = light(...colour.match(/[\d.]+/g).slice(0, 3).map((value) => Number(value) * (colour.startsWith("color") ? 255 : 1)));
     const found = [];
     for (const rect of rects) {
       for (let y = Math.max(0, Math.floor(rect.top)); y < Math.min(height, rect.bottom); y += 2) {
@@ -192,11 +178,61 @@ const ground = (page, bare, full, texts, areas) => page.evaluate(async ([bare, f
     found.sort((a, b) => a - b);
     return { slot, contrast: found.length ? found[Math.floor(found.length * 0.03)] : 0 };
   });
-  return { white: white / (data.length / 4), flat: Math.max(...flats), contrasts };
-}, [bare, full, texts, NEAR_WHITE, areas]);
+  return { white: white / (data.length / 4), contrasts };
+}, [bare, full, texts, NEAR_WHITE]);
 
-/** How strong the design of each large area is: the contrast between its lightest and its darkest tone (WCAG 2), with
-    only the grounds drawn. A tone counts from 2% of the area on, so the soft edge of a shape does not. */
+/** Plain areas of a picture: `plain`, the largest group of touching plain tiles with one colour, and `band`, the
+    highest group of rows (or columns) that are plain from edge to edge; both as a share of the picture. */
+const plainAreas = (page, picture) => page.evaluate(async (data) => {
+  const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+  const { width, height } = picture, tile = 100, step = 20;
+  const pen = new OffscreenCanvas(width, height).getContext("2d");
+  pen.drawImage(picture, 0, 0);
+  const points = pen.getImageData(0, 0, width, height).data;
+  const across = Math.floor((width - tile) / step) + 1, down = Math.floor((height - tile) / step) + 1;
+  const plain = [];
+  for (let row = 0; row < down; row++) for (let column = 0; column < across; column++) {
+    const at = (x, y) => ((row * step + y) * width + column * step + x) * 4, first = at(0, 0);
+    let same = true;
+    for (let y = 0; y < tile && same; y += 1) for (let x = 0; x < tile && same; x += 2) {
+      const i = at(x, y);
+      same = Math.abs(points[i] - points[first]) + Math.abs(points[i + 1] - points[first + 1]) + Math.abs(points[i + 2] - points[first + 2]) <= 6;
+    }
+    plain.push(same ? (points[first] << 16) | (points[first + 1] << 8) | points[first + 2] : -1);
+  }
+  // The tiles overlap: the picture in cells of one step, each plain when a plain tile covers it.
+  const columns = Math.ceil(width / step), rows = Math.ceil(height / step), cells = new Int32Array(columns * rows).fill(-1);
+  plain.forEach((colour, i) => {
+    if (colour < 0) return;
+    const row = Math.floor(i / across), column = i % across;
+    for (let y = row; y < row + tile / step; y++) for (let x = column; x < column + tile / step; x++) cells[y * columns + x] = colour;
+  });
+  const seen = new Uint8Array(cells.length);
+  let largest = 0;
+  for (let from = 0; from < cells.length; from++) {
+    if (seen[from] || cells[from] < 0) continue;
+    const todo = [from];
+    let size = 0;
+    seen[from] = 1;
+    while (todo.length) {
+      const cell = todo.pop(), x = cell % columns;
+      size++;
+      for (const next of [x > 0 ? cell - 1 : -1, x < columns - 1 ? cell + 1 : -1, cell - columns, cell + columns]) {
+        if (next >= 0 && next < cells.length && !seen[next] && cells[next] === cells[from]) { seen[next] = 1; todo.push(next); }
+      }
+    }
+    largest = Math.max(largest, size);
+  }
+  const longest = (count, whole) => { let most = 0, now = 0; for (let i = 0; i < count; i++) { now = whole(i) ? now + 1 : 0; most = Math.max(most, now); } return most / count; };
+  const one = (list) => list[0] >= 0 && list.every((colour) => colour === list[0]);
+  const band = Math.max(
+    longest(rows, (row) => one([...cells.subarray(row * columns, row * columns + columns)])),
+    longest(columns, (column) => one(Array.from({ length: rows }, (_, row) => cells[row * columns + column]))));
+  return { plain: largest / cells.length, band };
+}, picture);
+
+/** How strong the material of each large area is: the contrast between its lightest and its darkest tone (WCAG 2),
+    with only the grounds drawn. A tone counts from 0.8% of the area on, so the soft edge of a sign does not. */
 const strength = (page, picture, areas) => page.evaluate(async ([data, areas]) => {
   const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
   const pen = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
@@ -204,25 +240,26 @@ const strength = (page, picture, areas) => page.evaluate(async ([data, areas]) =
   const { data: points, width, height } = pen.getImageData(0, 0, picture.width, picture.height);
   const part = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
   const fields = areas.filter((area) => !area.scene);
-  return areas.filter((area) => !area.plain).map((area) => {
+  return areas.map((area) => {
     const tones = new Map();
     let all = 0;
-    for (let y = Math.max(0, Math.ceil(area.top)); y < Math.min(height, area.bottom); y += 3) {
-      for (let x = Math.max(0, Math.ceil(area.left)); x < Math.min(width, area.right); x += 3) {
+    for (let y = Math.max(0, Math.ceil(area.top)); y < Math.min(height, area.bottom); y += 2) {
+      for (let x = Math.max(0, Math.ceil(area.left)); x < Math.min(width, area.right); x += 1) {
         if (area.scene && fields.some((field) => x >= field.left - 1 && x <= field.right && y >= field.top - 1 && y <= field.bottom)) continue;
         const i = (y * width + x) * 4, key = `${points[i]},${points[i + 1]},${points[i + 2]}`;
         tones.set(key, (tones.get(key) || 0) + 1);
         all++;
       }
     }
-    if (all * 9 < width * height * 0.25) return null;
-    const lights = [...tones].filter(([, count]) => count > all * 0.02).map(([key]) => { const [r, g, b] = key.split(",").map(Number); return 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b); });
+    if (all * 2 < width * height * 0.1) return null;
+    const lights = [...tones].filter(([, count]) => count > all * 0.008).map(([key]) => { const [r, g, b] = key.split(",").map(Number); return 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b); });
     return (Math.max(...lights) + 0.05) / (Math.min(...lights) + 0.05);
   }).filter(Boolean);
 }, [picture, areas]);
 
-/** Which pixels change when the letters go: the box of the ink that a viewer can see. */
-const inkBox = (page, a, b) => page.evaluate(async ([a, b]) => {
+/** Which pixels change when the letters go: the box of the ink that a viewer can see. With `places`, also the box of
+    the ink inside each place. */
+const inkBox = (page, a, b, places = []) => page.evaluate(async ([a, b, places]) => {
   const pixels = async (data) => {
     const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
     const pen = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
@@ -242,8 +279,16 @@ const inkBox = (page, a, b) => page.evaluate(async ([a, b]) => {
     box.pixels++;
     for (let part = 0; part < 4; part++) box.most = Math.max(box.most, Math.abs(one.data[i * 4 + part] - two.data[i * 4 + part]));
   }
+  box.places = places.map((place) => {
+    const own = { left: 1e9, top: 1e9, right: -1, bottom: -1 };
+    for (let y = Math.max(0, Math.floor(place.top)); y < Math.min(one.height, place.bottom); y++) for (let x = Math.max(0, Math.floor(place.left)); x < Math.min(one.width, place.right); x++) {
+      if (x4[y * one.width + x] === y4[y * one.width + x]) continue;
+      own.left = Math.min(own.left, x); own.right = Math.max(own.right, x + 1); own.top = Math.min(own.top, y); own.bottom = Math.max(own.bottom, y + 1);
+    }
+    return own;
+  });
   return box;
-}, [a, b]);
+}, [a, b, places]);
 
 async function checkShow(look, format) {
   const show = showOf(kit, format, look, cases);
@@ -252,9 +297,8 @@ async function checkShow(look, format) {
   const place = `${look} ${format}`;
   page.on("pageerror", (error) => fail(place, `script error: ${error.message}`));
   await page.setContent(`<!doctype html><html><head><meta charset="utf-8">${kitHtml(kit)}<style>body{margin:0}
-.no-letters [data-slot],.no-letters [data-chip]{color:transparent!important}
-.only-grounds .video-scene>:not(.video-ground,.video-field),.only-grounds .video-field>:not(.video-ground){visibility:hidden}
-.only-grounds .video-field{clip-path:none!important}</style></head><body><canvas id="film" content="drawable" width="${show.width}" height="${show.height}" style="display:block"><div id="stage" drawable></div></canvas></body></html>`);
+.no-letters [data-slot],.no-letters [data-chip],.no-letters [data-frame]{color:transparent!important}
+.only-grounds .video-scene>:not(.video-field),.only-grounds .video-field>*{visibility:hidden!important}</style></head><body><canvas id="film" content="drawable" width="${show.width}" height="${show.height}" style="display:block"><div id="stage" drawable></div></canvas></body></html>`);
   // The drawing page of the app draws the stage into a canvas; so does the check. One way of drawing for all frames.
   if (!(await page.evaluate(() => "drawElementImage" in CanvasRenderingContext2D.prototype))) stop("this Edge has no HTML-in-Canvas; version 157 or later has it");
   await page.evaluate(async (show) => {
@@ -289,9 +333,9 @@ async function checkShow(look, format) {
     const letters = await page.evaluate((id) => {
       const element = [...document.querySelectorAll(".video-scene")].find((scene) => scene.style.display !== "none");
       const lines = [];
-      for (const slot of element.querySelectorAll("[data-slot], [data-chip]")) {
+      for (const slot of element.querySelectorAll("[data-slot], [data-chip], [data-frame]")) {
         const style = getComputedStyle(slot), size = parseFloat(style.fontSize);
-        const box = (slot.closest("[data-box], .video-safe, .video-chips") || element).getBoundingClientRect();
+        const box = (slot.closest("[data-box], .video-safe, .video-chips, .video-head") || element).getBoundingClientRect();
         // The letters alone: a range over the lines of a title would also give the boxes of the lines.
         const range = document.createRange(), walk = document.createTreeWalker(slot, NodeFilter.SHOW_TEXT), rects = [];
         while (walk.nextNode()) {
@@ -299,10 +343,15 @@ async function checkShow(look, format) {
           rects.push(...[...range.getClientRects()].filter((rect) => rect.width));
         }
         const over = rects.some((rect) => rect.left < box.left - 1 || rect.right > box.right + 1 || rect.top + size * 0.3 < box.top || rect.bottom - size * 0.3 > box.bottom);
-        lines.push({ slot: slot.dataset.slot || slot.dataset.chip, colour: style.color, size, over, rects: rects.map(({ left, right, top, bottom }) => ({ left, right, top, bottom })) });
+        lines.push({ slot: slot.dataset.slot || slot.dataset.chip || `frame ${slot.dataset.frame}`, colour: style.color, size, over, rects: rects.map(({ left, right, top, bottom }) => ({ left, right, top, bottom })) });
       }
       const tokens = new Set(id.tokens.map((value) => { const probe = document.createElement("i"); probe.style.color = value; document.body.append(probe); const read = getComputedStyle(probe).color; probe.remove(); return read; }));
       tokens.add("rgba(0, 0, 0, 0)");
+      // The colours that the stage makes from the tokens. The files say that it makes them from nothing else.
+      const probe = document.createElement("i");
+      element.parentElement.append(probe);
+      for (const made of ["--tone", "--sand", "--lift", "--pop", "--on-pop", "--pop-on-light"]) { probe.style.color = `var(${made})`; tokens.add(getComputedStyle(probe).color); }
+      probe.remove();
       const strange = new Set();
       for (const node of [element, ...element.querySelectorAll("*")]) {
         for (const pseudo of [null, "::before", "::after"]) {
@@ -315,21 +364,27 @@ async function checkShow(look, format) {
           }
         }
       }
-      const plain = (area) => { const design = area.querySelector(":scope > .video-ground"); return !design || getComputedStyle(design).display === "none"; };
       const areas = [...element.querySelectorAll(".video-field")].filter((field) => getComputedStyle(field).display !== "none").map((field) => {
         const { left, top, right, bottom } = field.getBoundingClientRect();
-        return { left, top, right, bottom, plain: plain(field) };
+        return { left, top, right, bottom };
       });
       const { width, height } = element.getBoundingClientRect();
-      const scene = { left: 0, top: 0, right: width, bottom: height, plain: plain(element), scene: true };
-      const meets = (a, b) => a.width && b.width && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-      const hearts = [...element.querySelectorAll(".video-figure i:nth-child(4), .tip")].map((heart) => heart.getBoundingClientRect());
-      const onHeart = [...element.querySelectorAll("[data-chip]")].filter((chip) => hearts.some((heart) => meets(chip.getBoundingClientRect(), heart))).map((chip) => chip.dataset.chip);
-      return { lines, areas, scene, onHeart, strange: [...strange], moving: document.getAnimations().length };
+      const scene = { left: 0, top: 0, right: width, bottom: height, scene: true };
+      // The solid things: figures, the shapes of a row, and the letters of giant numbers.
+      const solid = [...element.querySelectorAll(".video-figure, .video-fill i, .video-sign")].filter((thing) => !thing.closest(".video-card")).map((thing) => thing.getBoundingClientRect()).filter((box) => box.width);
+      const covered = lines.filter((line) => line.rects.some((a) => solid.some((b) => a.left < b.right && b.left < a.right && a.top + line.size * 0.3 < b.bottom && b.top < a.bottom - line.size * 0.3))).map((line) => line.slot);
+      // Text on a card keeps clear of its edge.
+      const cards = [...element.querySelectorAll(".video-card")].map((card) => card.getBoundingClientRect()).filter((box) => box.width);
+      const tight = lines.filter((line) => line.rects.some((a) => cards.some((b) => {
+        const x = (a.left + a.right) / 2, y = (a.top + a.bottom) / 2;
+        return x > b.left && x < b.right && y > b.top && y < b.bottom && (a.left < b.left + 24 || a.right > b.right - 24 || a.top < b.top + 8 || a.bottom > b.bottom - 8);
+      }))).map((line) => line.slot);
+      return { lines, areas, scene, covered, tight, strange: [...strange], moving: document.getAnimations().length };
     }, { tokens });
     for (const colour of letters.strange) fail(name(scene.id), `a colour that is not a token: ${colour}`);
     if (letters.moving) fail(name(scene.id), `${letters.moving} running CSS animations or transitions`);
-    for (const chip of letters.onHeart) fail(name(scene.id), `the chip "${chip}" lies on the heart of the figure`);
+    for (const slot of letters.tight) fail(name(scene.id), `${slot} is too near the edge of its card`);
+    for (const slot of letters.covered) fail(name(scene.id), `${slot} lies on a figure or a giant number`);
     for (const line of letters.lines) if (line.over) fail(name(scene.id), `${line.slot} leaves its box`);
 
     // The visible ink against the safe area, and against where the letters should be.
@@ -340,30 +395,27 @@ async function checkShow(look, format) {
     const strengths = await strength(page, await draw(at(0.5)), [letters.scene, ...letters.areas]);
     await page.evaluate(() => document.body.classList.remove("only-grounds"));
     for (const ratio of strengths) {
-      seen.design.push([ratio, name(scene.id)]);
-      if (ratio < DESIGN[0] || ratio > DESIGN[1]) fail(name(scene.id), `the design of a ground has a contrast of ${ratio.toFixed(2)}; it must be ${DESIGN[0]} to ${DESIGN[1]}`);
+      seen.material.push([ratio, name(scene.id)]);
+      if (ratio < MATERIAL[0] || ratio > MATERIAL[1]) fail(name(scene.id), `the material of a ground has a contrast of ${ratio.toFixed(2)}; it must be ${MATERIAL[0]} to ${MATERIAL[1]}`);
     }
-    const ink = await inkBox(page, first.middle, without);
+    const places = letters.lines.map(({ slot, size, rects }) => ({ slot, size, left: Math.min(...rects.map((rect) => rect.left)), top: Math.min(...rects.map((rect) => rect.top)), right: Math.max(...rects.map((rect) => rect.right)), bottom: Math.max(...rects.map((rect) => rect.bottom)) }));
+    const ink = await inkBox(page, first.middle, without, places);
     const { safe } = show;
     if (ink.left < safe.left - 1 || ink.top < safe.top - 1 || ink.right > show.width - safe.right + 1 || ink.bottom > show.height - safe.bottom + 1) {
       fail(name(scene.id), `letters outside the safe area: ${JSON.stringify(ink)}`);
     }
-    const { white, flat, contrasts } = await ground(page, without, first.middle, letters.lines, letters.areas);
+    const { white, contrasts } = await ground(page, without, first.middle, letters.lines);
     seen.white.push([white, name(scene.id)]);
-    seen.flat.push([flat, name(scene.id)]);
-    if (flat > MOST_FLAT) fail(name(scene.id), `${Math.round(flat * 100)}% of a large area is one flat colour; the limit is ${MOST_FLAT * 100}%`);
     if (white > MOST_WHITE) fail(name(scene.id), `${Math.round(white * 100)}% of the picture is white or nearly white; the limit is ${MOST_WHITE * 100}%`);
     for (const { slot, contrast } of contrasts) {
       seen.contrast.push([contrast, `${name(scene.id)} ${slot}`]);
       if (contrast < 4.5) fail(name(scene.id), `${slot} has a contrast of ${contrast.toFixed(2)} with what is behind it; 4.5 is the least`);
     }
-    const all = letters.lines.flatMap((line) => line.rects.map((rect) => ({ ...rect, size: line.size })));
-    const edge = (side, best) => all.reduce((a, b) => (best(a[side], b[side]) === a[side] ? a : b));
-    const cut = all.length && [["left", Math.min, 1], ["top", Math.min, 1], ["right", Math.max, -1], ["bottom", Math.max, -1]].filter(([side, best, sign]) => {
-      const rect = edge(side, best);
-      return sign * (ink[side] - rect[side]) > rect.size * (side === "top" || side === "bottom" ? 0.75 : 0.3);
+    places.forEach((place, i) => {
+      const own = ink.places[i], room = { left: 0.3, top: 0.75, right: 0.3, bottom: 0.75 }; // Empty room of a letter, in its size.
+      const cut = Object.keys(room).filter((side) => Math.abs(own[side] - place[side]) > place.size * room[side]);
+      if (cut.length) fail(name(scene.id), `${place.slot}: letters are cut or covered at the ${cut.join(", ")}`);
     });
-    if (!all.length || cut.length) fail(name(scene.id), `letters are cut or covered${cut.length ? ` at the ${cut.map(([side]) => side).join(", ")}` : ""}`);
 
     for (const [when, frame] of [["entering", entering], ["middle", at(0.5)]]) {
       const again = await draw(frame);
@@ -371,12 +423,18 @@ async function checkShow(look, format) {
     }
     const later = [first.middle, await draw(at(0.6)), await draw(at(0.8)), await draw(at(0.9)), await draw(at(1))];
     if (new Set(later).size !== later.length) fail(name(scene.id), "the picture stands still");
+    // At the last frame, when the figures have their full size.
+    const { plain, band } = await plainAreas(page, later.at(-1));
+    seen.plain.push([plain, name(scene.id)]);
+    seen.band.push([band, name(scene.id)]);
+    if (plain > MOST_PLAIN) fail(name(scene.id), `a plain area covers ${Math.round(plain * 100)}% of the picture; the limit is ${MOST_PLAIN * 100}%`);
+    if (band > MOST_BAND) fail(name(scene.id), `a plain band from edge to edge covers ${Math.round(band * 100)}% of the picture; the limit is ${MOST_BAND * 100}%`);
   }
 
   // One typeface for all the letters of a text, marks included.
   const { root } = await devtools.send("DOM.getDocument");
   await page.addStyleTag({ content: ".video-scene{display:block!important}" });
-  const { nodeIds } = await devtools.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: ".video-stage [data-slot]:not(:has(.video-line)), .video-stage .video-line > span" });
+  const { nodeIds } = await devtools.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: ".video-stage [data-slot]:not(:has(.video-line)), .video-stage .video-line > span, .video-stage [data-frame]" });
   for (const nodeId of nodeIds) {
     const { fonts } = await devtools.send("CSS.getPlatformFontsForNode", { nodeId });
     const used = [...new Set(fonts.map((font) => font.familyName))];
@@ -394,8 +452,7 @@ console.log(`browser: Edge ${browser.version()}, ${seen.scenes} scenes, ${seen.p
 for (const [look, fonts] of seen.fonts) console.log(`  ${look}: ${[...fonts].join(", ")}`);
 
 const [most] = seen.white.sort((a, b) => b[0] - a[0]), [least] = seen.contrast.sort((a, b) => a[0] - b[0]);
-if (process.env.FLAT) for (const [ratio, place] of seen.design.sort((a, b) => b[0] - a[0])) console.log(`design ${ratio.toFixed(3)} ${place}`);
-if (process.env.FLAT) for (const [share, place] of seen.flat.sort((a, b) => b[0] - a[0])) console.log(`flat ${(share * 100).toFixed(1)}% ${place}`);
+if (process.env.PLAIN) for (const what of ["plain", "band", "material"]) for (const [value, place] of seen[what].sort((a, b) => b[0] - a[0])) console.log(`${what} ${value.toFixed(3)} ${place}`);
 if (most) console.log(`  most white: ${(most[0] * 100).toFixed(1)}% (${most[1]}); lowest contrast: ${least[0].toFixed(2)} (${least[1]})`);
 
 // ---------- the sheets ----------

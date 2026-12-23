@@ -1,19 +1,11 @@
-<style>
-/* A bookmark: the one thing to keep. It drops in from the edge, and the figure rises behind its end. */
-.video-figure{width:1500px;left:-210px;bottom:calc(var(--sink) * -600px);--grow:.2}
-.video-ground{--gx:100%;--gy:0%}
-.ribbon{inset:0 44px auto 44px;height:1700px;clip-path:polygon(0 0,100% 0,100% 100%,50% calc(100% - 190px),0 100%);
-  transform:translateY(calc((var(--open) - 1) * 100% + (var(--p) - 1) * 90px))}
-.video-safe{color:var(--on-field);left:calc(var(--safe-left) + 24px);right:calc(var(--safe-right) + 24px);justify-content:center}
-.video-chips{left:calc(var(--safe-left) + 24px)}
+<style data-ground="pop">
+/* The one thing to keep has a ground of its own. The figure comes to rest at the foot. */
+.video-figure{width:700px;left:190px;top:1540px;--rise:380px;--from:50% 0;--grow:-.12;margin-top:calc((1 - var(--p)) * (1 - var(--p)) * -60px)}
+.video-safe{justify-content:center}
 :scope[data-format=wide]{
-  .video-figure{width:1300px;left:1080px;bottom:calc(var(--sink) * -110px)}
-  .ribbon{inset:80px auto 100px 0;width:1760px;height:auto;clip-path:polygon(0 0,100% 0,calc(100% - 190px) 50%,100% 100%,0 100%);
-    transform:translateX(calc((var(--open) - 1) * 100% + (var(--p) - 1) * 90px))}
-  .video-safe{left:var(--safe-left);right:520px;top:130px;bottom:calc(150px + var(--foot))}
-  .video-chips{left:var(--safe-left);bottom:150px}
+  .video-figure{width:700px;left:1470px;top:520px}
+  .video-safe{right:500px}
 }
 </style>
-<div class="video-figure" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-<div class="video-field ribbon"></div>
+<div class="video-figure" aria-hidden="true"></div>
 <div class="video-safe"><h2 class="video-title" data-slot="line" data-part data-lines></h2></div>

@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { REPO, kitHtml, readKit, scenesOf, showOf } from "./gallery.mjs";
+import { REPO, kitHtml, lookTokens, readKit, scenesOf, showOf } from "./gallery.mjs";
 
 const CHECK = join(dirname(fileURLToPath(import.meta.url)), "check.mjs");
 const scratch = mkdtempSync(join(tmpdir(), "distill-video-kit-"));
@@ -42,11 +42,11 @@ describe("the recipe: one map entry and one template file", { concurrency: true 
   mkdirSync(folder); mkdirSync(empty);
   writeFileSync(join(folder, "pair.html"), `<style>
 .half{position:absolute;left:var(--safe-left);right:var(--safe-right);height:520px}
-.one{top:var(--safe-top)}.two{top:760px}
-.bar{position:absolute;left:0;top:700px;width:100%;height:var(--rule);background:var(--spot);transform:scaleX(var(--p));transform-origin:0 50%}
-:scope[data-format=wide] .half{right:auto;top:var(--safe-top);width:760px}
+.one{top:var(--top)}.two{top:800px}
+.bar{position:absolute;left:0;top:775px;width:100%;height:10px;background:var(--mark);transform:scaleX(var(--p));transform-origin:0 50%}
+:scope[data-format=wide] .half{right:auto;top:var(--top);width:760px}
 :scope[data-format=wide] .two{left:1020px}
-:scope[data-format=wide] .bar{top:640px}
+:scope[data-format=wide] .bar{top:760px}
 </style>
 <div class="bar"></div>
 <div class="half one" data-box><h2 class="video-title" data-slot="left" data-part></h2></div>
@@ -73,7 +73,7 @@ describe("the recipe: one map entry and one template file", { concurrency: true 
 
 describe("the check fails when a rule is broken", { concurrency: 4 }, () => {
   const style = (css) => (text) => text.replace("</style>", `${css}\n</style>`);
-  for (const [name, file, change, expected] of [
+  for (const [name, file, change, expected, look = "forest"] of [
     ["text outside its box", "templates/idea.html", style(".second p{margin-left:300px;width:900px}"), /support outside_box/],
     ["text outside the safe area", "templates/hook.html", style(".video-safe{left:20px}"), /letters outside the safe area/],
     ["text that is cut", "templates/hook.html", style(".video-title{clip-path:inset(0 40% 0 0)}"), /letters are cut or covered at the right/],
@@ -84,17 +84,20 @@ describe("the check fails when a rule is broken", { concurrency: 4 }, () => {
     ["a picture that depends on the way to the frame", "stage.js", (js) => js.replace("function pose(", "let turn = 0;\n  function pose(").replace("element.style.setProperty('--p', scene", "element.style.marginLeft = `${(turn++ % 5) * 9}px`; element.style.setProperty('--p', scene"), /drawn twice gives two pictures/],
     ["a colour that is not a token", "templates/idea.html", style(".edge{background:#c00}"), /idea.html: a colour that is not a token: "background: #c00"/],
     ["a named colour", "templates/idea.html", style(".edge{background:teal}"), /idea.html: a colour that is not a token/],
-    ["a white ground", "stage.css", (css) => css.replace("--ground:var(--tint);--veil:.17", "--ground:var(--surface);--veil:0"), /of the picture is white or nearly white/],
-    ["a large white field", "templates/idea.html", style(".video-field{background:var(--surface);--veil:0}"), /idea: \d+% of the picture is white/],
-    ["grounds without their design", "stage.css", (css) => `${css}\n.video-stage .video-ground.video-ground.video-ground b{visibility:hidden}`, /% of a large area is one flat colour/],
-    ["a design that is too strong", "stage.css", (css) => css.replace("--quiet-deep,.05)", "--quiet-deep,.25)"), /the design of a ground has a contrast of/],
-    ["a chip on the heart of the figure", "templates/idea.html", style(".low{left:0!important;bottom:210px!important}"), /idea \(composition 2\): the chip "\w+" lies on the heart/],
-    ["text without contrast to what is behind it", "templates/quote.html", style(".video-title{color:var(--spot)}"), /quote has a contrast of/],
-    ["a scene that stands still", "templates/hook.html", style(".video-figure i,.video-ground b{transform:none!important}"), /hook: the picture stands still/],
+    ["a white ground", "stage.css", (css) => css.replace("--ground:var(--tone)", "--ground:var(--surface)"), /of the picture is white or nearly white/],
+    ["a large white field", "templates/idea.html", style(".video-field{background:var(--surface)}"), /idea: \d+% of the picture is white/],
+    ["grounds without their material", "stage.css", (css) => `${css}\n.video-stage .video-scene.video-scene::before{visibility:hidden}`, /a plain area covers \d+% of the picture/],
+    ["a square figure across the whole width", "templates/hook.html", style(".video-figure{width:1180px!important;left:-50px!important;top:1390px!important}"), /hook: a plain band from edge to edge covers \d+% of the picture/, "contrast"],
+    ["a material that is too strong", "stage.css", (css) => css.replace("--grain:.16", "--grain:.6"), /the material of a ground has a contrast of/],
+    ["a chip on the figure", "templates/idea.html", style(".video-chips{bottom:300px!important}"), /idea \(composition 3\): (label|source) lies on a figure/],
+    ["a text at the edge of its card", "templates/steps.html", style("li{padding-left:0!important}.number{display:none!important}"), /steps: step is too near the edge of its card/],
+    ["a colour that is mixed with no token", "stage.css", (css) => css.replace("var(--accent) 17%", "red 17%"), /stage.css: a colour that is not a token/],
+    ["text without contrast to what is behind it", "templates/quote.html", style(".video-title{color:var(--mark)}"), /quote has a contrast of/],
+    ["a scene that stands still", "templates/hook.html", style(".video-figure{transform:none!important}"), /hook: the picture stands still/],
   ]) {
     test(name, async () => {
       const kit = brokenKit(name.replace(/\W+/g, "-"), file, change);
-      const { code, out } = await check("--kit", kit, "--format", "upright");
+      const { code, out } = await check("--kit", kit, "--format", "upright", "--look", look);
       assert.equal(code, 1, out);
       assert.match(out, expected);
     });
@@ -170,6 +173,68 @@ describe("the stage", () => {
     await build(Array.from({ length: 10 }, () => hook("Vì sao?")));
     const grounds = await page.evaluate(() => [...document.querySelectorAll(".video-scene")].map((scene) => scene.dataset.ground));
     grounds.forEach((ground, i) => assert.equal(ground === "deep", i % 2 === 0, grounds.join()));
+  });
+  test("the takeaway alone has the strong ground", async () => {
+    await build([hook("Vì sao?"), { kind: "takeaway", texts: { line: "Hãy nghe." } }, { kind: "source", texts: { title: "Rang cà phê", source: "" } }]);
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".video-scene")].map((scene) => scene.dataset.ground)), ["deep", "pop", "deep"]);
+  });
+  const frame = () => page.evaluate(() => [...document.querySelectorAll(".video-scene")].map((scene) => [...scene.querySelectorAll("[data-frame]")].map((part) => part.textContent)));
+  test("the page frame has the title of the piece and the place in the film, and the end card no second title", async () => {
+    const end = (title) => ({ kind: "source", texts: { title, source: "" } });
+    await build([hook("Vì sao?"), end("Rang cà phê tại nhà")]);
+    assert.deepEqual(await frame(), [["Rang cà phê tại nhà", "01 / 02"], ["02 / 02"]]);
+    await build([hook("Vì sao?"), end("Rang cà phê tại nhà ".repeat(6).trim())]);
+    assert.deepEqual(await frame(), [["01 / 02"], ["02 / 02"]], "a title that is too long is left out, not cut");
+    await build([hook("Vì sao?")]);
+    assert.deepEqual(await frame(), [["01 / 01"]]);
+  });
+  test("each idea shows its own number, and the row has one shape for each idea", async () => {
+    const idea = { kind: "idea", texts: { headline: "Nhiệt độ", support: "Rang chậm." } };
+    await build([hook("Vì sao?"), ...Array(6).fill(idea), { kind: "source", texts: { title: "Rang", source: "" } }]);
+    const seen = await page.evaluate(() => [...document.querySelectorAll(".video-scene[data-kind=idea], .video-scene[data-kind=source]")].map((scene) => ({
+      numbers: [...new Set([...scene.querySelectorAll("[data-glyph]")].map((sign) => sign.textContent))].join(),
+      row: [...scene.querySelectorAll("[data-state]")].map((shape) => ({ past: "p", now: "n", next: "x" })[shape.dataset.state]).join(""),
+    })));
+    assert.deepEqual(seen.map(({ numbers }) => numbers), ["1", "2", "3", "4", "5", "6", ""]);
+    assert.deepEqual(seen.map(({ row }) => row), ["nxxxxx", "pnxxxx", "ppnxxx", "pppnxx", "ppppnx", "pppppn", "pppppp"]);
+  });
+  test("the row of shapes keeps clear of every text, for one to eight ideas", async () => {
+    for (const format of ["upright", "wide"]) for (let ideas = 1; ideas <= 8; ideas++) {
+      const all = scenesOf(kit, "idea");
+      const scenes = [...Array.from({ length: ideas }, (_, i) => all[i % all.length]), scenesOf(kit, "source")[0]];
+      const faults = await page.evaluate(async (show) => {
+        await VideoStage.build(show, document.getElementById("stage"));
+        return show.scenes.flatMap((scene, i) => {
+          VideoStage.seek(scene.start + scene.frames - 1);
+          const element = document.querySelectorAll(".video-scene")[i];
+          const boxes = (list) => [...element.querySelectorAll(list)].map((part) => part.getBoundingClientRect()).filter((box) => box.width);
+          const shapes = boxes(".video-row i"), texts = boxes("[data-slot], [data-chip], .video-card, .video-head");
+          return shapes.flatMap((a) => (a.left < 0 || a.right > show.width || a.bottom > show.height + 1 || texts.some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) ? [`${show.format} ${ideas(show)} ideas, scene ${i + 1}`] : []));
+        });
+        function ideas(show) { return show.scenes.length - 1; }
+      }, showOf(kit, format, "contrast", scenes));
+      assert.deepEqual([...new Set(faults)], []);
+    }
+  });
+  test("text on the strong ground is readable in all looks and with the colours of a deck", async () => {
+    const tokens = lookTokens(kit.looks);
+    const cases = [...Object.keys(tokens).map((look) => [look, {}]), ...["#cf5f1c", "#ffe14a", "#777777", "#101010", "#ffffff", "#3aa0ff"].map((colour) => ["slate", { "--data-2": colour }])];
+    for (const [look, colours] of cases) {
+      const show = showOf(kit, "upright", look, [{ kind: "takeaway", texts: { line: "Hãy nghe." } }], colours);
+      const contrast = await page.evaluate(async (show) => {
+        await VideoStage.build(show, document.getElementById("stage"));
+        const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const light = (colour) => {
+          pen.fillStyle = colour; pen.fillRect(0, 0, 1, 1);
+          const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].map((part) => part / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const { color, backgroundColor } = getComputedStyle(document.querySelector(".video-scene"));
+        const [low, high] = [light(color), light(backgroundColor)].sort((a, b) => a - b);
+        return (high + 0.05) / (low + 0.05);
+      }, show);
+      assert.ok(contrast >= 4.5, `${look} ${JSON.stringify(colours)}: ${contrast.toFixed(2)}`);
+    }
   });
   test("a title comes in line by line, and stands whole and without a mask after that", async () => {
     const line = "Vì sao cùng một hạt cà phê lại cho hai hương vị khác hẳn?";

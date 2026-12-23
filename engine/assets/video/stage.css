@@ -1,118 +1,104 @@
 /* The stage of the summary video. Colour and type come only from the look tokens (looks.css); nothing moves by
-   itself: stage.js sets --p (how far the scene is, 0 to 1), --open (how far its figure has opened, 0 to 1, in the
+   itself: stage.js sets --p (how far the scene is, 0 to 1), --open (how far its figure has come in, 0 to 1, in the
    first second) and --in (how far a part has come in, 0 to 1). */
 @font-face{font-family:"Bricolage Grotesque";src:url("bricolage-grotesque.woff2") format("woff2");font-weight:200 800;font-style:normal;font-display:block}
 
-/* The character of a look that is not a colour or a typeface: the shape that its figure is built from; the place
-   where the figure stands, in itself and on the stage when a scene opens; --sink, 1 for a figure that may go below
-   the edge and 0 for one that stands on a floor; its second colour on dark and on light ground (--spot, for the heart
-   of the figure and for lines, never behind text); and how heavy and how tight its titles are. A look with no line
-   here gets the first one. */
-.video-stage{--shape:50%;--turn:0deg;--stands-on:.5 .5;--opening-at:.5 .62;--sink:1;--spot-deep:var(--data-2);--spot-light:var(--data-2);--weight:700;--tight:-.015em;--lead:1.22;--rule:8px}
-.video-stage[data-look=forest]{--weight:600;--tight:-.012em;--lead:1.26}
-.video-stage[data-look=maroon]{--shape:50% 50% 0 0;--stands-on:.5 1;--opening-at:.5 1;--sink:0;--fit:.74;--spot-deep:var(--on-feature);--spot-light:var(--accent);--sand:var(--data-4);--weight:800;--tight:-.022em;--lead:1.2;--rule:10px}
-.video-stage[data-look=navy]{--shape:0 100% 0 0;--mark-shape:0 45% 0 0;--stands-on:0 1;--opening-at:0 1;--sink:0;--fit:.74;--weight:600;--tight:-.02em;--rule:6px}
-.video-stage[data-look=contrast]{--shape:0;--weight:700;--tight:-.022em;--rule:14px}
-.video-stage[data-look=editorial]{--shape:50%/100% 100% 0 0;--stands-on:.5 1;--opening-at:.5 1;--sink:0;--fit:.74;--spot-deep:var(--accent);--spot-light:var(--accent);--weight:700;--tight:-.012em;--lead:1.25;--rule:6px}
-.video-stage[data-look=slate]{--side:.03em;--fit:.76;--shape:0;--turn:45deg;--weight:600;--tight:-.01em;--rule:6px}
-.video-stage[data-look=workshop]{--shape:34%;--turn:12deg;--quiet-deep:.04;--weight:700;--tight:-.01em;--rule:12px}
+/* The character of a look that is not a colour or a typeface. A look with no line here gets the first one.
+     --shape, --turn, --fit   the shape of its figure; --mark-shape for a small one
+     --broad, --stands        how wide a figure at the foot may be, and where: its outline must show
+     --stands-on, --opening-at  the place in the figure, and on the stage, from which a scene opens
+     --strong                 its second colour: figures, numbers, and the ground of the takeaway (stage.js makes --pop)
+     --material, --grain      its quiet material: signs with sharp edges, 3px or more, 50 to 90px apart; how strong it is
+     --weight, --tight, --lead, --side, --round  its titles, and the corners of its cards */
+.video-stage{--shape:50%;--turn:0deg;--fit:1;--broad:1.09;--stands:.5;--stands-on:.5 .5;--opening-at:.5 .62;--strong:var(--data-2);--weight:700;--tight:-.02em;--lead:1.16;--side:0;--round:24px;--grain:.16;
+  --material:radial-gradient(circle,currentColor 4px,transparent 4.6px) 0 0/60px 60px;
+  --tone:color-mix(in srgb,var(--tint),var(--accent) 17%);--sand:color-mix(in srgb,var(--paper),var(--strong) 17%);--lift:color-mix(in srgb,var(--feature),var(--on-feature) 14%)}
+.video-stage[data-look=forest]{--weight:600;--tight:-.018em;--lead:1.18;--round:28px}
+.video-stage[data-look=maroon]{--shape:50% 50% 0 0;--stands-on:.5 1;--opening-at:.5 1;--strong:color-mix(in srgb,var(--warning-bg) 72%,var(--data-4));--weight:800;--tight:-.03em;--lead:1.12;--round:0px;--grain:.12;
+  --material:repeating-linear-gradient(135deg,currentColor 0 3px,transparent 3px 52px)}
+.video-stage[data-look=navy]{--shape:0 100% 0 0;--mark-shape:0 45% 0 0;--broad:.94;--stands:0;--stands-on:0 1;--opening-at:0 1;--strong:color-mix(in srgb,var(--warning-bg) 55%,var(--data-2));--weight:600;--tight:-.025em;--round:0 40px 0 0;--grain:.11;
+  --material:linear-gradient(90deg,currentColor 3px,transparent 3px) 0 0/60px 60px}
+.video-stage[data-look=contrast]{--shape:0;--broad:.66;--stands:.76;--weight:800;--tight:-.03em;--lead:1.12;--round:0px;--grain:.13;
+  --material:linear-gradient(currentColor 3px,transparent 3px) 0 0/90px 90px,linear-gradient(90deg,currentColor 3px,transparent 3px) 0 0/90px 90px}
+.video-stage[data-look=editorial]{--shape:50%/100% 100% 0 0;--broad:.9;--stands-on:.5 1;--opening-at:.5 1;--strong:var(--accent);--tight:-.016em;--lead:1.18;--round:0px;--grain:.12;
+  --material:linear-gradient(currentColor 3px,transparent 3px) 0 0/72px 72px}
+.video-stage[data-look=slate]{--shape:0;--turn:45deg;--fit:.71;--broad:1.06;--side:.03em;--weight:600;--tight:-.012em;--lead:1.14;--round:0px;--grain:.15;
+  --material:conic-gradient(from 270deg at 27px 3px,currentColor 90deg,transparent 0) 0 12px/84px 84px,conic-gradient(from 270deg at 3px 27px,currentColor 90deg,transparent 0) 12px 0/84px 84px}
+.video-stage[data-look=workshop]{--shape:34%;--turn:12deg;--fit:.92;--broad:.8;--tight:-.012em;--round:44px;--grain:.15;
+  --material:radial-gradient(circle,transparent 10px,currentColor 10.6px 14px,transparent 14.6px) 0 0/76px 76px}
 
-.video-stage,.video-stage *,.video-stage *::before,.video-stage *::after{box-sizing:border-box;margin:0;padding:0}
+:where(.video-stage,.video-stage *),:where(.video-stage *)::before,:where(.video-stage *)::after{box-sizing:border-box;margin:0;padding:0}
 .video-stage{position:relative;overflow:hidden;background:var(--feature);color:var(--ink);font-family:var(--sans);
   font-kerning:normal;text-rendering:geometricPrecision;font-optical-sizing:auto}
 
-/* The ground of a scene. The stage gives them in turn: deep, tone, deep, sand. A template never names a colour of its
-   own for the ground: --on is text on it, --mark a strong shape on it, --on-mark text on that shape. A field is a
-   large area of the opposite ground: --on-field, --field-mark and --on-field-mark are the same for it.
-   No ground and no field is --surface: it is white in most looks. The veil makes a pale token a real colour. */
-.video-scene{position:absolute;inset:0;overflow:hidden;background:var(--ground);color:var(--on);--foot:0px}
-.video-scene::before,.video-field::before{content:"";position:absolute;inset:0;background:var(--veil-of,var(--accent));opacity:var(--veil)}
-.video-scene[data-ground=deep]{--ground:var(--feature);--veil:0;--on:var(--on-feature);--mark:var(--on-feature);--on-mark:var(--feature);--layer:.1;--spot:var(--spot-deep);--field-spot:var(--spot-light);
-  --field:var(--tint);--field-veil:.17;--on-field:var(--ink);--field-mark:var(--accent);--on-field-mark:var(--on-accent);--field-layer:.13}
-.video-scene:not([data-ground=deep]){--ground:var(--tint);--veil:.17;--on:var(--ink);--mark:var(--accent);--on-mark:var(--on-accent);--layer:.13;--spot:var(--spot-light);--field-spot:var(--spot-deep);
-  --field:var(--feature);--field-veil:0;--on-field:var(--on-feature);--field-mark:var(--on-feature);--on-field-mark:var(--feature);--field-layer:.1}
-.video-scene[data-ground=sand]{--ground:var(--paper);--veil:.17;--veil-of:var(--sand,var(--spot-light))}
-.video-field{position:absolute;background:var(--field);color:var(--on-field);overflow:hidden;--veil:var(--field-veil);--veil-of:var(--accent);--mark:var(--field-mark);--on-mark:var(--on-field-mark);--layer:var(--field-layer);--spot:var(--field-spot)}
-
-/* The design of a ground: the shape of the look, much larger than the picture, tone on tone and with clear edges (a
-   gradient can make bands in the video). Two designs, so the film changes with its colours:
-     a dark ground   - an echo: three shapes, one inside the next, that spread from one side
-     a light ground  - planes: two shapes, one paler, that come in from opposite sides
-   A field has the design of its own ground. A template says where the design starts with --gx and --gy (0% to 100% of
-   the area), away from its figure; for a look that stands on a floor, --floor says it. The layers drift by a few
-   percent in a scene, each at its own speed. --quiet-deep makes a dark ground quieter
-   for a look whose own colour is a light one. */
-.video-ground{position:absolute;inset:0;overflow:hidden;container-type:size;--quiet:var(--quiet-deep,.05)}
-.video-ground b{position:absolute;left:var(--gx,100%);top:var(--gy,0%);width:var(--wide);aspect-ratio:1;translate:-50% -50%;
-  border-radius:var(--shape);background:var(--mark);opacity:var(--quiet);transform-origin:var(--from,50% 50%);
-  transform:rotate(var(--turn)) scale(calc(1 + var(--p) * var(--drift)))}
-.video-ground b:nth-child(1){--wide:calc(150cqmax * var(--span,1));--drift:.05}
-.video-ground b:nth-child(2){--wide:calc(108cqmax * var(--span,1));--drift:.08}
-.video-ground b:nth-child(3){--wide:calc(68cqmax * var(--span,1));--drift:.12}
-.video-scene:not([data-ground=deep])>.video-ground,.video-scene[data-ground=deep] .video-field>.video-ground{--quiet:.085;
-  b:nth-child(1){--wide:calc(104cqmax * var(--span,1))}
-  b:nth-child(2){opacity:calc(var(--quiet) * .5);--wide:76cqmax;left:calc(100% - var(--gx,100%));top:calc(100% - var(--gy,0%))}
-  b:nth-child(3){display:none}
-}
-/* The corner of a turned square reaches further than a circle. */
-.video-stage[data-look=slate] :is(.video-scene:not([data-ground=deep])>.video-ground,.video-scene[data-ground=deep] .video-field>.video-ground){
-  b:nth-child(1){--wide:calc(98cqmax * var(--span,1))}
-  b:nth-child(2){--wide:64cqmax}
-}
-/* On a floor. The height counts too, or a wide picture would show the sides of an arch and not its top. */
-.video-stage:is([data-look=maroon],[data-look=editorial],[data-look=navy]) .video-ground{--from:50% 100%;
-  b:nth-child(n){left:var(--floor,0%);top:100%;translate:-50% -100%}
-  b:nth-child(1){--wide:min(124cqmax,150cqh)}
-  b:nth-child(2){--wide:min(92cqmax,110cqh)}
-  b:nth-child(3){--wide:min(60cqmax,72cqh)}
-}
-.video-stage:is([data-look=maroon],[data-look=editorial],[data-look=navy]) :is(.video-scene:not([data-ground=deep])>.video-ground,.video-scene[data-ground=deep] .video-field>.video-ground){
-  b:nth-child(1){--wide:min(88cqmax,122cqh)}
-  b:nth-child(2){--wide:min(62cqmax,88cqh);left:calc(100% - var(--floor,0%))}
-}
-/* The quarter circle of navy comes out of a corner: the left one, and the right one for the second plane. */
-.video-stage[data-look=navy] .video-ground.video-ground.video-ground{--from:0 100%;
-  b:nth-child(n){left:0;translate:0 -100%}
-  b:nth-child(1){--wide:96cqmax}
-  b:nth-child(2){--wide:72cqmax}
-  b:nth-child(3){--wide:48cqmax}
-}
-.video-stage[data-look=navy] :is(.video-scene:not([data-ground=deep])>.video-ground,.video-scene[data-ground=deep] .video-field>.video-ground).video-ground.video-ground{
-  b:nth-child(1){--wide:min(74cqmax,88cqh)}
-  b:nth-child(2){--wide:min(46cqmax,76cqh);left:100%;scale:-1 1}
-}
+/* The grounds. The stage gives a scene deep, tone, deep, sand in turn; pop is for the takeaway alone. A template never
+   names a colour of its own: --on is text on the ground, --mark a figure or a number on it, --on-mark text on that.
+   A field (a large area) has the opposite ground: --on-field, --field-mark. A card says its fill with
+   data-fill: other (the opposite ground), light, pop, or lift (the dark ground, a little lighter). data-fills on a
+   repeated card gives one after the other.
+   No ground is --surface: it is white in most looks. */
+.video-scene{position:absolute;inset:0;overflow:hidden;--foot:0px;--top:calc(var(--safe-top) + 96px)}
+.video-scene,.video-field,.video-card{background:var(--ground);color:var(--on)}
+.video-scene[data-ground=deep],.video-scene:not([data-ground=deep]) .video-field,.video-scene:not([data-ground=deep]) [data-fill=other]{--ground:var(--feature);--on:var(--on-feature);--mark:var(--pop);--on-mark:var(--on-pop);--grained:var(--on-feature)}
+.video-scene[data-ground=tone],.video-scene[data-ground=sand] [data-fill=light],.video-scene[data-ground=deep] [data-fill=other]{--ground:var(--tone);--on:var(--ink);--mark:var(--pop-on-light);--on-mark:var(--on-pop-on-light);--grained:var(--ink)}
+.video-scene[data-ground=sand],.video-scene[data-ground=deep] .video-field,.video-scene:not([data-ground=sand]) [data-fill=light]{--ground:var(--sand);--on:var(--ink);--mark:var(--pop-on-light);--on-mark:var(--on-pop-on-light);--grained:var(--ink)}
+.video-scene[data-ground=pop],.video-scene [data-fill=pop]{--ground:var(--pop);--on:var(--on-pop);--mark:var(--feature);--on-mark:var(--on-feature);--grained:var(--grain-on-pop)}
+.video-scene [data-fill=lift]{--ground:var(--lift);--on:var(--on-feature)}
+.video-scene[data-ground=deep]{--on-field:var(--ink)}
+.video-scene:not([data-ground=deep]){--on-field:var(--on-feature)}
+.video-field{position:absolute;overflow:hidden}
+.video-card{border-radius:var(--round)}
 .video-scene.has-chips{--foot:132px}
-.video-wave{position:absolute;inset:0;z-index:1}
-.video-wave[data-ground=deep]{background:var(--spot-deep)}
-.video-wave:not([data-ground=deep]){background:var(--spot-light)}
+
+/* The material lies on each ground and each field, below everything, and stands still. */
+.video-scene::before,.video-field::before{content:"";position:absolute;inset:0;background:var(--material);color:var(--grained);opacity:calc(var(--grain) * var(--more,1))}
+.video-scene[data-ground=pop]{--more:1.6}
+
+/* The page frame, from the stage. Text starts at --top, below it. */
+.video-head{position:absolute;left:var(--safe-left);right:var(--safe-right);top:var(--safe-top);height:58px;border-bottom:3px solid currentColor;
+  display:flex;justify-content:space-between;gap:40px;font:600 28px/38px var(--sans);white-space:nowrap}
+.video-head [data-frame=title]{min-width:0;overflow:hidden}
+.video-head [data-frame=place]{flex:none;margin-left:auto;font-family:var(--mono);font-variant-numeric:tabular-nums}
+
+.video-wave{position:absolute;inset:0;z-index:1;background:var(--pop)}
+.video-wave[data-ground=pop]{background:var(--feature)}
 
 /* The place for text. It ends above the chips, when the scene has any. */
-.video-safe{position:absolute;left:var(--safe-left);top:var(--safe-top);right:var(--safe-right);bottom:calc(var(--safe-bottom) + var(--foot));
+.video-safe{position:absolute;left:var(--safe-left);top:var(--top);right:var(--safe-right);bottom:calc(var(--safe-bottom) + var(--foot));
   display:flex;flex-direction:column}
 /* The padding is room for the marks above a capital, for the tails below, and for a letter that starts left of its place (--side). */
 .video-title{font-family:var(--display);font-weight:var(--weight);letter-spacing:var(--tight);line-height:var(--lead);text-wrap:balance;
-  padding:.2em 0 .08em var(--side,0)}
-.video-text{font-family:var(--sans);font-weight:500;line-height:1.42;text-wrap:pretty}
+  padding:.23em .02em .08em var(--side)}
+.video-text{font-family:var(--sans);font-weight:500;line-height:1.38;text-wrap:pretty}
 .video-line,.video-line>span{display:block;white-space:nowrap}
 
-/* The figure: one shape of the look inside the next, with a heart in the second colour. It goes through the whole
-   film and plays another part in each kind. Give it a width and a place. Each layer has its own speed:
-   --grow is how much the outer one grows in the scene (below 0 it comes to rest). */
-.video-figure{position:absolute;aspect-ratio:1}
-.video-figure i{position:absolute;inset:0;border-radius:var(--shape);background:var(--mark);opacity:var(--layer);transform-origin:var(--from,50% 50%);
-  transform:rotate(var(--turn)) scale(calc(var(--size) * var(--fit,1) * clamp(0,var(--open) * 1.6 - var(--late),1) * (1 + var(--p) * var(--grow,.2) * var(--k))))}
-.video-figure i:nth-child(1){--size:1;--k:1;--late:.6}
-.video-figure i:nth-child(2){--size:.76;--k:.6;--late:.4}
-.video-figure i:nth-child(3){--size:.52;--k:1.2;--late:.2}
-.video-figure i:nth-child(4){--size:.28;--k:.3;--late:0;background:var(--spot);opacity:1}
-/* These shapes stand on a floor, so they grow from it. */
-.video-stage:is([data-look=maroon],[data-look=editorial]) .video-figure{--from:50% 100%}
-.video-stage[data-look=navy] .video-figure{--from:0 100%}
+/* The figure: one solid shape of the look. Give it a width and a place; it needs an outline that a viewer can see. */
+.video-figure{position:absolute;aspect-ratio:1;transform-origin:var(--from,50% 50%);transform:translateY(calc((1 - var(--open)) * var(--rise,300px))) scale(calc(1 + var(--p) * var(--grow,.1)))}
+.video-figure::before{content:"";position:absolute;inset:0;border-radius:var(--shape);background:var(--mark);transform:rotate(var(--turn)) scale(var(--fit))}
 
-/* What the app says about a scene: how sure it is, and where it is in the source. */
+/* A giant sign: a number or a mark. Give its box a size; the stage makes the letters fill it. */
+.video-sign{position:absolute;color:var(--mark);font-family:var(--display);font-weight:var(--weight)}
+.video-sign>span{position:absolute;line-height:1;white-space:pre}
+
+/* A row of shapes: <i data-each="idea"> stands once for each idea of the film. Full up to this one, pale after it; the
+   shape of this scene fills until the last frame. video-fill alone gives the pale shape and its filling (--full). */
+.video-row{position:absolute;display:grid;grid-template-columns:repeat(var(--columns,min(var(--of),4)),minmax(0,var(--largest,300px)));gap:var(--gap,24px)}
+:is([data-of="5"],[data-of="6"])>.video-row{--columns:3}
+.video-row i{position:relative;aspect-ratio:1;--full:1}
+.video-fill i::before,.video-fill i::after{content:"";position:absolute;inset:0;border-radius:var(--shape);background:var(--mark);transform:rotate(var(--turn)) scale(var(--fit))}
+.video-fill i::before{opacity:.3}
+.video-fill i::after{transform-origin:var(--from,50% 50%);transform:rotate(var(--turn)) scale(calc(var(--fit) * var(--full)))}
+.video-row [data-state=next]{--full:0}
+.video-row [data-state=now]{--full:calc((.56 + .44 * var(--p)) * var(--open))}
+.video-row .video-sign{z-index:1;font-style:normal;inset:36%;color:var(--on-mark)}
+.video-stage[data-look=navy] .video-row .video-sign{inset:50% 50% 14% 14%}
+.video-stage:is([data-look=maroon],[data-look=editorial]) .video-row .video-sign{inset:48% 36% 14%}
+.video-stage:is([data-look=maroon],[data-look=editorial]){--from:50% 100%}
+.video-stage[data-look=navy]{--from:0 100%}
+
+/* What the app says about a scene: how sure it is (full), and where it is in the source (a line around it). */
 .video-chips{position:absolute;left:var(--safe-left);right:var(--safe-right);bottom:var(--safe-bottom);display:flex;gap:16px;align-items:center}
-.video-chip{flex:none;padding:10px 24px;border:3px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);
+.video-chip{flex:none;padding:10px 24px;border:3px solid var(--on);border-radius:min(var(--round),14px);background:var(--ground);color:var(--on);
   font:600 32px/1.4 var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
-.video-chip.is-label{border-color:var(--inference);color:var(--inference)}
-.video-stage[data-look=workshop] .video-chip{border-radius:34px}
-.video-stage:is([data-look=contrast],[data-look=slate],[data-look=editorial]) .video-chip{border-radius:0}
+.video-chip.is-label{background:var(--on);color:var(--ground)}
+.video-stage[data-look=navy] .video-chip{border-radius:0 14px 0 0}

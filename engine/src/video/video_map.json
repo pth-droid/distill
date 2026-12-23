@@ -16,7 +16,7 @@
       "use_instead": [],
       "slots": {"line": {"words": 14}}, "say": true,
       "template": "hook.html", "motion": "rise",
-      "sizes": {"upright": {"line": [148, 60]}, "wide": {"line": [140, 64]}}
+      "sizes": {"upright": {"line": [190, 60]}, "wide": {"line": [182, 64]}}
     },
     "idea": {
       "place": "middle", "count": [0, 8], "units": [1, 1], "grounds": "unit",
@@ -25,7 +25,7 @@
       "use_instead": ["steps", "two idea scenes on two units"],
       "slots": {"headline": {"words": 8}, "support": {"words": 16}}, "say": true,
       "template": "idea.html", "motion": "rise",
-      "sizes": {"upright": {"headline": [132, 60], "support": [64, 40]}, "wide": {"headline": [124, 56], "support": [60, 36]}}
+      "sizes": {"upright": {"headline": [176, 60], "support": [66, 40]}, "wide": {"headline": [164, 56], "support": [62, 36]}}
     },
     "steps": {
       "place": "middle", "count": [0, 8], "units": [1, 2], "grounds": "unit",
@@ -34,7 +34,7 @@
       "use_instead": ["idea"],
       "slots": {"title": {"words": 6}, "step": {"words": 7, "items": [2, 4]}}, "say": true,
       "template": "steps.html", "motion": "stagger",
-      "sizes": {"upright": {"title": [96, 54], "step": [58, 40]}, "wide": {"title": [96, 50], "step": [54, 34]}}
+      "sizes": {"upright": {"title": [120, 54], "step": [66, 40]}, "wide": {"title": [116, 50], "step": [60, 34]}}
     },
     "quote": {
       "place": "middle", "count": [0, 2], "units": [1, 1], "grounds": "unit",
@@ -43,7 +43,7 @@
       "use_instead": ["idea"],
       "slots": {"quote": {"words": 22, "exact": "evidence"}}, "say": true,
       "template": "quote.html", "motion": "fade",
-      "sizes": {"upright": {"quote": [92, 48]}, "wide": {"quote": [88, 44]}}
+      "sizes": {"upright": {"quote": [136, 48]}, "wide": {"quote": [116, 44]}}
     },
     "takeaway": {
       "place": "last", "count": [1, 1], "units": [0, 0], "grounds": "main_conclusion",
@@ -52,7 +52,7 @@
       "use_instead": [],
       "slots": {"line": {"words": 16}}, "say": true,
       "template": "takeaway.html", "motion": "rise",
-      "sizes": {"upright": {"line": [136, 64]}, "wide": {"line": [132, 58]}}
+      "sizes": {"upright": {"line": [200, 64]}, "wide": {"line": [196, 58]}}
     },
     "source": {
       "place": "end", "count": [1, 1], "units": [0, 0], "grounds": "source_record", "written_by": "app",
@@ -61,7 +61,7 @@
       "use_instead": [],
       "slots": {"title": {"characters": 160}, "source": {"characters": 120}}, "say": false,
       "template": "source.html", "motion": "fade",
-      "sizes": {"upright": {"title": [88, 40], "source": [46, 30]}, "wide": {"title": [84, 38], "source": [42, 28]}}
+      "sizes": {"upright": {"title": [136, 40], "source": [56, 30]}, "wide": {"title": [124, 38], "source": [52, 28]}}
     }
   }
 }

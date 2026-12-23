@@ -1,18 +1,20 @@
 <style>
-/* The end card: the figure comes to rest, and the piece signs with its name. */
-.video-figure{--grow:-.3;width:1100px;left:-10px;bottom:calc(var(--sink) * -420px)}
-.video-ground{--gx:100%;--gy:0%}
-.video-safe{bottom:720px}
+/* The end card: the piece signs with its name, and all its ideas are full. */
 .video-title{padding-bottom:44px}
 .from{display:flex;flex-direction:column;gap:32px}
-.from::before{content:"";height:var(--rule);width:220px;background:var(--spot)}
+.from::before{content:"";height:10px;width:220px;background:var(--mark)}
+.video-row{left:var(--safe-left);top:1450px;bottom:70px;width:900px;align-content:center;--largest:300px}
+:scope[data-of="1"] .video-row{--largest:400px}
+:scope:is([data-of="5"],[data-of="6"]) .video-row{--largest:188px}
+.video-row [data-state]{--full:clamp(0,var(--p) * var(--of) - var(--i),1)}
 :scope[data-format=wide]{
-  .video-ground{--gx:0%;--gy:100%}
-  .video-safe{right:760px;bottom:var(--safe-bottom);justify-content:center}
-  .video-figure{width:900px;left:1200px;bottom:calc(var(--sink) * 90px)}
+  .video-safe{right:760px;justify-content:center}
+  .video-row{left:auto;right:140px;top:var(--top);bottom:var(--safe-bottom);width:500px;--columns:min(var(--of),2);--largest:238px}
+  &:is([data-of="5"],[data-of="6"],[data-of="7"],[data-of="8"]) .video-row{--columns:3;--largest:238px}
+  &[data-of="1"] .video-row{--largest:500px}
 }
 </style>
-<div class="video-figure" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="video-row video-fill" aria-hidden="true"><i data-each="idea"></i></div>
 <div class="video-safe">
   <h2 class="video-title" data-slot="title" data-part data-lines data-break></h2>
   <div class="from" data-part data-optional><p class="video-text" data-slot="source" data-break></p></div>

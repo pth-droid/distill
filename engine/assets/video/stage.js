@@ -37,7 +37,8 @@
   const COVER_SECONDS = 0.6; // A scene opens over the one before it, through the figure of the look.
   const WAVE_LEAD = 1.14; // A rim in the second colour runs this much ahead of it.
 
-  // The grounds take turns, dark and light, so two scenes side by side never have the same one.
+  // The grounds take turns, dark and light, so two scenes side by side never have the same one. A template may ask for
+  // the strong ground, which no other scene has: <style data-ground="pop">.
   const GROUNDS = ['deep', 'tone', 'deep', 'sand'];
 
   // How far part `index` of `count` has come in, from 0 to 1, `seconds` after the start of its scene.
@@ -47,6 +48,44 @@
     const start = motion.start * squeeze, length = motion.length * squeeze;
     const gap = count > 1 ? Math.min(motion.gap, (end - start - length) / (count - 1)) : 0;
     return arrive(clamp((seconds - start - gap * index) / length));
+  }
+
+  // ---------- colour ----------
+  const READABLE = 4.8; // A little above the 4.5 of WCAG 2, for the soft edges of letters in a video.
+  const VISIBLE = 1.9; // The least contrast between a figure and its ground.
+
+  // The strong ground (--pop) and the text on it, by measured contrast: a deck can bring colours of its own. When no
+  // text colour of the look is readable on it, the ground itself moves away from the better one, a step at a time.
+  function paint(root) {
+    const probe = document.createElement('i');
+    root.append(probe);
+    const light = (colour) => {
+      probe.style.color = colour;
+      const read = getComputedStyle(probe).color, full = read.startsWith('color') ? 1 : 255;
+      const [r, g, b] = read.match(/[\d.]+/g).slice(0, 3).map((part) => part / full).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a, b) => { const [low, high] = [light(a), light(b)].sort((x, y) => x - y); return (high + 0.05) / (low + 0.05); };
+    const texts = ['var(--on-feature)', 'var(--surface)', 'var(--feature)', 'var(--ink)'];
+    const readable = (ground) => texts.map((text) => [text, contrast(text, ground)]).find(([, found]) => found >= READABLE)?.[0];
+    let pop = 'var(--strong)', on = readable(pop);
+    if (!on) {
+      const best = texts.reduce((a, b) => (contrast(b, pop) > contrast(a, pop) ? b : a));
+      const away = light(best) > light(pop) ? 'var(--ink)' : 'var(--surface)';
+      for (let share = 96; share >= 0 && !on; share -= 4) {
+        pop = `color-mix(in srgb, var(--strong) ${share}%, ${away})`;
+        on = contrast(best, pop) >= READABLE ? best : null;
+      }
+    }
+    root.style.setProperty('--pop', pop);
+    root.style.setProperty('--on-pop', on || 'var(--surface)');
+    // On a light ground a pale strong colour is no figure; the accent of the look takes its place.
+    const pale = Math.min(contrast(pop, 'var(--tone)'), contrast(pop, 'var(--sand)')) < VISIBLE;
+    root.style.setProperty('--pop-on-light', pale ? 'var(--accent)' : pop);
+    root.style.setProperty('--on-pop-on-light', pale ? 'var(--on-accent)' : on || 'var(--surface)');
+    // The material goes the way that takes nothing from the text.
+    root.style.setProperty('--grain-on-pop', on && light(on) > light(pop) ? 'var(--ink)' : 'var(--surface)');
+    probe.remove();
   }
 
   // ---------- text ----------
@@ -99,22 +138,75 @@
     return null;
   }
 
-  // All texts of one box shrink together, from the largest size of the map to the smallest, until they fit.
+  // A title that breaks into a much shorter line between two others, such as one small word alone.
+  function ragged(texts) {
+    return texts.some(({ element }) => {
+      if (!element.hasAttribute('data-lines')) return false;
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      const widths = [...range.getClientRects()].map((line) => line.width).filter(Boolean);
+      return widths.slice(0, -1).some((width) => width < Math.max(...widths) * 0.55);
+    });
+  }
+
+  // All texts of one box shrink together, from the largest size of the map to the smallest, until they fit. A title
+  // with a ragged line may shrink by a quarter more, when that gives better lines.
   function fit(texts, sizes, stage) {
     const ranges = texts.map((text) => sizes[text.slot] || null);
     const steps = Math.max(0, ...ranges.map((range) => (range ? range[0] - range[1] : 0)));
     let fault = null;
     for (const breaks of texts.some((text) => text.element.hasAttribute('data-break')) ? [false, true] : [false]) {
+      const wear = (step) => texts.forEach((text, i) => {
+        if (breaks && text.element.hasAttribute('data-break')) text.element.style.overflowWrap = 'anywhere';
+        if (ranges[i]) text.element.style.fontSize = `${Math.round(ranges[i][0] - ((ranges[i][0] - ranges[i][1]) * step) / (steps || 1))}px`;
+      });
       for (let step = 0; step <= steps; step++) {
-        texts.forEach((text, i) => {
-          if (breaks && text.element.hasAttribute('data-break')) text.element.style.overflowWrap = 'anywhere';
-          if (ranges[i]) text.element.style.fontSize = `${Math.round(ranges[i][0] - ((ranges[i][0] - ranges[i][1]) * step) / (steps || 1))}px`;
-        });
+        wear(step);
         fault = misfit(texts, stage);
-        if (!fault) return null;
+        if (fault) continue;
+        const size = () => parseFloat(texts[0].element.style.fontSize), first = size();
+        for (let less = step; ragged(texts) && less < steps; less++) {
+          wear(less + 1);
+          if (size() < first * 0.75 || misfit(texts, stage)) { wear(step); break; }
+        }
+        return null;
       }
     }
     return fault;
+  }
+
+  // A giant number or mark: its letters, without the empty room that a typeface has around them, fill the box of the
+  // element. --at-x and --at-y (0 to 1) say where it stands when the box has another shape.
+  function fillWithGlyph(element) {
+    const style = getComputedStyle(element), letter = element.firstElementChild;
+    const width = element.clientWidth, height = element.clientHeight, em = 1000;
+    pen.font = `${style.fontWeight} ${em}px ${style.fontFamily}`;
+    const ink = pen.measureText(letter.textContent);
+    const wide = ink.actualBoundingBoxLeft + ink.actualBoundingBoxRight, high = ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent;
+    const scale = Math.min(width / wide, height / high);
+    const baseline = (em - ink.fontBoundingBoxAscent - ink.fontBoundingBoxDescent) / 2 + ink.fontBoundingBoxAscent; // at line-height 1
+    const at = (name) => Number(style.getPropertyValue(name) || 0.5);
+    letter.style.fontSize = `${em * scale}px`;
+    letter.style.left = `${(width - wide * scale) * at('--at-x') + ink.actualBoundingBoxLeft * scale}px`;
+    letter.style.top = `${(height - high * scale) * at('--at-y') - (baseline - ink.actualBoundingBoxAscent) * scale}px`;
+  }
+
+  // The page frame: the title of the piece, the place of the scene in the film, and a line. A title that is too long for
+  // the line is left out, never cut: the end card has it in full.
+  function pageFrame(scene, index, { show }) {
+    const head = document.createElement('div');
+    head.className = 'video-head';
+    const add = (name, text) => {
+      const part = document.createElement('span');
+      part.dataset.frame = name;
+      part.textContent = text;
+      head.append(part);
+    };
+    const title = show.scenes.find((other) => other.kind === 'source')?.texts.title;
+    if (title && scene.kind !== 'source') add('title', title);
+    const two = (number) => String(number).padStart(2, '0');
+    add('place', `${two(index + 1)} / ${two(show.scenes.length)}`);
+    return head;
   }
 
   // ---------- scenes ----------
@@ -139,6 +231,7 @@
     element.dataset.kind = scene.kind;
     element.dataset.format = stage.show.format;
     element.dataset.ground = GROUNDS[index % GROUNDS.length];
+    element.append(pageFrame(scene, index, stage));
     element.style.setProperty('--p', 0);
     element.style.setProperty('--open', 1);
     stage.root.append(element);
@@ -153,17 +246,11 @@
     const content = document.importNode(template.content, true);
     wear(scene.kind, [...content.querySelectorAll('style')].map((style) => style.textContent).join('\n'));
     // A template with several compositions says how many: <style data-turns="4">.
-    element.dataset.turn = turn % Number(content.querySelector('style')?.dataset.turns || 1);
+    const settings = content.querySelector('style')?.dataset || {};
+    element.dataset.turn = turn % Number(settings.turns || 1);
+    if (settings.ground) element.dataset.ground = settings.ground;
     for (const style of content.querySelectorAll('style')) style.remove();
-    element.append(content);
-
-    // The quiet design under a scene and under each large field; stage.css draws it. Out for a small field (data-plain).
-    for (const area of [element, ...element.querySelectorAll('.video-field:not([data-plain])')]) {
-      const quiet = document.createElement('div');
-      quiet.className = 'video-ground';
-      quiet.append(...Array.from({ length: 3 }, () => document.createElement('b')));
-      area.prepend(quiet);
-    }
+    element.prepend(content);
 
     if (MOTIONS[kind.motion]) built.motion = MOTIONS[kind.motion];
     else report(null, 'no_motion');
@@ -176,6 +263,9 @@
       list.forEach((text, i) => {
         const copy = first.cloneNode(true);
         copy.style.setProperty('--i', i);
+        copy.dataset.item = i + 1;
+        const fills = first.dataset.fills?.split(' '); // One fill after the other, for cards.
+        if (fills) copy.dataset.fill = fills[i % fills.length];
         for (const slot of copy.querySelectorAll(`[data-slot="${first.dataset.repeat}"]`)) slot.textContent = text;
         first.before(copy);
       });
@@ -184,6 +274,28 @@
     for (const slot of element.querySelectorAll('[data-slot]')) {
       const text = scene.texts[slot.dataset.slot];
       if (typeof text === 'string') slot.textContent = text;
+    }
+
+    // data-each="KIND" stands once for each scene of that kind in the film: full up to this scene, pale after it.
+    for (const first of element.querySelectorAll('[data-each]')) {
+      const places = stage.show.scenes.flatMap((other, place) => (other.kind === first.dataset.each ? [place] : []));
+      if (!places.length) places.push(index); // A film without that kind has one, so the scene is not empty.
+      element.style.setProperty('--of', places.length);
+      element.dataset.of = places.length;
+      places.forEach((place, i) => {
+        const copy = first.cloneNode(true);
+        copy.style.setProperty('--i', i);
+        copy.dataset.state = place < index ? 'past' : place === index ? 'now' : 'next';
+        if (copy.dataset.state !== 'now') for (const number of copy.querySelectorAll('[data-glyph]')) number.remove();
+        first.before(copy);
+      });
+      first.remove();
+    }
+    // data-glyph holds one giant sign. Empty: the number of this scene among its kind, or of a list item.
+    for (const sign of element.querySelectorAll('[data-glyph]')) {
+      const letter = document.createElement('span');
+      letter.textContent = sign.textContent || sign.closest('[data-item]')?.dataset.item || turn + 1;
+      sign.replaceChildren(letter);
     }
 
     const chips = document.createElement('div');
@@ -261,6 +373,11 @@
         wanted.set(font, (wanted.get(font) || '') + element.textContent);
       }
     }
+    for (const part of stage.root.querySelectorAll('[data-frame], [data-glyph]')) {
+      const style = getComputedStyle(part);
+      const font = `${style.fontWeight} 48px ${style.fontFamily}`;
+      wanted.set(font, (wanted.get(font) || '') + part.textContent);
+    }
     await Promise.all([...wanted].map(([font, text]) => document.fonts.load(font, text)));
     await document.fonts.ready;
   }
@@ -276,6 +393,7 @@
     root.style.height = `${show.height}px`;
     for (const side of ['left', 'top', 'right', 'bottom']) root.style.setProperty(`--safe-${side}`, `${show.safe[side]}px`);
     for (const [name, value] of Object.entries(show.colours || {})) root.style.setProperty(name, value);
+    paint(root);
 
     const turns = {};
     show.scenes.forEach((scene, index) => {
@@ -286,6 +404,11 @@
     stage.wave.className = 'video-wave';
     root.append(stage.wave);
     await loadFonts(stage);
+    for (const { element } of stage.scenes) {
+      const title = element.querySelector('[data-frame=title]');
+      if (title && title.scrollWidth > title.clientWidth) title.remove();
+      for (const sign of element.querySelectorAll('[data-glyph]')) fillWithGlyph(sign);
+    }
     for (const built of stage.scenes) {
       const before = stage.faults.length;
       const sizes = (show.kinds[built.scene.kind] || {}).sizes || {};

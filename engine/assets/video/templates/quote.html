@@ -1,19 +1,16 @@
 <style>
-/* The words of the source. The figure is the seal that holds the quotation mark; a line runs under the words as a
-   reader would. */
-.seal{position:absolute;left:var(--safe-left);top:var(--safe-top);width:240px;height:240px;transform:scale(var(--open));transform-origin:var(--from,50% 50%)}
-.seal::before{content:"";position:absolute;inset:0;border-radius:var(--mark-shape,var(--shape));background:var(--mark);transform:rotate(var(--turn)) scale(var(--fit,1))}
-.seal::after{content:"\201C";position:absolute;inset:0;font:700 300px/360px var(--display);text-align:center;color:var(--on-mark)}
-.video-figure{width:1000px;left:300px;bottom:calc(var(--sink) * -420px);--grow:.24}
-.video-ground{--gx:100%;--gy:0%}
-.video-safe{padding-top:290px}
-.video-title{line-height:1.5;text-wrap:pretty}
-.video-title span{background:linear-gradient(var(--spot),var(--spot)) no-repeat 0 100%/calc(var(--p) * 112%) var(--rule)}
+/* The words of the source, and the mark that says so: it closes them at the foot, or opens them at the side. */
+.video-title{line-height:calc(var(--lead) + .06);text-wrap:balance}
+.closing,.opening{transform:translateY(calc((1 - var(--p)) * 90px + (1 - var(--open)) * 300px))}
+.closing{width:560px;height:400px;right:60px;top:1480px;--at-x:1;--at-y:0}
+.opening{display:none}
 :scope[data-format=wide]{
-  .video-safe{padding-top:0;left:480px;justify-content:center}
-  .video-figure{width:900px;left:1300px;bottom:calc(var(--sink) * -400px)}
+  .video-safe{left:640px;justify-content:center}
+  .video-chips{left:640px}
+  .closing{display:none}
+  .opening{display:block;width:400px;height:420px;left:140px;top:230px;--at-x:0;--at-y:0}
 }
 </style>
-<div class="video-figure" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-<div class="seal" aria-hidden="true"></div>
-<div class="video-safe"><blockquote class="video-title" data-part><span data-slot="quote"></span></blockquote></div>
+<div class="video-sign closing" data-glyph aria-hidden="true">”</div>
+<div class="video-sign opening" data-glyph aria-hidden="true">“</div>
+<div class="video-safe"><blockquote class="video-title" data-slot="quote" data-part></blockquote></div>
