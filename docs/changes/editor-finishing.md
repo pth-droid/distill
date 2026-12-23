@@ -129,3 +129,20 @@ All are builder decisions inside the criteria; the lead or the owner can change 
 - The owner tried the candidate in a trial run with a sample library and said "OK, sang Đợt 3". M1 and M2 are accepted by the owner at commit 262423a.
 - Found by the owner in the check and fixed (262423a): the edit hint was long, so the edit bar grew by 8 px and moved the page below.
 - Found by the owner, kept for M4: the wordmark and the deck title in the deck's own bar are about 2 px out of line (older than this change). Lead note for M4: the reader's title is cut to one letter in a narrow window while the edit bar shows.
+
+## M3 — Ask AI on the selection (draft criteria, waiting for the owner)
+Scope: the slide editor and the page editor. Decisions D2 (Before/After, Apply, one undo step) and D6 (box next to the selection) apply.
+- AC-A1 Ask: with a block (deck) or an editable part (page) selected, its toolbar shows Ask AI. A box opens next to the selection (a bottom sheet at 760 px and narrower) with quick requests (Shorter, Simpler, More formal, Fix the wording) and a free-text request. The deck's slide tools bar also offers Ask AI for the whole slide (G3).
+- AC-A2 What the AI may change (G1): only the texts of the selection that a person can also type over. It keeps the number of blocks, the layout and the order. Quotes, the transcript, times, a figure's numbers and a picture are never sent as text to change and never changed.
+- AC-A3 Grounded: the request carries the selection's texts and the source evidence of that slide or idea. A result that holds a number or a name that is in neither the old text nor that evidence is refused with a plain message, and nothing changes.
+- AC-A4 Preview and apply (D2): the After text is shown in place, the box holds Before/After, Apply, Try again and Discard. Nothing is saved before Apply. Apply is one undo step. Discard and Esc leave the records byte for byte as they were.
+- AC-A5 Provider and cost (G2): the provider that made the piece does the work, as a job in the queue, with the paid-use gate that Add slides with AI has today. While the job runs the selection is read-only with progress and Stop. A failed, stopped or refused job changes nothing.
+- AC-A6 Limits hold: the After text passes the same checks as typed text (empty, length, the contract of the layout, a chart's numbers on a page). A text that does not fit the slide is handled by the fit step, as for typed text.
+- AC-A7 Mark for review (G4): a text applied from the AI shows a small mark "AI edit" in edit mode until a person types in it or accepts it. The mark is edit-only: not in a schema, not in the presented deck, the page, the export or the phone copy.
+- AC-A8 Existing behaviour stays; tests use the fixture provider only, no paid call; both cargo suites and the Playwright suite as for M1; DESIGN.md and APP_GUIDE.md describe Ask AI. A short skill or template note is not needed: the request is one fixed prompt per quick request (lead judgement against the templates rule).
+
+Open decisions for the owner
+- G1 Reach of version 1: texts only (recommended), or also add, remove and reorder blocks.
+- G2 Paid use: the gate of today, as for Add slides with AI (recommended), or one approval for a whole edit session.
+- G3 Whole slide: Ask AI for the whole slide too (recommended), or for one block only.
+- G4 Review mark "AI edit" in edit mode (recommended), or no mark.
