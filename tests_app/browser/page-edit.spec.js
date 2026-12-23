@@ -10,6 +10,17 @@ async function picture(target, name) {
   await target.screenshot({path: path.join(pictures, name + '.png'), animations: 'disabled'});
 }
 
+// The pages go again after each test: every spec shares one test library, and workspace.spec.js moves all of it within
+// the five seconds of an assertion.
+const made = [];
+test.afterEach(async ({page}) => {
+  if (!made.length) return;
+  await page.goto('/#new');
+  await page.evaluate(async ids => {
+    for (const id of ids) await fetch(`/api/generations/${id}`, {method: 'DELETE', headers: {'x-distill': token}});
+  }, made.splice(0));
+});
+
 // Makes the page and opens it in the reader. Returns its id and the reader's frame.
 async function openPiece(page, language = 'en') {
   await page.goto('/#new');
@@ -19,6 +30,7 @@ async function openPiece(page, language = 'en') {
     if (!response.ok) throw new Error(await response.text());
     return (await response.json()).generation_id;
   }, language);
+  made.push(id);
   await page.evaluate(id => openPage(id, false), id);
   const reader = page.frameLocator('#reader-frame');
   await expect(reader.locator('h1')).toBeVisible();
