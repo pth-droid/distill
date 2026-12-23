@@ -6,7 +6,8 @@ use crate::test_screen::{Piece, Variant};
 use sha2::Digest;
 
 const SPEC: &str = include_str!("../../tests_app/fixtures/spec-pages.json");
-const FILES: [&str; 6] = ["lecture.json", "source.json", "knowledge.json", "presentation.json", "page.html", "edit-history.json"];
+/// A reason of the overview's review: the review writes it without a prefix.
+const REASON: &str = "Kết luận dựa trên một nguồn duy nhất. ZREASON";
 /// Caveats that are no review note: they tell the reader where a statement holds.
 const PLAIN: [&str; 2] = ["Chỉ đúng với máy rang trống. ZKEEPIDEA", "Mối liên hệ này yếu hơn ở mẻ nhỏ. ZKEEPLINK"];
 
@@ -92,22 +93,38 @@ const LIMITS: [(&str, &str); 2] = [
     ("en", "Slides marked as added were written from the presenter's own content, which was not checked against the source."),
 ];
 
-/// AC-R2, AC-R3, H1, H2 on a deck, in both languages.
+/// H8: the sentence of a release copy, whose slides have no mark to speak of.
+const RELEASE_LIMITS: [(&str, &str); 2] = [
+    ("vi", "Một số slide do người trình bày bổ sung và chưa được đối chiếu với nguồn."),
+    ("en", "Some slides were added by the presenter and were not checked against the source."),
+];
+
+fn release_sentence(language: &str) -> &'static str {
+    RELEASE_LIMITS.iter().find(|(name, _)| *name == language).unwrap().1
+}
+
+/// AC-R2, AC-R3, H1, H2, H5, H8 on a deck, in both languages.
 #[test]
 fn a_release_deck_leaves_out_the_foot_marks_and_the_review_notes_and_nothing_else() {
     for (language, sentence) in LIMITS {
-        let piece = noted(language);
+        let mut piece = noted(language);
+        piece.knowledge["main_conclusion_caveats"].as_array_mut().unwrap().insert(0, json!(REASON));
         let (usual, release) = (deck_page(&piece), release_deck(&piece));
         assert_eq!(cut(&usual, MARK, "</span>").1.len(), 1, "{language}: the usual deck marks the added slide");
         assert!(REVIEW.iter().any(|words| usual.contains(words)), "{language}: the usual deck has the review note");
 
         assert!(!release.contains(MARK), "{language}: a foot mark is left");
         assert!(!REVIEW.iter().any(|words| release.contains(words)), "{language}: a review note is left");
-        for kept in [sentence, PLAIN[0], r#"<span class="status uncertain">"#, "Mọi con số là số liệu minh họa để kiểm thử.", "nguồn không nêu số liệu đo"] {
+        let own = release_sentence(language);
+        assert!(usual.contains(sentence) && !usual.contains(own), "{language}: the usual deck keeps its sentence");
+        assert!(release.contains(own) && !release.contains(sentence), "{language}: the sentence of a release copy");
+        // H5: the reasons of the overview review stay on the summary slide.
+        assert!(cut(&release, NOTES, "</aside>").0.contains(REASON), "{language}: H5, the summary slide keeps the reason");
+        for kept in [PLAIN[0], r#"<span class="status uncertain">"#, "Mọi con số là số liệu minh họa để kiểm thử.", "nguồn không nêu số liệu đo"] {
             assert!(usual.contains(kept) && release.contains(kept), "{language}: {kept}");
         }
         // The slides themselves are the same to the byte, but for the mark; the notes are the same but for the review note.
-        let (usual_slides, usual_notes) = cut(&cut(&usual, MARK, "</span>").0, NOTES, "</aside>");
+        let (usual_slides, usual_notes) = cut(&cut(&usual, MARK, "</span>").0.replace(sentence, own), NOTES, "</aside>");
         let (release_slides, release_notes) = cut(&release, NOTES, "</aside>");
         assert_eq!(usual_slides, release_slides, "{language}");
         let changed: Vec<_> = usual_notes.iter().zip(&release_notes).filter(|(usual, release)| usual != release).collect();
@@ -163,8 +180,38 @@ fn a_release_page_leaves_out_the_label_and_the_review_notes_and_nothing_else() {
             }
         }
         assert_eq!(before, after, "{language}");
+        // H5: the reasons of the overview review stay, each one.
         assert!(!after["knowledge"]["main_conclusion_caveats"].as_array().unwrap().is_empty());
+        assert_eq!(after["knowledge"]["main_conclusion_caveats"], data(&usual)["knowledge"]["main_conclusion_caveats"], "{language}");
         assert_eq!(after["knowledge"]["main_conclusion_status"], "uncertain");
+    }
+}
+
+/// H6, H7: on a page the line that asks to check the text read from a frame goes and the empty cell of a comparison has
+/// other words, in both languages of the script. Every other byte of a page with screen additions is the same, but for
+/// the label.
+#[test]
+fn a_release_page_has_no_line_that_asks_to_check_and_an_empty_cell_that_says_what_it_is() {
+    const CAPTIONS: [(&str, &str); 2] = [
+        ("'. The text was read from this picture by software and can hold mistakes: check it here.'", "'.'"),
+        ("'. Phần chữ do phần mềm đọc từ hình này và có thể sai: hãy đối chiếu tại đây.'", "'.'"),
+    ];
+    const CELL: [(&str, &str); 2] = [
+        ("'No condition extracted; inspect source'", "'No condition stated'"),
+        ("'Chưa trích xuất điều kiện; cần kiểm tra nguồn'", "'Không nêu điều kiện'"),
+    ];
+    for language in ["vi", "en"] {
+        let piece = Piece::new(Variant::Full, language).unwrap();
+        let usual = renderer::study_page(&piece.source_with_frames(), &piece.knowledge, &piece.presentation, None).unwrap();
+        let release = renderer::study_page_for_release(&piece.source_with_frames(), &piece.knowledge, &piece.presentation, None).unwrap();
+        let mut expected = usual.replace(release_copy::LABELLED, release_copy::UNLABELLED);
+        for (old, new) in CAPTIONS.iter().chain(&CELL) {
+            assert_eq!(usual.matches(old).count(), 1, "{old}");
+            assert!(!release.contains(old), "{language}: {old}");
+            expected = expected.replace(old, new);
+        }
+        assert!(release.contains("The original frame is not kept, so this text cannot be checked against the slide."), "another line, for an addition without its picture");
+        assert!(expected == release, "{language}: something else changed");
     }
 }
 
@@ -200,12 +247,12 @@ fn the_sentence_about_added_slides_goes_when_every_added_slide_is_hidden() {
         assert!(deck_page(&piece).contains(sentence));
         piece.lecture["parts"][0]["slides"][1]["hidden"] = json!(true);
         for page in [deck_page(&piece), release_deck(&piece)] {
-            assert!(!page.contains(sentence), "{language}");
+            assert!(!page.contains(sentence) && !page.contains(release_sentence(language)), "{language}");
         }
         let mut second = piece.lecture["parts"][0]["slides"][1].clone();
         second["hidden"] = json!(false);
         piece.lecture["parts"][0]["slides"].as_array_mut().unwrap().push(second);
-        assert!(deck_page(&piece).contains(sentence) && release_deck(&piece).contains(sentence), "{language}: one is shown");
+        assert!(deck_page(&piece).contains(sentence) && release_deck(&piece).contains(release_sentence(language)), "{language}: one is shown");
     }
 }
 

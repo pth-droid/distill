@@ -442,6 +442,7 @@ Both editors share one box inside the frame (ask-ai.js, ask-ai.css). It uses onl
 - **Library card:** a 40px round check button before Delete, in muted ink, in the good colour when set; and a cover tag **Reviewed** with the date and a 12px check. The words carry the state, not the colour alone.
 - **Export dialog:** the checkbox **Release copy** stands under the other choices, with one hint line that says what goes and what stays. It is set to the last choice of the piece before the dialog opens. For a page the dialog holds this switch alone.
 - **What the dialog says:** a box with an amber line, only while the switch is on: "This piece is not marked as reviewed. You can still download it.", and a list of the texts of blank slides that are not filled in, by slide. It informs and never blocks the download.
+- **Words of a release copy:** it never asks its reader to check something. The caption of an original frame is its time alone, an empty condition reads "No condition stated", and the limits slide says "Some slides were added by the presenter", with no mark to look for.
 - **Reader title:** it keeps at least 220px (or the full width of a smaller window); the buttons go to the next line before it gets shorter.
 - **Mark "AI edit" and Add:** the mark gives way. Where an Add control stands at the end of the text, the mark goes to the nearest place beside it.
 

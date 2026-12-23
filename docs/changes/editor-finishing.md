@@ -231,13 +231,15 @@ What a reader can meet in an output, and what a release copy does with it:
 | Mark, label or note | Where it shows | Release copy |
 | --- | --- | --- |
 | "Added by the presenter" | foot of an added slide: presented deck, HTML, PDF, PNG | goes (AC-R2) |
-| The sentence about added slides | limits slide of a deck | stays (H1); absent when every added slide is hidden (AC-R8) |
+| The sentence about added slides | limits slide of a deck | stays (H1) in other words (H8): "Some slides were added by the presenter and were not checked against the source."; absent when every added slide is hidden (AC-R8) |
 | "Source review: ..." on an idea or a connection | presenter notes of a deck (HTML); notes of a page, also in the text for a reader without scripts and in the data of the page | goes (H2) |
 | "The text on this slide was read from the original frame by software ..." | presenter notes of a screen slide | goes (H2); the lines about differences with the speech stay |
 | "Overview needs source review" | overview of a page | goes (H2); its notes without the prefix stay under no label |
-| Reasons of the review of the overview (no prefix) | overview of a page; summary slide of a deck | stay: H2 does not name them |
-| "read ... by software ... check it here" | caption of a screen addition on a page | stays: H2 names this line for a deck only |
-| "No condition extracted; inspect source" | cell of a comparison on a page | stays: H2 does not name it |
+| Reasons of the review of the overview (no prefix) | overview of a page; summary slide of a deck | stay (H5) |
+| "The text was read from this picture by software and can hold mistakes: check it here." | caption of the original frame of a screen addition on a page | goes (H6); the caption keeps "The whole original frame, <time>." |
+| "The original frame is not kept, so this text cannot be checked against the slide." and, without scripts, "the original frame is not kept for ..." | screen addition on a page without its picture | stay: they say that the picture is absent |
+| "The speaker says ...; the slide prints ..." | screen addition on a page | stays |
+| "No condition extracted; inspect source" | cell of a comparison on a page | other words (H7): "No condition stated" / "Không nêu điều kiện" |
 | Status badges, "Source scope and limitations", other caveats, "AI-made illustration" | deck and page | stay (AC-R3) |
 | "AI edit", placeholder marks, controls of the editors | edit mode only | never in an output |
 

@@ -1,10 +1,11 @@
 //! The release copy of a piece (change `editor-finishing`, M4): what leaves the app without the marks of the work on it.
 //!
 //! It is drawn from the saved records at the moment of the export and is not kept. Two things are left out and nothing
-//! else (owner decisions H1 and H2): the foot mark "Added by the presenter" of a deck, and the review notes. Review notes
+//! else (owner decisions H1, H2 and H6): the foot mark "Added by the presenter" of a deck, and the review notes. Review notes
 //! are the caveats of the source review ("Source review: ...") on ideas and connections, the line of a screen slide's
-//! notes about the software that read its text, and the label "Overview needs source review" of a page. The sentence
-//! about added slides on the limits slide, the status badges, the limitations and every other caveat stay: they tell
+//! notes and of a page's screen addition about the software that read its text, and the label "Overview needs source
+//! review" of a page. Two texts have other words (H7, H8): the empty cell of a comparison, and the sentence about added
+//! slides on the limits slide. The reasons of the overview's review (H5), the status badges, the limitations and every other caveat stay: they tell
 //! the reader how far to trust the piece.
 //!
 //! What makes a caveat a review note is in `note_labels::is_review_note`.
@@ -25,11 +26,31 @@ pub const UNREADABLE: &str = "The records of this piece cannot be read again, so
 
 /// The reader's line that puts the label over the caveats of an uncertain overview, and the same without the label.
 /// With no caveat left there is nothing to show, so there is no empty box.
-const LABELLED: &str = "if(knowledge.main_conclusion_status==='uncertain'){const note=el('div','caveat');note.append(el('strong','',t('Overview needs source review','Cần kiểm tra toàn cảnh với nguồn')));";
-const UNLABELLED: &str = "if(knowledge.main_conclusion_status==='uncertain'&&(knowledge.main_conclusion_caveats||[]).length){const note=el('div','caveat');";
+pub(crate) const LABELLED: &str = "if(knowledge.main_conclusion_status==='uncertain'){const note=el('div','caveat');note.append(el('strong','',t('Overview needs source review','Cần kiểm tra toàn cảnh với nguồn')));";
+pub(crate) const UNLABELLED: &str = "if(knowledge.main_conclusion_status==='uncertain'&&(knowledge.main_conclusion_caveats||[]).length){const note=el('div','caveat');";
 
-pub fn reader_script(script: &str) -> String {
-    script.replacen(LABELLED, UNLABELLED, 1)
+/// The words of the page's scripts that a release copy says in another way (H6, H7), in both languages. The caption of an
+/// original frame keeps its time and loses the line that asks to check the text; the cell of a comparison for an idea
+/// without a condition says that and no more.
+const REWORDED: [(&str, &str); 4] = [
+    ("'. The text was read from this picture by software and can hold mistakes: check it here.'", "'.'"),
+    ("'. Phần chữ do phần mềm đọc từ hình này và có thể sai: hãy đối chiếu tại đây.'", "'.'"),
+    ("'No condition extracted; inspect source'", "'No condition stated'"),
+    ("'Chưa trích xuất điều kiện; cần kiểm tra nguồn'", "'Không nêu điều kiện'"),
+];
+
+/// A script of the page (the reader's or that of the screen additions) as a release copy carries it.
+pub fn page_script(script: &str) -> String {
+    REWORDED.iter().fold(script.replacen(LABELLED, UNLABELLED, 1), |script, (usual, release)| script.replace(usual, release))
+}
+
+/// The sentence on the limits slide of a deck with added slides (H1, H8). The usual one speaks of slides marked as added.
+pub fn added_sentence(vi: bool) -> &'static str {
+    if vi {
+        "Một số slide do người trình bày bổ sung và chưa được đối chiếu với nguồn."
+    } else {
+        "Some slides were added by the presenter and were not checked against the source."
+    }
 }
 
 fn drop_notes(item: &mut Value, list: &str, status: &str) {

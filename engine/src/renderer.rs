@@ -244,7 +244,7 @@ fn draw_study_page(
         None => crate::note_labels::labelled(source, knowledge),
     };
     let knowledge = in_words.as_ref().unwrap_or(knowledge);
-    let reader_js = if release { crate::release_copy::reader_script(READER_JS) } else { READER_JS.to_string() };
+    let reader_js = if release { crate::release_copy::page_script(READER_JS) } else { READER_JS.to_string() };
     // The page shows section times in its timeline view: a section whose passages meet a part that
     // viewers replayed most is marked there (Y4b), by a script added only to such a page.
     let replayed = crate::most_replayed::counted_parts(source);
@@ -339,7 +339,8 @@ fn draw_study_page(
     if !screen_additions.is_empty() {
         css.push('\n');
         css.push_str(SCREEN_CSS);
-        scripts.push_str(&format!("<script>{SCREEN_JS}</script>"));
+        let screen_js = if release { crate::release_copy::page_script(SCREEN_JS) } else { SCREEN_JS.to_string() };
+        scripts.push_str(&format!("<script>{screen_js}</script>"));
         fallback.push_str(&screen_fallback(&screen_additions, vi));
     }
     let page = format!(
@@ -1958,7 +1959,9 @@ fn draw_lecture(
     if added_any {
         limits.push_str(&format!(
             r#"<p class="source-line">{}</p>"#,
-            if vi {
+            if release {
+                crate::release_copy::added_sentence(vi)
+            } else if vi {
                 "Slide ghi “Người trình bày bổ sung” được viết từ nội dung của người trình bày, không đối chiếu với nguồn."
             } else {
                 "Slides marked as added were written from the presenter's own content, which was not checked against the source."

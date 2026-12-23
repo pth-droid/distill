@@ -113,12 +113,14 @@ PDF and pictures use the light colours, for paper and projectors, unless you cho
 
 ### Make a release copy
 
-A release copy is a file that you give to other people. **Export** has the switch **Release copy**, for a deck (PDF, PNG pictures and HTML) and for a page (HTML). It leaves out two things and nothing else:
+A release copy is a file that you give to other people. **Export** has the switch **Release copy**, for a deck (PDF, PNG pictures and HTML) and for a page (HTML). It leaves out two things:
 
 - On a deck, the mark **Added by the presenter** at the foot of the slides you added.
-- The review notes. On a deck these are the lines "Source review: ..." and the line that the text of a slide "was read from the original frame by software", both in the presenter notes. On a page they are the notes "Source review: ..." and the label "Overview needs source review".
+- The review notes. On a deck these are the lines "Source review: ..." and the line that the text of a slide "was read from the original frame by software", both in the presenter notes. On a page they are the notes "Source review: ...", the label "Overview needs source review" and, under an original frame, the line that the text "was read from this picture by software".
 
-These stay, because they tell the reader how far to trust the piece: the slide with the limits and its sentence about added slides, the status badges such as **Uncertain**, **Source scope and limitations**, every other note, and the label **AI-made illustration**.
+Two texts have other words. In a comparison, an idea without a condition reads "No condition stated". On the slide with the limits, the sentence about added slides reads "Some slides were added by the presenter and were not checked against the source."
+
+These stay, because they tell the reader how far to trust the piece: the slide with the limits, the reasons why the overview is uncertain, the status badges such as **Uncertain**, **Source scope and limitations**, every other note, and the label **AI-made illustration**.
 
 The app draws the release copy from the saved piece. The piece in your library does not change. The name of the file ends in `-release`. The dialog remembers your last choice for each piece and always shows it before the download. The phone copy has no release switch.
 

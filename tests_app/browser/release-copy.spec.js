@@ -2,6 +2,7 @@
 const {test, expect} = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
+const {pathToFileURL} = require('node:url');
 const pictures = process.env.DISTILL_RELEASE_PICTURES;
 const browsers = ['C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Microsoft/Edge/Application/msedge.exe', 'C:/Program Files/Google/Chrome/Application/chrome.exe'];
 const srt = '1\n00:00:10,000 --> 00:00:15,000\nHeating affects reaction speed.\n\n2\n00:01:20,000 --> 00:01:25,000\nDevelopment time changes aroma.\n';
@@ -175,6 +176,28 @@ test('a page: the export asks in the same dialog, HTML only', async ({page}) => 
   const copy = await download(page);
   expect(copy.name).toMatch(/^learning-page-.*-release\.html$/);
   expect(copy.data.toString()).not.toContain('Overview needs source review');
+  // H6, H7: opened as a file, the copy asks nobody to check a text; the usual file does.
+  const reader = await page.context().newPage(), faults = watch(reader);
+  const captions = async file => { await reader.goto(pathToFileURL(test.info().outputPath(file)).href); await expect(reader.locator('h1')).toBeVisible(); return reader.locator('.screen-frame figcaption').allTextContents(); };
+  const [usualCaptions, copyCaptions] = [await captions(plain.name), await captions(copy.name)];
+  expect(usualCaptions.length).toBeGreaterThan(0);
+  expect(usualCaptions.every(text => /: check it here\.$/.test(text))).toBe(true);
+  expect(copyCaptions).toEqual(usualCaptions.map(text => text.replace(' The text was read from this picture by software and can hold mistakes: check it here.', '')));
+  expect(copyCaptions.every(text => /^The whole original frame, \d+:\d\d\.$/.test(text))).toBe(true);
+  // The cell of a comparison for an idea without a condition is drawn from this text of the script. The piece with a
+  // comparison in the test library has no records, so its own file is opened with the words that a release copy has.
+  const other = (await (await page.request.get('/api/library?q=Reader')).json()).generations[0].id;
+  const words = ["'No condition extracted; inspect source','Chưa trích xuất điều kiện; cần kiểm tra nguồn'", "'No condition stated','Không nêu điều kiện'"];
+  const file = (await usual(page, other)).toString();
+  expect(file.split(words[0]).length).toBe(2);
+  expect(copy.data.toString().split(words[1]).length).toBe(2);
+  const cells = async text => { const to = test.info().outputPath('comparison.html'); fs.writeFileSync(to, text); await reader.goto(pathToFileURL(to).href); return (await reader.locator('.comparison-table').first().textContent()); };
+  expect(await cells(file)).toContain('Chưa trích xuất điều kiện; cần kiểm tra nguồn');
+  const released = await cells(file.replace(words[0], words[1]));
+  expect(released).toContain('Không nêu điều kiện');
+  expect(released).not.toContain('cần kiểm tra nguồn');
+  expect(faults).toEqual([]);
+  await reader.close();
   // The deck groups come back for a deck.
   await page.evaluate(() => { state.readerDeck = true; openExportDialog(); });
   await expect(page.locator('#export-format-group')).toBeVisible();
