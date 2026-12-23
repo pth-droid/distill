@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
-use crate::video::{map, script, VideoError};
+use crate::video::{draw, map, script, VideoError};
 
 /// The unfinished pictures, in the folder of the job.
 pub(super) const PICTURES: &str = "pictures.h264";
@@ -212,8 +212,11 @@ pub(crate) fn videos(folder: &Path) -> Map<String, Value> {
 /// Takes the unfinished files out of the folder of a job. A new script stays: it was asked for once and is used when the
 /// job goes on.
 pub(crate) fn clear(work: &Path) {
-    for file in [PICTURES.to_string(), SOUND.to_string()].into_iter().chain(super::FORMATS.map(name)) {
-        let _ = std::fs::remove_file(work.join(file));
+    let _ = std::fs::remove_file(work.join(SOUND));
+    for drawn in [PICTURES.to_string()].into_iter().chain(super::FORMATS.map(name)) {
+        let drawn = work.join(drawn);
+        let _ = std::fs::remove_file(draw::part_of(&drawn));
+        let _ = std::fs::remove_file(drawn);
     }
 }
 
@@ -237,5 +240,30 @@ pub(crate) fn remove_folder(folder: &Path) {
             return;
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An engine that is killed cannot remove what it was writing: the drawing (T2) writes beside its results. The next run
+    /// of the job takes all of that out, and nothing else.
+    #[test]
+    fn a_killed_engine_leaves_no_unfinished_file_behind() {
+        let work = std::env::temp_dir().join(format!("distill clear 'Tiếng Việt' 100% {}", crate::random_hex(6)));
+        std::fs::create_dir_all(&work).unwrap();
+        let unfinished = [
+            "pictures.h264", "pictures.h264.part", "sound.m4a", "upright.mp4", "upright.mp4.part", "wide.mp4", "wide.mp4.part",
+        ];
+        let stay = ["another.part", "finished.json", "new-script.json"];
+        for name in unfinished.iter().chain(&stay) {
+            std::fs::write(work.join(name), b"x").unwrap();
+        }
+        clear(&work);
+        let mut left: Vec<String> = std::fs::read_dir(&work).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        left.sort();
+        std::fs::remove_dir_all(&work).unwrap();
+        assert_eq!(left, stay);
     }
 }

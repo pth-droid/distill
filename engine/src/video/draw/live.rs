@@ -158,7 +158,8 @@ impl Studio {
         loop {
             let more: Vec<Process> = all
                 .iter()
-                .filter(|process| own.iter().any(|known| known.pid == process.parent) && !own.iter().any(|known| known.pid == process.pid))
+                // A parent that is gone can have had the number of one of ours: a child is not older than its parent.
+                .filter(|process| own.iter().any(|known| known.pid == process.parent && known.started <= process.started) && !own.iter().any(|known| known.pid == process.pid))
                 .cloned()
                 .collect();
             if more.is_empty() {
@@ -439,7 +440,7 @@ async fn the_browser_dies_with_the_engine_live() {
     engine.kill().unwrap();
     engine.wait().unwrap();
     for _ in 0..20 {
-        if studio.browsers().is_empty() {
+        if studio.browsers().is_empty() && !processes().iter().any(|process| had.contains(process)) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -484,21 +485,23 @@ async fn the_page_runs_with_the_lowest_rights_live() {
     let (_, kinds) = tokio::join!(studio.draw_until(&show, Some(&cancelled), &count), look);
     println!("live rights (trust level, restricted) {kinds:x?}");
     let of = |wanted: &str| kinds.iter().filter(|(kind, _)| kind == wanted).map(|(_, rights)| *rights).collect::<Vec<_>>();
+    assert!(kinds.iter().all(|(_, rights)| rights.is_some()), "{kinds:x?}");
     assert!(!of("renderer").is_empty() && of("renderer").iter().all(|rights| *rights == Some((0, true))), "{kinds:x?}");
     assert!(of("gpu-process").iter().all(|rights| rights.is_some_and(|(level, _)| level < 0x2000)), "{kinds:x?}");
 }
 
-/// The trust level of a process (0 untrusted, 0x1000 low, 0x2000 medium) and whether its token is restricted.
+/// The trust level of a process (0 untrusted, 0x1000 low, 0x2000 medium) and whether its token is restricted. It is opened
+/// with the right to wait for it too, which the end of a browser needs also for the processes in the sandbox.
 fn rights(pid: u32) -> Option<(u32, bool)> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::Security::{
         GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, IsTokenRestricted, TokenIntegrityLevel, TOKEN_MANDATORY_LABEL, TOKEN_QUERY,
     };
-    use windows_sys::Win32::System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION};
+    use windows_sys::Win32::System::Threading::{OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE};
     // SAFETY: every handle is opened here, checked and closed once; the buffer is aligned and as long as Windows is told,
     // and the label in it is read only after the call succeeded.
     unsafe {
-        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE, 0, pid);
         if process.is_null() {
             return None;
         }
@@ -545,5 +548,102 @@ async fn ninety_seconds_are_drawn_and_saved_in_under_two_minutes_live() {
         if mode.is_empty() {
             assert_eq!(numbers(&video), (0..2700).collect::<Vec<_>>());
         }
+    }
+}
+
+/// The stretches of sound in a finished video, in seconds: start, end and pitch. The samples stand at the times that the
+/// file gives them, and a silence of a fifth of a second parts two stretches.
+fn stretches(file: &Path) -> Vec<(f64, f64, f64)> {
+    const RATE: usize = 48_000;
+    let bytes = tool("ffmpeg", &["-i", file.to_str().unwrap(), "-map", "0:a", "-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "48000", "-f", "f32le", "-"]);
+    let samples: Vec<f32> = bytes.chunks_exact(4).map(|four| f32::from_le_bytes(four.try_into().unwrap())).collect();
+    let loudest = samples.iter().fold(0_f32, |most, sample| most.max(sample.abs()));
+    let mut found: Vec<(usize, usize)> = Vec::new();
+    for at in (0..samples.len()).filter(|at| samples[*at].abs() > loudest * 0.2) {
+        match found.last_mut() {
+            Some((_, end)) if at - *end < RATE / 5 => *end = at,
+            _ => found.push((at, at)),
+        }
+    }
+    let time = |at: usize| at as f64 / RATE as f64;
+    found.iter()
+        .map(|&(start, end)| {
+            let rises = samples[start..end].windows(2).filter(|pair| pair[0] < 0.0 && pair[1] >= 0.0).count();
+            (time(start), time(end), rises as f64 / time(end - start))
+        })
+        .collect()
+}
+
+/// The time of each decoded picture, as FFprobe reads it.
+fn picture_times(file: &Path) -> Vec<f64> {
+    let printed = tool("ffprobe", &["-select_streams", "v:0", "-show_entries", "frame=pts_time", "-of", "csv=p=0", file.to_str().unwrap()]);
+    String::from_utf8(printed).unwrap().lines().map(|line| line.trim_end_matches(',').parse().unwrap()).collect()
+}
+
+/// AC-V06 with the sound track that the app itself makes (task T6), and a length that is no round number of seconds: each
+/// voice clip begins with its scene in the finished file. The clips are placed as the job places them; the end card has none.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "runs the installed Edge or Chrome and FFmpeg"]
+async fn the_voice_of_a_scene_begins_with_its_picture_live() {
+    // Each clip: how long it is, its pitch and its sample rate.
+    let clips = [(1.7, 440, 24_000), (2.35, 620, 48_000), (0.9, 880, 22_050), (5.123, 520, 24_000)];
+    for (format, scenes) in [("upright", vec![97_u64, 113, 91]), ("wide", vec![400, 333, 251, 343, 100])] {
+        let frames: u64 = scenes.iter().sum();
+        let seconds = frames as f64 / 30.0;
+        let studio = Studio::new("").await;
+        let starts: Vec<u64> = scenes.iter().scan(0, |next, length| { *next += length; Some(*next - length) }).collect();
+        let voices = &clips[..scenes.len() - 1];
+        let placed: Vec<crate::video::sound::Placed> = voices.iter().zip(&starts).enumerate()
+            .map(|(index, ((length, pitch, rate), start))| {
+                let path = studio.work(&format!("s{:02}.wav", index + 1));
+                tool("ffmpeg", &["-f", "lavfi", "-i", &format!("sine=f={pitch}:r={rate}:d={length}"), "-c:a", "pcm_s16le", path.to_str().unwrap()]);
+                crate::video::sound::Placed { path, start: *start as f64 / 30.0 }
+            })
+            .collect();
+        let sound = studio.work("sound.m4a");
+        crate::video::sound::track(&placed, seconds, &sound, None).await.unwrap();
+        studio.draw(&a_show(format, "forest", json!({}), &scenes)).await.unwrap();
+
+        let pictures = studio.work("pictures.h264");
+        let (video, silent) = (studio.work("video.mp4"), studio.work("silent.mp4"));
+        mux(&pictures, Some(&sound), frames, &video, None).await.unwrap();
+        mux(&pictures, None, frames, &silent, None).await.unwrap();
+
+        for (file, tracks) in [(&video, 2), (&silent, 1)] {
+            let probe = probed(file);
+            println!("live {format} {frames}: {probe}");
+            let streams = probe["streams"].as_array().unwrap();
+            assert_eq!(streams.len(), tracks);
+            let length = |stream: &Value| stream["duration"].as_str().unwrap().parse::<f64>().unwrap();
+            assert_eq!((&streams[0]["codec_name"], &streams[0]["nb_read_frames"]), (&json!("h264"), &json!(frames.to_string())));
+            assert!((length(&streams[0]) - seconds).abs() < 1e-5, "the pictures last {}, not {seconds}", length(&streams[0]));
+            if let Some(track) = streams.get(1) {
+                assert_eq!((&track["codec_type"], &track["codec_name"]), (&json!("audio"), &json!("aac")));
+                let short = seconds - length(track);
+                println!("live {format} {frames}: the sound is {:.3} ms shorter than the pictures", short * 1000.0);
+                assert!((-1e-6..=1024.0 / 48_000.0).contains(&short), "{short}");
+            }
+        }
+
+        let (numbers, times) = (numbers(&video), picture_times(&video));
+        assert_eq!((numbers.len() as u64, times.len() as u64), (frames, frames));
+        let heard = stretches(&video);
+        assert_eq!(heard.len(), voices.len(), "{heard:?}");
+        for (index, ((from, to, pitch), (length, wanted, _))) in heard.iter().zip(voices).enumerate() {
+            let shown = times[numbers.iter().position(|number| *number == starts[index]).unwrap()];
+            let start = starts[index] as f64 / 30.0;
+            println!(
+                "live {format} {frames} scene {}: starts at {start:.4} s, picture at {shown:.4} s, voice from {from:.4} s ({:+.2} ms) to {to:.4} s, {pitch:.0} Hz",
+                index + 1, (from - start) * 1000.0,
+            );
+            assert!((shown - start).abs() < 1e-4, "{shown} {start}");
+            assert!((from - start).abs() < 0.03, "{from} {start}");
+            assert!((to - start - length).abs() < 0.03, "{to}");
+            assert!((pitch - f64::from(*wanted)).abs() < 10.0, "scene {} has the voice of another one: {pitch}", index + 1);
+        }
+        // The end card has a picture and no voice.
+        let last = *starts.last().unwrap();
+        let shown = times[numbers.iter().position(|number| *number == last).unwrap()];
+        assert!((shown - last as f64 / 30.0).abs() < 1e-4);
     }
 }

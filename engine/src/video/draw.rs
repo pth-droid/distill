@@ -231,14 +231,19 @@ fn check_cancelled(cancelled: Option<&Cancelled>) -> Result<(), VideoError> {
     }
 }
 
+/// The file in work of a result. The job removes what a killed engine left of it (`job::files::clear`).
+pub(crate) fn part_of(out: &Path) -> PathBuf {
+    let mut path = out.as_os_str().to_owned();
+    path.push(".part");
+    path.into()
+}
+
 /// A file in work beside the result. It is removed when dropped, unless it was renamed to the result.
 struct Part(PathBuf);
 
 impl Part {
     fn new(out: &Path) -> Result<Self, VideoError> {
-        let mut path = out.as_os_str().to_owned();
-        path.push(".part");
-        let path = PathBuf::from(path);
+        let path = part_of(out);
         std::fs::File::create(&path).map_err(|_| storage())?;
         Ok(Self(path))
     }
