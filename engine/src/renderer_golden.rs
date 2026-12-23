@@ -1,7 +1,7 @@
 //! A deck without a picture is drawn with the same bytes as before the change `ai-illustrations` (task I1).
 //!
 //! The hashes below were taken from the build of the base commit (`5fdfefe`, the master the change started
-//! from), by running this same file there with an empty table. They cover the lecture deck, its phone copy and
+//! from), by running this same file there with an empty table. They cover the lecture deck and
 //! its edit page, in the seven looks, for the figure deck, the four variant decks, two overflow decks and the
 //! screen pieces. When a later change alters the pages on purpose, the owner of that change takes new hashes
 //! from a build without it and says so; nothing else may change them.
@@ -35,19 +35,22 @@ const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "
 /// The review of M3 re-pinned the three once more (`ask-ai.js`, `lecture-blocks.js`, `lecture-blocks.css`, `lecture-edit.css`); the other two
 /// kept theirs.
 /// M4 re-pinned the three once more (`lecture-blocks.js` only: the place of the mark "AI edit"); the other two kept theirs.
+///
+/// The removal of Share to phone (M4) took the pages of the phone copy out of every group, so all five have new
+/// hashes. They were taken on `d89b710`, the commit before the removal, by running this file there with those pages left
+/// out: the deck and the edit page have the bytes of before the removal.
 const GOLDEN: &[(&str, &str)] = &[
-    ("figures", "be60baefcf2fa825f68db85c09447e47758c8e8f0cf76447835daf03ce34eed5"),
-    ("variants", "9cd5b4e8bb8b70aaca8995e67fce001ae25d96b56850f25de273f32b937055b7"),
-    // From `origin/master` `089b57c` (see the header); the base build `5fdfefe` gave e9a1af38...57bb.
-    ("overflow", "fe82c0ad416de071a83c945e7c5a0882bce3baa68a34d22e74899c9694a662db"),
-    ("screen", "3376eb9d572bb9b96b92c132897a5db48e366d3296036c6512768c206cc8c5cc"),
-    ("presented", "946bf6634ed31fc4b58ba4aa3cfda0380248d39c55eacb68848a86f3339af879"),
+    ("figures", "3aa24e1449c1492d2bbcf0fb63c9f1c83bce0a9526473cdf42eae3503d925fdc"),
+    ("variants", "5cbdb92e5aeb5ded2128ae897774a3aba3c75b35fbe23dd18135992a54d6a64e"),
+    ("overflow", "1facd7251728df317dbfd1f59da176b99e53efaaadaf6ff7cda8e13d0804af47"),
+    ("screen", "f7dfc68c9eff4aedb9325fe9c0360f6db952669f5dfa0dc750e3dedd971d33d5"),
+    ("presented", "b0b1a400eb59fe1c9b76d1a6728f6494c4aaf390cb35b2d8550a674a75554694"),
 ];
 
 fn digest(pages: &[String]) -> String {
     let mut hash = Sha256::new();
     for page in pages {
-        // M4 of `editor-finishing` added this one line to the style of every deck but the phone copy, so the pages are
+        // M4 of `editor-finishing` added this one line to the style of every deck, so the pages are
         // compared without it and the hashes of the older builds stay.
         hash.update(page.replacen(crate::renderer::WORDMARK_LINE, "", 1).as_bytes());
         hash.update([0u8]);
@@ -66,9 +69,9 @@ fn groups() -> Vec<(&'static str, String, usize)> {
     let mut pages = Vec::new();
     for plan in ["roast", "extraction"] {
         for look in LOOKS {
-            for (phone, editable) in [(false, false), (true, false), (false, true)] {
+            for editable in [false, true] {
                 pages.push(
-                    lecture_page(&figures["source"], &figures["knowledge"], &figures["lecture"], Some(&figures["plans"][plan]), look, phone, editable)
+                    lecture_page(&figures["source"], &figures["knowledge"], &figures["lecture"], Some(&figures["plans"][plan]), look, false, editable)
                         .unwrap(),
                 );
                 if !editable {
@@ -87,12 +90,7 @@ fn groups() -> Vec<(&'static str, String, usize)> {
             presented.push(pages.last().cloned().unwrap());
         }
         if index == 0 {
-            for (phone, editable) in [(true, false), (false, true)] {
-                pages.push(lecture_page(&variants["source"], &variants["knowledge"], &deck["lecture"], None, "navy", phone, editable).unwrap());
-                if !editable {
-                    presented.push(pages.last().cloned().unwrap());
-                }
-            }
+            pages.push(lecture_page(&variants["source"], &variants["knowledge"], &deck["lecture"], None, "navy", false, true).unwrap());
         }
     }
     out.push(("variants", digest(&pages), pages.len()));
@@ -106,17 +104,15 @@ fn groups() -> Vec<(&'static str, String, usize)> {
         }
         let mut lecture = deck["lecture"].clone();
         lecture["parts"] = overflow["parts"].clone();
-        for phone in [false, true] {
-            pages.push(lecture_page(&variants["source"], &knowledge, &lecture, None, "forest", phone, false).unwrap());
-        }
+        pages.push(lecture_page(&variants["source"], &knowledge, &lecture, None, "forest", false, false).unwrap());
     }
     out.push(("overflow", digest(&pages), pages.len()));
 
     let mut pages = Vec::new();
     for (variant, language) in [(Variant::Full, "vi"), (Variant::Full, "en"), (Variant::Plain, "vi"), (Variant::Hostile, "vi")] {
         let piece = Piece::from_spec(&spec, variant, language).unwrap();
-        for (phone, editable, look) in [(false, false, "forest"), (true, false, "forest"), (false, true, "forest"), (false, false, "navy")] {
-            pages.push(piece.deck(phone, editable, look).unwrap());
+        for (editable, look) in [(false, "forest"), (true, "forest"), (false, "navy")] {
+            pages.push(piece.deck(false, editable, look).unwrap());
             if !editable {
                 presented.push(pages.last().cloned().unwrap());
             }
