@@ -4421,6 +4421,11 @@ mod tests {
             .collect();
         for file in ["knowledge.json", "presentation.json", "figures.json", "lecture.json", "page.html", "lecture.html"] {
             if let Ok(bytes) = std::fs::read(run.output.0.join(file)) {
+                // M4 of `editor-finishing` added one line of style to every deck; without it the digest is the old one.
+                let bytes = match String::from_utf8(bytes) {
+                    Ok(text) => text.replacen(crate::renderer::WORDMARK_LINE, "", 1).into_bytes(),
+                    Err(other) => other.into_bytes(),
+                };
                 lines.push(format!("{file} {}", sha(&bytes)));
             }
         }

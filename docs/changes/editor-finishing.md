@@ -222,3 +222,33 @@ All are builder decisions inside the criteria; the lead or the owner can change 
 - R3 Reviewed state: set, shown, taken back, cleared by a content change (AC-R5, AC-R6).
 - R4 Export dialog: the switch, the remembered choice, the warning for a piece that is not reviewed, the unfilled texts named (AC-R1, AC-R7).
 - R5 Small repairs (AC-R8), then documents and full suites (AC-R9).
+
+## M4 — Builder notes
+All are builder decisions inside the criteria; the lead or the owner can change them.
+
+What a reader can meet in an output, and what a release copy does with it:
+
+| Mark, label or note | Where it shows | Release copy |
+| --- | --- | --- |
+| "Added by the presenter" | foot of an added slide: presented deck, HTML, PDF, PNG | goes (AC-R2) |
+| The sentence about added slides | limits slide of a deck | stays (H1); absent when every added slide is hidden (AC-R8) |
+| "Source review: ..." on an idea or a connection | presenter notes of a deck (HTML); notes of a page, also in the text for a reader without scripts and in the data of the page | goes (H2) |
+| "The text on this slide was read from the original frame by software ..." | presenter notes of a screen slide | goes (H2); the lines about differences with the speech stay |
+| "Overview needs source review" | overview of a page | goes (H2); its notes without the prefix stay under no label |
+| Reasons of the review of the overview (no prefix) | overview of a page; summary slide of a deck | stay: H2 does not name them |
+| "read ... by software ... check it here" | caption of a screen addition on a page | stays: H2 names this line for a deck only |
+| "No condition extracted; inspect source" | cell of a comparison on a page | stays: H2 does not name it |
+| Status badges, "Source scope and limitations", other caveats, "AI-made illustration" | deck and page | stay (AC-R3) |
+| "AI edit", placeholder marks, controls of the editors | edit mode only | never in an output |
+
+- A release copy is drawn from the saved records at the moment of the export (`engine/src/release_copy.rs`) and is not kept. When the records cannot be read, the export is refused with a message; the app never gives the usual file in its place.
+- A review note is known by the prefix that the engine writes, at the start of the note (`note_labels::is_review_note`). The Vietnamese prefix counts only on an idea that the review made uncertain, because it is stored only when a person saved a shown note again. What this can miss: a review note that a person rewrote without the prefix, and a note that the AI wrote in its own words from a review note.
+- With the switch off the export is the old code path. A test compares a deck and a page, in two languages, with hashes taken on `1f1c6b6`. Two differences are wanted by AC-R8: one line of style for the wordmark, and the sentence about added slides when all are hidden. The phone copy does not have the style line. The sentence is drawn by the same code for the phone copy, so there it goes too.
+- `renderer_golden.rs`: `overflow` and `presented` keep their hashes when that one style line is taken out. `figures`, `variants` and `screen` have new hashes, because they hold edit pages and `lecture-blocks.js` changed.
+- The last choice of a piece (H3) is in a small table of its own, `release_choices`, made at the first use. So an export changes no record of the piece. Browser storage was not used, because the address of the desktop app can change at a start. The choice is kept when a download is made, not when the switch is moved.
+- Reviewed is `metadata.reviewed.at` of the piece in the library. All content writes of a deck pass `write_deck` and all of a page pass `SavedPage::change`; both take it away only when the content is another than before. A text of the AI that is accepted, and the marks of the editor, are no content.
+- `change_look` wrote back all the metadata that it had read before. It now writes the look alone, so it cannot bring back an old Reviewed state or remove a new one.
+- A page now opens the export dialog too, because the switch must show before each export (H3). "Export HTML" on a page is therefore two clicks. `workspace.spec.js` was changed for this.
+- The unfilled texts are named by the number of the slide in the copy. With "This slide" only the texts of that slide are named.
+- In edit mode every notice of the app stands at the bottom, not only the one of an applied AI text, because each lay over the hint line.
+- The mark "AI edit" gives way to the Add control, not the other way round: the Add control already has to stay clear of the Remove buttons. `editor-repairs.spec.js` puts a mark on every text of the fixture decks and measures it at three window sizes.

@@ -111,6 +111,28 @@ When you present a deck, **Export** opens a dialog:
 
 PDF and pictures use the light colours, for paper and projectors, unless you choose **Dark**. They show every point of every slide, with no controls or motion, and leave out hidden slides. They are drawn on this computer with Microsoft Edge or Google Chrome, which Distill finds in their usual folders; set the `DISTILL_BROWSER` environment variable to the program's path to use another Chromium browser. Nothing is uploaded. Drawing takes a few seconds for the whole deck and about a second a picture, three at a time. If no browser is found, the dialog says so.
 
+### Make a release copy
+
+A release copy is a file that you give to other people. **Export** has the switch **Release copy**, for a deck (PDF, PNG pictures and HTML) and for a page (HTML). It leaves out two things and nothing else:
+
+- On a deck, the mark **Added by the presenter** at the foot of the slides you added.
+- The review notes. On a deck these are the lines "Source review: ..." and the line that the text of a slide "was read from the original frame by software", both in the presenter notes. On a page they are the notes "Source review: ..." and the label "Overview needs source review".
+
+These stay, because they tell the reader how far to trust the piece: the slide with the limits and its sentence about added slides, the status badges such as **Uncertain**, **Source scope and limitations**, every other note, and the label **AI-made illustration**.
+
+The app draws the release copy from the saved piece. The piece in your library does not change. The name of the file ends in `-release`. The dialog remembers your last choice for each piece and always shows it before the download. The phone copy has no release switch.
+
+Before the download the dialog tells you two things. You can go on in both cases:
+
+- The piece is not marked as reviewed (see below).
+- A blank slide still has a text that you did not fill in. The dialog gives the number of the slide and the text.
+
+### Mark a piece as reviewed
+
+When you have checked a piece, choose **Mark as reviewed** above it, or the check button on its card in the Library. The card and the reader then show **Reviewed** and the date. Choose it again to take the state back.
+
+The state ends when the content changes: a saved edit, Undo, Redo, a slide or a block added or removed, a moved or hidden part, or a text from the AI that you apply. Another look does not end it. **Accept** on a text from the AI does not end it, because no text changes.
+
 ### Present from a phone
 
 To present from a phone and mirror its screen to a TV, open the slides and select **Share to phone**. Distill makes a phone copy of the deck from its saved slides, with no AI requests. Because mirroring shows everything on the phone, the copy shows only the slide, full height on black, and never shows presenter notes. Turn the phone sideways. Tap to go on, tap the left edge to go back, or swipe. **⋯** in the corner brings back the controls (slide list, light or dark, full screen where the phone allows it). Upright, the copy asks you to turn the phone. On an iPhone, **Share → Add to Home Screen** opens it without Safari's bars, so the slide is larger.
@@ -193,7 +215,7 @@ Hiding does not search the texts you can still see. If another idea or the concl
 
 ## Save, export, and back up
 
-Select **Export HTML** to save one interactive file. For lecture slides, **Export** also saves a PDF or PNG pictures (see above). It works in a local browser without the app or an internet connection. Opening the original video still needs internet. Select **Print / PDF** in the reader to use your browser's print dialog.
+Select **Export HTML**, then **Download**, to save one interactive file. The dialog also offers a [release copy](#make-a-release-copy). For lecture slides, **Export** also saves a PDF or PNG pictures (see above). It works in a local browser without the app or an internet connection. Opening the original video still needs internet. Select **Print / PDF** in the reader to use your browser's print dialog.
 
 Your default Windows library is stored at `%LOCALAPPDATA%\VisualLearning`. It contains one SQLite database, saved interactive HTML pages, source transcripts, evidence and analysis records, processing jobs, and your preferences. SQLite needs no database server. The Settings view shows the exact location. Keep the database and files together.
 

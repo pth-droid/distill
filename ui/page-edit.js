@@ -9,7 +9,7 @@ const pageRoute=part=>`/api/generations/${state.readerId}/page/${part}`;
 function pageOpened(){leaveAsk();pageEdit.on=false;pageEdit.edit=null;pageEdit.place=null;$('page-edit').hidden=Boolean(state.readerDeck);}
 function pageEditMode(on){
   leaveAsk();pageEdit.on=on;pageEdit.edit=blankPageEdit();state.edit=blankEdit(1);
-  $('edit-bar').hidden=!on;$('edit-add-stop').hidden=true;$('page-edit').hidden=on;$('reader-export').hidden=on;
+  $('edit-bar').hidden=!on;$('edit-add-stop').hidden=true;$('page-edit').hidden=on;$('reader-export').hidden=on;reviewedShown(!on);
   $('reader-frame').src=`${pageRoute(on?'edit':'reading')}?r=${Date.now()}`;pageEditStatus();
 }
 async function editPage(){

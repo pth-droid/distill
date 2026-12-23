@@ -29,6 +29,9 @@ const READER_PLACE_JS: &str = include_str!("../assets/reader/reader-place.js");
 /// The line of reader.js that draws the page. The code of a changed page goes in before it, inside the same function.
 pub(crate) const READER_BOOT: &str = "showLimitations();renderViews();placeFigures();chapterNotes();emptyDetail();renderSource();";
 const THEME_JS: &str = include_str!("../../ui/theme.js");
+/// The sign beside the wordmark is larger than the word; without its own line height the word stands in line with the
+/// deck's title. The phone copy has another bar and does not take it.
+pub(crate) const WORDMARK_LINE: &str = "\n.wordmark span{line-height:0}";
 const LECTURE_CSS: &str = include_str!("../assets/reader/lecture.css");
 const LECTURE_LAYOUTS_CSS: &str = include_str!("../assets/reader/lecture-layouts.css");
 const LECTURE_JS: &str = include_str!("../assets/reader/lecture.js");
@@ -2149,6 +2152,8 @@ fn draw_lecture(
                 "Turn the phone sideways to present."
             }
         );
+    } else {
+        css.push_str(WORDMARK_LINE);
     }
     if editable {
         css.push('\n');

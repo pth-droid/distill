@@ -265,7 +265,8 @@
   edit.askSlide = slide => { select(null, false); openAsk({slide, elements: [slide]}, t('whole slide', 'cả slide'), document.querySelector('[data-tool="ask"]')); };
   addEventListener('distill-marks', () => { const had = document.activeElement === accept; if (chosen) describe(); paint(); if (had && chosen) toTools(); });
   // The mark "AI edit" under the end of each text the AI wrote, on the slide in view. It is drawn over the slide, so it
-  // takes no room on it.
+  // takes no room on it. Where an Add control stands there, the mark goes along the line, or down or up, to the nearest
+  // place beside it.
   const tags = new Map(edit.written().map(field => {
     const tag = make('span', 'ai-mark block-ai');
     tag.textContent = t('AI edit', 'AI sửa');
@@ -274,13 +275,20 @@
   }));
   function paintTags() {
     const slide = frames[edit.position()]?.querySelector('.slide');
+    const controls = adds.filter(({button}) => !button.hidden).map(({button}) => button.getBoundingClientRect());
     for (const [field, tag] of tags) {
       const nodes = slide && edit.aiText(field) && !drag ? edit.askable(slide).filter(node => node.dataset.field === field) : [];
       const rects = nodes.length ? nodes[nodes.length - 1].getClientRects() : [], last = rects[rects.length - 1];
       tag.hidden = !last;
       if (!last) continue;
-      tag.style.left = `${Math.max(4, Math.min(last.right - tag.offsetWidth / 2, innerWidth - tag.offsetWidth - 4))}px`;
-      tag.style.top = `${last.bottom - tag.offsetHeight * .3}px`;
+      const wide = tag.offsetWidth, high = tag.offsetHeight, most = innerWidth - wide - 4;
+      const home = [Math.max(4, Math.min(last.right - wide / 2, most)), last.bottom - high * .3];
+      const free = ([x, y]) => x >= 4 && x <= most && !controls.some(r => x < r.right + 2 && x + wide > r.left - 2 && y < r.bottom + 2 && y + high > r.top - 2);
+      const far = ([x, y]) => Math.hypot(x - home[0], y - home[1]);
+      const beside = controls.flatMap(r => [[r.left - wide - 3, home[1]], [r.right + 3, home[1]], [home[0], r.bottom + 3], [home[0], r.top - high - 3]]);
+      const [x, y] = [home, ...beside.sort((a, b) => far(a) - far(b))].find(free) || home;
+      tag.style.left = `${x}px`;
+      tag.style.top = `${y}px`;
     }
   }
   // The toolbar stands over the block's right end, above it, or under it where there is no room above.

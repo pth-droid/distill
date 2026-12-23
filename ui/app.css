@@ -179,6 +179,8 @@ main:has(#view-reader:not([hidden])) .app-footer{display:none}
 /* Messages float at the top of the map, like a map's distance pill. */
 .notice{position:fixed;z-index:60;pointer-events:none;top:18px;left:50%;translate:-50% 0;width:max-content;max-width:min(560px,calc(100vw - 32px));padding:11px 18px 11px 44px;border-radius:22px;background:var(--sheet);color:var(--ink);border:1px solid var(--line-strong);box-shadow:var(--shadow-sheet);font-size:.875rem;line-height:1.45;animation:drop-in .22s var(--ease)}
 .notice::before{content:"";position:absolute;left:16px;top:12px;width:18px;height:18px;background:var(--good);-webkit-mask:var(--mask-info) center/contain no-repeat;mask:var(--mask-info) center/contain no-repeat}
+/* In edit mode the hint line and the buttons of the edit bar are at the top, so a message stands at the foot. */
+body:has(#edit-bar:not([hidden])) .notice{top:auto;bottom:calc(24px + env(safe-area-inset-bottom))}
 .notice.error{color:var(--bad);border-color:color-mix(in srgb,var(--bad) 40%,transparent)}
 .notice.error::before{background:var(--bad);-webkit-mask-image:var(--mask-alert);mask-image:var(--mask-alert)}
 @keyframes drop-in{from{translate:-50% -12px;opacity:0}}
@@ -434,7 +436,11 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .card-meta{display:grid;flex:1;min-width:0;font-size:.75rem;line-height:1.4;color:var(--muted)}
 .card-meta span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .card-buttons{display:flex;flex-shrink:0;align-items:center;gap:6px}
-.card-delete{display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);transition:background .18s,color .18s}
+.card-delete,.card-review{display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:50%;background:transparent;color:var(--muted);transition:background .18s,color .18s}
+.card-review:hover{background:var(--raise);color:var(--ink)}
+.card-review[aria-pressed=true]{color:var(--good)}
+.tag.reviewed{display:inline-flex;align-items:center;gap:4px}
+.tag.reviewed svg{width:12px;height:12px}
 .card-delete:hover{background:var(--bad-soft);color:var(--bad)}
 .card-buttons .button{min-height:40px;padding:0 16px}
 .empty-state{max-width:620px;margin:20px auto 0;padding:36px 32px;text-align:center}
@@ -522,7 +528,7 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 /* Reader: the saved page or deck fills the map, under a floating bar. */
 .reader-view{display:flex;flex-direction:column;gap:16px}
 .reader-header{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
-.reader-header h1{flex:1;min-width:0;margin:0;font-size:1.125rem;font-weight:600;line-height:1.4;color:var(--on-map);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.reader-header h1{flex:1 1 0;min-width:min(220px,100%);margin:0;font-size:1.125rem;font-weight:600;line-height:1.4;color:var(--on-map);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .reader-actions{display:flex;flex-wrap:wrap;gap:10px}
 .edit-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:10px}
 .edit-status{display:flex;align-items:center;box-sizing:border-box;min-height:44px;margin:0;max-width:56ch;padding:3px 16px;border-radius:22px;background:var(--sheet);color:var(--muted);font-size:.8125rem;line-height:1.4;box-shadow:var(--glass-shadow)}
@@ -551,6 +557,12 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .export-group{margin:14px 0 0;padding:0;border:0}
 .export-group legend{padding:0;font-size:.8125rem;font-weight:600;color:var(--muted)}
 .export-group .check{margin:8px 0 0}
+.export-release .hint{margin:4px 0 0}
+.release-says{margin-top:12px;padding:10px 14px;border-radius:var(--r-field);border:1px solid var(--amber-line);font-size:.8125rem;line-height:1.5;overflow-wrap:anywhere}
+.release-says p{margin:0;font-size:inherit}
+.release-says ul{margin:4px 0 0;padding-left:18px;max-height:9em;overflow:auto}
+.release-says p+p{margin-top:8px}
+#reader-reviewed[aria-pressed=true] svg{color:var(--good)}
 .export-status{min-height:1.2em;color:var(--muted)}
 .export-status.error{color:var(--bad);font-weight:600}
 .layout-dialog{width:min(880px,calc(100vw - 32px))}
@@ -828,6 +840,7 @@ input[type=color]::-moz-color-swatch{border:0;border-radius:50%}
   .orb{width:40px;height:40px}
   .orb[data-tip]::after{display:none}
   .help-card{position:fixed;left:auto;right:16px;top:66px;bottom:auto;z-index:40}
+  body:has(#edit-bar:not([hidden])) .notice{bottom:calc(108px + env(safe-area-inset-bottom))}
   .rail-nav{position:fixed;z-index:30;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));flex-direction:row;justify-content:space-around;gap:2px;padding:6px;border-radius:32px}
   .nav-item{flex:1;width:auto;gap:3px;padding:5px 2px 6px}
   .nav-pin{width:40px;height:40px}

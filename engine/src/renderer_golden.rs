@@ -34,19 +34,22 @@ const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "
 /// controls in the editors). `overflow` and `presented` kept their hashes.
 /// The review of M3 re-pinned the three once more (`ask-ai.js`, `lecture-blocks.js`, `lecture-blocks.css`, `lecture-edit.css`); the other two
 /// kept theirs.
+/// M4 re-pinned the three once more (`lecture-blocks.js` only: the place of the mark "AI edit"); the other two kept theirs.
 const GOLDEN: &[(&str, &str)] = &[
-    ("figures", "c7aeff3e805176dcacd1e7ef0ace4f5e57d56f4d30dea695acc991c4ac4e2cfa"),
-    ("variants", "d66a4e6b2ad808b709d49da0b44e182fd4388c698a5a89ddd27afb08cb691a87"),
+    ("figures", "be60baefcf2fa825f68db85c09447e47758c8e8f0cf76447835daf03ce34eed5"),
+    ("variants", "9cd5b4e8bb8b70aaca8995e67fce001ae25d96b56850f25de273f32b937055b7"),
     // From `origin/master` `089b57c` (see the header); the base build `5fdfefe` gave e9a1af38...57bb.
     ("overflow", "fe82c0ad416de071a83c945e7c5a0882bce3baa68a34d22e74899c9694a662db"),
-    ("screen", "c7c5f3effb9d64a00a8540402dc69e987f8d58863f8ee247700ab86f72066ef5"),
+    ("screen", "3376eb9d572bb9b96b92c132897a5db48e366d3296036c6512768c206cc8c5cc"),
     ("presented", "946bf6634ed31fc4b58ba4aa3cfda0380248d39c55eacb68848a86f3339af879"),
 ];
 
 fn digest(pages: &[String]) -> String {
     let mut hash = Sha256::new();
     for page in pages {
-        hash.update(page.as_bytes());
+        // M4 of `editor-finishing` added this one line to the style of every deck but the phone copy, so the pages are
+        // compared without it and the hashes of the older builds stay.
+        hash.update(page.replacen(crate::renderer::WORDMARK_LINE, "", 1).as_bytes());
         hash.update([0u8]);
     }
     hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect()

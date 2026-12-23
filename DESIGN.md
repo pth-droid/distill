@@ -362,7 +362,7 @@ Pills that lift slightly and press down.
 - **Library card:** the whole card opens its page or deck (its delete and open buttons keep their own jobs); 26px radius, 8px padding, min 330px tall; a 140px terrain cover with a white round cover pin (40px) bottom left and tags top right; title, a three-line summary, then meta and a 40px round delete button and an Open pill. Hover lifts it 3px.
 - **Choice tiles** (format options, Settings segmented choices): sheet inset, 20px radius, a 46px round icon well, title and description, a 20px radio ring top right. Chosen: amber-line border, amber-soft wash, amber icon well, and the ring filled as an amber dot.
 - **Callouts:** sheet inset, 20px radius, hairline, 16px 18px. The approval panel is amber soft with an amber-line border at 24px radius.
-- **Notices:** a sheet-coloured pill floating at the top centre of the map with an info or alert mask; drops in 12px.
+- **Notices:** a sheet-coloured pill floating at the top centre of the map with an info or alert mask; drops in 12px. In edit mode the hint line and Save are at the top, so notices stand at the bottom: 24px from the edge, or above the dock below 900px.
 - **Empty states:** one centred sheet (to 620px) with a route drawing, a heading, one line and one action. The empty library draws the amber route and offers to create; a search or filter that matches nothing keeps the same sheet and offers to clear itself. Processing with no jobs drops its list column and draws the route untravelled (dotted hairline, hollow stops).
 
 ### Inputs / Fields
@@ -436,6 +436,14 @@ Both editors share one box inside the frame (ask-ai.js, ask-ai.css). It uses onl
 - **Approval:** a provider that may charge is approved for each request in a share-style dialog of the workspace, never in the frame: who gets the text, at most three requests, and Cancel / **Approve and ask**.
 - **Mark "AI edit" / "AI sửa":** an 11px accent pill with a surface fill at the end of each text the AI wrote. On a slide it lies over the page, so it takes no room on the slide; on a page it stands after the text. It goes when a person types in the text or presses **Accept** (check icon). It is in edit mode only.
 - In the Jobs view a request reads "Ask AI: <piece>". It is listed while it waits or runs, and when it failed; a finished or stopped one is not.
+
+### Release copy and Reviewed
+- **Reader control:** a glass button with a check icon, **Mark as reviewed**; when set it reads **Reviewed** and the date, `aria-pressed` is true and the icon is in the good colour. It hides in edit mode with the other reader actions.
+- **Library card:** a 40px round check button before Delete, in muted ink, in the good colour when set; and a cover tag **Reviewed** with the date and a 12px check. The words carry the state, not the colour alone.
+- **Export dialog:** the checkbox **Release copy** stands under the other choices, with one hint line that says what goes and what stays. It is set to the last choice of the piece before the dialog opens. For a page the dialog holds this switch alone.
+- **What the dialog says:** a box with an amber line, only while the switch is on: "This piece is not marked as reviewed. You can still download it.", and a list of the texts of blank slides that are not filled in, by slide. It informs and never blocks the download.
+- **Reader title:** it keeps at least 220px (or the full width of a smaller window); the buttons go to the next line before it gets shorter.
+- **Mark "AI edit" and Add:** the mark gives way. Where an Add control stands at the end of the text, the mark goes to the nearest place beside it.
 
 ## Do's and Don'ts
 

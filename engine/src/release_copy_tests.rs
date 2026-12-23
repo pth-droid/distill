@@ -52,7 +52,12 @@ const BEFORE: [(&str, &str, &str); 2] = [
 fn a_page_and_a_deck_that_are_not_a_release_copy_have_the_bytes_of_before() {
     for (language, deck, page) in BEFORE {
         let piece = noted(language);
-        let found = (hash(&deck_page(&piece)), hash(&study_page(&piece)));
+        // Every deck but the phone copy has one new line of style since then (AC-R8, the wordmark); nothing else differs.
+        let deck_now = deck_page(&piece);
+        assert_eq!(deck_now.matches(renderer::WORDMARK_LINE).count(), 1);
+        let phone = renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", true, false).unwrap();
+        assert!(!phone.contains(renderer::WORDMARK_LINE), "the phone copy stays as it was");
+        let found = (hash(&deck_now.replace(renderer::WORDMARK_LINE, "")), hash(&study_page(&piece)));
         println!("BEFORE {language} {} {}", found.0, found.1);
         assert_eq!((found.0.as_str(), found.1.as_str()), (deck, page), "{language}");
     }
