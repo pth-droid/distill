@@ -57,7 +57,7 @@
 
   // ---------- colour ----------
   const READABLE = 5.6; // Above the 4.5 of WCAG 2: two lights can meet, and a video softens the letters.
-  const STACKED = 5; // The same where several lights meet.
+  const STACKED = 5.3; // The same where several lights meet.
   const VISIBLE = 1.9; // The least contrast between a sign and its ground.
 
   // The grounds take turns, dark and light, so two scenes side by side never have the same one. Only a template can ask
