@@ -88,7 +88,7 @@
             </div>
             <!-- Shown for slides: the look of the finished deck, drawn from the looks the server lists. Saved settings choose the starting value. -->
             <div id="look-row" class="look-row" hidden><span id="look-label" class="field-title">Slide look</span><div id="look-options" class="look-options" role="group" aria-labelledby="look-label"></div></div>
-            <!-- A summary video made after the page or the deck (change summary-video). It starts at Off each time; its words follow the language of the Settings (video.js). -->
+            <!-- A summary video made after the page or the deck (change summary-video). It starts at Off each time; its words are in video.js. -->
             <div id="video-row" class="video-row" data-video-words>
               <div class="video-choice"><span id="video-row-label" class="field-title" data-vt="name">Summary video</span><div class="segmented-tabs" role="group" aria-labelledby="video-row-label" aria-describedby="video-row-hint"><button type="button" data-video-format="off" data-vt="off" aria-pressed="true">Off</button><button type="button" data-video-format="upright" data-vt="upright" aria-pressed="false" disabled>Upright 9:16</button><button type="button" data-video-format="wide" data-vt="wide" aria-pressed="false" disabled>Wide 16:9</button></div></div>
               <div id="video-voice" class="video-choice" hidden><span id="video-voice-label" class="field-title" data-vt="voice">Voice</span><div class="segmented-tabs" role="group" aria-labelledby="video-voice-label" aria-describedby="video-row-hint"><button type="button" data-video-voice="on" data-vt="on" aria-pressed="false">On</button><button type="button" data-video-voice="off" data-vt="voiceOff" aria-pressed="true">Off</button></div></div>
@@ -349,7 +349,7 @@
               <p class="hint">Keys stay in the operating system credential store.</p>
             </section>
 
-            <!-- The voice of the summary videos (change summary-video). The words follow the language of the Settings (video.js). -->
+            <!-- The voice of the summary videos (change summary-video). Its words are in video.js. -->
             <section id="settings-voice" class="sheet settings-section" aria-labelledby="voice-heading" data-video-words>
               <div class="section-head"><h2 id="voice-heading" data-vt="voice">Voice</h2><p class="hint" data-vt="settingsLede"></p></div>
               <div class="key-grid"><form class="credential-form" data-provider="gemini_voice"><label for="gemini_voice-key"><svg aria-hidden="true"><use href="#i-key"/></svg><span id="voice-key-label">Gemini API key</span> <span id="gemini_voice-status" class="badge"></span></label><input id="gemini_voice-key" type="password" autocomplete="new-password" maxlength="4096" aria-describedby="voice-key-hint"><div class="button-row"><button id="voice-key-save" class="button secondary" type="submit">Save key</button><button id="voice-key-remove" class="button quiet" type="button" data-remove-key="gemini_voice" data-vt="removeKey" hidden>Remove saved key</button></div></form></div>

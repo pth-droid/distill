@@ -108,4 +108,7 @@ async function openPiece(page, title) {
 const prefer = async (page, values) => { expect((await call(page, '/api/settings', 'PUT', values)).status).toBe(200); };
 const language = (page, value) => prefer(page, {language: value});
 
-module.exports = {test, expect, MP4, KEY, call, settings, steer, answers, voiceRequests, setKey, removeKey, videoOf, waitFor, srt, openStart, chooseFile, makePiece, makeVideo, openPiece, prefer, language};
+// The interface is English whatever the language of the Settings (owner decision Q-01): no Vietnamese letter in our words.
+const VIETNAMESE = /[ạảãàáâậầấẩẫăặằắẳẵẹẻẽèéêệềếểễịỉĩìíọỏõòóôộồốổỗơợờớởỡụủũùúưựừứửữỵỷỹỳýđ]/i;
+
+module.exports = {VIETNAMESE, test, expect, MP4, KEY, call, settings, steer, answers, voiceRequests, setKey, removeKey, videoOf, waitFor, srt, openStart, chooseFile, makePiece, makeVideo, openPiece, prefer, language};

@@ -2,7 +2,8 @@
    open piece (progress, failure, player), the video job in Processing and the Voice section of Settings. app.js loads after
    this file and calls it; the listeners are set by bindVideo(). */
 'use strict';
-// The words follow the language of the Settings, like the picture reading card. One entry for each language: a word that is
+// Every word exists in English and in Vietnamese and is shown in the language of the interface (INTERFACE_LANGUAGE in app.js,
+// English: owner decision Q-01), whatever the Settings language is. One entry for each language: a word that is
 // missing in one of them is a fault (summary-video-piece.spec.js compares the two).
 const VIDEO_TEXT={
   en:{name:'Summary video',off:'Off',upright:'Upright 9:16',wide:'Wide 16:9',voice:'Voice',on:'On',voiceOff:'Off',
@@ -122,7 +123,7 @@ const VIDEO_TEXT={
 const VOICE_KEY='gemini_voice';
 // The yes for a page without a video: the English line that the start page has always had.
 const PAGE_YES='I approve API requests for this page. Hosted providers may charge.';
-const videoLanguage=()=>state.settings?.preferences?.language==='en'?'en':'vi';
+const videoLanguage=()=>INTERFACE_LANGUAGE;
 const videoWords=()=>VIDEO_TEXT[videoLanguage()];
 // `info` is what this computer can do (GET /api/video): undefined before the answer, null when it could not be asked. `voice`
 // is null until the person chooses: then the voice is on when a service is ready.
@@ -282,6 +283,8 @@ function setText(id,text){if($(id).textContent!==text)$(id).textContent=text;}
 // "Try again" and "Make without voice", from the panel and from Processing. The yes is asked again each time.
 async function tryVideoAgain(job,voice,provider,tick,error){const words=videoWords(),asks=videoAsks(provider,voice),needed=asks.text||asks.voice,yes=needed&&tick.checked;error.hidden=true;
   if(needed&&!yes){error.textContent=asks.voice?words.yesFirstVoice(serviceName(video.info)):words.yesFirst;error.hidden=false;tick.focus();return;}
+  // One yes is for one request: the tick goes with it, so a try that fails at once is not followed by another on the same yes.
+  tick.checked=false;
   try{const next=await json(`/api/jobs/${job}/retry`,{method:'POST',body:JSON.stringify({paid_usage_approved:yes})});state.jobs=[next,...state.jobs.filter(item=>item.id!==next.id)];await afterVideoRequest(next.id);}
   catch(problem){error.textContent=videoProblem(problem);error.hidden=false;}}
 async function makeSilent(piece,format,provider,error,from){error.hidden=true;if(videoAsks(provider,false).text){await openVideoDialog({piece,format,voice:false,from});return;}

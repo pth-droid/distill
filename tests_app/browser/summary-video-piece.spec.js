@@ -1,7 +1,7 @@
 // Change summary-video, task T4: a finished piece. The dialog, the progress, a failure and its ways out, the player, a new
 // script, and the video job in Processing.
 const {readFileSync} = require('node:fs');
-const {test, expect, MP4, call, steer, answers, voiceRequests, setKey, videoOf, waitFor, openStart, chooseFile, makePiece, makeVideo, openPiece, prefer, language} = require('./summary-video-tools.js');
+const {VIETNAMESE, test, expect, MP4, call, steer, answers, voiceRequests, setKey, videoOf, waitFor, openStart, chooseFile, makePiece, makeVideo, openPiece, prefer, language} = require('./summary-video-tools.js');
 
 const panel = page => page.getByRole('complementary', {name: 'Summary video'});
 const dialog = page => page.getByRole('dialog');
@@ -124,15 +124,22 @@ test('AC-V14: the video of an earlier piece never shows in a later one', async (
   await makeVideo(page, first, 'upright');
   await makeVideo(page, second, 'wide');
   // The answer for the first piece comes late, after the second one is open.
-  let release; const held = new Promise(resolve => { release = resolve; });
+  let release, arrive; const held = new Promise(resolve => { release = resolve; }), arrived = new Promise(resolve => { arrive = resolve; });
   await openPiece(page, three);
-  await page.route(`**/api/generations/${first}/video`, async route => { const answer = await route.fetch(); await held; await route.fulfill({response: answer}).catch(() => {}); });
+  const late = `/api/generations/${first}/video`;
+  await page.route(`**${late}`, async route => { const answer = await route.fetch(); await held; await route.fulfill({response: answer}); });
+  page.on('requestfinished', request => { if (new URL(request.url()).pathname === late) arrive(); });
   const go = async name => { await page.locator('.nav-item[data-view="library"]').click(); await page.locator('.page-card').filter({hasText: name}).first().locator('[data-open]').click(); };
   await go(one);
   await go(two);
   await expect(player(page)).toHaveAttribute('src', new RegExp(second));
+  // Every video that the player gets from now on is written down, so that a wrong one is seen even for a moment.
+  await page.evaluate(() => { const node = document.querySelector('#video-player'); window.shownVideos = []; new MutationObserver(() => window.shownVideos.push(node.getAttribute('src'))).observe(node, {attributes: true, attributeFilter: ['src']}); });
   release();
-  await page.waitForTimeout(600);
+  await arrived;
+  // The page has read the answer when a question that it asks after it has come back too.
+  await page.evaluate(async () => { await (await fetch('/api/video')).json(); await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))); });
+  expect((await page.evaluate(() => window.shownVideos)).filter(src => src?.includes(first))).toEqual([]);
   await expect(player(page)).toHaveAttribute('src', new RegExp(second));
   await expect(player(page)).toHaveAccessibleName(`Summary video: ${two}, Wide 16:9`);
   await go(three);
@@ -237,7 +244,7 @@ test('AC-V15: "Write a new script" says what goes and asks first', async ({page}
   const sent = watch(page);
   await button(page, 'Write a new script').click();
   await expect(dialog(page)).toHaveAccessibleName('Write a new script');
-  await expect(dialog(page)).toContainText('it replaces the saved script, the voice recordings and all videos of this piece. This cannot be undone.');
+  await expect(dialog(page).getByText('When the new script is ready, it replaces the saved script, the voice recordings and all videos of this piece. This cannot be undone.')).toBeVisible();
   await button(page, 'Cancel').click();
   expect(sent).toHaveLength(0);
   expect(Object.keys((await videoOf(page, id)).videos)).toEqual(['upright']);
@@ -372,18 +379,20 @@ test('AC-V18: every word is there in Vietnamese and in English, for every code o
   }
 });
 
-test('AC-V18: in Vietnamese the piece, the dialog and a failure have Vietnamese words, and the dialog works with the keyboard', async ({page}) => {
-  const name = title('Tiếng Việt');
+test('AC-V18: with Vietnamese explanations the piece, the dialog, a failure and Processing are in English (Q-01), and the dialog works with the keyboard', async ({page}) => {
+  const name = title('Keyboard piece');
   const id = await makePiece(page, name);
   await language(page, 'vi');
   await openPiece(page, name);
-  const action = button(page, 'Tạo video tóm tắt');
+  const action = button(page, 'Make summary video');
   await action.focus();
   await page.keyboard.press('Enter');
-  await expect(dialog(page)).toHaveAccessibleName('Tạo video tóm tắt');
-  await expect(dialog(page).getByRole('radio', {name: /^Dọc 9:16/})).toBeFocused();
+  await expect(dialog(page)).toHaveAccessibleName('Make summary video');
+  await expect(dialog(page)).toHaveAttribute('lang', 'en');
+  expect(await dialog(page).innerText()).not.toMatch(VIETNAMESE);
+  await expect(dialog(page).getByRole('radio', {name: /^Upright 9:16/})).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(dialog(page).getByRole('radio', {name: /^Ngang 16:9/})).toBeChecked();
+  await expect(dialog(page).getByRole('radio', {name: /^Wide 16:9/})).toBeChecked();
   await page.keyboard.press('Escape');
   await expect(dialog(page)).toBeHidden();
   await expect(action).toBeFocused();
@@ -391,24 +400,66 @@ test('AC-V18: in Vietnamese the piece, the dialog and a failure have Vietnamese 
   await page.keyboard.press('ArrowDown');
   await steer(page, {draw: 'drawing_still'});
   await page.keyboard.press('Enter');
-  const side = page.getByRole('complementary', {name: 'Video tóm tắt'});
-  await expect(side).toContainText('Chưa làm được video', {timeout: 15000});
-  await expect(side).toContainText('Có đoạn video đứng yên nên video chưa được lưu. Hãy thử lại.');
-  await expect(side).toHaveAttribute('lang', 'vi');
+  await expect(panel(page)).toContainText('Video failed', {timeout: 15000});
+  await expect(panel(page)).toContainText('A part of the video did not move, so the video was not saved. Try again.');
+  await expect(panel(page)).toHaveAttribute('lang', 'en');
+  expect(await panel(page).innerText()).not.toMatch(VIETNAMESE);
   await steer(page, {draw: 'ok', file: MP4('wide')});
-  await button(page, 'Thử lại').focus();
+  await button(page, 'Try again').focus();
   await page.keyboard.press('Enter');
   await waitFor(page, id, 'complete');
-  await expect(side.locator('video')).toHaveAccessibleName(`Video tóm tắt: ${name}, Ngang 16:9`);
-  await expect(side.getByRole('link', {name: 'Lưu video'})).toBeVisible();
+  await expect(player(page)).toHaveAccessibleName(`Summary video: ${name}, Wide 16:9`);
+  // Numbers are written the English way too.
+  await expect(panel(page)).toContainText('0.1 MB');
+  expect(await panel(page).innerText()).not.toMatch(VIETNAMESE);
   // The player is reached and started with the keyboard alone.
-  await side.locator('video').focus();
+  await player(page).focus();
   await page.keyboard.press('Space');
-  await expect.poll(() => side.locator('video').evaluate(node => node.paused)).toBe(false);
+  await expect.poll(() => player(page).evaluate(node => node.paused)).toBe(false);
   await page.keyboard.press('Space');
   await page.locator('.nav-item[data-view="jobs"]').click();
   await page.locator('.job-item').filter({hasText: name}).first().click();
-  await expect(page.locator('#job-detail')).toContainText('Video tóm tắt · Ngang 16:9 · không có giọng đọc');
+  await expect(page.locator('#job-detail')).toContainText('Summary video · Wide 16:9 · no voice');
+  expect(await page.locator('#job-detail').innerText()).not.toMatch(VIETNAMESE);
+});
+
+/* A new try that fails before the page has seen it run: the engine's answers wait until the job has ended again. */
+for (const place of ['the panel', 'Processing']) test(`AC-V29: one yes is for one request: a try that fails at once leaves an empty tick in ${place}`, async ({page}) => {
+  const name = title('One yes');
+  const id = await makePiece(page, name);
+  await setKey(page);
+  await answers(page, [401, 401]);
+  await call(page, `/api/generations/${id}/video`, 'POST', {format: 'upright', voice: true, paid_usage_approved: true});
+  await waitFor(page, id, 'failed');
+  const asked = await voiceRequests(page);
+  const area = place === 'Processing' ? page.locator('#job-detail') : panel(page);
+  if (place === 'Processing') {
+    await page.locator('.nav-item[data-view="jobs"]').click();
+    await page.locator('.job-item').filter({hasText: name}).first().click();
+  } else await openPiece(page, name);
+  await expect(area).toContainText('Gemini did not accept the key.');
+  const job = (await videoOf(page, id)).job.id;
+  const ended = async route => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    for (;;) {
+      const state = (await (await page.request.get(`/api/jobs/${job}`)).json()).state;
+      if (['failed', 'complete'].includes(state)) return route.fallback();
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  };
+  await page.route('**/api/jobs', ended);
+  await page.route(`**/api/generations/${id}/video`, ended);
+  const sent = watch(page), yes = area.getByRole('checkbox', {name: /^I approve that Gemini/});
+  await yes.check();
+  await area.getByRole('button', {name: 'Try again'}).click();
+  await expect.poll(() => voiceRequests(page)).toBe(asked + 1);
+  await waitFor(page, id, 'failed');
+  await expect(yes).toBeVisible();
+  await expect(yes).not.toBeChecked();
+  await area.getByRole('button', {name: 'Try again'}).click();
+  await expect(area.getByRole('alert')).toHaveText('Give your approval for Gemini first, or make the video without voice.');
+  expect(sent).toHaveLength(1);
+  expect(await voiceRequests(page)).toBe(asked + 1);
 });
 
 test('titles go in as text, and a deck has the same action', async ({page}) => {

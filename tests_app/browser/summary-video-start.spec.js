@@ -1,6 +1,6 @@
 // Change summary-video, task T4: the row on the start page, the yes at Create, a source that is already saved, and the
 // Voice section of Settings. The requests are read wherever money or "the same as today" matters.
-const {test, expect, call, steer, setKey, openStart, chooseFile, makePiece, videoOf, waitFor, prefer, language, KEY} = require('./summary-video-tools.js');
+const {test, expect, call, steer, setKey, openStart, chooseFile, makePiece, videoOf, waitFor, prefer, language, KEY, VIETNAMESE} = require('./summary-video-tools.js');
 
 const link = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
 const format = (page, name) => page.getByRole('group', {name: 'Summary video', exact: true}).getByRole('button', {name, exact: true});
@@ -289,25 +289,33 @@ test('AC-V30: Settings has the Voice section: set, replace and remove the key, w
   await expect(voice(page, 'On')).toBeDisabled();
 });
 
-test('AC-V18: the row works with the keyboard, and in Vietnamese it has no English words', async ({page}) => {
+test('AC-V18: the row works with the keyboard, and it is in English also when the explanations are in Vietnamese (Q-01)', async ({page}) => {
   await page.goto('/#library');
   await setKey(page);
   await language(page, 'vi');
   await openStart(page);
   const row = page.locator('#video-row');
-  await row.getByRole('button', {name: 'Tắt', exact: true}).first().focus();
+  await format(page, 'Off').focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  await expect(row.getByRole('button', {name: 'Dọc 9:16'})).toHaveAttribute('aria-pressed', 'true');
-  await expect(row.getByRole('button', {name: 'Dọc 9:16'})).toBeFocused();
+  await expect(format(page, 'Upright 9:16')).toHaveAttribute('aria-pressed', 'true');
+  await expect(format(page, 'Upright 9:16')).toBeFocused();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Space');
-  await expect(row.getByRole('button', {name: 'Ngang 16:9'})).toHaveAttribute('aria-pressed', 'true');
+  await expect(format(page, 'Wide 16:9')).toHaveAttribute('aria-pressed', 'true');
   await page.keyboard.press('Tab');
-  await expect(row.getByRole('group', {name: 'Giọng đọc'}).getByRole('button', {name: 'Bật'})).toBeFocused();
-  await expect(row).toContainText('Video tóm tắt');
-  await expect(row).toContainText('Gemini đọc lời trong video và có thể tính phí.');
-  await expect(page.locator('#new-paid-row')).toHaveText('Tôi đồng ý để Gemini đọc lời cho video tóm tắt. Gemini có thể tính phí.');
-  await expect(row).toHaveAttribute('lang', 'vi');
-  expect(await row.innerText()).not.toMatch(/\b(Off|On|Voice|Summary|Upright|Wide|aloud|charge)\b/);
+  await expect(voice(page, 'On')).toBeFocused();
+  await expect(row).toContainText('Gemini reads the words aloud and can charge for it.');
+  await expect(page.locator('#new-paid-row')).toHaveText('I approve that Gemini reads the summary video aloud. Gemini can charge for it.');
+  await expect(row).toHaveAttribute('lang', 'en');
+  await expect(page.locator('#new-paid-row')).toHaveAttribute('lang', 'en');
+  expect(await row.innerText()).not.toMatch(VIETNAMESE);
+  await page.goto('/#settings/voice');
+  const section = page.locator('#settings-voice');
+  await expect(section.getByRole('heading', {name: 'Voice', exact: true})).toBeVisible();
+  await expect(section).toContainText('Key available');
+  await expect(section).toHaveAttribute('lang', 'en');
+  expect(await section.innerText()).not.toMatch(VIETNAMESE);
+  await section.getByRole('button', {name: 'Remove saved key'}).click();
+  await expect(page.locator('#notice')).toHaveText('The key for the voice is removed.');
 });
