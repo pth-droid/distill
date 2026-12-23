@@ -160,10 +160,12 @@ pub async fn edit_page(
     // placeholder: the server decides both, and checks them again when a slide is added or saved.
     let points = Value::Object(insert_points(&page, &lecture)).to_string();
     let placeholders = json!(placeholder_fields(&lecture)).to_string().replace('<', "\\u003c");
+    // The lists that take one more block (change `editor-finishing`, M1).
+    let addable = json!(crate::deck_blocks::rooms(&lecture)).to_string();
     // The slides that offer a picture command, with whether each holds a picture (change `ai-illustrations`, I3).
     let pictures = Value::Object(crate::deck_structure::picture_offers(&lecture)).to_string();
     let marks = format!(
-        "<meta name=\"distill-version\" content=\"{}\"><meta name=\"distill-history\" content=\"{undo},{redo}\"><script type=\"application/json\" id=\"distill-removable\">{rules}</script><script type=\"application/json\" id=\"distill-insert\">{points}</script><script type=\"application/json\" id=\"distill-placeholders\">{placeholders}</script><script type=\"application/json\" id=\"distill-picture\">{pictures}</script>",
+        "<meta name=\"distill-version\" content=\"{}\"><meta name=\"distill-history\" content=\"{undo},{redo}\"><script type=\"application/json\" id=\"distill-removable\">{rules}</script><script type=\"application/json\" id=\"distill-insert\">{points}</script><script type=\"application/json\" id=\"distill-placeholders\">{placeholders}</script><script type=\"application/json\" id=\"distill-picture\">{pictures}</script><script type=\"application/json\" id=\"distill-addable\">{addable}</script>",
         records_version(folder).map_err(DeckFailure::Read)?
     );
     let page = page.replacen("</head>", &format!("{marks}</head>"), 1);
@@ -926,11 +928,14 @@ pub fn apply_all(records: &mut Value, changes: &[Value], pending: &Pending) -> R
 pub fn typed_over(records: &mut Value, changes: &[Value]) {
     for change in changes {
         let field = change.get("field").and_then(Value::as_str).unwrap_or_default();
-        let Some((slide, rest)) = split_slide(field) else { continue };
+        let (slide, rest) = split_slide(field).map_or((None, field), |(slide, rest)| (Some(slide), rest));
         let Some(placeholders) = records
             .get_mut("lecture")
-            .and_then(|lecture| slide_mut(lecture, slide))
-            .and_then(|slide| slide.get_mut("placeholders"))
+            .and_then(|lecture| match slide {
+                Some(slide) => slide_mut(lecture, slide),
+                None => Some(lecture),
+            })
+            .and_then(|holder| holder.get_mut("placeholders"))
             .and_then(Value::as_array_mut)
         else {
             continue;
@@ -968,8 +973,12 @@ fn shift_placeholders(lecture: &mut Value, within: &str, index: usize) {
 /// Give a slide's placeholders the places their blocks have now: `to` names the new index of each block of the list
 /// `within`, or none for a block that left. A table row is in every column.
 pub(crate) fn renumber_placeholders(lecture: &mut Value, within: &str, to: impl Fn(usize) -> Option<usize>) {
-    let Some((at, list)) = split_slide(within) else { return };
-    let Some(slide) = slide_mut(lecture, at) else { return };
+    // The objectives and the takeaways are the deck's own lists: their placeholders are kept beside them.
+    let (holder, list) = match split_slide(within) {
+        Some((at, list)) => (slide_mut(lecture, at), list),
+        None => (Some(lecture), within),
+    };
+    let Some(slide) = holder else { return };
     let lists: Vec<String> = if list == "rows" {
         (0..length(slide, "columns")).map(|k| format!("columns.{k}.points")).collect()
     } else {
@@ -1082,8 +1091,8 @@ pub const TEMPLATES: [&str; 9] = [
     "points", "steps", "compare", "columns", "table", "timeline", "pyramid", "funnel", "stats",
 ];
 
-fn template_word(key: &str, vi: bool) -> &'static str {
-    let words: [(&str, &str, &str); 14] = [
+pub(crate) fn template_word(key: &str, vi: bool) -> &'static str {
+    let words: [(&str, &str, &str); 16] = [
         ("title", "Slide title", "Tiêu đề slide"),
         ("point", "Point {n}", "Ý {n}"),
         ("step", "Step {n}", "Bước {n}"),
@@ -1098,6 +1107,8 @@ fn template_word(key: &str, vi: bool) -> &'static str {
         ("figure", "0%", "0%"),
         ("means", "What this figure measures", "Con số này đo gì"),
         ("text", "What happens here", "Điều xảy ra ở đây"),
+        ("objective", "Objective {n}", "Mục tiêu {n}"),
+        ("takeaway", "Takeaway {n}", "Điều cần nhớ {n}"),
     ];
     words
         .iter()
@@ -1140,12 +1151,7 @@ pub fn blank_slide(layout: &str, language: &str) -> Result<Value, EditError> {
             }
         }
         _ => {
-            let (label, text) = match layout {
-                "timeline" => ("when", "text"),
-                "pyramid" => ("level", "text"),
-                "funnel" => ("stage", "text"),
-                _ => ("figure", "means"),
-            };
+            let (label, text) = entry_words(layout);
             for k in 0..3 {
                 entries.push(json!({"label": word(label, k + 1), "text": word(text, k + 1)}));
                 places.push(format!("entries.{k}.label"));
@@ -1159,9 +1165,36 @@ pub fn blank_slide(layout: &str, language: &str) -> Result<Value, EditError> {
     }))
 }
 
+/// The words of a blank entry's label and text, by its slide's layout.
+pub(crate) fn entry_words(layout: &str) -> (&'static str, &'static str) {
+    match layout {
+        "timeline" => ("when", "text"),
+        "pyramid" => ("level", "text"),
+        "funnel" => ("stage", "text"),
+        _ => ("figure", "means"),
+    }
+}
+
+/// Mark texts, by their full places, as holding a placeholder: with their slide, or with the deck for its own lists.
+pub(crate) fn hold_placeholders(lecture: &mut Value, fields: &[String]) -> Result<(), EditError> {
+    for field in fields {
+        let (holder, place) = match split_slide(field) {
+            Some((at, place)) => (slide_mut(lecture, at), place),
+            None => (Some(&mut *lecture), field.as_str()),
+        };
+        let holder = holder.and_then(Value::as_object_mut).ok_or_else(|| EditError::new("This block is no longer in the slides. Reload the editor.", 409))?;
+        let places = holder.entry("placeholders").or_insert_with(|| json!([]));
+        if let Some(places) = places.as_array_mut() {
+            places.push(json!(place));
+        }
+    }
+    Ok(())
+}
+
 /// Every text still holding its blank slide's placeholder, by its full place, for the edit page.
 pub fn placeholder_fields(lecture: &Value) -> Vec<String> {
-    let mut fields = Vec::new();
+    let own = lecture.get("placeholders").and_then(Value::as_array).into_iter().flatten();
+    let mut fields: Vec<String> = own.filter_map(Value::as_str).map(str::to_string).collect();
     for (p, part) in lecture.get("parts").and_then(Value::as_array).into_iter().flatten().enumerate() {
         for (s, slide) in part.get("slides").and_then(Value::as_array).into_iter().flatten().enumerate() {
             for place in slide.get("placeholders").and_then(Value::as_array).into_iter().flatten() {

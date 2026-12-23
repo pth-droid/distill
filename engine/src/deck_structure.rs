@@ -21,11 +21,11 @@ use crate::share;
 
 /// A saved part holds up to twelve slides once a presenter adds some; the AI's first draft keeps six.
 pub const PART_SLIDES: usize = crate::models::PART_CAP;
-const OPS: [&str; 14] = [
+const OPS: [&str; 15] = [
     "hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set",
-    "picture_clear", "reorder", "offset", "reset",
+    "picture_clear", "reorder", "offset", "reset", "add_block",
 ];
-const LABELS: [(&str, &str); 12] = [
+const LABELS: [(&str, &str); 13] = [
     ("hide", "Hide slide"),
     ("show", "Show slide"),
     ("delete", "Delete slide"),
@@ -38,6 +38,7 @@ const LABELS: [(&str, &str); 12] = [
     ("reorder", "Reorder blocks"),
     ("offset", "Move block"),
     ("reset", "Reset positions"),
+    ("add_block", "Add block"),
 ];
 
 /// Said when a slide gets another layout: the offsets were from places of the old one.
@@ -266,6 +267,10 @@ fn change(
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
     if kind == "reorder" {
         return Ok((deck_blocks::reorder(lecture, op)?, Vec::new()));
+    }
+    if kind == "add_block" {
+        let language = knowledge.get("language").and_then(Value::as_str).unwrap_or_default();
+        return Ok((deck_blocks::add_block(lecture, op, language)?.0, Vec::new()));
     }
     if kind == "offset" || kind == "reset" {
         return Ok((deck_blocks::offset(lecture, op)?, Vec::new()));
@@ -527,7 +532,7 @@ pub async fn structure(
         }
         let op = &deck_blocks::after_removals(op, &pending.removals).map_err(DeckFailure::Edit)?;
         let (at, found) = change(&mut records["lecture"], &knowledge, op).map_err(DeckFailure::Edit)?;
-        select = deck_blocks::selection(op);
+        select = deck_blocks::selection(op, &records["lecture"]);
         where_at = at;
         warnings = found;
         let mut edited = records["lecture"].clone();

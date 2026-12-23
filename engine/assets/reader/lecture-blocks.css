@@ -25,6 +25,11 @@
 .block-remove:hover{border-color:var(--warning);background:var(--warning-bg);color:var(--warning)}
 .block-remove[aria-pressed=true]{background:var(--accent);color:var(--on-accent)}
 @media (pointer:coarse){.block-tool{width:40px;height:40px}}
+.block-add{position:absolute;display:grid;place-items:center;width:24px;height:24px;padding:0;border:1.5px dashed var(--accent);border-radius:50%;background:var(--surface);color:var(--accent);pointer-events:auto;opacity:.75;transition:opacity 120ms var(--ease-out)}
+.block-add svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round}
+.block-add:is(:hover,:focus-visible){opacity:1;border-style:solid;background:var(--tint)}
+.block-add:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+@media (pointer:coarse){.block-add{width:36px;height:36px}}
 .block-say{position:absolute;max-width:320px;margin:0;padding:6px 12px;border:1px solid var(--warning);border-radius:8px;background:var(--warning-bg);color:var(--warning);font:600 .8rem/1.35 var(--sans);box-shadow:0 2px 10px rgb(0 0 0 / .22)}
 .block-say:empty{display:none}
 /* The selected block has its Remove on the toolbar, so the round control on its corner waits. */

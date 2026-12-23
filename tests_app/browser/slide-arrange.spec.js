@@ -286,3 +286,56 @@ test('a drop on other text is refused and goes back; a whole chain moves as one;
   await expect.poll(() => offsetOf(slide, 'title')).toEqual([]);
   expect(errors).toEqual([]);
 });
+
+test('a list with room has an Add control at its end; the new block is a placeholder, Undo takes it out, and a full list has none', async ({page}) => {
+  const {deck, errors, slide} = await openEditor(page, 'Grow deck');
+  await addSlide(page, deck, 'pyramid');
+  const add = part => deck.locator(`.block-add[data-add$=".${part}"]:visible`);
+  await expect(add('entries')).toHaveAttribute('aria-label', 'Thêm mục');
+  const labels = slide.locator('[data-field*=".entries."][data-field$=".label"]');
+  await expect(labels).toHaveCount(3);
+  await add('entries').click();
+  await expect(page.locator('#notice')).toHaveText('Block added. Type over its placeholder text.');
+  await expect(labels).toHaveCount(4);
+  await expect(slide.locator('[data-field$=".entries.3.label"]')).toHaveText('Tầng 4');
+  await expect(slide.locator('[data-field$=".entries.3.label"]')).toHaveClass(/placeholder-text/);
+  await expect(deck.locator('[data-block="grip"]')).toHaveAttribute('aria-label', /4 trên 4/);
+  // From the keyboard; a pyramid holds at most five.
+  await add('entries').focus();
+  await page.keyboard.press('Enter');
+  await expect(labels).toHaveCount(5);
+  await expect(add('entries')).toHaveCount(0);
+  await deck.locator('[data-tool="undo"]').click();
+  await expect(labels).toHaveCount(4);
+  await expect(add('entries')).toHaveCount(1);
+
+  // A table takes a row and a column, each cell a placeholder.
+  await addSlide(page, deck, 'table');
+  await expect(add('rows')).toHaveCount(1);
+  await add('rows').click();
+  await expect(slide.locator('[data-field$=".columns.2.points.2"]')).toHaveText('Hàng 3');
+  await add('columns').click();
+  await expect(slide.locator('[data-field$=".columns.3.heading"]')).toHaveText('Cột 4');
+  await expect(slide.locator('[data-field$=".columns.3.points.2"]')).toHaveClass(/placeholder-text/);
+  await expect(add('columns')).toHaveCount(0);
+
+  // An objective: marked until it is typed over and saved.
+  await deck.locator('.rail-open').nth(1).click();
+  const objectives = slide.locator('[data-field^="objectives."]'), held = await objectives.count();
+  await deck.locator('.block-add[data-add="objectives"]').click();
+  await expect(objectives).toHaveCount(held + 1);
+  await expect(objectives.last()).toHaveText(`Mục tiêu ${held + 1}`);
+  await expect(objectives.last()).toHaveClass(/placeholder-text/);
+  await objectives.last().click();
+  await objectives.last().click();
+  await page.keyboard.press('Control+A');
+  await page.keyboard.type('Tự pha một ly');
+  await expect(objectives.last()).not.toHaveClass(/placeholder-text/);
+  await page.getByRole('button', {name: 'Save changes'}).click();
+  await expect(deck.locator('html')).not.toHaveClass(/editing/);
+  await page.getByRole('button', {name: 'Edit slides'}).click();
+  await deck.locator('.rail-open').nth(1).click();
+  await expect(objectives.last()).toHaveText('Tự pha một ly');
+  await expect(objectives.last()).not.toHaveClass(/placeholder-text/);
+  expect(errors).toEqual([]);
+});

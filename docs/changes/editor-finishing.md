@@ -85,3 +85,13 @@ The app was not run for this plan. Touch drag, offsets in every look, and the fu
 | P1 | Edit mode with text changes, version guard, undo and redo | AC-P1, AC-P2, AC-P5 | Rust tests; Playwright on the fixture pages |
 | P2 | Hide and show parts; nothing hidden in the page, the export or the phone copy | AC-P3, AC-P4 | Rust tests; Playwright |
 | P3 | Lead review, owner check | AC-P6 | lead; the owner |
+
+## M1 — Builder notes
+- Joined layouts found in the CSS and in the renderer: arrows 1–4, timeline 1–3, timeline-v 1–3, funnel 1–3, pyramid 1–4, pyramid-outline 1–4, pyramid-left 1–4, icons 4, small-icons 4, four-col 4, bullets 3, two-col-head 3, and every figure. Each is one part of the slide (`slide-move.spec.js` draws every one before and after a reorder and an offset).
+- A moved part is saved on its slide as `offsets`: the layout and variant it was moved on (`on`), then `[x, y]` for each part. (Builder decision.) The slide keeps that layout when the deck changes around it. If the slide can no longer have the layout, the offsets are not drawn.
+- The title, objectives, question, agenda, part, summary, limits and figure slides have no record of their own. Their offsets are in one optional `offsets` map of the lecture plan, by slide name such as `recap` or `part-0`. (Builder decision.) The map is written only when a person moved something there.
+- Placeholders of added objectives and takeaways are in an optional `placeholders` list of the plan. (Builder decision.) It is written only while one is left.
+- An item inside a list is reordered, not moved freely, in every layout and not only in the joined ones. (Builder decision.) The whole list moves as one part, as AC-M3 names it.
+- Moving needs the 1280x720 canvas, so in the stacked view (760 px and narrower) blocks can be selected, reordered and added, but not moved. (Builder decision.)
+- A position is checked when the block is dropped. A longer text or another look later can still make blocks touch.
+- Open for the owner: Add on a key-figures slide made from the source. The rule of today refuses a figure the source does not state, so no placeholder figure can be saved there and the slide shows no Add control.

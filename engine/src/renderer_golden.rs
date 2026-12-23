@@ -30,11 +30,11 @@ const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "
 /// `lecture-blocks.js`, `lecture-blocks.css`, `lecture-move.css` and the names of their slides) and T1 added the group `presented`: every page of the other groups that is
 /// not an edit page. Its hash is from the build of `dbb925c`, the commit before that task, by running this file there.
 const GOLDEN: &[(&str, &str)] = &[
-    ("figures", "9eb84c15388a61777cb5680172a9ed61f302577e003f9757dccdb2eb0d835197"),
-    ("variants", "8eca248c4d399ae3df98a0ff47d33ae662bced878faf6d94db958d9cb6708a6d"),
+    ("figures", "cc89711385f5558f225a9050a817443e41169a4ca0f9f44e7dbff7a30c33c549"),
+    ("variants", "9bb244f82a7712a4ffe44d7147e0d85dcba6c069c194a96b1fb736484d027c79"),
     // From `origin/master` `089b57c` (see the header); the base build `5fdfefe` gave e9a1af38...57bb.
     ("overflow", "fe82c0ad416de071a83c945e7c5a0882bce3baa68a34d22e74899c9694a662db"),
-    ("screen", "86478796c1a68825d37d8b4cf08c5f70da33407cb3d74f4c40a3b016fe2f9524"),
+    ("screen", "f5074054a342cb90fb64cafdf7741c6dced672a2e540655b7133701a0a07cc72"),
     ("presented", "946bf6634ed31fc4b58ba4aa3cfda0380248d39c55eacb68848a86f3339af879"),
 ];
 

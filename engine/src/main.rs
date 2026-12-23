@@ -5997,7 +5997,7 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
         }
     }
     if map.get("type").and_then(Value::as_str).map_or(true, |kind| {
-        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set", "picture_clear", "reorder", "offset", "reset"]
+        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set", "picture_clear", "reorder", "offset", "reset", "add_block"]
             .contains(&kind)
     }) {
         fields.push("body.op.type".into());

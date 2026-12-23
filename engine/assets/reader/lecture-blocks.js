@@ -129,6 +129,21 @@
   say.setAttribute('role', 'status');
   const guides = make('div', 'block-guides');
   layer.append(slot, guides, outline, bar, say);
+  // An Add control stands at the end of each list of the slide in view that has room for one more block. The server names
+  // those lists, and checks the room again.
+  let room = [];
+  try { room = JSON.parse(document.getElementById('distill-addable')?.textContent || '[]'); } catch {}
+  const adds = room.filter(list => blocks.has(`${list}.0`)).map(list => {
+    const button = make('button', 'block-add');
+    button.type = 'button';
+    button.dataset.add = list;
+    button.innerHTML = icon('M12 5v14M5 12h14');
+    button.title = t(`Add a ${noun(`${list}.0`)}`, `Thêm ${noun(`${list}.0`)}`);
+    button.setAttribute('aria-label', button.title);
+    button.addEventListener('click', () => { flush(); if (ready()) send({type: 'add_block', list}); });
+    layer.insertBefore(button, outline);
+    return {list, button};
+  });
   document.body.append(layer);
   const control = (name, path) => {
     const button = make('button', `block-tool block-${name}`);
@@ -167,8 +182,28 @@
     node.style.height = `${rect.bottom - rect.top}px`;
   }
   const rectOf = selection => selection.unit ? drawnIn(selection.elements[0]) : hull(selection.elements.map(element => element.getBoundingClientRect()));
+  // Under the last block of a list that runs down the slide, beside the last one of a list that runs across it.
+  function paintAdds() {
+    const slide = frames[edit.position()]?.querySelector('.slide'), area = slide?.getBoundingClientRect();
+    const set = slide ? [...slide.querySelectorAll(':scope > h1, :scope > h2, .slide-foot > *')].map(node => node.getBoundingClientRect()) : [];
+    for (const {list, button} of adds) {
+      const all = slide && !drag ? siblings(`${list}.0`, slide) : [];
+      button.hidden = !all.length;
+      if (!all.length) continue;
+      const rects = all.map(at => hull(elementsOf(at, slide).map(element => element.getBoundingClientRect())));
+      const last = rects[rects.length - 1], before = rects[rects.length - 2], size = button.offsetWidth;
+      const across = before ? last.left >= before.right - 2 && last.top < before.bottom : /columns$/.test(list);
+      const beside = [last.right + 4, (last.top + last.bottom - size) / 2], under = [(last.left + last.right - size) / 2, last.bottom + 2];
+      const spots = (across ? [beside, under] : [under, beside]).map(([x, y]) => [Math.max(area.left + 2, Math.min(x, area.right - size - 2)), Math.max(area.top + 2, Math.min(y, area.bottom - size - 2))]);
+      // Not on the title or on a text of the foot line.
+      const free = spots.find(([x, y]) => !set.some(r => x < r.right && x + size > r.left && y < r.bottom && y + size > r.top)) || spots[0];
+      button.style.left = `${free[0]}px`;
+      button.style.top = `${free[1]}px`;
+    }
+  }
   // The toolbar stands over the block's right end, above it, or under it where there is no room above.
   function paint() {
+    paintAdds();
     const rect = chosen && showing(chosen) ? rectOf(chosen) : null;
     place(outline, rect && {left: rect.left - 5, top: rect.top - 4, right: rect.right + 5, bottom: rect.bottom + 4});
     bar.hidden = !rect || Boolean(drag);

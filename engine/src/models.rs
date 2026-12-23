@@ -1302,10 +1302,10 @@ fn normalize_lecture_column(value: &mut Value) -> Result<(), String> {
         .get("points")
         .and_then(Value::as_array)
         .ok_or_else(|| "points must be a list".to_string())?;
-    if points.is_empty() || points.len() > 5 {
+    if points.is_empty() || points.len() > MOST_COLUMN_POINTS {
         return Err("points must contain between 1 and 5 items".into());
     }
-    slide_texts(points, "points", Some(5))?;
+    slide_texts(points, "points", Some(MOST_COLUMN_POINTS))?;
     let rebuilt = canonical(map, &["heading", "points"]);
     *object_mut(value)? = rebuilt;
     Ok(())
@@ -1385,6 +1385,13 @@ pub fn check_added_stats(
 ) -> Result<(), String> {
     stats_against(slide, units, stated_numbers(content))
 }
+
+/// The most blocks a list of a deck holds.
+pub const MOST_OBJECTIVES: usize = 5;
+pub const MOST_TAKEAWAYS: usize = 6;
+pub const MOST_POINTS: usize = 6;
+pub const MOST_COLUMN_POINTS: usize = 5;
+pub const MOST_COLUMN_SLIDE_POINTS: usize = 12;
 
 /// The parts of a slide a person may move off its layout place in edit mode (change `editor-finishing`, M1). The blocks a
 /// layout joins by arrows, lines or a shared shape are in one of them, so they move together.
@@ -1494,7 +1501,7 @@ fn normalize_lecture_slide(value: &mut Value, from: SlideFrom) -> Result<(), Str
         }
     }
     let points = array(map, "points")?;
-    slide_texts(points, "points", Some(6))?;
+    slide_texts(points, "points", Some(MOST_POINTS))?;
     let columns = map
         .get_mut("columns")
         .and_then(Value::as_array_mut)
@@ -1575,7 +1582,7 @@ fn normalize_lecture_slide(value: &mut Value, from: SlideFrom) -> Result<(), Str
                             .unwrap_or(0)
                     })
                     .sum();
-                if total > 12 {
+                if total > MOST_COLUMN_SLIDE_POINTS {
                     return Err(
                         "A columns slide holds at most twelve points in all; split it over two slides"
                             .into(),
@@ -1690,9 +1697,18 @@ pub fn normalize_lecture_plan(value: &mut Value) -> Result<(), String> {
             "schema_version",
             "parts",
             "layout_seed",
+            "placeholders",
             "offsets",
         ],
     )?;
+    // The objectives and takeaways that still hold a placeholder. Edit-only, as a slide's own placeholders.
+    let mut held = Vec::new();
+    for place in map.get("placeholders").and_then(Value::as_array).into_iter().flatten() {
+        match place.as_str().and_then(|place| place.split_once('.')) {
+            Some(("objectives" | "takeaways", index)) if index.len() == 1 && index.bytes().all(|byte| byte.is_ascii_digit()) => held.push(place.clone()),
+            _ => return Err("placeholders must contain objectives and takeaways".into()),
+        }
+    }
     // The moved parts of the slides that are not in the parts, by the slide's name. Edit-only, as a slide's own offsets.
     let mut frames = Map::new();
     for (name, offsets) in map.get("offsets").and_then(Value::as_object).into_iter().flatten() {
@@ -1705,7 +1721,7 @@ pub fn normalize_lecture_plan(value: &mut Value) -> Result<(), String> {
     }
     let _ = text(map, "title", 1, 160)?;
     let objectives = array(map, "objectives")?;
-    if objectives.len() < 2 || objectives.len() > 5 {
+    if objectives.len() < 2 || objectives.len() > MOST_OBJECTIVES {
         return Err("objectives must contain between 2 and 5 items".into());
     }
     for objective in objectives {
@@ -1721,7 +1737,7 @@ pub fn normalize_lecture_plan(value: &mut Value) -> Result<(), String> {
         }
     }
     let takeaways = array(map, "takeaways")?;
-    if takeaways.len() < 2 || takeaways.len() > 6 {
+    if takeaways.len() < 2 || takeaways.len() > MOST_TAKEAWAYS {
         return Err("takeaways must contain between 2 and 6 items".into());
     }
     for takeaway in takeaways {
@@ -1760,6 +1776,9 @@ pub fn normalize_lecture_plan(value: &mut Value) -> Result<(), String> {
             "layout_seed",
         ],
     );
+    if !held.is_empty() {
+        rebuilt.insert("placeholders".into(), Value::Array(held));
+    }
     if !frames.is_empty() {
         rebuilt.insert("offsets".into(), Value::Object(frames));
     }
@@ -1773,7 +1792,7 @@ pub fn normalize_lecture_frame(value: &mut Value) -> Result<(), String> {
     check_keys(map, &["title", "objectives", "takeaways"])?;
     let _ = text(map, "title", 1, 160)?;
     let objectives = array(map, "objectives")?;
-    if objectives.len() < 2 || objectives.len() > 5 {
+    if objectives.len() < 2 || objectives.len() > MOST_OBJECTIVES {
         return Err("objectives must contain between 2 and 5 items".into());
     }
     for objective in objectives {
@@ -1785,7 +1804,7 @@ pub fn normalize_lecture_frame(value: &mut Value) -> Result<(), String> {
         }
     }
     let takeaways = array(map, "takeaways")?;
-    if takeaways.len() < 2 || takeaways.len() > 6 {
+    if takeaways.len() < 2 || takeaways.len() > MOST_TAKEAWAYS {
         return Err("takeaways must contain between 2 and 6 items".into());
     }
     for takeaway in takeaways {

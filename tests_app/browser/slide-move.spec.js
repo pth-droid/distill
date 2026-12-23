@@ -84,6 +84,13 @@ test.describe('joined layouts', () => {
     }
   });
 
+  test('print shows the moved parts where the room sees them', async ({page}) => {
+    const titles = async name => { await page.goto(url(name)); await page.emulateMedia({media: 'print'}); return page.locator('.slide-frame[data-slide] .slide').evaluateAll(all => all.map(slide => { const a = slide.getBoundingClientRect(), b = slide.querySelector('h2').getBoundingClientRect(); return [b.x - a.x, b.y - a.y]; })); };
+    const before = await titles('joined'), after = await titles('joined-moved');
+    expect(after.length).toBe(JOINED.length);
+    after.forEach((at, index) => expect(near(at, [before[index][0] + 24, before[index][1] - 8]), JOINED[index]).toBe(true));
+  });
+
   test('the phone copy keeps the layout order and ignores the offsets', async ({page}) => {
     await page.setViewportSize({width: 812, height: 375});
     const plain = await open(page, 'joined-phone'), moved = await open(page, 'joined-moved-phone');

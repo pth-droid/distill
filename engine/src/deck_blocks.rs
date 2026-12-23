@@ -1,5 +1,5 @@
 //! Arranging the blocks inside a slide (change `editor-finishing`, M1): a block takes a new place in its list, and a
-//! part of the slide that stands on its own moves off its layout place by an offset.
+//! part of the slide that stands on its own moves off its layout place by an offset. A list with room takes a block more.
 //!
 //! A block is named as the edit page names it: `parts.P.slides.S` and then `points.N`, `entries.N`, `columns.K`,
 //! `columns.K.points.N` or a table's `rows.N`, or `objectives.N` and `takeaways.N`. The order lives in the records,
@@ -67,6 +67,100 @@ pub fn reorder(lecture: &mut Value, op: &Value) -> Result<Option<String>, EditEr
     Ok(slide_of(list))
 }
 
+/// The lists that take one more block, under the most their contract allows (`models`), as the edit page shows them. Of a
+/// table the rows and the columns, not the cells. A figure on a slide the source stands behind must be one the source
+/// states, so a list of figures takes a new one only on a slide the presenter added.
+pub fn rooms(lecture: &Value) -> Vec<String> {
+    let count = |value: &Value, key: &str| value.get(key).and_then(Value::as_array).map_or(0, Vec::len);
+    let mut lists = Vec::new();
+    for (key, most) in [("objectives", models::MOST_OBJECTIVES), ("takeaways", models::MOST_TAKEAWAYS)] {
+        if count(lecture, key) < most {
+            lists.push(key.to_string());
+        }
+    }
+    for (p, part) in lecture.get("parts").and_then(Value::as_array).into_iter().flatten().enumerate() {
+        for (s, slide) in part.get("slides").and_then(Value::as_array).into_iter().flatten().enumerate() {
+            let at = format!("parts.{p}.slides.{s}");
+            let layout = slide.get("layout").and_then(Value::as_str).unwrap_or("points");
+            if let Some((_, most)) = models::column_range(layout) {
+                let columns = slide.get("columns").and_then(Value::as_array).cloned().unwrap_or_default();
+                let held: Vec<usize> = columns.iter().map(|column| count(column, "points")).collect();
+                let full = layout == "columns" && held.iter().sum::<usize>() >= models::MOST_COLUMN_SLIDE_POINTS;
+                if columns.len() < most && !full {
+                    lists.push(format!("{at}.columns"));
+                }
+                if layout == "table" {
+                    if held.first().is_some_and(|rows| *rows < models::MOST_COLUMN_POINTS) {
+                        lists.push(format!("{at}.rows"));
+                    }
+                } else if !full {
+                    lists.extend((0..held.len()).filter(|k| held[*k] < models::MOST_COLUMN_POINTS).map(|k| format!("{at}.columns.{k}.points")));
+                }
+            } else if let Some((_, most)) = models::entry_range(layout) {
+                let added = slide.get("added").and_then(Value::as_bool).unwrap_or(false);
+                if count(slide, "entries") < most && (layout != "stats" || added) {
+                    lists.push(format!("{at}.entries"));
+                }
+            } else {
+                let most = if layout == models::PICTURE_LAYOUT { models::PICTURE_POINTS } else { models::MOST_POINTS };
+                if count(slide, "points") < most {
+                    lists.push(format!("{at}.points"));
+                }
+            }
+        }
+    }
+    lists
+}
+
+/// Put one more block at the end of a list, its texts placeholders in the deck's language as those of a blank slide.
+/// Returns the slide's place and the new block's.
+pub fn add_block(lecture: &mut Value, op: &Value, language: &str) -> Result<(Option<String>, String), EditError> {
+    let list = op.get("list").and_then(Value::as_str).unwrap_or_default();
+    if !rooms(lecture).iter().any(|other| other == list) {
+        let known = deck_edits::keeps(lecture).contains_key(list);
+        return Err(if known { EditError::new("This list holds as many blocks as it can.", 422) } else { gone() });
+    }
+    let word = |key: &str, n: usize| deck_edits::template_word(key, language == "vi").replace("{n}", &n.to_string());
+    let (container, kind) = list.rsplit_once('.').unwrap_or(("", list));
+    let keys: Vec<String> = container.split('.').filter(|key| !key.is_empty()).map(str::to_string).collect();
+    let slide = deck_edits::split_slide(list).map(|((part, slide), _)| vec!["parts".into(), part.to_string(), "slides".into(), slide.to_string()]);
+    let layout = match &slide {
+        Some(keys) => deck_edits::value_at(lecture, keys)?.get("layout").and_then(Value::as_str).unwrap_or("points").to_string(),
+        None => String::new(),
+    };
+    let target = deck_edits::value_at(lecture, &keys)?;
+    let held = if kind == "rows" { target["columns"][0]["points"].as_array() } else { target.get(kind).and_then(Value::as_array) };
+    let index = held.map(Vec::len).ok_or_else(gone)?;
+    let place = format!("{list}.{index}");
+    let (block, texts) = match kind {
+        "rows" => (json!(word("cell", index + 1)), Vec::new()),
+        "columns" => {
+            let rows = if layout == "table" { target["columns"][0]["points"].as_array().map_or(1, Vec::len) } else { 1 };
+            let cell = if layout == "table" { "cell" } else { "point" };
+            let points: Vec<String> = (0..rows).map(|row| word(cell, row + 1)).collect();
+            let texts = std::iter::once(format!("{place}.heading")).chain((0..rows).map(|row| format!("{place}.points.{row}"))).collect();
+            (json!({"heading": word(if layout == "table" { "heading" } else { "group" }, index + 1), "points": points}), texts)
+        }
+        "entries" => {
+            let (label, text) = deck_edits::entry_words(&layout);
+            (json!({"label": word(label, index + 1), "text": word(text, index + 1)}), vec![format!("{place}.label"), format!("{place}.text")])
+        }
+        "objectives" => (json!(word("objective", index + 1)), vec![place.clone()]),
+        "takeaways" => (json!(word("takeaway", index + 1)), vec![place.clone()]),
+        _ => (json!(word(if layout == "steps" { "step" } else { "point" }, index + 1)), vec![place.clone()]),
+    };
+    let mut texts = texts;
+    if kind == "rows" {
+        let columns = target.get("columns").and_then(Value::as_array).map_or(0, Vec::len);
+        texts = (0..columns).map(|column| format!("{container}.columns.{column}.points.{index}")).collect();
+    }
+    for items in arrays(lecture, list)? {
+        items.push(block.clone());
+    }
+    deck_edits::hold_placeholders(lecture, &texts)?;
+    Ok((slide_of(list), place))
+}
+
 /// The moved parts of one slide in the records: in the slide itself, or under the name of a slide outside the parts.
 fn offsets_of<'a>(lecture: &'a mut Value, frame: &str) -> Result<&'a mut Map<String, Value>, EditError> {
     if let Some((part, slide)) = frame.split_once('.') {
@@ -120,12 +214,17 @@ pub fn offset(lecture: &mut Value, op: &Value) -> Result<Option<String>, EditErr
 }
 
 /// The block the editor selects again after the edit, by its place in the records as saved.
-pub fn selection(op: &Value) -> Option<String> {
+pub fn selection(op: &Value, lecture: &Value) -> Option<String> {
     let place = |key: &str| op.get(key).and_then(Value::as_u64);
     match op.get("type").and_then(Value::as_str)? {
         "reorder" => {
             let (from, gap) = (place("from")?, place("gap")?);
             Some(format!("{}.{}", op.get("list")?.as_str()?, if gap > from { gap - 1 } else { gap }))
+        }
+        "add_block" => {
+            let list = op.get("list")?.as_str()?;
+            let count = deck_edits::keeps(lecture).get(list)?["count"].as_u64()?;
+            Some(format!("{list}.{}", count.checked_sub(1)?))
         }
         "offset" | "reset" => Some(format!("unit:{}", op.get("unit")?.as_str()?)),
         _ => None,
@@ -137,7 +236,8 @@ pub fn selection(op: &Value) -> Option<String> {
 pub fn check_op(op: &Map<String, Value>, fields: &mut Vec<String>) {
     let kind = op.get("type").and_then(Value::as_str).unwrap_or_default();
     let wants = |key: &str| match key {
-        "list" | "from" | "gap" => kind == "reorder",
+        "list" => kind == "reorder" || kind == "add_block",
+        "from" | "gap" => kind == "reorder",
         "frame" | "unit" => kind == "offset" || kind == "reset",
         "by" | "on" => kind == "offset",
         _ => false,
@@ -210,6 +310,54 @@ pub fn after_removals(op: &Value, removals: &[String]) -> Result<Value, EditErro
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// AC-M7: every list under its most takes a block until it is full, in every template, and the deck stays valid; a
+    /// full list, and a list of the source's figures, takes none.
+    #[test]
+    fn a_list_takes_placeholder_blocks_until_it_is_full() {
+        let knowledge = json!({"language": "vi", "chapters": [{"id": "chapter_01", "title": "Phần"}], "units": [{"id": "u"}]});
+        for language in ["vi", "en"] {
+            for (layout, most) in [("points", 6), ("steps", 6), ("compare", 12), ("columns", 12), ("table", 20), ("timeline", 6), ("pyramid", 5), ("funnel", 5), ("stats", 4)] {
+                let mut lecture = json!({"title": "Rang", "objectives": ["a", "b"], "takeaways": ["c", "d"],
+                    "parts": [{"chapter_id": "chapter_01", "slides": [deck_edits::blank_slide(layout, language).unwrap()]}]});
+                let mut added = 0;
+                while let Some(list) = rooms(&lecture).pop() {
+                    let before = deck_edits::placeholder_fields(&lecture).len();
+                    let (_, place) = add_block(&mut lecture, &json!({"type": "add_block", "list": list}), language).unwrap();
+                    assert!(place.starts_with(&list), "{place}");
+                    models::normalize_lecture_plan(&mut lecture).unwrap_or_else(|error| panic!("{layout} {list}: {error}"));
+                    models::validate_lecture(&knowledge, &lecture).unwrap_or_else(|error| panic!("{layout} {list}: {error}"));
+                    let after = deck_edits::placeholder_fields(&lecture);
+                    assert!(after.len() > before && after.iter().any(|field| field.starts_with(&place) || list.ends_with(".rows")), "{after:?}");
+                    added += 1;
+                    assert!(added < 40, "{layout}");
+                }
+                let slide = &lecture["parts"][0]["slides"][0];
+                let points = |value: &Value| value["points"].as_array().map_or(0, Vec::len);
+                let held = points(slide) + slide["entries"].as_array().map_or(0, Vec::len) + slide["columns"].as_array().into_iter().flatten().map(points).sum::<usize>();
+                assert_eq!(held, if layout == "compare" { 10 } else { most }, "{layout}");
+                assert_eq!((lecture["objectives"].as_array().unwrap().len(), lecture["takeaways"].as_array().unwrap().len()), (5, 6));
+                let error = add_block(&mut lecture, &json!({"list": "objectives"}), language).unwrap_err();
+                assert_eq!((error.status, error.message.as_str()), (422, "This list holds as many blocks as it can."));
+            }
+        }
+        let mut stats = deck_edits::blank_slide("stats", "en").unwrap();
+        stats["added"] = json!(false);
+        let mut lecture = json!({"objectives": ["a", "b"], "takeaways": ["c", "d"], "parts": [{"slides": [stats]}]});
+        assert_eq!(rooms(&lecture), ["objectives", "takeaways"]);
+        assert_eq!(add_block(&mut lecture, &json!({"list": "parts.0.slides.9.points"}), "en").unwrap_err().status, 409);
+        // Typed over, moved and removed like the placeholders of a blank slide.
+        add_block(&mut lecture, &json!({"list": "objectives"}), "vi").unwrap();
+        assert_eq!((lecture["objectives"][2].as_str(), lecture["placeholders"].clone()), (Some("Mục tiêu 3"), json!(["objectives.2"])));
+        reorder(&mut lecture, &json!({"list": "objectives", "from": 2, "gap": 0})).unwrap();
+        assert_eq!(lecture["placeholders"], json!(["objectives.0"]));
+        let mut records = json!({"lecture": lecture.clone()});
+        deck_edits::remove(&mut records, &["objectives.0".into()]).unwrap();
+        assert_eq!(records["lecture"]["placeholders"], json!([]));
+        let mut records = json!({"lecture": lecture});
+        deck_edits::typed_over(&mut records, &[json!({"field": "objectives.0"})]);
+        assert_eq!(records["lecture"]["placeholders"], json!([]));
+    }
 
     #[test]
     fn places_move_up_past_the_blocks_removed_with_the_same_edit() {

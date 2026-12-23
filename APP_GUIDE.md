@@ -53,7 +53,7 @@ When a YouTube video already has an interactive page, choosing lecture slides of
 
 ### Edit slide text
 
-Open the slides and select **Edit slides**. The deck stays as it is, at the slide in view. Every text you can change has a dashed outline. That covers the lecture title, objectives, slide titles, bullets, column headings, timeline and stats entries, part titles, takeaways and presenter notes, which show below each slide. Click a text and type. Enter ends a one-line text, and Esc puts a text back. While you type, arrows, space and clicks stay in the text instead of moving the deck. The bar above the slides counts the changes not saved yet. It also names the slide of a text that is empty or longer than its place holds; such text cannot be saved.
+Open the slides and select **Edit slides**. The deck stays as it is, at the slide in view. Every text you can change has a dashed outline. That covers the lecture title, objectives, slide titles, bullets, column headings, timeline and stats entries, part titles, takeaways and presenter notes, which show below each slide. Click a text to select its block, click it again and type. Enter ends a one-line text, and Esc puts a text back. While you type, arrows, space and clicks stay in the text instead of moving the deck. The bar above the slides counts the changes not saved yet. It also names the slide of a text that is empty or longer than its place holds; such text cannot be saved.
 
 **Save changes** writes the text into the deck's saved slides and draws the deck again, with no AI requests. Export, the phone copy and any later look change all use the edited text. A slide may move to a layout that fits its new text, but renaming the deck keeps every slide's layout. The source's own words stay as they are: the central question, the conclusion, quotations and the limits slide. A figure on a stats slide must still be a number the source states. **Cancel**, or leaving the deck, asks before dropping unsaved changes. Making the slides again from the source starts from the AI's text, not the edited one.
 
@@ -69,6 +69,18 @@ In **Edit slides**, a rail of thumbnails runs down the left, one for every slide
 - **Undo** and **Redo** step back and forward through up to 20 saved edits, including text saves. The bar counts the steps. Making the slides again from the source starts a new history.
 
 Each of these is saved at once, with no AI requests, and the editor opens again at the slide you changed. Text you have typed but not saved goes into the same step. Every rule that applies to the AI's slides still applies: a part keeps one to six slides, every slide keeps the ideas it teaches, and a figure on a key-figures slide must be a number the source states, so an edit that would break one is refused with the reason and changes nothing. Adding, deleting, duplicating or moving slides moves the rotation of layouts along with it, so the slides after the change may take different frames; hiding and showing do not. Two slides can end up with the same frame side by side when a hidden slide sits between them.
+
+### Arrange the blocks of a slide
+
+In **Edit slides**, click a title, a point, a column, a row, a picture or a figure to select it. A small toolbar appears on it. Click a text again to change it. Esc, or a click on the empty slide, clears the selection.
+
+- **Change the order.** Drag a point, a step, a column, a row, an objective or a takeaway along its list. The others make room, and a dashed box shows where it will land. Alt+Up and Alt+Down do the same. On a slide with arrows or a timeline the arrows and lines are drawn again for the new order.
+- **Move a block.** Drag a title, a picture or a quotation to another place on the slide. A figure, and a whole list, move by the six dots on the toolbar; for a list, first select the whole list with the corner brackets. The block snaps into line with the margins, the middle of the slide and the other blocks, and a thin line shows with what. Hold Alt to place it freely, or Shift to keep it on one line. The arrow keys move it one small step. Steps joined by arrows always move together.
+- A block cannot cover other text or leave the slide's safe area. The app refuses such a drop, says why, and puts the block back.
+- **Reset position** on the toolbar puts one block back. **Reset positions** in the bar above the slides puts every block of the slide back. A new layout does this too, and tells you.
+- **Add a block.** The round **+** at the end of a list adds a point, a step, a column, a row, an objective or a takeaway with placeholder text to type over. A full list has no **+**. A key-figures slide made from the source has none either, because each of its figures must be a number the source states.
+
+Each of these is one edit that **Undo** takes back. The new order shows in every copy of the deck. Moved positions show in the deck, the HTML file, the PDF and the pictures; the phone copy keeps the layout's own places. The app checks a position when you drop the block, so look at the slide again after you make its text much longer or change its look.
 
 ### Export slides as PDF or pictures
 
