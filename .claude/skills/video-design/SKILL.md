@@ -85,7 +85,7 @@ A template does not draw them. It has empty elements, and the stage takes left, 
 - **Give each composition its own far body**: another side, size and steepness. A small steep one in a corner and a broad
   horizon are different; two hills at one height are not. The check compares them.
 - **No word on an edge.** Text stands wholly on the ground or wholly on a body. The far body has another outline in each
-  look (a circle, an arch, a square, a wedge), so look at all of them.
+  look (a circle, an arch, a tilted square, a diamond), so look at all of them.
 - **Number.** `.video-sign` with `data-glyph` inside `data-body` shows the number of the scene among its kind, or of the list
   item. When one idea shows its number, all of them do. `--at-x` and `--at-y` (0 to 1) place a sign in its box.
 
