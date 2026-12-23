@@ -85,3 +85,15 @@ The app was not run for this plan. Touch drag, offsets in every look, and the fu
 | P1 | Edit mode with text changes, version guard, undo and redo | AC-P1, AC-P2, AC-P5 | Rust tests; Playwright on the fixture pages |
 | P2 | Hide and show parts; nothing hidden in the page, the export or the phone copy | AC-P3, AC-P4 | Rust tests; Playwright |
 | P3 | Lead review, owner check | AC-P6 | lead; the owner |
+
+## Builder notes — M2
+All are builder decisions inside the criteria; the lead or the owner can change them.
+- Storage: text edits change `knowledge.json` and `presentation.json`; the title override and the hidden marks stand in `presentation.json` under `page_edits` (`engine/src/page_edits.rs`). The AI normaliser still refuses that key.
+- Text limits: titles 180, summaries 900 and explanations 4000 characters for an idea; 250 for other titles; 4000 for the rest.
+- Outputs are drawn from filtered copies of the records (`engine/src/page_hidden.rs`). Edit mode alone draws everything.
+- One quote or note with the same words in several places is one part: hiding one copy hides all.
+- AC-P4 read strictly: the words of a hidden quote are also taken out of the transcript (`[…]`). A quote under 4 words is looked for only in the passages it cites. Alternative: leave the transcript as it is and hide only the quote box.
+- A hidden idea's visible details move up to its place. A chapter or section with only hidden ideas goes. A figure that cites a hidden idea goes.
+- With the transcript hidden, some passages stay as a time without words, because chapters, time lines and the source length are drawn from them.
+- Visible text that repeats a hidden part in its own words is not found or removed; the guide says so.
+- Phone copy: an interactive page has none today (sharing is for lecture slides only, and the server refuses a page). A test pins that refusal. If pages get a phone copy later, it must be made from the page file or from `page_edits::shown`.

@@ -141,6 +141,23 @@ Keys use the operating-system credential store. They do not appear in saved page
 
 Open **Generation details** on a completed job to see reported token usage. These records describe the latest processing run; earlier work reused from checkpoints may be missing. Subscription allowance and billed cost are shown as unknown or unavailable because the app cannot read those account details.
 
+## Edit an interactive page
+
+Open a saved page and select **Edit page**. The page stays at the place you were reading.
+
+**Change text.** Every text you can change has a dashed outline: the page title, the main question, the main conclusion, a view's title, an idea's title, summary and explanation, a note, and the limitations. Select an idea to change its texts; **All ideas** lists the ideas that no view shows. Quotes, the transcript and times are the source's own and cannot be changed. An empty or too long text cannot be saved. A new page title changes the page and its exported file; the source's own title and the name in the library stay.
+
+**Hide a part.** Use the eye button on a view, a figure, an idea, a quote, a note, the text from the screen, or the original transcript. In edit mode the part stays in view, dimmed, with the tag **Hidden**, and **Show** brings it back. After **Save changes** a hidden part is not in the page or the exported file at all:
+
+- Hiding an idea also leaves out its connections, its place in every view, the figures that use it, and its text from the screen. Its details that are still visible move up.
+- Hiding a quote or a note hides every copy of it. The words of a hidden quote are replaced by `[…]` in the transcript.
+- Hiding the transcript keeps only the passages that a visible quote cites.
+- At least one idea and one view must stay visible.
+
+Hiding does not search the texts you can still see. If another idea or the conclusion says the same thing in its own words, change that text too.
+
+**Undo** and **Redo** step through the last 20 saved edits. **Cancel**, or leaving the page, asks before dropping unsaved changes. If the page changed in another window, nothing is saved and the app says so. Files you exported before an edit do not change. Your library and its backups keep the hidden parts, so that you can show them again. Lecture slides made from the page start from the AI's analysis: they do not use your text changes, and they can contain parts you hid.
+
 ## Save, export, and back up
 
 Select **Export HTML** to save one interactive file. For lecture slides, **Export** also saves a PDF or PNG pictures (see above). It works in a local browser without the app or an internet connection. Opening the original video still needs internet. Select **Print / PDF** in the reader to use your browser's print dialog.
