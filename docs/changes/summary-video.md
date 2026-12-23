@@ -151,7 +151,7 @@ Where the rules come from: the owner's own skills (`which-way-short` for the rea
 
 ## 8. Non-goals (R1)
 
-Music and sound effects. Word captions. A choice of voices. A second voice service. A voice model that runs on this computer. A check of the spoken words by the speech engine. Chart, figure, number and contrast templates. Pictures or clips from the source video. Editing a scene. A square format. A saved default for the video choice in Settings. A video-only output with no page or deck. A video in the phone copy. A slower path for an old browser. Templates written by the AI at run time. Embedding Electron, Node.js or fframes.
+Music and sound effects. Word captions. A choice of voices. A voice model that runs on this computer. A check of the spoken words by the speech engine. Chart, figure, number and contrast templates. Pictures or clips from the source video. Editing a scene. A square format. A saved default for the video choice in Settings. A video-only output with no page or deck. A video in the phone copy. A slower path for an old browser. Templates written by the AI at run time. Embedding Electron, Node.js or fframes.
 
 ## 9. Decisions
 
@@ -213,12 +213,13 @@ Other defaults of the lead (can be changed): 6 to 10 scenes; the timing and word
 - AC-V33 (added 2026-12-23, owner check) The note line of the summary video keeps its place. Choosing a shape, a voice or Off moves nothing outside the video row, in a window 1000 to 1440 px wide. A browser test measures it.
 - AC-V34 (added 2026-12-23, owner check) The start page asks for the source first: source, page or slides, slide look, summary video, defaults and options, then the yes, the create button and the estimate. The create button stays in view while the sheet is in view. The order of the Tab key is the order on the screen. Enter in the link field still creates.
 - AC-V35 (added 2026-12-23, owner decision) Settings, Voice offers Gemini and Soniox. Soniox uses the Soniox key that transcription uses. The yes names the service, the job keeps the service that the yes named, and a yes for one service never pays for the other. The rules of AC-V27 to AC-V31 hold for both. A second shape with the same service makes no voice request; after a change of service the clips are made again, with a yes.
+- AC-V36 (added 2026-12-23, owner decision: "cho mục Voice nhận khóa tên GEMINI_API_KEY") The Gemini voice also takes a key from the environment variable `GEMINI_API_KEY`. The order: `GEMINI_VOICE_API_KEY`, then the key saved in the app, then `GEMINI_API_KEY`. So a key that a person saves in the app is used before the general one. Settings, Voice says that the key comes from the computer and names the variable; the key itself is never shown. A key that is found is not a yes: AC-V29 and AC-V35 hold. The variable changes nothing for another connection.
 
 Owner decisions of 2026-12-23 after the first trial: "Chốt cả hai" (the new order of the start page, and Soniox in this PR). A voice that runs on this computer (VieNeu-TTS is the candidate) is a later change of its own; the owner decided how it comes: "khi nào người đọc cần thì tải về giống các package khác" (downloaded when a person needs it, like the other packages, and not in the installer). These are not a yes to any live paid call.
 
 ## 11. Tasks (R1)
 
-State on 2026-12-23: all tasks T0 to T6 are done, reviewed and merged. The owner accepted the scenes (AC-V22). On the owner's PC a video of 89 seconds with sound is made in 35.0 to 38.7 seconds (three runs in each format, AC-V16). Open: the whole set of checks on one candidate, the owner check of the finished feature (AC-V14, AC-V32), and the live check of the voice with the owner's yes (AC-V30).
+State on 2026-12-23: T0 to T6, T8 and the first part of T7 (AC-V33, AC-V34) are done, reviewed and merged. The screen part of AC-V35 is in progress. The owner accepted the scenes (AC-V22). On the owner's PC a video of 89 seconds with sound is made in 38.4 to 42.7 seconds (three runs in each format, candidate `bcaaaf5`, AC-V16). Open: the whole set of checks on one candidate, the owner check of the finished feature (AC-V14, AC-V32 to AC-V36), and the live check of the voice with the owner's yes (AC-V30).
 
 | ID | Outcome | AC | Needs | Evidence runs |
 | --- | --- | --- | --- | --- |
@@ -229,8 +230,8 @@ State on 2026-12-23: all tasks T0 to T6 are done, reviewed and merged. The owner
 | T4 | The row on the start page, the dialog, the Voice section, progress, player, "Save video", words | V01 (screen), V12 (screen), V14, V18, V26 (screen) | T3, T5 | Playwright headless; owner check in the real window |
 | T5 | The voice service: connection and key, fixture service, clips for a script, the yes, reuse, failure paths | V26 (engine), V28 to V31 | The script shape of T1 | Rust tests with the fixture voice service; no real call |
 | T6 | The sound track: clips placed on the scene times, loudness, sound checks, the final file | V27, V06 (sound), V14 (sound) | T2, T5 | Live Rust tests on the dev machine with FFmpeg and fixture clips; one live check with the owner's yes (AC-V30) |
-| T7 | Start page: source first, nothing moves; then the choice of the voice service on the screen | V33, V34, V35 (screen) | T4; the screen part of V35 needs T8 | Playwright headless; owner check in the real window |
-| T8 | Soniox as a second voice service in the engine | V35 (engine), V27 to V31 | T5 | Rust tests with the fixture voice service; no real call |
+| T7 | Start page: source first, nothing moves; then the choice of the voice service on the screen | V33, V34, V35 and V36 (screen) | T4; the screen part of V35 needs T8 | Playwright headless; owner check in the real window |
+| T8 | Soniox as a second voice service in the engine | V35 and V36 (engine), V27 to V31 | T5 | Rust tests with the fixture voice service; no real call |
 
 Order that allows parallel work (the build lead decides): fix the map file first; then T0 (templates), T1 and T5 touch different files and can run at the same time; then T2; then T3 and T6; then T4.
 
