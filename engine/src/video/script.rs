@@ -976,7 +976,9 @@ mod tests {
         let scenes = &shape["properties"]["scenes"];
         assert_eq!((&scenes["minItems"], &scenes["maxItems"]), (&json!(6), &json!(10)));
         let kinds: Vec<&Value> = scenes["items"]["anyOf"].as_array().unwrap().iter().map(|v| &v["properties"]["kind"]["enum"][0]).collect();
-        assert_eq!(kinds, ["hook", "idea", "steps", "quote", "takeaway"], "the app writes the source card itself");
+        // The map alone lists the kinds, so a new one needs no change here (AC-V25).
+        let of_the_map: Vec<&String> = map::kinds(map::catalogue()).keys().filter(|kind| *kind != "source").collect();
+        assert_eq!(kinds, of_the_map, "the app writes the source card itself");
         let steps = variant(&shape, "steps");
         assert_eq!(steps["required"], json!(["kind", "unit_ids", "texts", "say"]));
         assert_eq!(steps["additionalProperties"], false);
