@@ -188,11 +188,30 @@
     node.style.height = `${rect.bottom - rect.top}px`;
   }
   const rectOf = selection => selection.unit ? drawnIn(selection.elements[0]) : hull(selection.elements.map(element => element.getBoundingClientRect()));
+  // On a small canvas the lines of a list stand closer than a Remove button is high, and one button would take the clicks of
+  // the next. Such a button steps aside by its own width, inward first, to a place with
+  // no text where there is one: a button that is not shown yet takes clicks too.
+  function spreadRemoves(slide, area) {
+    const placed = [];
+    let words = null;
+    for (const button of slide.querySelectorAll('.edit-remove')) {
+      const r = button.getBoundingClientRect(), now = Number(button.style.getPropertyValue('--aside')) || 0, size = r.width;
+      if (!size) continue;
+      const home = r.left - now * size, near = x => placed.some(([left, top]) => Math.abs(left - x) < size * .75 && Math.abs(top - r.top) < size * .75);
+      const free = near(home) ? [-1, 1, -2, 2, -3, -4].filter(n => home + (n + 1) * size <= area.right && !near(home + n * size)) : [0];
+      if (free.length > 1) words ||= [...slide.querySelectorAll('[data-field]')].flatMap(node => [...node.getClientRects()]);
+      const bare = n => !words.some(w => home + n * size < w.right && home + (n + 1) * size > w.left && r.top < w.bottom && r.bottom > w.top);
+      const step = (free.length > 1 && free.find(bare)) || free[0] || 0;
+      if (step !== now) button.style.setProperty('--aside', step);
+      placed.push([home + step * size, r.top]);
+    }
+  }
   // Under the last block of a list that runs down the slide, beside the last one of a list that runs across it. Where a
   // Remove button, the title, the foot line or another Add control is there, it takes the nearest free place on the slide:
   // it never lies over one of them, and lies on a text only where the slide has no other room.
   function paintAdds() {
     const slide = frames[edit.position()]?.querySelector('.slide'), area = slide?.getBoundingClientRect();
+    if (slide && !drag) spreadRemoves(slide, area);
     const rectsOf = selector => slide ? [...slide.querySelectorAll(selector)].flatMap(node => [...node.getClientRects()]) : [];
     const taken = rectsOf(':scope > h1, :scope > h2, .slide-foot > *, .edit-remove');
     let words = null;

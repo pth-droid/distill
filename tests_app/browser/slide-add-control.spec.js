@@ -1,5 +1,6 @@
 // Finding F-M3-2 of docs/changes/editor-finishing.md (AC-M8): the Add control of a list never lies over a Remove button, on
-// every slide of the fixture decks, with the canvas and in the stacked view of a narrow window.
+// every slide of the fixture decks, with the canvas and in the stacked view of a narrow window. And no Remove button lies
+// over the middle of another one, where the canvas is small and the lines of a list stand closer than a button is high.
 const {test, expect} = require('@playwright/test');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -32,7 +33,13 @@ function overlaps() {
   }));
 }
 
-for (const [view, width, height] of [['canvas', 1500, 900], ['small canvas', 1000, 640], ['stacked', 700, 900], ['phone', 390, 844]]) {
+// The Remove buttons whose middle is under another Remove button.
+function buried() {
+  const all = [...document.querySelectorAll('.edit-remove')].filter(node => getComputedStyle(node).visibility !== 'hidden').map(node => [node, node.getBoundingClientRect()]).filter(([, r]) => r.width);
+  return all.filter(([node, a]) => all.some(([other, b]) => other !== node && Math.abs(a.left - b.left) < a.width / 2 && Math.abs(a.top - b.top) < a.height / 2)).map(([node]) => node.dataset.remove);
+}
+
+for (const [view, width, height] of [['canvas', 1500, 900], ['small canvas', 1000, 640], ['smallest canvas', 800, 560], ['stacked', 700, 900], ['phone', 390, 844]]) {
   test(`no Add control meets a Remove button: ${view}`, async ({page}, testInfo) => {
     test.setTimeout(240000);
     await page.setViewportSize({width, height});
@@ -50,6 +57,8 @@ for (const [view, width, height] of [['canvas', 1500, 900], ['small canvas', 100
           await expect(frame).toHaveClass(/is-current/);
         } else await frame.evaluate(node => node.scrollIntoView({block: 'center'}));
         await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+        const under = await page.evaluate(buried);
+        if (under.length) met.push(`under another Remove: ${path.basename(deck)} slide ${number}: ${under}`);
         for (const {list, at, on, far, layout} of await page.evaluate(overlaps)) {
           checked++;
           lists.add(list.replace(/^.*\d\./, ''));
