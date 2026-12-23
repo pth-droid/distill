@@ -19,7 +19,7 @@ const VIDEO_TEXT={
     uprightHint:'for a phone',wideHint:'for a computer or a TV',voiceOnHint:s=>`${s} reads the words aloud`,voiceOffHint:'no sound',
     replaces:'The new video replaces the saved one of this shape.',create:'Create video',cancel:'Cancel',
     rewrite:'Write a new script',rewriteLede:'The AI writes the words of the video again.',
-    rewriteWarn:'When the new script is ready, it replaces the saved script, the voice recordings and all videos of this piece. This cannot be undone.',rewriteGo:'Replace and create video',
+    rewriteWarn:'When the new script is ready, it replaces the saved script, the voice recordings and all videos of this piece. This cannot be undone.',rewriteGo:'Replace and create',
     outdatedWarn:'This piece changed after its script was written, so the saved script cannot be used.',
     yesText:'I approve API requests for this video. Hosted providers may charge.',
     yesVoice:s=>`I approve that ${s} reads this video aloud. ${s} can charge for it.`,
@@ -76,7 +76,7 @@ const VIDEO_TEXT={
     uprightHint:'cho điện thoại',wideHint:'cho máy tính hoặc TV',voiceOnHint:s=>`${s} đọc lời trong video`,voiceOffHint:'không có tiếng',
     replaces:'Video mới sẽ thay video đã lưu cùng khung hình.',create:'Tạo video',cancel:'Hủy',
     rewrite:'Viết kịch bản mới',rewriteLede:'AI sẽ viết lại lời của video.',
-    rewriteWarn:'Khi kịch bản mới viết xong, nó thay kịch bản đã lưu, các đoạn giọng đọc và mọi video của bài này. Không thể hoàn tác.',rewriteGo:'Thay và tạo video',
+    rewriteWarn:'Khi kịch bản mới viết xong, nó thay kịch bản đã lưu, các đoạn giọng đọc và mọi video của bài này. Không thể hoàn tác.',rewriteGo:'Thay và tạo mới',
     outdatedWarn:'Bài này đã thay đổi sau khi viết kịch bản, nên không dùng được kịch bản đã lưu.',
     yesText:'Tôi đồng ý gửi yêu cầu tới dịch vụ AI cho video này. Dịch vụ có thể tính phí.',
     yesVoice:s=>`Tôi đồng ý để ${s} đọc lời cho video này. ${s} có thể tính phí.`,
@@ -274,7 +274,7 @@ function paintVideoPanel(){const words=videoWords(),status=video.status,id=state
   // What can be made next. A saved script that no longer fits leaves only the new script.
   const old=status.script_outdated,silentOnly=made.length>0&&made.every(name=>!status.videos[name].voice);
   $('video-outdated').hidden=!old||running;$('video-more').hidden=running;
-  $('video-add-voice').hidden=!silentOnly||old;$('video-another').hidden=old||failed&&!made.length;$('video-another').textContent=made.length?words.another:words.make;$('video-rewrite').hidden=!status.script&&!old;
+  $('video-add-voice').hidden=!silentOnly||old;$('video-another').hidden=old||failed&&!made.length;$('video-another').textContent=made.length?words.another:words.make;$('video-rewrite').hidden=!status.script&&!old;$('video-rewrite').classList.toggle('secondary',old);$('video-rewrite').classList.toggle('quiet',!old);
   ['video-add-voice','video-another','video-rewrite'].forEach(name=>{$(name).disabled=!can;});}
 // A live region is written only when its words change, so that a screen reader does not repeat them.
 function setText(id,text){if($(id).textContent!==text)$(id).textContent=text;}
@@ -289,10 +289,12 @@ async function makeSilent(piece,format,provider,error,from){error.hidden=true;if
 async function afterVideoRequest(job){if(state.view==='jobs'){state.selectedJob=job;await refreshJobs();renderJob();}else await loadPieceVideo();}
 
 // The video job in Processing: its own words and its own stops. There is no transcript to recover and no AI to choose.
-function videoRoute(job){const words=videoWords(),names=['script',...(job.input.voice?['voice']:[]),'draw','save','ready'],done=job.state==='complete',step=job.progress?.step;
+function videoRoute(job){const words=videoWords(),names=['script',...(job.input.voice?['voice']:[]),'draw','save','ready'],done=job.state==='complete',code=job.error?.code||'',ended=['failed','cancelled'].includes(job.state);
+  // An ended job no longer says its step; the reason tells which one it was.
+  const step=job.state!=='failed'?job.progress?.step:/^(voice_|paid_approval$)/.test(code)?'voice':/^(drawing_|browser_|text_does)/.test(code)?'draw':/^(sound_bad|too_large|storage)$/.test(code)?'save':'script';
   const stage=done?names.length-1:Math.max(0,names.indexOf(step)),left=names.length-1-stage;
   const [tone,text]=done?['arrived',words.pill.complete]:job.state==='failed'?['stopped',words.pill.failed]:words.pill[job.state]?[job.state==='queued'?'':'idle',words.pill[job.state]]:['',words.left(left)];
-  return drawRoute(names.map(name=>words.stops[name]),stage,{done,holding:job.state==='queued',tone,text});}
+  return drawRoute(names.map(name=>words.stops[name]),stage,{done,holding:ended||job.state==='queued',tone,text});}
 function videoJobMarkup(job){const words=videoWords(),input=job.input,piece=job.generation_id||input.generation_id,service=serviceName(video.info),ended=['failed','cancelled'].includes(job.state),view={voice:input.voice,error:job.error};
   const meter=videoMeter(job),note=videoNote(job),asks=videoAsks(input.preferences?.provider,input.voice);
   const openPiece=tone=>`<button type="button" class="button ${tone}" data-open="${escapeHTML(piece)}" data-deck="${input.preferences?.output_format==='lecture'}">${escapeHTML(words.open)}${icon('arrow-right')}</button>`;

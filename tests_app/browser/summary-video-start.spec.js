@@ -188,6 +188,23 @@ test('AC-V29: a yes for the text AI alone is not a yes for the voice', async ({p
   } finally { await call(page, `/api/connections/${id}`, 'DELETE'); }
 });
 
+test('AC-V29: a yes for the voice does not stay behind when the video is turned off', async ({page}) => {
+  await page.goto('/#library');
+  await setKey(page);
+  await openStart(page);
+  const sent = await catchJobs(page);
+  await page.locator('#video-url').fill(link);
+  await format(page, 'Upright 9:16').click();
+  await yes(page).check();
+  await format(page, 'Off').click();
+  await create(page).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(JSON.parse(sent[0])).toMatchObject({paid_usage_approved: false});
+  expect(JSON.parse(sent[0])).not.toHaveProperty('video');
+  await format(page, 'Upright 9:16').click();
+  await expect(yes(page)).not.toBeChecked();
+});
+
 test('AC-V29: with the standing setting nothing is asked, and the row still says that the voice can charge', async ({page}) => {
   await page.goto('/#library');
   await setKey(page);

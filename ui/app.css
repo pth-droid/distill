@@ -563,7 +563,7 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .video-ready .button-row{margin:0}
 /* The box has the shape of the video before the video is there, so nothing jumps. */
 #video-player{display:block;max-width:100%;border-radius:16px;background:#0d1214;object-fit:contain}
-#video-player.upright{aspect-ratio:9/16;height:min(56dvh,480px)}
+#video-player.upright{aspect-ratio:9/16;height:clamp(260px,100dvh - 440px,480px)}
 #video-player.wide{aspect-ratio:16/9;width:min(100%,560px)}
 .video-more{justify-content:center;margin-top:16px}
 .video-meter{-webkit-appearance:none;appearance:none;display:block;width:100%;height:8px;margin:12px 0 8px;border:0;border-radius:999px;overflow:hidden;background:var(--line)}
@@ -939,6 +939,7 @@ input[type=color]::-moz-color-swatch{border:0;border-radius:50%}
   .reader-header{gap:10px}
   .reader-header h1{order:3;flex-basis:100%;font-size:1rem}
   .reader-actions{margin-left:auto}
+  #reader-video svg{display:none}
   .reader-actions .button{min-height:40px;padding:0 14px;font-size:.8125rem}
   .look-cards{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .look-cards .look-hint{display:none}

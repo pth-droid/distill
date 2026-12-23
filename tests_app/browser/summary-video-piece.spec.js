@@ -1,7 +1,7 @@
 // Change summary-video, task T4: a finished piece. The dialog, the progress, a failure and its ways out, the player, a new
 // script, and the video job in Processing.
 const {readFileSync} = require('node:fs');
-const {test, expect, MP4, call, steer, answers, voiceRequests, setKey, videoOf, waitFor, makePiece, makeVideo, openPiece, prefer, language} = require('./summary-video-tools.js');
+const {test, expect, MP4, call, steer, answers, voiceRequests, setKey, videoOf, waitFor, openStart, chooseFile, makePiece, makeVideo, openPiece, prefer, language} = require('./summary-video-tools.js');
 
 const panel = page => page.getByRole('complementary', {name: 'Summary video'});
 const dialog = page => page.getByRole('dialog');
@@ -52,6 +52,20 @@ test('AC-V01, AC-V14: the action asks for the shape and the voice, shows the pro
   expect((await videoOf(page, id)).videos.upright.voice).toBe(false);
 });
 
+test('AC-V01: after Create with a shape, the finished piece shows by itself that its video is made, and then the player', async ({page}) => {
+  const name = title('From the start');
+  await page.goto('/#library');
+  await steer(page, {draw: 'wait'});
+  await openStart(page);
+  await page.getByRole('button', {name: 'Upright 9:16', exact: true}).click();
+  await chooseFile(page, name);
+  await page.locator('#create-button').click();
+  await page.locator('#job-detail').getByRole('button', {name: 'Explore learning page'}).click({timeout: 25000});
+  await expect(panel(page)).toContainText('Drawing', {timeout: 15000});
+  await steer(page, {draw: 'ok'});
+  await expect(player(page)).toBeVisible({timeout: 15000});
+});
+
 test('AC-V01: a second request while one runs gives the message and queues nothing', async ({page}) => {
   const name = title('Twice');
   const id = await makePiece(page, name);
@@ -88,6 +102,7 @@ test('AC-V14: the player waits for the person, moves in time, keeps its shape, c
   // It plays, and it can be moved to another time.
   await video.evaluate(node => { node.muted = true; return node.play(); });
   await expect.poll(() => video.evaluate(node => node.currentTime)).toBeGreaterThan(.2);
+  expect(await video.evaluate(node => [node.webkitVideoDecodedByteCount > 0, node.webkitAudioDecodedByteCount > 0])).toEqual([true, true]);
   await video.evaluate(node => { node.pause(); node.currentTime = 4; });
   await expect.poll(() => video.evaluate(node => [Math.round(node.currentTime), node.seeking])).toEqual([4, false]);
   // Save: the same file, under a name of the piece.
@@ -229,7 +244,7 @@ test('AC-V15: "Write a new script" says what goes and asks first', async ({page}
   await button(page, 'Write a new script').click();
   await steer(page, {file: MP4('wide')});
   await dialog(page).getByRole('radio', {name: /^Wide 16:9/}).check();
-  await button(page, 'Replace and create video').click();
+  await button(page, 'Replace and create').click();
   await expect.poll(async () => Object.keys((await videoOf(page, id)).videos), {timeout: 20000}).toEqual(['wide']);
   expect(sent.map(item => item.body)).toEqual([{format: 'wide', voice: false, paid_usage_approved: false, rewrite: true}]);
   await expect(player(page)).toHaveAttribute('src', /\/video\/wide\?/);
@@ -250,7 +265,7 @@ test('a script that no longer fits: the piece says so, and only a new script is 
   await expect(player(page)).toBeVisible();
   await expect(button(page, 'Make another video')).toBeHidden();
   await button(page, 'Write a new script').click();
-  await expect(button(page, 'Replace and create video')).toBeVisible();
+  await expect(button(page, 'Replace and create')).toBeVisible();
 });
 
 test('AC-V12: without a browser for it the action of a piece is not available and says why', async ({page}) => {
@@ -308,6 +323,8 @@ test('AC-V29: Processing asks the yes for the voice again before a new try', asy
   await page.locator('.job-item').filter({hasText: name}).first().click();
   const detail = page.locator('#job-detail');
   await expect(detail).toContainText('Video failed');
+  // The line stops at the step that failed.
+  await expect(detail.locator('.stop.wait')).toHaveText('Voice');
   await expect(detail).toContainText('Gemini says that a limit of your account is reached.');
   await detail.getByRole('button', {name: 'Try again'}).click();
   await expect(detail.getByRole('alert')).toHaveText('Give your approval for Gemini first, or make the video without voice.');
