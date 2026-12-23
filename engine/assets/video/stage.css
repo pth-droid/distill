@@ -15,7 +15,7 @@
 .video-stage[data-look=contrast]{--shape:0;--weight:700;--tight:-.022em;--rule:14px}
 .video-stage[data-look=editorial]{--shape:50%/100% 100% 0 0;--stands-on:.5 1;--opening-at:.5 1;--sink:0;--fit:.74;--spot-deep:var(--accent);--spot-light:var(--accent);--weight:700;--tight:-.012em;--lead:1.25;--rule:6px}
 .video-stage[data-look=slate]{--side:.03em;--fit:.76;--shape:0;--turn:45deg;--weight:600;--tight:-.01em;--rule:6px}
-.video-stage[data-look=workshop]{--shape:34%;--turn:12deg;--weight:700;--tight:-.01em;--rule:12px}
+.video-stage[data-look=workshop]{--shape:34%;--turn:12deg;--quiet-deep:.04;--weight:700;--tight:-.01em;--rule:12px}
 
 .video-stage,.video-stage *,.video-stage *::before,.video-stage *::after{box-sizing:border-box;margin:0;padding:0}
 .video-stage{position:relative;overflow:hidden;background:var(--feature);color:var(--ink);font-family:var(--sans);
@@ -33,6 +33,54 @@
   --field:var(--feature);--field-veil:0;--on-field:var(--on-feature);--field-mark:var(--on-feature);--on-field-mark:var(--feature);--field-layer:.1}
 .video-scene[data-ground=sand]{--ground:var(--paper);--veil:.17;--veil-of:var(--sand,var(--spot-light))}
 .video-field{position:absolute;background:var(--field);color:var(--on-field);overflow:hidden;--veil:var(--field-veil);--veil-of:var(--accent);--mark:var(--field-mark);--on-mark:var(--on-field-mark);--layer:var(--field-layer);--spot:var(--field-spot)}
+
+/* The design of a ground: the shape of the look, much larger than the picture, tone on tone and with clear edges (a
+   gradient can make bands in the video). Two designs, so the film changes with its colours:
+     a dark ground   - an echo: three shapes, one inside the next, that spread from one side
+     a light ground  - planes: two shapes, one paler, that come in from opposite sides
+   A field has the design of its own ground. A template says where the design starts with --gx and --gy (0% to 100% of
+   the area), away from its figure; for a look that stands on a floor, --floor says it. The layers drift by a few
+   percent in a scene, each at its own speed. --quiet-deep makes a dark ground quieter
+   for a look whose own colour is a light one. */
+.video-ground{position:absolute;inset:0;overflow:hidden;container-type:size;--quiet:var(--quiet-deep,.05)}
+.video-ground b{position:absolute;left:var(--gx,100%);top:var(--gy,0%);width:var(--wide);aspect-ratio:1;translate:-50% -50%;
+  border-radius:var(--shape);background:var(--mark);opacity:var(--quiet);transform-origin:var(--from,50% 50%);
+  transform:rotate(var(--turn)) scale(calc(1 + var(--p) * var(--drift)))}
+.video-ground b:nth-child(1){--wide:calc(150cqmax * var(--span,1));--drift:.05}
+.video-ground b:nth-child(2){--wide:calc(108cqmax * var(--span,1));--drift:.08}
+.video-ground b:nth-child(3){--wide:calc(68cqmax * var(--span,1));--drift:.12}
+.video-scene:not([data-ground=deep])>.video-ground,.video-scene[data-ground=deep] .video-field>.video-ground{--quiet:.085;
+  b:nth-child(1){--wide:calc(104cqmax * var(--span,1))}
+  b:nth-child(2){opacity:calc(var(--quiet) * .5);--wide:76cqmax;left:calc(100% - var(--gx,100%));top:calc(100% - var(--gy,0%))}
+  b:nth-child(3){display:none}
+}
+/* The corner of a turned square reaches further than a circle. */
+.video-stage[data-look=slate] :is(.video-scene:not([data-ground=deep])>.video-ground,.video-scene[data-ground=deep] .video-field>.video-ground){
+  b:nth-child(1){--wide:calc(98cqmax * var(--span,1))}
+  b:nth-child(2){--wide:64cqmax}
+}
+/* On a floor. The height counts too, or a wide picture would show the sides of an arch and not its top. */
+.video-stage:is([data-look=maroon],[data-look=editorial],[data-look=navy]) .video-ground{--from:50% 100%;
+  b:nth-child(n){left:var(--floor,0%);top:100%;translate:-50% -100%}
+  b:nth-child(1){--wide:min(124cqmax,150cqh)}
+  b:nth-child(2){--wide:min(92cqmax,110cqh)}
+  b:nth-child(3){--wide:min(60cqmax,72cqh)}
+}
+.video-stage:is([data-look=maroon],[data-look=editorial],[data-look=navy]) :is(.video-scene:not([data-ground=deep])>.video-ground,.video-scene[data-ground=deep] .video-field>.video-ground){
+  b:nth-child(1){--wide:min(88cqmax,122cqh)}
+  b:nth-child(2){--wide:min(62cqmax,88cqh);left:calc(100% - var(--floor,0%))}
+}
+/* The quarter circle of navy comes out of a corner: the left one, and the right one for the second plane. */
+.video-stage[data-look=navy] .video-ground.video-ground.video-ground{--from:0 100%;
+  b:nth-child(n){left:0;translate:0 -100%}
+  b:nth-child(1){--wide:96cqmax}
+  b:nth-child(2){--wide:72cqmax}
+  b:nth-child(3){--wide:48cqmax}
+}
+.video-stage[data-look=navy] :is(.video-scene:not([data-ground=deep])>.video-ground,.video-scene[data-ground=deep] .video-field>.video-ground).video-ground.video-ground{
+  b:nth-child(1){--wide:min(74cqmax,88cqh)}
+  b:nth-child(2){--wide:min(46cqmax,76cqh);left:100%;scale:-1 1}
+}
 .video-scene.has-chips{--foot:132px}
 .video-wave{position:absolute;inset:0;z-index:1}
 .video-wave[data-ground=deep]{background:var(--spot-deep)}

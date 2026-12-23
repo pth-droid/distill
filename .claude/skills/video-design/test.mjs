@@ -86,8 +86,11 @@ describe("the check fails when a rule is broken", { concurrency: 4 }, () => {
     ["a named colour", "templates/idea.html", style(".edge{background:teal}"), /idea.html: a colour that is not a token/],
     ["a white ground", "stage.css", (css) => css.replace("--ground:var(--tint);--veil:.17", "--ground:var(--surface);--veil:0"), /of the picture is white or nearly white/],
     ["a large white field", "templates/idea.html", style(".video-field{background:var(--surface);--veil:0}"), /idea: \d+% of the picture is white/],
+    ["grounds without their design", "stage.css", (css) => `${css}\n.video-stage .video-ground.video-ground.video-ground b{visibility:hidden}`, /% of a large area is one flat colour/],
+    ["a design that is too strong", "stage.css", (css) => css.replace("--quiet-deep,.05)", "--quiet-deep,.25)"), /the design of a ground has a contrast of/],
+    ["a chip on the heart of the figure", "templates/idea.html", style(".low{left:0!important;bottom:210px!important}"), /idea \(composition 2\): the chip "\w+" lies on the heart/],
     ["text without contrast to what is behind it", "templates/quote.html", style(".video-title{color:var(--spot)}"), /quote has a contrast of/],
-    ["a scene that stands still", "templates/hook.html", style(".video-figure i{transform:none}"), /hook: the picture stands still/],
+    ["a scene that stands still", "templates/hook.html", style(".video-figure i,.video-ground b{transform:none!important}"), /hook: the picture stands still/],
   ]) {
     test(name, async () => {
       const kit = brokenKit(name.replace(/\W+/g, "-"), file, change);

@@ -1,6 +1,7 @@
 <style>
 /* A way on a band of the other ground. The heart of the figure walks it; a mark opens when the heart arrives. */
 .video-figure{width:860px;left:560px;bottom:calc(var(--sink) * -320px);--grow:.3}
+.video-ground{--gx:100%;--gy:0%}
 .video-title{padding-bottom:64px}
 ol{position:relative;flex:1;list-style:none;display:flex;flex-direction:column;counter-reset:step}
 .band{left:calc(0px - var(--safe-left));top:-40px;width:calc(var(--safe-left) + 144px);height:2000px}
@@ -20,6 +21,7 @@ li:first-of-type .mark::after{opacity:1}
 .video-text{line-height:1.36;align-self:start;padding-top:10px}
 .video-chips{left:calc(var(--safe-left) + 184px)}
 :scope[data-format=wide]{
+  .video-ground{--gx:0%;--gy:100%}
   .video-figure{width:760px;left:1420px;top:-420px;bottom:auto}
   .video-safe{justify-content:center}
   .video-title{padding-bottom:110px;max-width:1240px}
@@ -40,5 +42,5 @@ li:first-of-type .mark::after{opacity:1}
 <div class="video-figure" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="video-safe">
   <h2 class="video-title" data-slot="title" data-part data-lines></h2>
-  <ol><div class="video-field band" aria-hidden="true"></div><li data-repeat="step" data-part><div class="way"></div><div class="way"></div><div class="walker"></div><div class="mark" aria-hidden="true"></div><p class="video-text" data-slot="step"></p></li></ol>
+  <ol><div class="video-field band" data-plain aria-hidden="true"></div><li data-repeat="step" data-part><div class="way"></div><div class="way"></div><div class="walker"></div><div class="mark" aria-hidden="true"></div><p class="video-text" data-slot="step"></p></li></ol>
 </div>

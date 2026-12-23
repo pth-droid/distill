@@ -1,11 +1,13 @@
 <style>
 /* The end card: the figure comes to rest, and the piece signs with its name. */
 .video-figure{--grow:-.3;width:1100px;left:-10px;bottom:calc(var(--sink) * -420px)}
+.video-ground{--gx:100%;--gy:0%}
 .video-safe{bottom:720px}
 .video-title{padding-bottom:44px}
 .from{display:flex;flex-direction:column;gap:32px}
 .from::before{content:"";height:var(--rule);width:220px;background:var(--spot)}
 :scope[data-format=wide]{
+  .video-ground{--gx:0%;--gy:100%}
   .video-safe{right:760px;bottom:var(--safe-bottom);justify-content:center}
   .video-figure{width:900px;left:1200px;bottom:calc(var(--sink) * 90px)}
 }

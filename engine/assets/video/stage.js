@@ -157,6 +157,14 @@
     for (const style of content.querySelectorAll('style')) style.remove();
     element.append(content);
 
+    // The quiet design under a scene and under each large field; stage.css draws it. Out for a small field (data-plain).
+    for (const area of [element, ...element.querySelectorAll('.video-field:not([data-plain])')]) {
+      const quiet = document.createElement('div');
+      quiet.className = 'video-ground';
+      quiet.append(...Array.from({ length: 3 }, () => document.createElement('b')));
+      area.prepend(quiet);
+    }
+
     if (MOTIONS[kind.motion]) built.motion = MOTIONS[kind.motion];
     else report(null, 'no_motion');
 

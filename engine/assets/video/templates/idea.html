@@ -2,12 +2,15 @@
 /* Four compositions of one idea and what it means. The figure cuts the field, hangs over the title, climbs a band, or
    stands behind the words. */
 .first,.second{position:absolute;left:var(--safe-left);right:var(--safe-right);display:flex;flex-direction:column}
+.video-ground{--gx:100%;--gy:0%}
+.video-field .video-ground{--gx:0%;--gy:100%;--span:1!important}
 .video-field,.line,.tip,.low{display:none}
 .line{position:absolute;background:var(--spot)}
 .tip{position:absolute;width:44px;height:44px;border-radius:var(--shape);background:var(--spot)}
 
 /* 1. Horizon: a field of the other ground, and the heart of the figure walks along its edge. */
 :scope[data-turn="0"]{
+  .video-ground{--span:.8}
   .video-field,.line,.tip{display:block}
   .first{top:var(--safe-top);height:620px;justify-content:flex-end}
   .second{top:900px;bottom:calc(var(--safe-bottom) + var(--foot));color:var(--on-field)}
@@ -19,6 +22,7 @@
   .tip{left:calc(8% - 22px);top:790px;transform:translateX(calc(var(--p) * 994px)) rotate(var(--turn))}
 }
 :scope[data-turn="0"][data-format=wide]{
+  .video-ground{--span:1.4}
   .first{right:auto;width:860px;height:auto;bottom:calc(var(--safe-bottom) + var(--foot));justify-content:center}
   .second{left:1160px;top:var(--safe-top);bottom:400px;justify-content:center}
   .video-field{inset:0 0 0 1080px}
@@ -29,6 +33,7 @@
 
 /* 2. The figure hangs in from the edge, large, and the words stand below it or beside it. */
 :scope[data-turn="1"]{
+  .video-ground{--gx:100%;--gy:100%;--floor:100%}
   .line{display:block;left:var(--safe-left);top:1000px;width:320px;height:var(--rule);transform:scaleX(var(--p));transform-origin:0 50%}
   .first{top:540px;height:430px;justify-content:flex-end}
   .second{top:1036px;bottom:calc(var(--safe-bottom) + var(--foot))}
@@ -36,6 +41,7 @@
   .low{display:block;width:620px;left:-200px;bottom:calc(var(--sink) * -300px);--grow:-.2}
 }
 :scope[data-turn="1"][data-format=wide]{
+  .video-chips{left:860px}
   .first{left:860px;top:var(--safe-top);height:420px}
   .second{left:860px;top:580px}
   .line{left:860px;top:540px}
@@ -45,7 +51,9 @@
 
 /* 3. Band: the figure climbs a band of the other ground, three times, each at its own speed. */
 :scope[data-turn="2"]{
+  .video-ground{--gx:100%;--gy:100%}
   .video-field{display:block;inset:0 auto 0 0;width:230px}
+  .video-field .video-ground{display:none}
   .first{left:290px;top:var(--safe-top);height:660px;justify-content:flex-end}
   .second{left:290px;top:860px;bottom:calc(var(--safe-bottom) + var(--foot))}
   .video-chips{left:290px}
@@ -67,6 +75,7 @@
 /* 4. The figure stands behind the words, larger than the picture, and its heart stands above them. */
 :scope[data-turn="3"]{
   text-align:center;
+  .video-ground{display:none}
   .first{top:420px;height:480px;justify-content:center}
   .second{top:930px;bottom:calc(var(--safe-bottom) + var(--foot))}
   .video-chips{justify-content:center}

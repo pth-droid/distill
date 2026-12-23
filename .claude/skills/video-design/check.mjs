@@ -14,7 +14,9 @@
 // In the browser, for each kind, format and look, with each text at its limit: the stage reports no problem; every
 // letter is inside its box and the safe area, none is cut or covered; one typeface draws all the letters of a
 // text and stands out from what is really behind it (4.5:1); the same frame drawn twice is the same picture; the
-// picture never stands still; no more than a tenth of it is white or nearly white.
+// picture never stands still; no more than a tenth of it is white or nearly white; no large area is mostly one flat
+// colour, and the design of a ground is neither too weak nor too strong; no chip lies on the heart of the figure.
+// With FLAT=1 in the environment it lists the last two values for each scene.
 // Exit status: 0 all pass, 1 a check failed, 2 bad input or no browser. Start it from PowerShell on Windows.
 
 import { execFileSync } from "node:child_process";
@@ -109,6 +111,12 @@ console.log(`files: ${Object.keys(kit.templates).length} templates, ${Object.key
 // Share of the picture. Measured in forest and maroon: below 4% with the grounds of the stage; with --surface as
 // the field of an idea 10% (a narrow band) to 53%.
 const MOST_WHITE = 0.1;
+// Share of a large area (a ground, or a field) in one flat colour. Without a design of the ground it was up to 99%;
+// with it, 20% to 73%.
+const MOST_FLAT = 0.8;
+// The contrast between the tones of a design. Below 1.08 a viewer does not see it on a phone; above 1.7 it is as strong
+// as the figure and comes before the title. The looks have 1.12 (editorial, light) to 1.52 (editorial, near black).
+const DESIGN = [1.08, 1.7];
 function playwright() {
   for (const from of [process.env.NODE_PATH, REPO, ...(process.env.NODE_PATH || "").split(";")].filter(Boolean)) {
     for (const place of [join(from, "playwright-core"), "playwright-core"]) {
@@ -128,12 +136,13 @@ const once = Object.keys(kit.map.kinds).filter((kind) => kit.templates[kit.map.k
   .flatMap((kind) => { const list = scenesOf(kit, kind, { all: true }); while (list.length % turnsOf(kit, kind)) list.push(list[0]); return list; });
 const spare = scenesOf(kit, Object.keys(kit.map.kinds).find((kind) => turnsOf(kit, kind) === 1 && kit.templates[kit.map.kinds[kind].template]))[0];
 const cases = [...once, ...(once.length % 2 ? [] : [spare]), ...once];
-const seen = { pictures: 0, scenes: 0, white: [], contrast: [], fonts: new Map() };
+const seen = { pictures: 0, scenes: 0, white: [], flat: [], design: [], contrast: [], fonts: new Map() };
 
 /** How much of a picture is white or nearly white, 0 to 1, and the lowest contrast between each text and what is behind
-    its letters (WCAG 2). `bare` is the picture without letters. */
+    its letters (WCAG 2). `bare` is the picture without letters. `flat` is the share of the most frequent colour of an area
+    (the ground, or a field), with all colours that are at most 3 steps of 255 away from it; the highest of the areas. */
 const NEAR_WHITE = 236; // Each channel at or above this. The white tokens of the looks start at 238.
-const ground = (page, bare, full, texts) => page.evaluate(async ([bare, full, texts, limit]) => {
+const ground = (page, bare, full, texts, areas) => page.evaluate(async ([bare, full, texts, limit, areas]) => {
   const pixels = async (data) => {
     const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
     const pen = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
@@ -144,6 +153,26 @@ const ground = (page, bare, full, texts) => page.evaluate(async ([bare, full, te
   const { data, width, height } = one;
   let white = 0;
   for (let i = 0; i < data.length; i += 4) if (data[i] >= limit && data[i + 1] >= limit && data[i + 2] >= limit) white++;
+  // Each large field for itself, and the ground outside all fields: one plain half is a plain area too.
+  const whole = { left: 0, top: 0, right: width, bottom: height };
+  const inside = (area, x, y) => x >= area.left && x < area.right && y >= area.top && y < area.bottom;
+  const flats = [null, ...areas.filter((area) => !area.plain)].map((area) => {
+    const counts = new Map(), at = area || whole;
+    let all = 0;
+    for (let y = Math.max(0, Math.round(at.top)); y < Math.min(height, at.bottom); y += 2) {
+      for (let x = Math.max(0, Math.round(at.left)); x < Math.min(width, at.right); x += 2) {
+        if (!area && areas.some((field) => inside(field, x, y))) continue;
+        const i = (y * width + x) * 4, key = (data[i] << 16) | (data[i + 1] << 8) | data[i + 2];
+        counts.set(key, (counts.get(key) || 0) + 1);
+        all++;
+      }
+    }
+    if (all * 4 < width * height * 0.25) return 0; // Less than a quarter of the picture may be plain.
+    const [main] = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a));
+    let same = 0;
+    for (const [key, count] of counts) if ([16, 8, 0].every((shift) => Math.abs(((key >> shift) & 255) - ((main >> shift) & 255)) <= 3)) same += count;
+    return same / all;
+  });
   const part = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
   const light = (r, g, b) => 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b);
   const contrasts = texts.map(({ slot, colour, rects }) => {
@@ -163,8 +192,34 @@ const ground = (page, bare, full, texts) => page.evaluate(async ([bare, full, te
     found.sort((a, b) => a - b);
     return { slot, contrast: found.length ? found[Math.floor(found.length * 0.03)] : 0 };
   });
-  return { white: white / (data.length / 4), contrasts };
-}, [bare, full, texts, NEAR_WHITE]);
+  return { white: white / (data.length / 4), flat: Math.max(...flats), contrasts };
+}, [bare, full, texts, NEAR_WHITE, areas]);
+
+/** How strong the design of each large area is: the contrast between its lightest and its darkest tone (WCAG 2), with
+    only the grounds drawn. A tone counts from 2% of the area on, so the soft edge of a shape does not. */
+const strength = (page, picture, areas) => page.evaluate(async ([data, areas]) => {
+  const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+  const pen = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
+  pen.drawImage(picture, 0, 0);
+  const { data: points, width, height } = pen.getImageData(0, 0, picture.width, picture.height);
+  const part = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const fields = areas.filter((area) => !area.scene);
+  return areas.filter((area) => !area.plain).map((area) => {
+    const tones = new Map();
+    let all = 0;
+    for (let y = Math.max(0, Math.ceil(area.top)); y < Math.min(height, area.bottom); y += 3) {
+      for (let x = Math.max(0, Math.ceil(area.left)); x < Math.min(width, area.right); x += 3) {
+        if (area.scene && fields.some((field) => x >= field.left - 1 && x <= field.right && y >= field.top - 1 && y <= field.bottom)) continue;
+        const i = (y * width + x) * 4, key = `${points[i]},${points[i + 1]},${points[i + 2]}`;
+        tones.set(key, (tones.get(key) || 0) + 1);
+        all++;
+      }
+    }
+    if (all * 9 < width * height * 0.25) return null;
+    const lights = [...tones].filter(([, count]) => count > all * 0.02).map(([key]) => { const [r, g, b] = key.split(",").map(Number); return 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b); });
+    return (Math.max(...lights) + 0.05) / (Math.min(...lights) + 0.05);
+  }).filter(Boolean);
+}, [picture, areas]);
 
 /** Which pixels change when the letters go: the box of the ink that a viewer can see. */
 const inkBox = (page, a, b) => page.evaluate(async ([a, b]) => {
@@ -197,7 +252,9 @@ async function checkShow(look, format) {
   const place = `${look} ${format}`;
   page.on("pageerror", (error) => fail(place, `script error: ${error.message}`));
   await page.setContent(`<!doctype html><html><head><meta charset="utf-8">${kitHtml(kit)}<style>body{margin:0}
-.no-letters [data-slot],.no-letters [data-chip]{color:transparent!important}</style></head><body><canvas id="film" content="drawable" width="${show.width}" height="${show.height}" style="display:block"><div id="stage" drawable></div></canvas></body></html>`);
+.no-letters [data-slot],.no-letters [data-chip]{color:transparent!important}
+.only-grounds .video-scene>:not(.video-ground,.video-field),.only-grounds .video-field>:not(.video-ground){visibility:hidden}
+.only-grounds .video-field{clip-path:none!important}</style></head><body><canvas id="film" content="drawable" width="${show.width}" height="${show.height}" style="display:block"><div id="stage" drawable></div></canvas></body></html>`);
   // The drawing page of the app draws the stage into a canvas; so does the check. One way of drawing for all frames.
   if (!(await page.evaluate(() => "drawElementImage" in CanvasRenderingContext2D.prototype))) stop("this Edge has no HTML-in-Canvas; version 157 or later has it");
   await page.evaluate(async (show) => {
@@ -258,23 +315,43 @@ async function checkShow(look, format) {
           }
         }
       }
-      return { lines, strange: [...strange], moving: document.getAnimations().length };
+      const plain = (area) => { const design = area.querySelector(":scope > .video-ground"); return !design || getComputedStyle(design).display === "none"; };
+      const areas = [...element.querySelectorAll(".video-field")].filter((field) => getComputedStyle(field).display !== "none").map((field) => {
+        const { left, top, right, bottom } = field.getBoundingClientRect();
+        return { left, top, right, bottom, plain: plain(field) };
+      });
+      const { width, height } = element.getBoundingClientRect();
+      const scene = { left: 0, top: 0, right: width, bottom: height, plain: plain(element), scene: true };
+      const meets = (a, b) => a.width && b.width && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      const hearts = [...element.querySelectorAll(".video-figure i:nth-child(4), .tip")].map((heart) => heart.getBoundingClientRect());
+      const onHeart = [...element.querySelectorAll("[data-chip]")].filter((chip) => hearts.some((heart) => meets(chip.getBoundingClientRect(), heart))).map((chip) => chip.dataset.chip);
+      return { lines, areas, scene, onHeart, strange: [...strange], moving: document.getAnimations().length };
     }, { tokens });
     for (const colour of letters.strange) fail(name(scene.id), `a colour that is not a token: ${colour}`);
     if (letters.moving) fail(name(scene.id), `${letters.moving} running CSS animations or transitions`);
+    for (const chip of letters.onHeart) fail(name(scene.id), `the chip "${chip}" lies on the heart of the figure`);
     for (const line of letters.lines) if (line.over) fail(name(scene.id), `${line.slot} leaves its box`);
 
     // The visible ink against the safe area, and against where the letters should be.
     await page.evaluate(() => document.body.classList.add("no-letters"));
     const without = await draw(at(0.5));
     await page.evaluate(() => document.body.classList.remove("no-letters"));
+    await page.evaluate(() => document.body.classList.add("only-grounds"));
+    const strengths = await strength(page, await draw(at(0.5)), [letters.scene, ...letters.areas]);
+    await page.evaluate(() => document.body.classList.remove("only-grounds"));
+    for (const ratio of strengths) {
+      seen.design.push([ratio, name(scene.id)]);
+      if (ratio < DESIGN[0] || ratio > DESIGN[1]) fail(name(scene.id), `the design of a ground has a contrast of ${ratio.toFixed(2)}; it must be ${DESIGN[0]} to ${DESIGN[1]}`);
+    }
     const ink = await inkBox(page, first.middle, without);
     const { safe } = show;
     if (ink.left < safe.left - 1 || ink.top < safe.top - 1 || ink.right > show.width - safe.right + 1 || ink.bottom > show.height - safe.bottom + 1) {
       fail(name(scene.id), `letters outside the safe area: ${JSON.stringify(ink)}`);
     }
-    const { white, contrasts } = await ground(page, without, first.middle, letters.lines);
+    const { white, flat, contrasts } = await ground(page, without, first.middle, letters.lines, letters.areas);
     seen.white.push([white, name(scene.id)]);
+    seen.flat.push([flat, name(scene.id)]);
+    if (flat > MOST_FLAT) fail(name(scene.id), `${Math.round(flat * 100)}% of a large area is one flat colour; the limit is ${MOST_FLAT * 100}%`);
     if (white > MOST_WHITE) fail(name(scene.id), `${Math.round(white * 100)}% of the picture is white or nearly white; the limit is ${MOST_WHITE * 100}%`);
     for (const { slot, contrast } of contrasts) {
       seen.contrast.push([contrast, `${name(scene.id)} ${slot}`]);
@@ -317,6 +394,8 @@ console.log(`browser: Edge ${browser.version()}, ${seen.scenes} scenes, ${seen.p
 for (const [look, fonts] of seen.fonts) console.log(`  ${look}: ${[...fonts].join(", ")}`);
 
 const [most] = seen.white.sort((a, b) => b[0] - a[0]), [least] = seen.contrast.sort((a, b) => a[0] - b[0]);
+if (process.env.FLAT) for (const [ratio, place] of seen.design.sort((a, b) => b[0] - a[0])) console.log(`design ${ratio.toFixed(3)} ${place}`);
+if (process.env.FLAT) for (const [share, place] of seen.flat.sort((a, b) => b[0] - a[0])) console.log(`flat ${(share * 100).toFixed(1)}% ${place}`);
 if (most) console.log(`  most white: ${(most[0] * 100).toFixed(1)}% (${most[1]}); lowest contrast: ${least[0].toFixed(2)} (${least[1]})`);
 
 // ---------- the sheets ----------
