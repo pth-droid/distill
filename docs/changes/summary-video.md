@@ -1,6 +1,6 @@
 # Change: summary-video (spec, approved)
 
-Status: APPROVED for round R1 by the owner on 2026-12-23 (decisions V1 to V5 and the build order, section 9). Two defaults of the lead touch money (M1, M2 in section 9): the owner confirms them at the owner check at the latest, and before any live paid call. The build started on 2026-12-23; plan, contracts and settled questions: `docs\changes\summary-video-plan.md`.
+Status: APPROVED for round R1 by the owner on 2026-12-23 (decisions V1 to V5 and the build order, section 9). The two money decisions M1 and M2 (section 9) were confirmed on 2026-12-23; a live paid call still needs its own yes (AC-V30). The build started on 2026-12-23; plan, contracts and settled questions: `docs\changes\summary-video-plan.md`.
 Lane: LARGE initiative in three rounds; R1 runs as STANDARD. Risk of R1: HIGH for two parts, which get a non-author review: the voice service (a paid outside service; text leaves the computer; section 5 points 7 and 19) and the route that receives the video from a headless browser (point 14). MEDIUM for the rest.
 Workspace: the build runs in worktree `D:\Working\distill\.claude\worktrees\summary-video-d1ca85`, branch `claude/summary-video-d1ca85`, cut from the spec commit `f7a2fdf`; base `1a5c8e1` (origin/master, fetched again 2026-12-23, unchanged). Cargo build folder: `C:\Users\phant\AppData\Local\distill-build\summary-video` (`CARGO_TARGET_DIR`). Playwright port: `DISTILL_TEST_PORT=8811`. Tasks that run side by side use worktrees `D:\Working\distill-worktrees\summary-video-<task>`. The spec was written in worktree `vigorous-grothendieck-3f4044`. Evidence and resource ledger: `D:\Working\distill\.git\agent-workflow-state\summary-video\`.
 Written 2026-12-23 by the lead from the code at `1a5c8e1`. Every sentence about today's behaviour names its source or says "not checked".
@@ -166,9 +166,9 @@ Decided by the owner on 2026-12-23, in the owner's words:
 | Kit | A Distill video skill and ready templates are part of the work. | "viết lại các skill và chuẩn bị các template sẵn phù hợp với app distill để sau này các AI agent có thể tự ráp vào template cho tiết kiệm token" |
 | Build | The lead closes the spec and hands the build to an Opus agent, which writes the detailed implementation plan, uses the dev workflow with parallel sub-agents, and works up to the PR. | "bạn chốt spec xong thì giao cho agent opus triển khai làm. agent này có thể sau đó viết implement plan chi tiết và dùng quy trình dev để gọi các sub agent làm song song để speed up và work till PR" |
 
-Defaults of the lead that touch money (the owner said "bạn chốt spec"; the owner confirms them at the owner check at the latest, and before any live paid call):
+Decided by the owner on 2026-12-23, first proposed as defaults of the lead. The owner's words, given in the spec-writing session and relayed from there to the build lead the same day: "Xác nhận M1, M2". This is not a yes to any live paid call.
 
-| ID | Default | Reason |
+| ID | Decision | Reason |
 | --- | --- | --- |
 | M1 | The first voice service is the Gemini voice, with the person's own key. | The owner's own films use it; the app already has a Gemini connection for text |
 | M2 | The yes at Create also covers the voice call of the video chosen there; the row names the service and says it can charge. | The same rule as V5, on the same screen |
