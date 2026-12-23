@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 
-use super::VideoError;
+use super::{kit, VideoError};
 use crate::providers::Cancelled;
 
 mod browser;
@@ -66,14 +66,13 @@ pub fn browser() -> Result<Browser, VideoError> {
 pub async fn draw(
     show: &Value, browser: &Browser, out: &Path, cancelled: Option<&Cancelled>, progress: &(dyn Fn(u64) + Send + Sync),
 ) -> Result<DrawReport, VideoError> {
-    let kit = kit_of_the_app().ok_or_else(stopped)?;
-    let setup = Setup { port: port_of_the_app().await?, kit, temp: std::env::temp_dir(), limits: Limits::default() };
+    let setup = Setup { port: port_of_the_app().await?, kit: kit_of_the_app(), temp: std::env::temp_dir(), limits: Limits::default() };
     draw_with(&setup, show, browser, out, cancelled, progress).await
 }
 
-/// The templates and the stage. They are joined here when the owner has accepted them (task T2, part B).
-fn kit_of_the_app() -> Option<Kit> {
-    None
+/// The scenes of the app: the templates and the stage that are compiled in.
+fn kit_of_the_app() -> Kit {
+    Kit { templates: kit::templates().to_vec(), files: kit::files().to_vec() }
 }
 
 static PORT: AtomicU16 = AtomicU16::new(0);
@@ -261,6 +260,22 @@ mod live;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The page of the app has one template for each kind of the map, and the page can get every file that it names. The font
+    // is named by `stage.css`, which stands in the same folder.
+    #[test]
+    fn the_app_draws_with_the_accepted_scenes() {
+        let kit = kit_of_the_app();
+        let page = kit.page("/video-draw/ab", &json!({}), &json!({}));
+        for kind in crate::video::map::kinds(crate::video::map::catalogue()).keys() {
+            assert_eq!(page.matches(&format!("<template data-kind=\"{kind}\">")).count(), 1, "{kind}");
+        }
+        let named: Vec<&str> = page.split("/video-draw/ab/kit/").skip(1).map(|rest| rest.split('"').next().unwrap()).collect();
+        assert_eq!(named, ["looks.css", "stage.css", "stage.js", "draw.js"]);
+        for name in named.into_iter().chain(["bricolage-grotesque.woff2"]) {
+            assert!(!kit.file(name).unwrap_or_else(|| panic!("{name} is not there")).bytes.is_empty());
+        }
+    }
 
     // AC-V06, AC-V11: the limits of the app, and a target that leaves room for the sound.
     #[test]

@@ -2,13 +2,7 @@
 
 use serde_json::Value;
 
-/// A file that the page asks for by its name.
-#[derive(Clone, Debug)]
-pub(crate) struct KitFile {
-    pub name: &'static str,
-    pub media_type: &'static str,
-    pub bytes: &'static [u8],
-}
+pub(crate) use crate::video::kit::KitFile;
 
 /// What the page is made of: the template of each kind of scene, and the files of the stage. Every style sheet and script
 /// among the files is on the page, in this order; one script defines `VideoStage` (plan, section 3.4).
