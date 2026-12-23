@@ -186,7 +186,7 @@ Other defaults of the lead (can be changed): 6 to 10 scenes; the timing and word
 - AC-V06 Each file is MP4, H.264, 30 frames per second, with exactly the planned frames: 1080x1920 for upright and 1920x1080 for wide. With Voice off it has no sound track. A video is at most 40 MB.
 - AC-V07 In both formats, Vietnamese text shows its marks in the look's type. With every text at its limit, no text leaves its box or the safe area. A text that cannot fit fails the job; it is never cut in the video.
 - AC-V08 "Source mm:ss" shows the right time for a source with times and is absent for a source without times. A unit with status inference or uncertain shows its label.
-- AC-V09 The video of a deck uses that deck's look: in a sampled frame, the background and accent colours are the look's tokens, for two different looks.
+- AC-V09 The video of a deck uses that deck's look: in a sampled frame, the ground and the body have the tones that the stage mixes from the look's tokens, and the same scene in two different looks has clearly different tones. (Reworded 2026-12-23: since direction A of section 5 point 12, a ground is a mix of tokens and lights, not one plain token.)
 - AC-V10 Cancel stops the browser and leaves no part of a video. A failed drawing runs again with the saved script and clips and records no new AI or voice request.
 - AC-V11 A drawing page that stops sending frames fails within the limit. A scene with one unchanged picture fails the job. (Test hooks.)
 - AC-V12 With no browser of version 157 or later, the row and the action are not available and say why, and Create with Off works as today. A browser that passes the version check but lacks the feature fails the video job at once with the message and writes no file.
@@ -213,7 +213,7 @@ Other defaults of the lead (can be changed): 6 to 10 scenes; the timing and word
 
 ## 11. Tasks (R1)
 
-State on 2026-12-23: T1, T3, T4, T5, T6 and part A of T2 are done, reviewed and merged. T0 (the scenes): the owner did not accept the fourth version, saw two moving trials and chose direction A; the fifth version is being built and then goes to the owner check of AC-V22. Part B of T2, which joins these scenes to the drawing, follows that check.
+State on 2026-12-23: T0, T1, T3, T4, T5, T6 and part A of T2 are done, reviewed and merged. The owner accepted the scenes of T0 (fifth version, direction A) from three films and the sheets of all seven looks: AC-V22 is passed. Part B of T2, which joins these scenes to the drawing, is in work.
 
 | ID | Outcome | AC | Needs | Evidence runs |
 | --- | --- | --- | --- | --- |
