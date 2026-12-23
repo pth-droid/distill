@@ -889,6 +889,8 @@ mod picture_card;
 
 mod video_job;
 
+mod video_draw;
+
 mod picture_deck;
 
 mod picture_make;

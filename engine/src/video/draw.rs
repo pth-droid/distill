@@ -9,6 +9,13 @@ use serde_json::Value;
 use super::VideoError;
 use crate::providers::Cancelled;
 
+mod browser;
+pub(crate) mod page;
+pub(crate) mod route;
+mod show;
+
+pub use show::show;
+
 /// A browser of this computer that can draw a video, as far as its version says.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Browser {
@@ -22,18 +29,30 @@ pub struct DrawReport {
     pub seconds: f64,
 }
 
+fn stopped() -> VideoError {
+    VideoError::new("drawing_stopped", "The drawing stopped before the video was complete. Try again.")
+}
+
+fn wrong_length() -> VideoError {
+    VideoError::new("drawing_wrong_length", "The drawing has the wrong number of pictures, so no video was saved. Try again.")
+}
+
+fn storage() -> VideoError {
+    VideoError::new("storage", "The video could not be saved. Check the free space on the disk.")
+}
+
+/// Technical details go to standard error, as for the reading of pictures: codes and numbers, no path and no text.
+fn log(line: &str) {
+    eprintln!("video-draw: {line}");
+}
+
 fn not_built() -> VideoError {
     VideoError::new("drawing_stopped", "The drawing is not built yet.")
 }
 
-/// The first browser that is new enough; otherwise `browser_missing` or `browser_old`.
+/// The first browser that is new enough; otherwise `browser_missing` or `browser_old`. It starts none.
 pub fn browser() -> Result<Browser, VideoError> {
-    Err(not_built())
-}
-
-/// What the stage draws (plan, section 3.4). `colours` are the colours of the piece's own look, or an empty object.
-pub fn show(map: &Value, script: &Value, timeline: &Value, format: &str, look: &str, colours: &Value) -> Value {
-    Value::Null
+    browser::find()
 }
 
 /// Draws the show into a raw H.264 file. `progress` gets the number of frames that are done.
