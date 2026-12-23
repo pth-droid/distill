@@ -477,7 +477,7 @@ mod tests {
         let shell = PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\cmd.exe");
         let running = Running::start(&shell, |_| ["/d", "/c", "ping -n 60 127.0.0.1 & ping -n 60 127.0.0.1"].map(OsString::from).to_vec(), &folder.0).unwrap();
         let mut most = 0;
-        for _ in 0..100 {
+        for _ in 0..600 { // up to 30 s: a busy computer starts a program slowly
             most = most.max(running.job.processes().len());
             if most >= 3 {
                 break;
