@@ -48,6 +48,7 @@ mod pdf_text;
 mod docx_maker;
 mod page_edit_routes;
 mod page_edits;
+mod page_hidden;
 mod pictures;
 mod pipeline;
 mod process_guard;

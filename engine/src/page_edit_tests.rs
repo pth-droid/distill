@@ -36,10 +36,12 @@ async fn saved(library: &Library, piece: &Piece) -> (String, PathBuf) {
     let job = create_job_row(&pool, &json!({"kind": "import", "preferences": Value::Object(default_settings())}), "complete").await.unwrap();
     let folder = library.root.join("jobs").join(&job);
     std::fs::create_dir_all(&folder).unwrap();
-    for (name, value) in [("source.json", &piece.source), ("knowledge.json", &piece.knowledge), ("presentation.json", &piece.presentation), ("figures.json", &piece.figures)] {
+    let mut source = piece.source.clone();
+    source["content_hash"] = json!(models::content_hash(source["snippets"].as_array().unwrap()));
+    for (name, value) in [("source.json", &source), ("knowledge.json", &piece.knowledge), ("presentation.json", &piece.presentation), ("figures.json", &piece.figures)] {
         pipeline::write_json(&folder.join(name), value).unwrap();
     }
-    renderer::render_page(&piece.source, &piece.knowledge, &piece.presentation, &folder.join("page.html"), Some(&piece.figures)).unwrap();
+    renderer::render_page(&source, &piece.knowledge, &piece.presentation, &folder.join("page.html"), Some(&piece.figures)).unwrap();
     let id = random_hex(16);
     sqlx::query("INSERT INTO generations VALUES(?,?,?,?,?,?,?,?,?,?,?)")
         .bind(&id).bind(&job).bind("fixture").bind("Rang cà phê").bind("Tóm tắt").bind("vi").bind("codex").bind("")
@@ -268,4 +270,193 @@ async fn the_reader_gets_the_saved_page_with_the_reading_place() {
     let end = start + reading[start..].find("</script>").unwrap() + "</script>".len();
     assert!(reading[start..end].contains("distill-page-place"));
     assert_eq!(format!("{}{}", &reading[..start], &reading[end..]), page(&library, &id).await);
+}
+
+// ---------- Hidden parts (AC-P3, AC-P4) ----------
+
+/// The piece with a unique word in every part a person can hide, two pages of screen additions, and frames.
+fn marked_piece() -> Piece {
+    let mut piece = piece();
+    let snippets = piece.source["snippets"].as_array_mut().unwrap();
+    // One passage holds a quote of its own; another holds the transcript's own word, and nothing cites it.
+    snippets[0]["text"] = json!("Green coffee goes in. ZQUOTE is said here once. Then it falls.");
+    snippets[14]["text"] = json!("A shot of about 36 grams usually runs in about 28 seconds.");
+    snippets[13]["text"] = json!("ZTRANSCRIPT is said here, and no idea cites it.");
+    let charge = unit(&mut piece.knowledge, "charge");
+    charge["title"] = json!("ZIDEA nạp hạt");
+    charge["summary"] = json!("ZSUMMARY tóm tắt.");
+    charge["explanation"] = json!("ZEXPLAIN giải thích.");
+    charge["evidence"] = json!([{"snippet_ids": ["s1"], "quote": "ZQUOTE is said here once."}]);
+    charge["caveats"] = json!(["Source review: ZCAVEAT chỉ có một ví dụ."]);
+    piece.knowledge["limitations"] = json!(["charge: ZCAVEAT chỉ có một ví dụ.", "Một giới hạn thường."]);
+    let other = unit(&mut piece.knowledge, "dissolve")["evidence"].clone();
+    unit(&mut piece.knowledge, "channel")["evidence"] = other;
+    let shot = unit(&mut piece.knowledge, "shot");
+    shot["evidence"][0]["quote"] = json!("A shot of about 36 grams usually runs in about 28 seconds.");
+    piece.knowledge["relationships"].as_array_mut().unwrap().push(json!({"id": "charge_heat", "source": "charge", "target": "heat",
+        "label": "ZLINK dẫn tới", "kind": "precedes", "explanation": "", "status": "inference",
+        "evidence": [{"snippet_ids": ["s1"], "quote": "Green coffee goes in."}], "caveats": []}));
+    piece.presentation["visuals"][1]["title"] = json!("ZVIEW các bước");
+    let mut chart = chart_of("heat");
+    chart["title"] = json!("ZFIGURE biểu đồ");
+    unit(&mut piece.knowledge, "heat")["summary"] = json!("Bắc đạt 24 kg, Nam 16,5 kg, Đông 8 kg.");
+    // A plan holds at most four figures.
+    let figures = piece.figures["figures"].as_array_mut().unwrap();
+    figures.truncate(3);
+    figures.push(chart);
+    piece
+}
+
+/// The three outputs of a page that leave the app. A page has no phone copy today: the share routes refuse it, and
+/// the phone address answers that there is none, so no copy can hold anything.
+async fn outputs(library: &Library, id: &str) -> [(&'static str, String); 3] {
+    let (status, _) = body_of(share_to_phone(State(library.state.clone()), RoutePath(id.into()), HeaderMap::new()).await.into_response()).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, phone) = body_of(shared_phone_copy(State(library.state.clone()), RoutePath(id.into())).await.into_response()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    [("page", page(library, id).await), ("export", export(library, id).await), ("phone copy", phone.to_string())]
+}
+
+/// AC-P4: each kind of part, hidden, leaves none of its words in any output; Show brings the same bytes back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hidden_part_is_absent_from_every_output_and_back_after_show() {
+    let library = library().await;
+    let (id, folder) = saved(&library, &marked_piece()).await;
+    let before = page(&library, &id).await;
+    let cases: [(Value, &[&str]); 7] = [
+        (json!({"part": "idea", "id": "charge"}), &["ZIDEA", "ZSUMMARY", "ZEXPLAIN", "ZQUOTE", "ZCAVEAT", "ZLINK"]),
+        (json!({"part": "view", "id": "steps"}), &["ZVIEW"]),
+        (json!({"part": "figure", "id": "ranked_bar"}), &["ZFIGURE"]),
+        (json!({"part": "quote", "of": "idea", "id": "charge", "at": 0}), &["ZQUOTE"]),
+        (json!({"part": "caveat", "of": "idea", "id": "charge", "at": 0}), &["ZCAVEAT"]),
+        (json!({"part": "transcript"}), &["ZTRANSCRIPT"]),
+        (json!({"part": "idea", "id": "heat"}), &["Ba đường truyền nhiệt", "ZLINK", "ZFIGURE"]),
+    ];
+    for (mark, words) in cases {
+        for word in words {
+            assert!(before.contains(word), "{word} is on the page before");
+        }
+        let (status, value) = edit(&library, &id, &folder, json!({"hidden": [mark]})).await;
+        assert_eq!((status, value), (StatusCode::OK, json!({"saved": 1})), "{mark}");
+        for (name, html) in outputs(&library, &id).await {
+            for word in words {
+                assert!(!html.contains(word), "{word} is still in the {name} with {mark}");
+            }
+            assert!(!html.contains("page_edits"), "the marks stay out of the {name}");
+            assert!(name == "phone copy" || !data_of(&html).to_string().contains(r#""hidden""#), "the marks stay out of the {name}");
+        }
+        assert_valid(&folder);
+        assert_eq!(edit(&library, &id, &folder, json!({"hidden": []})).await.0, StatusCode::OK);
+        assert_eq!(page(&library, &id).await, before, "Show brings back the same page after {mark}");
+    }
+    assert!(read(&folder, "presentation.json").get("page_edits").is_none());
+}
+
+/// AC-P4: the screen additions of an idea, with their frames.
+#[tokio::test(flavor = "multi_thread")]
+async fn hidden_screen_additions_take_their_text_and_frames_with_them() {
+    let screen = crate::test_screen::Piece::new(crate::test_screen::Variant::Full, "vi").unwrap();
+    let folder = screen.save().unwrap().to_path_buf();
+    let file = folder.join("page.html");
+    screen.render_page(&file).unwrap();
+    let additions = screen.knowledge["screen_additions"].as_array().unwrap().clone();
+    let idea = additions[0]["unit_id"].as_str().unwrap();
+    let own: Vec<&Value> = additions.iter().filter(|addition| addition["unit_id"] == idea).collect();
+    let before = std::fs::read_to_string(&file).unwrap();
+    for mark in [json!({"part": "screen", "id": idea}), json!({"part": "idea", "id": idea})] {
+        page_edits::save(&file, &page_edits::records_version(&folder).unwrap(), &[], Some(&json!([mark]))).unwrap();
+        let after = std::fs::read_to_string(&file).unwrap();
+        for addition in &own {
+            let id = addition["id"].as_str().unwrap();
+            assert!(before.contains(&format!("\"{id}\"")) && !after.contains(&format!("\"{id}\"")), "{id}");
+            let frame = format!("\"{}\": \"data:image", addition["screen_id"].as_str().unwrap());
+            assert!(before.contains(&frame));
+            let shared = additions.iter().any(|other| other["unit_id"] != idea && other["screen_id"] == addition["screen_id"]);
+            assert_eq!(after.contains(&frame), shared);
+        }
+        page_edits::save(&file, &page_edits::records_version(&folder).unwrap(), &[], Some(&json!([]))).unwrap();
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    }
+}
+
+/// The page data that reader.js gets.
+fn data_of(html: &str) -> Value {
+    let open = r#"<script type="application/json" id="learning-data">"#;
+    let start = html.find(open).unwrap() + open.len();
+    serde_json::from_str(&html[start..start + html[start..].find("</script>").unwrap()]).unwrap()
+}
+
+/// AC-P3: what goes with a hidden idea, and what stays: its visible details take its place, and a chapter, section and
+/// view that held only hidden ideas go.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hidden_idea_takes_its_connections_and_nodes_and_leaves_its_details() {
+    let library = library().await;
+    let (id, folder) = saved(&library, &marked_piece()).await;
+    let extraction = ["pressure", "preinfusion", "dissolve", "channel", "shot", "control_chart"];
+    let marks: Vec<Value> = ["heat", "airflow"].iter().chain(&extraction).map(|id| json!({"part": "idea", "id": id})).collect();
+    assert_eq!(edit(&library, &id, &folder, json!({"hidden": marks})).await.0, StatusCode::OK);
+    let data = data_of(&page(&library, &id).await);
+    let (knowledge, views) = (&data["knowledge"], &data["presentation"]["visuals"]);
+    let connections: Vec<&str> = knowledge["relationships"].as_array().unwrap().iter().map(|item| item["id"].as_str().unwrap()).collect();
+    assert_eq!(connections, ["convection_ror", "gas_ror", "ror_first_crack"]);
+    assert_eq!(views[0]["node_ids"], json!(["convection", "gas", "ror", "first_crack_time"]));
+    assert_eq!(views[0]["relationship_ids"], json!(["convection_ror", "gas_ror", "ror_first_crack"]));
+    assert_eq!(knowledge["chapters"].as_array().unwrap().len(), 1);
+    assert_eq!(knowledge["chapters"][0]["unit_ids"], json!(["charge", "drying", "crack", "chemistry"]));
+    assert_eq!(knowledge["sections"].as_array().unwrap().len(), 1);
+    // A view goes when its last idea goes.
+    let marks = json!([{"part": "idea", "id": "charge"}, {"part": "idea", "id": "drying"}]);
+    assert_eq!(edit(&library, &id, &folder, json!({"hidden": marks})).await.0, StatusCode::OK);
+    let data = data_of(&page(&library, &id).await);
+    assert_eq!(data["presentation"]["visuals"].as_array().unwrap().len(), 1);
+}
+
+/// The code of a changed page is put into reader.js at one line; without that line nothing would be added.
+#[test]
+fn reader_js_still_has_the_line_that_draws_the_page() {
+    let reader = include_str!("../assets/reader/reader.js");
+    assert_eq!(reader.matches(renderer::READER_BOOT).count(), 1);
+}
+
+/// AC-P3: the last idea and the last view stay, also when hiding ideas would empty the last view.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_last_idea_and_the_last_view_cannot_be_hidden() {
+    let library = library().await;
+    let piece = piece();
+    let (id, folder) = saved(&library, &piece).await;
+    let all: Vec<Value> = piece.knowledge["units"].as_array().unwrap().iter().map(|unit| json!({"part": "idea", "id": unit["id"]})).collect();
+    let views = json!([{"part": "view", "id": "overview"}, {"part": "view", "id": "steps"}]);
+    let emptied = json!([{"part": "view", "id": "overview"}, {"part": "idea", "id": "charge"}, {"part": "idea", "id": "drying"}]);
+    let (idea, view) = ("A page needs at least one visible idea. Show another idea first.", "A page needs at least one visible view. Show another view or idea first.");
+    for (hidden, message) in [(json!(all), idea), (views, view), (emptied, view)] {
+        let (status, value) = edit(&library, &id, &folder, json!({"hidden": hidden})).await;
+        assert_eq!((status, value["detail"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some(message)));
+    }
+    let gone = json!([{"part": "quote", "of": "idea", "id": "charge", "at": 7}]);
+    assert_eq!(edit(&library, &id, &folder, json!({"hidden": gone})).await.0, StatusCode::CONFLICT);
+    let wrong = json!([{"part": "idea", "id": "charge", "colour": "red"}]);
+    assert_eq!(edit(&library, &id, &folder, json!({"hidden": wrong})).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(!folder.join("edit-history.json").exists());
+}
+
+/// AC-P4: without the transcript the file keeps the passages that visible quotes cite and no other words of the source.
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_transcript_only_cited_passages_stay() {
+    let library = library().await;
+    let mut piece = marked_piece();
+    piece.source["snippets"][14]["speaker"] = json!("ZSPEAKER");
+    let (id, folder) = saved(&library, &piece).await;
+    // Nothing visible cites the passage of the hidden quote but the connection, which cites it with other words.
+    let marks = json!([{"part": "transcript"}, {"part": "idea", "id": "shot"}, {"part": "quote", "of": "idea", "id": "charge", "at": 0}]);
+    assert_eq!(edit(&library, &id, &folder, json!({"hidden": marks})).await.0, StatusCode::OK);
+    let html = page(&library, &id).await;
+    for word in ["ZTRANSCRIPT", "ZSPEAKER", "ZQUOTE", "36 grams", "Toàn bộ nguồn"] {
+        assert!(!html.contains(word), "{word}");
+    }
+    let data = data_of(&html);
+    let passages: Vec<(&str, &str)> =
+        data["source"]["snippets"].as_array().unwrap().iter().map(|item| (item["id"].as_str().unwrap(), item["text"].as_str().unwrap())).collect();
+    assert_eq!(passages[0], ("s1", "Green coffee goes in. […] Then it falls."));
+    assert!(!passages.iter().any(|(id, _)| *id == "s15"));
+    assert_eq!(data["reader"]["left_out"], json!({"transcript": true, "without_quotes": ["charge"]}));
 }

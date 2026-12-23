@@ -43,7 +43,7 @@ test('edit page: every text changes in place, is checked, saved and drawn again;
   await startEdit(page, reader);
   await expect(page.locator('#reader-export')).toBeHidden();
   await expect(page.locator('#page-edit')).toBeHidden();
-  await expect(status(page)).toHaveText('Click a text to change it. Select an idea to change its texts.');
+  await expect(status(page)).toHaveText('Click a text to change it, or hide a part with its eye button. Select an idea to change its texts.');
   await expect(save(page)).toBeDisabled();
 
   const heading = reader.locator('[data-field="title"]');
@@ -154,3 +154,133 @@ test('edit page: a page without its records says so and stays open', async ({pag
   await expect(page.locator('#edit-bar')).toBeHidden();
   await expect(reader.locator('h1')).toBeVisible();
 });
+
+const hide = (scope, name) => scope.getByRole('button', {name: `Hide this ${name}`, exact: true}).first();
+const show = (scope, name) => scope.getByRole('button', {name: `Show this ${name}`, exact: true}).first();
+
+test('edit page: each part hides and shows with its control, and a hidden part is not in the page or the file', async ({page}) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const {id, reader} = await openPiece(page);
+  const before = await exported(page, id);
+  const figure = reader.locator('.figure-section').first(), figureTitle = await figure.locator('h2').textContent();
+  await startEdit(page, reader);
+
+  const view = reader.locator('#view-1');
+  await hide(view.locator('.section-heading'), 'view').click();
+  await expect(view).toHaveClass(/part-hidden/);
+  await expect(view.locator('.section-heading .hidden-tag')).toHaveText('Hidden');
+  await expect(view).toBeVisible();
+  // The last view stays, with a message.
+  await hide(reader.locator('#view-0 .section-heading'), 'view').click();
+  await expect(page.locator('#notice')).toHaveText('A page needs at least one visible view. Show another view or idea first.');
+  await expect(reader.locator('#view-0')).not.toHaveClass(/part-hidden/);
+  await hide(figure.locator('.section-heading'), 'figure').click();
+  await expect(status(page)).toHaveText('2 changes not saved yet.');
+
+  // An idea and its quote, its caveat and its screen text, from its panel; the caveat's copy goes with it in the file.
+  const panel = reader.locator('#detail-content');
+  await reader.locator('#edit-ideas summary').click();
+  await reader.locator('#edit-ideas [data-unit-id="heat"]').click();
+  await hide(panel.locator('p.caveat').first(), 'note').click();
+  await panel.locator('p.caveat').first().scrollIntoViewIfNeeded();
+  for (const theme of ['light', 'dark']) { await reader.locator('html').evaluate((root, theme) => { root.dataset.theme = theme; }, theme); await picture(page, `note-${theme}-1280`); }
+  await expect(panel.locator('p.caveat').first().locator('.hidden-tag')).toHaveText('Hidden');
+  await reader.locator('#edit-ideas [data-unit-id="shot"]').click();
+  const quote = await panel.locator('blockquote').first().textContent();
+  await hide(panel.locator('.evidence-entry').first(), 'quote').click();
+  await reader.locator('#edit-ideas [data-unit-id="drying"]').click();
+  await hide(panel.locator('.screen-additions'), 'screen text').click();
+  await expect(panel.locator('.screen-additions')).toHaveClass(/part-hidden/);
+  const printed = await panel.locator('.screen-items td').first().textContent();
+  // The keyboard reaches a control and works it.
+  await reader.locator('#edit-ideas [data-unit-id="gas"]').click();
+  const control = hide(panel.locator('.edit-part-row'), 'idea');
+  await control.focus();
+  await page.keyboard.press('Enter');
+  await expect(panel).toHaveClass(/part-hidden/);
+  await expect(reader.locator('#view-0 [data-relationship-id="gas_ror"]')).toHaveClass(/idea-hidden/);
+  await expect(status(page)).toHaveText('6 changes not saved yet.');
+  await save(page).click();
+  await expect(page.locator('#notice')).toHaveText('Page saved.');
+
+  await expect(reader.locator('.visual-section[data-visual-type]')).toHaveCount(1);
+  await expect(reader.locator('[data-unit-id="gas"]')).toHaveCount(0);
+  const file = await exported(page, id);
+  for (const text of ['Roast steps', figureTitle, 'Only one roaster was measured.', quote, 'Công suất gas']) {
+    expect(before).toContain(text);
+    expect(file, text).not.toContain(text);
+  }
+  expect(before).toContain(printed);
+  expect(file).not.toContain(printed);
+
+  // Everything is still there to be shown again; then the file is the one it was.
+  await startEdit(page, reader);
+  await expect(reader.locator('#view-1')).toHaveClass(/part-hidden/);
+  await reader.getByRole('button', {name: 'Undo (1)'}).click();
+  await expect(page.locator('#notice')).toHaveText('Undone.');
+  await expect(reader.locator('.part-hidden')).toHaveCount(0);
+  expect(await exported(page, id)).toBe(before);
+  expect(errors).toEqual([]);
+});
+
+test('edit page: a page without its transcript still reads: citations, chapters, evidence and print', async ({page}) => {
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const {id, reader} = await openPiece(page);
+  await startEdit(page, reader);
+  await hide(reader.locator('main'), 'transcript').click();
+  await reader.locator('#view-1 [data-unit-id="heat"]').click();
+  await hide(reader.locator('#detail-content .evidence-entry').first(), 'quote').click();
+  await save(page).click();
+  await expect(page.locator('#notice')).toHaveText('Page saved.');
+  await expect(reader.locator('#source-browser')).toBeHidden();
+  // The page opened again at the idea whose only quote is hidden: it does not claim that there is no evidence.
+  await expect(reader.locator('#selected-evidence')).toContainText('This page does not show the quotes for this point.');
+  await reader.locator('#view-1 [data-unit-id="drying"]').click();
+  const entry = reader.locator('#selected-evidence .evidence-entry').first();
+  await expect(entry.getByRole('button', {name: 'Show in transcript'})).toHaveCount(0);
+  await entry.locator('summary').click();
+  await expect(entry.locator('.source-context p')).toHaveCount(1);
+  await expect(reader.locator('#view-1 .inline-citation').first()).toHaveAttribute('href', /youtube\.com/);
+  await expect(reader.locator('.chapter-head .source-link').first()).toHaveText(/\d:\d\d/);
+  await reader.locator('body').evaluate(() => dispatchEvent(new Event('beforeprint')));
+  await expect(reader.locator('#print-reference .evidence-entry').first()).toBeAttached();
+  expect(await exported(page, id)).not.toContain('Complete source');
+  expect(errors).toEqual([]);
+});
+
+for (const language of ['en', 'vi']) for (const theme of ['light', 'dark']) for (const width of [1280, 390]) {
+  test(`edit page ${language} ${theme} ${width}: the controls fit and can be read`, async ({page}) => {
+    await page.setViewportSize({width, height: 900});
+    await page.emulateMedia({colorScheme: theme});
+    const {reader} = await openPiece(page, language);
+    await startEdit(page, reader);
+    await reader.locator('html').evaluate((root, theme) => { root.dataset.theme = theme; root.style.scrollBehavior = 'auto'; }, theme);
+    const word = {en: ['Hide this view', 'Hide this idea', 'Hidden'], vi: ['Ẩn góc nhìn này', 'Ẩn ý tưởng này', 'Đang ẩn']}[language];
+    await reader.locator('#view-1').getByRole('button', {name: word[0]}).click();
+    await reader.locator('#edit-ideas summary').click();
+    await reader.locator('#edit-ideas [data-unit-id="drying"]').click();
+    await reader.locator('#detail-content .edit-part-row').getByRole('button', {name: word[1]}).click();
+    await expect(reader.locator('#detail-content .edit-part-row .hidden-tag')).toHaveText(word[2]);
+    expect(await reader.locator('html').evaluate(root => root.scrollWidth - root.clientWidth)).toBeLessThanOrEqual(0);
+    // The controls and tags keep a readable contrast and are not dimmed.
+    const weak = await reader.locator('.hidden-tag, .edit-hide').evaluateAll(nodes => {
+      const channels = colour => colour.match(/[\d.]+/g).map(Number);
+      const light = ([r, g, b]) => [r, g, b].map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }).reduce((sum, v, i) => sum + v * [.2126, .7152, .0722][i], 0);
+      return nodes.filter(node => node.offsetParent).filter(node => {
+        const style = getComputedStyle(node), a = light(channels(style.color)), b = light(channels(style.backgroundColor));
+        let dim = 1;
+        for (let up = node; up; up = up.parentElement) dim *= Number(getComputedStyle(up).opacity);
+        return dim < 1 || (Math.max(a, b) + .05) / (Math.min(a, b) + .05) < 4.5;
+      }).map(node => node.outerHTML.slice(0, 120));
+    });
+    expect(weak).toEqual([]);
+    if (language === 'en') {
+      for (const [name, target] of [['tools', '.edit-tools'], ['ideas', '#edit-ideas'], ['view', '#view-1'], ['idea', '#detail-panel'], ['figure', '.figure-section .section-heading'], ['quote', '#detail-content .evidence-entry .edit-hide'], ['transcript', '#source-browser']]) {
+        await reader.locator(target).first().scrollIntoViewIfNeeded();
+        await picture(page, `${name}-${theme}-${width}`);
+      }
+    }
+  });
+}

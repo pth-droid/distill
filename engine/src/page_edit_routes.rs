@@ -87,16 +87,21 @@ pub async fn page_save(State(state): State<AppState>, RoutePath(id): RoutePath<S
         return invalid_body("body");
     }
     let mut fields = Vec::new();
-    unknown_keys(&body, &["version", "changes"], &mut fields);
+    unknown_keys(&body, &["version", "changes", "hidden"], &mut fields);
     let version = version_of(&body, &mut fields);
     let changes = changes_of(body.get("changes"), &mut fields);
-    if fields.is_empty() && changes.is_empty() {
+    // The parts that are hidden after this save, all of them; without the key they stay as they are.
+    let hidden = body.get("hidden");
+    if hidden.is_some_and(|marks| crate::page_hidden::normalize(marks).is_err()) {
+        fields.push("body.hidden".into());
+    }
+    if fields.is_empty() && changes.is_empty() && hidden.is_none() {
         fields.push("body.changes".into());
     }
     if !fields.is_empty() {
         return invalid_fields(&fields);
     }
-    match page_edits::save(&file, &version, &changes) {
+    match page_edits::save(&file, &version, &changes, hidden) {
         Ok(saved) => Json(json!({"saved": saved})).into_response(),
         Err(error) => deck_route_error(error, UNREADABLE),
     }

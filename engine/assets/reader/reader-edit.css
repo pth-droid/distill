@@ -14,5 +14,30 @@
 .edit-ideas ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;margin:12px 0 0;padding:0;list-style:none}
 .edit-ideas li{position:relative}
 .idea-row{padding:10px 12px}
+/* Hiding. Each part has an eye button; a hidden part stays in view, dimmed, with the tag Hidden beside the button. The
+   button and the tag are never dimmed, so what is hidden can be read and shown again. */
+.edit-part-bar{display:inline-flex;align-items:center;gap:8px;vertical-align:middle;font-size:.78rem;font-weight:400;letter-spacing:0;text-transform:none}
+.edit-hide{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:4px 10px;border-radius:999px;font-size:.78rem;color:var(--ink)}
+.edit-hide svg{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.editing .edit-hide[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--surface)}
+.hidden-tag{padding:2px 9px;border:1px solid var(--warning);border-radius:999px;color:var(--warning);background:var(--surface);font-weight:700}
+.hidden-tag:empty{display:none}
+.section-heading>.edit-part-bar{margin-top:8px}
+.section-heading>p:nth-last-child(2){color:var(--muted);font-size:.92rem;max-width:780px}
+.edit-part-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 10px}
+.edit-part-row>.edit-part-bar{margin-left:auto}
+.editing .source-browser{margin-top:10px}
+.edit-part-bar.is-short{position:absolute;top:6px;right:6px;z-index:2}
+.is-short .edit-hide{width:32px;height:32px;padding:0;justify-content:center}
+.editing .idea-card,.edit-ideas li,.note-ideas li{position:relative}
+.editing .idea-node{padding-right:46px}
+.editing .idea-card.part-hidden .idea-node,.edit-ideas .part-hidden .idea-node{padding-right:120px}
+p.edit-part .edit-part-bar,.evidence-entry>.edit-part-bar{margin:6px 0 0;display:flex}
+.screen-additions h3 .edit-part-bar{margin-left:10px}
+/* Dimmed is each largest piece that holds no control, so the controls inside a hidden part stay clear too. */
+.part-hidden>:not(.edit-part-bar,:has(.edit-part-bar)),.part-hidden :has(.edit-part-bar)>:not(.edit-part-bar,:has(.edit-part-bar)),
+.idea-hidden:not(.idea-card *,.edit-ideas *,.part-hidden *){opacity:.45}
+p.part-hidden{color:color-mix(in srgb,var(--ink) 50%,transparent)}
+@media(hover:none){.edit-hide{min-height:44px}.is-short .edit-hide{width:44px;height:44px}.editing .idea-node{padding-right:58px}}
 @media(max-width:600px){.edit-tools{padding:8px 16px}.tools-hint{flex-basis:100%}.edit-ideas ul{grid-template-columns:1fr}}
-@media print{.edit-tools,.edit-ideas{display:none}[data-field]{outline:none}}
+@media print{.edit-tools,.edit-ideas,.edit-part-bar{display:none}[data-field]{outline:none}}

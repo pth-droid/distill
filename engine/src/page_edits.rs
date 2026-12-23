@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::deck_edits::{DeckFailure, EditError, HISTORY, HISTORY_STEPS};
-use crate::{figures, models, note_labels, pipeline, renderer};
+use crate::{figures, models, note_labels, page_hidden, pipeline, renderer};
 
 /// The key of a saved presentation that holds what a person set on the page.
 pub const EDITS: &str = "page_edits";
@@ -23,6 +23,8 @@ pub const EDITS: &str = "page_edits";
 const TITLE_LIMIT: usize = 250;
 const TEXT_LIMIT: usize = 4000;
 const IDEA_LIMITS: [(&str, usize); 3] = [("title", 180), ("summary", 900), ("explanation", 4000)];
+
+const UNSAVEABLE: &str = "These changes cannot be saved. Cancel, then edit it again.";
 
 /// One save or step at a time: the records are read, checked and written as one piece of work.
 static GATE: Mutex<()> = Mutex::new(());
@@ -42,13 +44,19 @@ fn not_editable() -> EditError {
 /// The person's settings on the page, checked. `None` when nothing is set: the key is then not written.
 fn normalize_edits(edits: &Value) -> Result<Option<Value>, String> {
     let map = edits.as_object().ok_or("page_edits must be an object")?;
-    if let Some(key) = map.keys().find(|key| key.as_str() != "title") {
+    if let Some(key) = map.keys().find(|key| !["title", "hidden"].contains(&key.as_str())) {
         return Err(format!("page_edits has an unknown field {key}"));
     }
     let mut out = Map::new();
     if let Some(title) = map.get("title") {
         let title = title.as_str().map(str::trim).filter(|title| !title.is_empty()).ok_or("the page title must be a text")?;
         out.insert("title".into(), json!(title));
+    }
+    if let Some(hidden) = map.get("hidden") {
+        let hidden = page_hidden::normalize(hidden)?;
+        if !hidden.is_empty() {
+            out.insert("hidden".into(), json!(hidden));
+        }
     }
     Ok((!out.is_empty()).then_some(Value::Object(out)))
 }
@@ -68,18 +76,29 @@ pub fn normalize_saved_presentation(presentation: &mut Value) -> Result<(), Stri
 /// The records a page is drawn from when a person set something on it.
 pub struct Shown {
     pub source: Value,
+    pub knowledge: Value,
     pub presentation: Value,
+    pub figures: Option<Value>,
+    /// What the page's script must know about the parts that are left out; empty when it need not know anything.
+    pub left_out: Value,
 }
 
 /// What the page shows of its records, or `None` when nobody set anything on it (it is then drawn as it always was).
-pub fn shown(source: &Value, presentation: &Value) -> Option<Shown> {
+/// Hidden parts are left out, except in edit mode, where a person must see them to show them again.
+pub fn shown(source: &Value, knowledge: &Value, presentation: &Value, figures: Option<&Value>, editing: bool) -> Option<Shown> {
     let edits = presentation.get(EDITS)?;
-    let mut shown = Shown { source: source.clone(), presentation: presentation.clone() };
+    let mut shown =
+        Shown { source: source.clone(), knowledge: knowledge.clone(), presentation: presentation.clone(), figures: figures.cloned(), left_out: json!({}) };
     if let Some(map) = shown.presentation.as_object_mut() {
         map.shift_remove(EDITS);
     }
     if let Some(title) = edits.get("title") {
         shown.source["title"] = title.clone();
+    }
+    let hidden = marks(edits);
+    if !editing && !hidden.is_empty() {
+        (shown.figures, shown.left_out) =
+            page_hidden::leave_out(&mut shown.source, &mut shown.knowledge, &mut shown.presentation, figures, &hidden);
     }
     Some(shown)
 }
@@ -175,11 +194,15 @@ impl Records {
     fn set_edits(&mut self, edits: Value) {
         if let Some(map) = self.presentation.as_object_mut() {
             map.shift_remove(EDITS);
-            if edits.as_object().is_some_and(|edits| !edits.is_empty()) {
+            if let Ok(Some(edits)) = normalize_edits(&edits) {
                 map.insert(EDITS.into(), edits);
             }
         }
     }
+}
+
+fn marks(edits: &Value) -> Vec<Value> {
+    edits["hidden"].as_array().cloned().unwrap_or_default()
 }
 
 fn limit(field: &str) -> usize {
@@ -216,9 +239,14 @@ pub fn edit_page(page: &Path) -> Result<String, DeckFailure> {
     let version = records_version(folder).map_err(DeckFailure::Read)?;
     let history = load_history(folder, &version);
     let limits: Map<String, Value> = IDEA_LIMITS.iter().map(|(name, limit)| (name.to_string(), json!(limit))).collect();
+    let plan = figures::figure_plan_for_render(&records.knowledge, &records.source, records.figures.as_ref()).map_err(DeckFailure::Read)?;
+    let figures = plan.as_ref().and_then(|plan| plan["figures"].as_array().cloned()).unwrap_or_default();
     let marks = json!({
         "version": version,
         "history": [steps(&history, "undo"), steps(&history, "redo")],
+        "hidden": marks(&records.edits()),
+        // The ideas each figure needs, in the order the page draws the figures.
+        "figures": figures.iter().map(|figure| json!({"id": figure["id"], "needs": page_hidden::figure_needs(figure, &records.knowledge)})).collect::<Vec<_>>(),
         "limits": {"title": TITLE_LIMIT, "text": TEXT_LIMIT, "idea": limits},
     });
     let page = renderer::study_page_for_edit(&records.source, &records.knowledge, &records.presentation, records.figures.as_ref(), &marks)
@@ -226,13 +254,17 @@ pub fn edit_page(page: &Path) -> Result<String, DeckFailure> {
     Ok(renderer::with_reading_place(&page))
 }
 
-/// Saves the changes of a person: each text in its place, and the page drawn again. Returns how many things changed.
-pub fn save(page: &Path, version: &str, changes: &[(String, String)]) -> Result<usize, DeckFailure> {
+/// Saves the changes of a person: each text in its place, the parts that are hidden from now on (`None` leaves them as
+/// they are), and the page drawn again. Returns how many things changed.
+pub fn save(page: &Path, version: &str, changes: &[(String, String)], hidden: Option<&Value>) -> Result<usize, DeckFailure> {
     let _one = GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     let (folder, before) = open(page, version)?;
     let mut after = before.clone();
     let mut texts = Map::new();
-    let mut edits = before.edits();
+    let mut edits = match before.edits() {
+        Value::Null => json!({}),
+        edits => edits,
+    };
     for (field, text) in changes {
         let text = clean(field, text);
         let limit = limit(field);
@@ -244,9 +276,6 @@ pub fn save(page: &Path, version: &str, changes: &[(String, String)]) -> Result<
         }
         if field == "title" {
             // The source keeps its own title; the page's title is a setting of the page.
-            if !edits.is_object() {
-                edits = json!({});
-            }
             if before.source["title"] == json!(text) {
                 edits.as_object_mut().map(|map| map.shift_remove("title"));
             } else {
@@ -259,8 +288,16 @@ pub fn save(page: &Path, version: &str, changes: &[(String, String)]) -> Result<
             texts.entry(field.clone()).or_insert(json!(old));
         }
     }
+    let was = marks(&edits);
+    let now = match hidden {
+        Some(hidden) => page_hidden::normalize(hidden).map_err(|_| refused(UNSAVEABLE))?,
+        None => was.clone(),
+    };
+    page_hidden::check(&after.knowledge, &after.presentation, after.figures.as_ref(), &now)?;
+    let toggled = was.iter().filter(|mark| !now.contains(mark)).count() + now.iter().filter(|mark| !was.contains(mark)).count();
+    edits["hidden"] = json!(now);
     after.set_edits(edits);
-    let changed = texts.len() + usize::from(after.edits() != before.edits());
+    let changed = texts.len() + toggled + usize::from(after.edits()["title"] != before.edits()["title"]);
     if changed == 0 {
         return Ok(0);
     }
@@ -312,7 +349,7 @@ fn push(history: &mut Value, way: &str, step: Value) {
 /// Checks the changed records, draws the page from them, and only then writes. A write that fails puts back what was
 /// there, so the page on disk and its records always say the same.
 fn write(page: &Path, folder: &Path, before: &Records, mut after: Records, mut history: Value) -> Result<(), DeckFailure> {
-    let broken = |_: String| DeckFailure::from(refused("These changes cannot be saved. Cancel, then edit it again."));
+    let broken = |_: String| DeckFailure::from(refused(UNSAVEABLE));
     models::normalize_knowledge(&mut after.knowledge).map_err(broken)?;
     normalize_saved_presentation(&mut after.presentation).map_err(broken)?;
     if after.drawable().map_err(broken)? < before.drawable().map_err(broken)? {

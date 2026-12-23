@@ -40,7 +40,7 @@
   });
   function reportEdits(){
     const changes=changedTexts(),bad=changes.find(([,item])=>problemOf(item));
-    window.parent.postMessage({type:'distill-page-edit',version:editInfo.version,changes:changes.map(([field,item])=>({field,text:item.text})),
+    window.parent.postMessage({type:'distill-page-edit',version:editInfo.version,changes:changes.map(([field,item])=>({field,text:item.text})),hidden:hiddenMarks,toggled:toggledParts(),
       problem:bad?{where:bad[1].where(),problem:problemOf(bad[1]),length:lengthOf(bad[1].text),limit:bad[1].limit}:null},'*');
   }
 
@@ -71,15 +71,98 @@
     editNotes(caveatNodes(),u.caveats,`idea.${id}.caveat`,where);
   }
   function editRelationship(id){const r=relations.get(id);editNotes(caveatNodes(),r.caveats,`connection.${id}.caveat`,()=>named('Connection',r.label));}
-  {const read=selectUnit;selectUnit=id=>{read(id);editUnit(id);};}
-  {const read=selectRelationship;selectRelationship=id=>{read(id);document.querySelectorAll('[data-unit-id]').forEach(n=>n.setAttribute('aria-pressed','false'));editRelationship(id);};}
+  {const read=selectUnit;selectUnit=id=>{read(id);editUnit(id);hideUnit(id);paintHidden();};}
+  {const read=selectRelationship;selectRelationship=id=>{read(id);document.querySelectorAll('[data-unit-id]').forEach(n=>n.setAttribute('aria-pressed','false'));editRelationship(id);hideNotes(caveatNodes(),relations.get(id).caveats,'connection',id);paintHidden();};}
+
+  // ---------- Hiding and showing parts ----------
+  // The marks of what is hidden, in the form the records keep them (page_hidden.rs). A mark is made or taken out by the
+  // control on its part; the save sends them all. A part that goes with another one is dimmed too and says why.
+  let hiddenMarks=[...editInfo.hidden];
+  const markKey=m=>JSON.stringify([m.part,m.of||'',m.id||'',m.at??-1]),startMarks=new Set(hiddenMarks.map(markKey));
+  const toggledParts=()=>{const now=new Set(hiddenMarks.map(markKey));return [...now].filter(k=>!startMarks.has(k)).length+[...startMarks].filter(k=>!now.has(k)).length;};
+  const marksOf=part=>hiddenMarks.filter(m=>m.part===part),wordsOf=text=>tidyLine(text).toLocaleLowerCase();
+  const ownerOf=m=>m.of==='idea'?units.get(m.id):m.of==='connection'?relations.get(m.id):null;
+  const quoteOf=m=>(ownerOf(m)?ownerOf(m).evidence:knowledge.main_conclusion_evidence||[])[m.at]?.quote||'';
+  const noteOf=m=>(ownerOf(m)?ownerOf(m).caveats:knowledge.main_conclusion_caveats||[])[m.at]||'';
+  // Two copies of one quote or note are one part: the same words, without what the app puts in front of a note.
+  const bareNote=text=>wordsOf(text.replace(/^(?:Source review: |Kiểm tra nguồn: )/,'').replace(/^“[^”]*”: /,''));
+  const sameWords=(a,b)=>a.part===b.part&&(a.part==='quote'?wordsOf(quoteOf(a))===wordsOf(quoteOf(b)):a.part==='caveat'?bareNote(noteOf(a))===bareNote(noteOf(b)):markKey(a)===markKey(b));
+  const isHidden=m=>hiddenMarks.some(other=>sameWords(m,other));
+  const ideaHidden=id=>marksOf('idea').some(m=>m.id===id);
+  const sectionShown=id=>{const s=sections.get(id);return !s.unit_ids.length||s.unit_ids.some(uid=>!ideaHidden(uid));};
+  const viewEmpty=v=>v.type==='timeline'?!(v.section_ids.length?v.section_ids:[...sections.keys()]).some(sectionShown):v.node_ids.every(ideaHidden);
+  const partNames={idea:['idea','ý tưởng'],view:['view','góc nhìn'],figure:['figure','hình'],quote:['quote','trích dẫn'],caveat:['note','ghi chú'],screen:['screen text','phần từ màn hình'],transcript:['transcript','bản chép lời']};
+  // Why a part is left out although nobody hid it, or '' when it is shown.
+  function impliedBy(m){
+    if(m.part==='view'&&viewEmpty(presentation.visuals.find(v=>v.id===m.id)))return t('Hidden: all its ideas are hidden','Đang ẩn: mọi ý tưởng của nó đều ẩn');
+    if(m.part==='figure'&&editInfo.figures.find(f=>f.id===m.id).needs.some(ideaHidden))return t('Hidden: it uses a hidden idea','Đang ẩn: hình dùng một ý tưởng đang ẩn');
+    if(m.part==='screen'&&ideaHidden(m.id))return t('Hidden with its idea','Ẩn cùng ý tưởng');
+    if((m.part==='quote'||m.part==='caveat')&&m.of==='idea'&&ideaHidden(m.id))return t('Hidden with its idea','Ẩn cùng ý tưởng');
+    return '';
+  }
+  const eye=open=>`<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>${open?'':'<path d="M4 4l16 16"/>'}</svg>`;
+  // Puts the control on a part. `holder` is what is dimmed; the control goes into `place`.
+  function hideControl(mark,holder,place,short=false){
+    if(!holder||!place)return;
+    holder.classList.add('edit-part');holder.dataset.part=JSON.stringify(mark);
+    const bar=el('span','edit-part-bar'+(short?' is-short':'')),b=button('',()=>togglePart(mark),'edit-hide');
+    b.dataset.hide=JSON.stringify(mark);bar.append(el('span','hidden-tag'),b);place.append(bar);holder.hideBar=bar;
+  }
+  function togglePart(mark){
+    const showing=isHidden(mark),before=hiddenMarks;
+    hiddenMarks=showing?hiddenMarks.filter(m=>!sameWords(m,mark)):[...hiddenMarks,mark];
+    const none=knowledge.units.every(u=>ideaHidden(u.id)),noView=presentation.visuals.every(v=>viewEmpty(v)||marksOf('view').some(m=>m.id===v.id));
+    if(!showing&&(none||noView)){
+      hiddenMarks=before;const message=none?'A page needs at least one visible idea. Show another idea first.':'A page needs at least one visible view. Show another view or idea first.';
+      announce(message);window.parent.postMessage({type:'distill-page-note',message},'*');return;
+    }
+    const name=t(...partNames[mark.part]);announce(showing?t(`Shown: ${name}`,`Đã hiện: ${name}`):t(`Hidden: ${name}`,`Đã ẩn: ${name}`));
+    paintHidden();reportEdits();
+  }
+  function paintHidden(){
+    document.querySelectorAll('.edit-part').forEach(holder=>{
+      const mark=JSON.parse(holder.dataset.part),marked=isHidden(mark),implied=impliedBy(mark),tag=marked?t('Hidden','Đang ẩn'):implied;
+      holder.classList.toggle('part-hidden',Boolean(tag));
+      const bar=holder.hideBar;bar.querySelector('.hidden-tag').textContent=tag;const b=bar.querySelector('.edit-hide'),name=t(...partNames[mark.part]),action=marked?t('Show','Hiện'):t('Hide','Ẩn');
+      b.innerHTML=eye(marked);if(!bar.classList.contains('is-short'))b.append(el('span','',action));
+      b.title=marked?t(`Show this ${name}`,`Hiện ${name} này`):t(`Hide this ${name}`,`Ẩn ${name} này`);b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(marked));
+    });
+    // The other places of a hidden idea: its cards, its links and its connections.
+    document.querySelectorAll('[data-unit-id],[data-select-unit]').forEach(n=>n.classList.toggle('idea-hidden',ideaHidden(n.dataset.unitId||n.dataset.selectUnit)));
+    document.querySelectorAll('[data-relationship-id]').forEach(n=>{const r=relations.get(n.dataset.relationshipId);n.classList.toggle('idea-hidden',ideaHidden(r.source)||ideaHidden(r.target));});
+    viewSections.forEach(({view,link})=>link.classList.toggle('idea-hidden',marksOf('view').some(m=>m.id===view.id)||viewEmpty(view)));
+  }
+  {const draw=nodeButton;nodeButton=(id,index)=>{const card=draw(id,index);hideControl({part:'idea',id},card,card,true);return card;};}
+  {const draw=evidenceBlock;evidenceBlock=(item,targetId)=>{
+    const block=draw(item,targetId),of=units.get(item.id)===item?'idea':relations.get(item.id)===item?'connection':'overview';
+    block.querySelectorAll('.evidence-entry').forEach((box,at)=>hideControl(of==='overview'?{part:'quote',of,at}:{part:'quote',of,id:item.id,at},box,box));return block;};}
+  function hideNotes(nodes,list,of,id){[...nodes].slice(0,list.length).forEach((node,at)=>{if(list[at]||node.firstChild)hideControl(id===undefined?{part:'caveat',of,at}:{part:'caveat',of,id,at},node,node);});}
+  function hideUnit(id){
+    const head=detail.querySelector(':scope>.status-badge'),row=el('div','edit-part-row');head.before(row);row.append(head);
+    hideControl({part:'idea',id},detail,row);hideNotes(caveatNodes(),units.get(id).caveats,'idea',id);
+  }
+  // screen.js puts the additions into the panel after it is drawn.
+  new MutationObserver(()=>{
+    const box=detail.querySelector('.screen-additions'),open=document.querySelector('[data-unit-id][aria-pressed="true"]');
+    if(box&&open&&!box.classList.contains('edit-part')){hideControl({part:'screen',id:open.dataset.unitId},box,box.querySelector('h3'));paintHidden();}
+    if(!detail.querySelector(':scope>.edit-part-row')){detail.classList.remove('edit-part','part-hidden');delete detail.dataset.part;}
+  }).observe(detail,{childList:true});
+  function hideParts(){
+    viewSections.forEach(({view,section})=>hideControl({part:'view',id:view.id},section,section.querySelector('.section-heading')));
+    document.querySelectorAll('#visuals>.figure-section').forEach((section,i)=>{if(editInfo.figures[i])hideControl({part:'figure',id:editInfo.figures[i].id},section,section.querySelector('.section-heading'));});
+    hideNotes(document.querySelectorAll('#global-limitations>.caveat>p'),knowledge.main_conclusion_caveats||[],'overview');
+    const source=document.getElementById('source-browser'),row=el('div','edit-part-row');source.before(row);
+    row.append(el('span','subtle',t('The words of a hidden quote are also left out of the transcript.','Lời của trích dẫn đang ẩn cũng không có trong bản chép lời.')));hideControl({part:'transcript'},source,row);
+    // Drawn again with the detail level; the cards of a section come and go with the panel.
+    const notes=document.querySelector('.chapter-list');if(notes)new MutationObserver(paintHidden).observe(notes,{childList:true});
+  }
 
   // ---------- The tools ----------
   // Every idea can be reached here, also one that no view and no chapter shows.
   function ideaList(){
     const box=el('details','edit-ideas'),list=el('ul');box.id='edit-ideas';
     box.append(el('summary','',t(`All ideas (${knowledge.units.length})`,`Tất cả ý tưởng (${knowledge.units.length})`)),list);
-    knowledge.units.forEach(u=>{const li=el('li'),row=button('',()=>selectUnit(u.id),'idea-node idea-row');row.dataset.unitId=u.id;row.setAttribute('aria-pressed','false');row.append(el('strong','',u.title));li.append(row);list.append(li);});
+    knowledge.units.forEach(u=>{const li=el('li'),row=button('',()=>selectUnit(u.id),'idea-node idea-row');row.dataset.unitId=u.id;row.setAttribute('aria-pressed','false');row.append(el('strong','',u.title));li.append(row);list.append(li);hideControl({part:'idea',id:u.id},li,li,true);});
     document.getElementById('view-nav').after(box);
   }
   function editTools(){
@@ -91,4 +174,5 @@
     bar.append(back,again,ideas,el('p','tools-hint',t('Quotes, the transcript and times are the source’s own: they cannot be changed.','Trích dẫn, bản chép lời và mốc thời gian là của nguồn: không sửa được.')));
     document.querySelector('.reader-header').after(bar);
   }
-  function startEditing(){document.documentElement.classList.add('editing');editTools();ideaList();editOverview();editViews();reportEdits();}
+  {const show=showSection;showSection=section=>{show(section);paintHidden();};}
+  function startEditing(){document.documentElement.classList.add('editing');editTools();ideaList();editOverview();editViews();hideParts();paintHidden();reportEdits();}

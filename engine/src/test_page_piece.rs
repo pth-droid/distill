@@ -44,6 +44,10 @@ fn complete(folder: &std::path::Path) -> Result<(), String> {
             unit["child_ids"] = json!(["charge", "drying"]);
             unit["caveats"] = json!(["Only one roaster was measured.", "Lamp roasters are rare."]);
         }
+        // The saved explanation repeats the quote; here the quote stands only in the evidence and the transcript.
+        if unit["id"] == "shot" {
+            unit["explanation"] = json!("");
+        }
     }
     knowledge["limitations"] = json!(["heat: Only one roaster was measured.", "The talk covers one roast."]);
     if let Some(views) = presentation["visuals"].as_array_mut() {
