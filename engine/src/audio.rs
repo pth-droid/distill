@@ -26,7 +26,7 @@ const MEDIA_INPUT_LIMITS: [&str; 4] = [
     "wav,mp3,mov,ogg,matroska,webm,flac,aac",
 ];
 const AUDIO_EXTENSIONS: [&str; 6] = ["webm", "m4a", "mp3", "ogg", "opus", "wav"];
-const MODEL_FILE: &str = "Qwen3-ASR-1.7B-Q4_K_M.gguf";
+pub(crate) const MODEL_FILE: &str = "Qwen3-ASR-1.7B-Q4_K_M.gguf";
 pub(crate) const MODEL_SIZE: u64 = 1_319_830_496;
 pub(crate) const MODEL_SHA256: &str = "b7afe3674f653fa84f712ed2440353c6e7cf7f93697fef76b05a26538b24844e";
 pub(crate) const MODEL_URL: &str =
@@ -2394,9 +2394,18 @@ async fn transcribe_sections(
                 .take(3)
                 .map(str::to_string)
                 .collect();
+            // A retry keeps the language, so the message says how to start again (change speech-language-hint).
+            let message = match language {
+                Some(language) if unsupported_language => format!(
+                    "The local speech model does not support the language \"{language}\". Add this source again with \
+                     another language, or with the source caption language left empty. For this language, choose a \
+                     cloud service in Settings first."
+                ),
+                _ => "Local transcription stopped before finishing".to_string(),
+            };
             return Err(AudioError {
                 code: "provider_failed".into(),
-                message: "Local transcription stopped before finishing".to_string(),
+                message,
                 retry_after: None,
                 diagnostics: json!({
                     "tool": "transcribe-cli",
