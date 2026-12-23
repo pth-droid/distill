@@ -1,0 +1,248 @@
+//! A local stand-in for the voice service (change summary-video, task T5). It listens on a port of 127.0.0.1, keeps each
+//! request, and answers with a tone whose length follows the number of words, or fails in the way that a test asks for.
+//! No real service, key or network is used. It exists only in test builds, and there the app has no other voice service
+//! (`video::voice::VoiceService::for_app`).
+//!
+//! A cargo test starts its own (`VoiceStandIn::start`). The browser tests use the one of the app (`of_the_app`), and
+//! steer and read it over `/api/_test/voice`. It answers on threads of its own, so it needs no async runtime and lives
+//! as long as the process.
+
+use std::collections::VecDeque;
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::{Arc, Mutex};
+
+use serde_json::{json, Value};
+
+/// The rate of the tone, which is the one of the real service.
+const RATE: u32 = 24_000;
+/// The owner's films run at about this many words a second.
+const WORDS_PER_SECOND: f64 = 2.7;
+
+/// What the stand-in does with one request.
+#[cfg_attr(not(test), allow(dead_code))] // The browser tests use only some of them.
+#[derive(Clone, Debug)]
+pub enum Answer {
+    /// A tone as long as the words need.
+    Tone,
+    /// The same length, with no sound in it.
+    Silent,
+    /// A tone of a tenth of a second.
+    Short,
+    /// An error with this status. Its text repeats the key, so that a test sees if any of it comes out.
+    Status(u16),
+    /// Sends the client on to another address.
+    Redirect(String),
+    /// Never answers.
+    Hang,
+    /// Closes the connection with no answer.
+    Drop,
+    /// Closes the connection in the middle of a good answer.
+    Cut,
+    /// A good status with these bytes as the body.
+    Body(Vec<u8>),
+}
+
+/// One request that the stand-in received.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Debug)]
+pub struct Seen {
+    /// The first line: method, path and version.
+    pub line: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Value,
+}
+
+impl Seen {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
+    }
+
+    /// The words that the request asks to say.
+    pub fn words(&self) -> &str {
+        self.body["input"][0]["content"][0]["text"].as_str().unwrap_or_default()
+    }
+}
+
+#[derive(Default)]
+struct State {
+    next: VecDeque<Answer>,
+    seen: Vec<Seen>,
+}
+
+#[derive(Clone)]
+pub struct VoiceStandIn {
+    /// The whole address for a request.
+    pub address: String,
+    state: Arc<Mutex<State>>,
+}
+
+impl VoiceStandIn {
+    pub fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("a free port on this computer");
+        let address = format!("http://{}/v1beta/interactions", listener.local_addr().expect("a local address"));
+        let state: Arc<Mutex<State>> = Arc::default();
+        let shared = state.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let state = shared.clone();
+                std::thread::spawn(move || {
+                    let _ = serve(stream, &state);
+                });
+            }
+        });
+        Self { address, state }
+    }
+
+    /// The answers to the next requests, in this order. After them each answer is a tone.
+    pub fn answer_next(&self, answers: impl IntoIterator<Item = Answer>) {
+        self.state.lock().unwrap().next = answers.into_iter().collect();
+    }
+
+    pub fn seen(&self) -> Vec<Seen> {
+        self.state.lock().unwrap().seen.clone()
+    }
+}
+
+fn serve(mut stream: TcpStream, state: &Mutex<State>) -> std::io::Result<()> {
+    let Some(request) = receive(&mut stream)? else { return Ok(()) };
+    let answer = {
+        let mut state = state.lock().unwrap();
+        state.seen.push(request.clone());
+        state.next.pop_front().unwrap_or(Answer::Tone)
+    };
+    let seconds = request.words().split_whitespace().count() as f64 / WORDS_PER_SECOND;
+    let good = |seconds: f64, level: f64| spoken(&tone(seconds, level)).to_string().into_bytes();
+    match answer {
+        Answer::Tone => send(&mut stream, 200, "", &good(seconds, 0.25)),
+        Answer::Silent => send(&mut stream, 200, "", &good(seconds, 0.0)),
+        Answer::Short => send(&mut stream, 200, "", &good(0.1, 0.25)),
+        Answer::Body(body) => send(&mut stream, 200, "", &body),
+        Answer::Status(status) => {
+            let words = format!("SERVICE WORDS about {}", request.header("x-goog-api-key").unwrap_or_default());
+            send(&mut stream, status, "Retry-After: 1\r\n", json!({"error": {"code": "said_by_the_service", "message": words}}).to_string().as_bytes())
+        }
+        Answer::Redirect(address) => send(&mut stream, 307, &format!("Location: {address}\r\n"), b""),
+        Answer::Hang => {
+            // Until the client goes away.
+            let _ = stream.read(&mut [0; 1]);
+            Ok(())
+        }
+        Answer::Drop => Ok(()),
+        Answer::Cut => {
+            let body = good(seconds, 0.25);
+            write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len())?;
+            stream.write_all(&body[..body.len() / 2])
+        }
+    }
+}
+
+fn receive(stream: &mut TcpStream) -> std::io::Result<Option<Seen>> {
+    let (mut bytes, mut part) = (Vec::new(), [0; 4096]);
+    let head_end = loop {
+        if let Some(at) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
+            break at;
+        }
+        match stream.read(&mut part)? {
+            0 => return Ok(None),
+            count => bytes.extend_from_slice(&part[..count]),
+        }
+    };
+    let head = String::from_utf8_lossy(&bytes[..head_end]).to_string();
+    let mut lines = head.lines();
+    let line = lines.next().unwrap_or_default().to_string();
+    let headers: Vec<(String, String)> =
+        lines.filter_map(|line| line.split_once(':')).map(|(name, value)| (name.to_string(), value.trim().to_string())).collect();
+    let mut seen = Seen { line, headers, body: Value::Null };
+    let length: usize = seen.header("content-length").and_then(|value| value.parse().ok()).unwrap_or(0);
+    let mut body = bytes.split_off(head_end + 4);
+    while body.len() < length {
+        match stream.read(&mut part)? {
+            0 => break,
+            count => body.extend_from_slice(&part[..count]),
+        }
+    }
+    seen.body = serde_json::from_slice(&body).unwrap_or(Value::Null);
+    Ok(Some(seen))
+}
+
+fn send(stream: &mut TcpStream, status: u16, headers: &str, body: &[u8]) -> std::io::Result<()> {
+    write!(stream, "HTTP/1.1 {status} Stand-in\r\nContent-Type: application/json\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n", body.len())?;
+    stream.write_all(body)
+}
+
+/// The answer of the service that holds this WAV file.
+pub fn spoken(wav: &[u8]) -> Value {
+    json!({
+        "status": "completed",
+        "steps": [{"type": "model_output", "content": [{"type": "audio", "mime_type": "audio/wav", "data": crate::renderer::base64(wav)}]}],
+        "usage": {"total_input_tokens": 12, "total_output_tokens": 80, "note": "SERVICE WORDS"}
+    })
+}
+
+/// A WAV file with one tone: 16 bit, one channel.
+pub fn tone(seconds: f64, level: f64) -> Vec<u8> {
+    let count = (seconds * f64::from(RATE)) as u32;
+    let mut wav = Vec::with_capacity(44 + count as usize * 2);
+    wav.extend(b"RIFF");
+    wav.extend((36 + count * 2).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    wav.extend(RATE.to_le_bytes());
+    wav.extend((RATE * 2).to_le_bytes());
+    wav.extend(b"\x02\0\x10\0data");
+    wav.extend((count * 2).to_le_bytes());
+    for at in 0..count {
+        let sample = (f64::from(at) / f64::from(RATE) * 220.0 * std::f64::consts::TAU).sin() * level;
+        wav.extend(((sample * 32767.0) as i16).to_le_bytes());
+    }
+    wav
+}
+
+/// The one stand-in of this process, which the app uses in a test build.
+pub fn of_the_app() -> &'static VoiceStandIn {
+    static ONE: std::sync::OnceLock<VoiceStandIn> = std::sync::OnceLock::new();
+    ONE.get_or_init(VoiceStandIn::start)
+}
+
+/// `POST /api/_test/voice {"answers": ["tone", "silent", "short", "hang", "drop", "cut", 429]}`: what the stand-in of the
+/// app does with the next requests (a number is a status). After them each answer is a tone.
+#[cfg(feature = "test-fixtures")]
+pub async fn steer(axum::Json(body): axum::Json<Value>) -> axum::response::Response {
+    use axum::{http::StatusCode, response::IntoResponse};
+    if !crate::test_hooks::enabled() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let answers: Option<Vec<Answer>> = body["answers"].as_array().and_then(|names| names.iter().map(named).collect());
+    let Some(answers) = answers else { return StatusCode::UNPROCESSABLE_ENTITY.into_response() };
+    of_the_app().answer_next(answers);
+    axum::Json(json!({"ok": true})).into_response()
+}
+
+#[cfg(feature = "test-fixtures")]
+fn named(name: &Value) -> Option<Answer> {
+    if let Some(status) = name.as_u64() {
+        return (400..600).contains(&status).then_some(Answer::Status(status as u16));
+    }
+    Some(match name.as_str()? {
+        "tone" => Answer::Tone,
+        "silent" => Answer::Silent,
+        "short" => Answer::Short,
+        "hang" => Answer::Hang,
+        "drop" => Answer::Drop,
+        "cut" => Answer::Cut,
+        _ => return None,
+    })
+}
+
+/// `GET /api/_test/voice`: the bodies of all requests since the engine started, `{"requests": [{"key": bool, "body"}]}`.
+/// Of the key it says only that there was one.
+#[cfg(feature = "test-fixtures")]
+pub async fn received() -> axum::response::Response {
+    use axum::{http::StatusCode, response::IntoResponse};
+    if !crate::test_hooks::enabled() {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let requests: Vec<Value> =
+        of_the_app().seen().iter().map(|seen| json!({"key": seen.header("x-goog-api-key").is_some(), "body": seen.body})).collect();
+    axum::Json(json!({"requests": requests})).into_response()
+}
