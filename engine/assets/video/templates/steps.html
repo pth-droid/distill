@@ -1,32 +1,41 @@
-<style>
-/* A card for each step, each with a fill of its own. One shape for each step grows at the foot, in their order. */
-.video-title{padding-bottom:36px}
-.video-safe{left:60px;right:60px;bottom:calc(var(--safe-bottom) + var(--foot) + 20px)}
-.video-title{margin:0 30px}
-ol{flex:1;list-style:none;display:flex;flex-direction:column;gap:18px;min-height:min-content;margin-bottom:-20px}
-li{flex:1 1 0;max-height:300px;display:flex;align-items:center;gap:44px;padding:20px 40px}
-.number{position:relative;flex:none;width:110px;height:120px;color:var(--on)}
-.video-text{font-weight:650;line-height:1.24;text-wrap:balance}
-.video-chips{left:90px}
-.shapes{position:absolute;left:60px;right:60px;bottom:0;height:430px;display:flex;align-items:flex-end;justify-content:space-between}
-.shapes i{position:relative;flex:none;width:min(430px,930px * (var(--i) + 1.6) / (var(--items) * (var(--items) - 1) / 2 + 1.6 * var(--items)));aspect-ratio:1;
-  --full:clamp(0,var(--p) * var(--items) - var(--i),1);opacity:var(--open)}
+<style data-turns="2">
+/* The body comes apart: one part with a number for each step. */
+.video-safe{gap:26px}
+.video-chips{bottom:auto;top:1362px}
+.hill{left:-760px;top:1500px;width:1900px;--rise:26}
+ol{flex:1;list-style:none;display:flex;flex-direction:column;min-height:min-content}
+li{flex:1 1 0;max-height:270px;display:flex;align-items:center;gap:44px}
+li>i{position:relative;flex:none;width:min(190px,740px / var(--items))}
+.video-text{font-weight:650;line-height:1.26;text-wrap:balance}
+
+/* 2. The parts stand at the right and get larger from step to step. */
+:scope[data-turn="1"]{
+  .hill{left:-60px}
+  li{flex-direction:row-reverse;gap:40px}
+  li>i{width:calc(min(230px,760px / var(--items)) * (.7 + .3 * var(--i) / (var(--items) - 1)))}
+  .video-text{flex:1}
+}
 :scope[data-format=wide]{
-  .video-safe{left:var(--safe-left);right:var(--safe-right);bottom:calc(var(--safe-bottom) + var(--foot) + 16px)}
-  .video-title{margin:0}
-  .video-chips{left:var(--safe-left)}
-  ol{flex-direction:row;gap:26px;margin-bottom:-36px}
-  li{max-height:none;flex-direction:column;align-items:stretch;justify-content:space-between;gap:24px;padding:40px 38px 36px}
-  .number{width:150px;height:170px;--at-x:0}
-  .shapes{display:none}
-  li{position:relative}
-  li::before,li::after{content:"";position:absolute;right:38px;top:40px;width:110px;height:110px;border-radius:var(--mark-shape,var(--shape));background:var(--on);transform:rotate(var(--turn)) scale(var(--fit))}
-  li::before{opacity:.22}
-  li::after{transform-origin:var(--from,50% 50%);transform:rotate(var(--turn)) scale(calc(var(--fit) * clamp(0,var(--p) * var(--items) - var(--i),1)))}
+  .video-chips{top:886px}
+  .hill{left:100px;top:1010px;width:1700px}
+  .video-safe{bottom:calc(var(--safe-bottom) + 122px)}
+  ol{flex-direction:row;gap:48px}
+  li{max-height:none;flex-direction:column;align-items:flex-start;justify-content:center;gap:34px}
+  li>i{width:230px}
+}
+:scope[data-turn="1"][data-format=wide]{
+  .video-safe{flex-direction:row;gap:90px;bottom:var(--safe-bottom)}
+  .video-title{flex:none;width:640px;align-self:center}
+  .hill{left:-700px;top:900px;width:1500px}
+  ol{flex-direction:column;gap:0}
+  li{flex-direction:row;align-items:center;justify-content:flex-start;gap:44px;max-height:250px}
+  ol{justify-content:center}
+  li>i{width:min(190px,680px / var(--items))}
+  .video-chips{top:226px}
 }
 </style>
-<div class="shapes video-fill" aria-hidden="true"><i data-repeat="step"></i></div>
+<div class="hill" data-far></div>
 <div class="video-safe">
-  <h2 class="video-title" data-slot="title" data-part data-lines></h2>
-  <ol><li class="video-card" data-fills="other light pop lift" data-repeat="step" data-part><div class="video-sign number" data-glyph aria-hidden="true"></div><p class="video-text" data-slot="step"></p></li></ol>
+  <h2 class="video-title" data-slot="title"></h2>
+  <ol><li data-repeat="step"><i data-body><b class="video-sign" data-glyph></b></i><p class="video-text" data-slot="step"></p></li></ol>
 </div>

@@ -1,11 +1,12 @@
-<style data-ground="pop">
-/* The one thing to keep has a ground of its own. The figure comes to rest at the foot. */
-.video-figure{width:700px;left:190px;top:1540px;--rise:380px;--from:50% 0;--grow:-.12;margin-top:calc((1 - var(--p)) * (1 - var(--p)) * -60px)}
+<style data-ground="strong">
+/* The one thing to keep. The body has become the ground; the far body comes up at the foot. */
+.hill{left:-700px;top:1520px;width:1900px;--rise:36}
 .video-safe{justify-content:center}
 :scope[data-format=wide]{
-  .video-figure{width:700px;left:1470px;top:520px}
-  .video-safe{right:500px}
+  .hill{left:1400px;top:800px;width:1300px;--rise:30}
+  .video-safe{right:420px;bottom:240px}
+  .video-chips{bottom:120px}
 }
 </style>
-<div class="video-figure" aria-hidden="true"></div>
-<div class="video-safe"><h2 class="video-title" data-slot="line" data-part data-lines></h2></div>
+<div class="hill" data-far></div>
+<div class="video-safe"><h2 class="video-title" data-slot="line"></h2></div>

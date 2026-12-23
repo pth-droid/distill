@@ -25,68 +25,112 @@
   // The curve for what enters, from the slide-design skill (motion.css).
   const arrive = bezier(0.23, 1, 0.32, 1);
 
-  // How the parts of a scene come in, one after the other. Times in seconds, distance in stage pixels.
+  // Slow at both ends: for what moves from place to place.
+  const glide = (share) => { const t = clamp(share); return t < 0.5 ? 8 * t ** 4 : 1 - (2 - 2 * t) ** 4 / 2; };
+  // The same, softer: for a ground that takes the whole picture.
+  const swell = (share) => { const t = clamp(share); return t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2; };
+  // Goes a little too far and comes back: for a number.
+  const spring = (share) => { const t = clamp(share) - 1; return 1 + 2.4 * t ** 3 + 1.4 * t ** 2; };
+  const mix = (a, b, share) => a + (b - a) * share;
+
+  // How the words of a scene come in, one after the other. Times in seconds, `rise` in stage pixels.
   const MOTIONS = {
-    rise: { start: 0.2, gap: 0.12, length: 0.55, x: 0, y: 64 },
-    stagger: { start: 0.2, gap: 0.14, length: 0.45, x: 0, y: 40 },
-    fade: { start: 0.25, gap: 0.16, length: 0.6, x: 0, y: 0 },
+    open: { start: 0.1, length: 0.5, rise: 46 }, // The first scene: no other one is in the way.
+    rise: { start: 0.45, length: 0.5, rise: 46 },
+    stagger: { start: 0.45, length: 0.4, rise: 30 },
+    fade: { start: 0.55, length: 0.6, rise: 16 },
   };
-  const ENTRANCE_SHARE = 0.3; // All parts stand still after this share of the scene, whatever their number.
-  const ENTRANCE_LONGEST = 1.2;
-  const OPEN_SECONDS = 1; // The figure of a scene opens in this time (--open).
-  const COVER_SECONDS = 0.6; // A scene opens over the one before it, through the figure of the look.
-  const WAVE_LEAD = 1.14; // A rim in the second colour runs this much ahead of it.
+  // A viewer must have time to read: the last word stands after this share of the scene, and at this second at the latest.
+  const READ_SHARE = 0.45;
+  const READ_LATEST = 2.4;
+  const LEAVE = 0.43; // The words leave in the last part of the scene, in seconds. The last scene keeps them.
+  // The body, the far body and the ground move while a scene changes: seconds before and after the change.
+  const MOVE = [0.37, 0.75];
+  const FLOOD = [0.3, 0.8];
 
-  // The grounds take turns, dark and light, so two scenes side by side never have the same one. A template may ask for
-  // the strong ground, which no other scene has: <style data-ground="pop">.
-  const GROUNDS = ['deep', 'tone', 'deep', 'sand'];
-
-  // How far part `index` of `count` has come in, from 0 to 1, `seconds` after the start of its scene.
-  function entrance(motion, index, count, seconds, sceneSeconds) {
-    const end = Math.min(ENTRANCE_LONGEST, sceneSeconds * ENTRANCE_SHARE);
-    const squeeze = Math.min(1, end / (motion.start + motion.length));
-    const start = motion.start * squeeze, length = motion.length * squeeze;
-    const gap = count > 1 ? Math.min(motion.gap, (end - start - length) / (count - 1)) : 0;
-    return arrive(clamp((seconds - start - gap * index) / length));
+  // How far word `index` of `count` has come in, from 0 to 1, `seconds` after the start of its scene.
+  function begins(motion, index, count, sceneSeconds) {
+    const last = Math.min(READ_LATEST, sceneSeconds * READ_SHARE) - motion.length;
+    return mix(Math.min(motion.start, last), last, count > 1 ? index / (count - 1) : 0);
   }
+  const entrance = (motion, index, count, seconds, sceneSeconds) => arrive(clamp((seconds - begins(motion, index, count, sceneSeconds)) / motion.length));
 
   // ---------- colour ----------
-  const READABLE = 4.8; // A little above the 4.5 of WCAG 2, for the soft edges of letters in a video.
-  const VISIBLE = 1.9; // The least contrast between a figure and its ground.
+  const READABLE = 5.6; // Above the 4.5 of WCAG 2: two lights can meet, and a video softens the letters.
+  const VISIBLE = 1.9; // The least contrast between a sign and its ground.
 
-  // The strong ground (--pop) and the text on it, by measured contrast: a deck can bring colours of its own. When no
-  // text colour of the look is readable on it, the ground itself moves away from the better one, a step at a time.
+  // The grounds take turns, dark and light, so two scenes side by side never have the same one. Only a template can ask
+  // for the strong ground: <style data-ground="strong">. A ground goes from one tone to another, and lights lie on it:
+  // [x, y, reach, tone, strength], in shares of the picture. The first light stands behind the body.
+  const TURNS = ['night', 'dawn', 'deep', 'mist'];
+  const GROUNDS = {
+    night: { from: 'night', to: 'deep', text: 'on-feature', lights: [[0, 0, 0.36, 'glow', 0.5], [0.04, 0.92, 0.57, 'second', 0.8], [1, 0.6, 0.38, 'second', 0.35]] },
+    deep: { from: 'deep', to: 'night', text: 'on-feature', lights: [[0, 0, 0.36, 'glow', 0.5], [0.06, 0.03, 0.57, 'second', 0.85], [1, 0.36, 0.38, 'second', 0.4]] },
+    dawn: { from: 'dawn', to: 'mist', text: 'ink', lights: [[0, 0, 0.48, 'peach', 0.95], [0.93, 0.91, 0.59, 'leaf', 0.9], [0.83, 0.16, 0.38, 'cream', 0.8]] },
+    mist: { from: 'mist', to: 'dawn', text: 'ink', lights: [[0, 0, 0.48, 'peach', 0.95], [0.93, 0.09, 0.55, 'leaf', 0.95], [0.83, 0.8, 0.42, 'cream', 0.8]] },
+    strong: { from: 'strong', to: 'ember', text: 'on-strong', lights: [[0.9, 0.06, 0.57, 'glow', 0.75], [0.04, 0.98, 0.59, 'ember', 0.9], [0.18, 0.36, 0.38, 'strong', 0.5]] },
+  };
+  const DARK = (ground) => ground === 'night' || ground === 'deep';
+  // How a light fades from its middle to its edge: soft, with no ring.
+  const FADE = [[0, 1], [18, 0.86], [36, 0.6], [54, 0.33], [72, 0.13], [88, 0.03], [100, 0]];
+
+  const paper = document.createElement('canvas');
+  paper.width = paper.height = 1;
+  const drop = paper.getContext('2d', { willReadFrequently: true });
+  // A colour of the style sheet as three numbers.
+  function numbers(probe, colour) {
+    probe.style.color = colour;
+    drop.fillStyle = getComputedStyle(probe).color;
+    drop.fillRect(0, 0, 1, 1);
+    return [...drop.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  }
+  function light(colour) {
+    const [r, g, b] = colour.map((part) => part / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+  function contrast(a, b) {
+    const [low, high] = [light(a), light(b)].sort((x, y) => x - y);
+    return (high + 0.05) / (low + 0.05);
+  }
+  const blend = (a, b, share) => a.map((part, i) => Math.round(mix(part, b[i], share)));
+
+  // The tones of this film, from the tokens of the look or of the deck, by measured contrast: a tone moves away from the
+  // text that stands on it, and a light gets weaker, until the text is readable.
   function paint(root) {
     const probe = document.createElement('i');
     root.append(probe);
-    const light = (colour) => {
-      probe.style.color = colour;
-      const read = getComputedStyle(probe).color, full = read.startsWith('color') ? 1 : 255;
-      const [r, g, b] = read.match(/[\d.]+/g).slice(0, 3).map((part) => part / full).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-    };
-    const contrast = (a, b) => { const [low, high] = [light(a), light(b)].sort((x, y) => x - y); return (high + 0.05) / (low + 0.05); };
-    const texts = ['var(--on-feature)', 'var(--surface)', 'var(--feature)', 'var(--ink)'];
-    const readable = (ground) => texts.map((text) => [text, contrast(text, ground)]).find(([, found]) => found >= READABLE)?.[0];
-    let pop = 'var(--strong)', on = readable(pop);
-    if (!on) {
-      const best = texts.reduce((a, b) => (contrast(b, pop) > contrast(a, pop) ? b : a));
-      const away = light(best) > light(pop) ? 'var(--ink)' : 'var(--surface)';
-      for (let share = 96; share >= 0 && !on; share -= 4) {
-        pop = `color-mix(in srgb, var(--strong) ${share}%, ${away})`;
-        on = contrast(best, pop) >= READABLE ? best : null;
-      }
-    }
-    root.style.setProperty('--pop', pop);
-    root.style.setProperty('--on-pop', on || 'var(--surface)');
-    // On a light ground a pale strong colour is no figure; the accent of the look takes its place.
-    const pale = Math.min(contrast(pop, 'var(--tone)'), contrast(pop, 'var(--sand)')) < VISIBLE;
-    root.style.setProperty('--pop-on-light', pale ? 'var(--accent)' : pop);
-    root.style.setProperty('--on-pop-on-light', pale ? 'var(--on-accent)' : on || 'var(--surface)');
-    // The material goes the way that takes nothing from the text.
-    root.style.setProperty('--grain-on-pop', on && light(on) > light(pop) ? 'var(--ink)' : 'var(--surface)');
+    const read = (name) => numbers(probe, `var(--${name})`);
+    const tone = Object.fromEntries(['night', 'deep', 'dawn', 'mist', 'second', 'glow', 'peach', 'leaf', 'cream', 'strong', 'ember', 'ink', 'on-feature', 'surface', 'feature'].map((name) => [name, read(name)]));
     probe.remove();
+    const away = (colour, text) => {
+      const far = light(text) > light(colour) ? [0, 0, 0] : [255, 255, 255];
+      for (let share = 0; share < 1; share += 0.04) { const found = blend(colour, far, share); if (contrast(found, text) >= READABLE) return found; }
+      return far;
+    };
+    const better = (ground, names) => names.map((name) => tone[name]).find((text) => contrast(text, ground) >= READABLE) || names.map((name) => tone[name]).sort((a, b) => contrast(b, ground) - contrast(a, ground))[0];
+    tone['on-strong'] = better(tone.strong, ['on-feature', 'surface', 'ink', 'feature']);
+    tone.strong = away(tone.strong, tone['on-strong']);
+    const grounds = {};
+    for (const [name, { from, to, text, lights }] of Object.entries(GROUNDS)) {
+      const on = text === 'on-strong' ? tone[text] : better(tone[from], [text, 'ink', 'on-feature', 'surface']);
+      const ends = [from, to].map((end) => away(tone[end], on));
+      grounds[name] = { on, ends, lights: lights.map(([x, y, reach, colour, strength]) => {
+        let share = strength;
+        while (share > 0.02 && ends.some((end) => contrast(blend(end, tone[colour], share), on) < READABLE)) share -= 0.02;
+        return { x, y, reach, colour: tone[colour], share };
+      }) };
+      // A sign, such as a quotation mark, in the strong colour of the look, when a viewer can see it on this ground.
+      const least = (colour) => Math.min(...ends.map((end) => contrast(colour, end)));
+      const seen = [tone.glow, tone.strong, tone.ember].sort((x, y) => least(y) - least(x))[0];
+      grounds[name].mark = name === 'strong' || least(seen) < VISIBLE ? on : seen;
+    }
+    // A dark number needs the light part of the body to reach further, a light number the shade to begin sooner.
+    const [shine, lit, core] = light(tone['on-strong']) < light(tone.strong) ? ['30% 19%', '25%', '68%'] : ['25% 14%', '17%', '38%'];
+    for (const [name, value] of [['--shine', shine], ['--lit', lit], ['--core', core]]) root.style.setProperty(name, value);
+    for (const name of ['strong', 'on-strong']) root.style.setProperty(`--${name}`, rgb(tone[name]));
+    return grounds;
   }
+  const rgb = (colour) => `rgb(${colour.join()})`;
 
   // ---------- text ----------
   const pen = document.createElement('canvas').getContext('2d');
@@ -138,19 +182,7 @@
     return null;
   }
 
-  // A title that breaks into a much shorter line between two others, such as one small word alone.
-  function ragged(texts) {
-    return texts.some(({ element }) => {
-      if (!element.hasAttribute('data-lines')) return false;
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      const widths = [...range.getClientRects()].map((line) => line.width).filter(Boolean);
-      return widths.slice(0, -1).some((width) => width < Math.max(...widths) * 0.55);
-    });
-  }
-
-  // All texts of one box shrink together, from the largest size of the map to the smallest, until they fit. A title
-  // with a ragged line may shrink by a quarter more, when that gives better lines.
+  // All texts of one box shrink together, from the largest size of the map to the smallest, until they fit.
   function fit(texts, sizes, stage) {
     const ranges = texts.map((text) => sizes[text.slot] || null);
     const steps = Math.max(0, ...ranges.map((range) => (range ? range[0] - range[1] : 0)));
@@ -163,13 +195,7 @@
       for (let step = 0; step <= steps; step++) {
         wear(step);
         fault = misfit(texts, stage);
-        if (fault) continue;
-        const size = () => parseFloat(texts[0].element.style.fontSize), first = size();
-        for (let less = step; ragged(texts) && less < steps; less++) {
-          wear(less + 1);
-          if (size() < first * 0.75 || misfit(texts, stage)) { wear(step); break; }
-        }
-        return null;
+        if (!fault) return null;
       }
     }
     return fault;
@@ -181,31 +207,35 @@
     const style = getComputedStyle(element), letter = element.firstElementChild;
     const width = element.clientWidth, height = element.clientHeight, em = 1000;
     pen.font = `${style.fontWeight} ${em}px ${style.fontFamily}`;
-    const ink = pen.measureText(letter.textContent);
-    const wide = ink.actualBoundingBoxLeft + ink.actualBoundingBoxRight, high = ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent;
+    // A canvas knows only the old-style figures of some typefaces, and the page shows lining ones. Lining figures are all
+    // as high as the 8, which is the same in both; their width comes from the page.
+    const figure = /^\d+$/.test(letter.textContent);
+    letter.style.fontSize = `${em}px`;
+    const ink = pen.measureText(figure ? '8' : letter.textContent), before = figure ? 0 : ink.actualBoundingBoxLeft;
+    const wide = figure ? letter.offsetWidth : ink.actualBoundingBoxLeft + ink.actualBoundingBoxRight, high = ink.actualBoundingBoxAscent + ink.actualBoundingBoxDescent;
     const scale = Math.min(width / wide, height / high);
     const baseline = (em - ink.fontBoundingBoxAscent - ink.fontBoundingBoxDescent) / 2 + ink.fontBoundingBoxAscent; // at line-height 1
     const at = (name) => Number(style.getPropertyValue(name) || 0.5);
     letter.style.fontSize = `${em * scale}px`;
-    letter.style.left = `${(width - wide * scale) * at('--at-x') + ink.actualBoundingBoxLeft * scale}px`;
+    letter.style.left = `${(width - wide * scale) * at('--at-x') + before * scale}px`;
     letter.style.top = `${(height - high * scale) * at('--at-y') - (baseline - ink.actualBoundingBoxAscent) * scale}px`;
   }
 
-  // The page frame: the title of the piece, the place of the scene in the film, and a line. A title that is too long for
-  // the line is left out, never cut: the end card has it in full.
-  function pageFrame(scene, index, { show }) {
-    const head = document.createElement('div');
+  // The head of the film: the title of the piece and a line that shows how far the film is. A title that is too long for
+  // one line is left out, never cut: the end card has it in full.
+  function headOf(stage) {
+    const head = document.createElement('div'), line = document.createElement('i');
     head.className = 'video-head';
-    const add = (name, text) => {
-      const part = document.createElement('span');
-      part.dataset.frame = name;
-      part.textContent = text;
-      head.append(part);
-    };
-    const title = show.scenes.find((other) => other.kind === 'source')?.texts.title;
-    if (title && scene.kind !== 'source') add('title', title);
-    const two = (number) => String(number).padStart(2, '0');
-    add('place', `${two(index + 1)} / ${two(show.scenes.length)}`);
+    const text = stage.show.scenes.find((scene) => scene.kind === 'source')?.texts.title;
+    if (text) {
+      const title = document.createElement('span');
+      title.dataset.frame = 'title';
+      title.textContent = text;
+      head.append(title);
+    }
+    line.append(document.createElement('b'));
+    head.append(line);
+    stage.root.append(head);
     return head;
   }
 
@@ -230,12 +260,10 @@
     element.className = 'video-scene';
     element.dataset.kind = scene.kind;
     element.dataset.format = stage.show.format;
-    element.dataset.ground = GROUNDS[index % GROUNDS.length];
-    element.append(pageFrame(scene, index, stage));
+    element.dataset.ground = TURNS[index % TURNS.length];
     element.style.setProperty('--p', 0);
-    element.style.setProperty('--open', 1);
     stage.root.append(element);
-    const built = { scene, element, units: [], motion: MOTIONS.fade, texts: [] };
+    const built = { scene, element, units: [], signs: [], motion: MOTIONS.fade, texts: [] };
 
     const template = document.querySelector(`template[data-kind="${CSS.escape(scene.kind)}"]`);
     const kind = stage.show.kinds[scene.kind];
@@ -248,7 +276,7 @@
     // A template with several compositions says how many: <style data-turns="4">.
     const settings = content.querySelector('style')?.dataset || {};
     element.dataset.turn = turn % Number(settings.turns || 1);
-    if (settings.ground) element.dataset.ground = settings.ground;
+    if (GROUNDS[settings.ground]) element.dataset.ground = settings.ground;
     for (const style of content.querySelectorAll('style')) style.remove();
     element.prepend(content);
 
@@ -264,8 +292,6 @@
         const copy = first.cloneNode(true);
         copy.style.setProperty('--i', i);
         copy.dataset.item = i + 1;
-        const fills = first.dataset.fills?.split(' '); // One fill after the other, for cards.
-        if (fills) copy.dataset.fill = fills[i % fills.length];
         for (const slot of copy.querySelectorAll(`[data-slot="${first.dataset.repeat}"]`)) slot.textContent = text;
         first.before(copy);
       });
@@ -276,21 +302,6 @@
       if (typeof text === 'string') slot.textContent = text;
     }
 
-    // data-each="KIND" stands once for each scene of that kind in the film: full up to this scene, pale after it.
-    for (const first of element.querySelectorAll('[data-each]')) {
-      const places = stage.show.scenes.flatMap((other, place) => (other.kind === first.dataset.each ? [place] : []));
-      if (!places.length) places.push(index); // A film without that kind has one, so the scene is not empty.
-      element.style.setProperty('--of', places.length);
-      element.dataset.of = places.length;
-      places.forEach((place, i) => {
-        const copy = first.cloneNode(true);
-        copy.style.setProperty('--i', i);
-        copy.dataset.state = place < index ? 'past' : place === index ? 'now' : 'next';
-        if (copy.dataset.state !== 'now') for (const number of copy.querySelectorAll('[data-glyph]')) number.remove();
-        first.before(copy);
-      });
-      first.remove();
-    }
     // data-glyph holds one giant sign. Empty: the number of this scene among its kind, or of a list item.
     for (const sign of element.querySelectorAll('[data-glyph]')) {
       const letter = document.createElement('span');
@@ -317,6 +328,9 @@
     for (const name of Object.keys(scene.texts)) {
       if (!element.querySelector(`[data-slot="${CSS.escape(name)}"]`)) report(name, 'no_slot');
     }
+    const { on, ends, mark } = stage.grounds[element.dataset.ground];
+    for (const [name, colour] of [['--on', on], ['--ground', ends[0]], ['--mark', mark]]) element.style.setProperty(name, rgb(colour));
+
     for (const slot of element.querySelectorAll('[data-slot], [data-chip]')) {
       const name = slot.dataset.slot || slot.dataset.chip;
       if (!slot.textContent.trim()) {
@@ -330,38 +344,105 @@
     return built;
   }
 
-  // The lines of a fitted text with data-lines, each behind a mask of its own. A text with a broken word stays whole.
-  function splitLines(element) {
+  // A fitted text in words. Each line stays the line that it was: it is a block that does not break. A text with a broken
+  // word stays whole.
+  function splitWords(element) {
     const node = element.firstChild;
-    if (!node || element.childNodes.length !== 1) return [];
-    const range = document.createRange();
-    const lines = [];
+    if (!node || element.childNodes.length !== 1) return [element];
+    const range = document.createRange(), lines = [];
     let top = null;
     for (const word of node.data.matchAll(/\S+\s*/g)) {
       range.setStart(node, word.index);
       range.setEnd(node, word.index + word[0].trimEnd().length);
       const rects = [...range.getClientRects()];
-      if (rects.some((rect) => Math.abs(rect.top - rects[0].top) > 1)) return [];
-      if (top === null || Math.abs(rects[0].top - top) > 1) lines.push('');
+      if (rects.some((rect) => Math.abs(rect.top - rects[0].top) > 1)) return [element];
+      if (top === null || Math.abs(rects[0].top - top) > 1) lines.push([]);
       top = rects[0].top;
-      lines[lines.length - 1] += word[0];
+      lines.at(-1).push(word[0]);
     }
-    element.replaceChildren(...lines.map((text) => {
-      const mask = document.createElement('span'), line = document.createElement('span');
-      mask.className = 'video-line';
-      line.textContent = text;
-      mask.append(line);
-      return mask;
+    const words = [];
+    element.replaceChildren(...lines.map((texts) => {
+      const line = document.createElement('span');
+      line.className = 'video-line';
+      for (const text of texts) {
+        const place = document.createElement('span'), word = document.createElement('span'), end = text.trimEnd();
+        place.className = 'video-word';
+        word.textContent = end;
+        place.append(word);
+        line.append(place, text.slice(end.length));
+        words.push(word);
+      }
+      return line;
     }));
-    return [...element.children];
+    return words;
   }
 
-  // What comes in one after the other: a part, or each line of a part.
+  // What comes in one after the other: each word, then the chips. A number comes with the first word beside it.
   function unitsOf(built, whole) {
-    return [...built.element.querySelectorAll('[data-part]')].flatMap((part) => {
-      const masks = whole && part.hasAttribute('data-lines') ? splitLines(part) : [];
-      return masks.length ? masks.map((mask) => ({ mask, element: mask.firstChild, height: mask.offsetHeight })) : [{ element: part }];
-    });
+    const parts = [...built.element.querySelectorAll('[data-slot], .video-chips, [data-glyph], [data-part]:not([data-slot])')];
+    for (const part of parts) {
+      if (part.matches('[data-glyph]')) {
+        const body = part.closest('[data-body]');
+        built.signs.push({ element: part.firstChild, body: body ? built.places.findIndex(({ anchor }) => anchor === body) : -1, unit: part.closest('[data-item]') ? built.units.length : null });
+      } else if (part.matches('[data-slot]') && whole) built.units.push(...splitWords(part));
+      else if (part.matches('[data-slot]') || !part.querySelector('[data-slot]')) built.units.push(part);
+    }
+  }
+
+  // ---------- the body ----------
+  // Where the body and the far body stand in a scene. A template says it with empty elements: data-body (one, or one in
+  // each item of a list) and data-far. A template that says nothing gets a horizon below the text.
+  function placesOf({ element }, stage) {
+    const { width, height } = stage.show;
+    const read = (anchor) => {
+      const box = inStage(anchor.getBoundingClientRect(), stage), style = getComputedStyle(anchor);
+      const number = (name) => parseFloat(style.getPropertyValue(name)) || 0;
+      return { anchor, x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, size: box.right - box.left, rise: number('--rise'), grow: number('--grow'), ring: number('--ring') };
+    };
+    const own = (name) => [...element.querySelectorAll(`[${name}]`)].filter((anchor) => anchor.offsetWidth).map(read);
+    const low = Math.max(width, height) * 0.6;
+    let places = own('data-body');
+    if (element.dataset.ground === 'strong') places = [stage.cover];
+    if (!places.length) places = [{ x: width / 2, y: height - stage.show.safe.bottom + low / 2 + 24, size: low, rise: 0, grow: 0 }];
+    return { places, far: own('data-far')[0] || { x: width / 2, y: height + low, size: low, rise: 0, grow: 0, away: true } };
+  }
+
+  // The shape of the look as a test: does a body at this place hold this point? All shapes are a box with round corners,
+  // turned and made smaller.
+  function shapeOf(root) {
+    const probe = document.createElement('div');
+    probe.className = 'video-body';
+    probe.append(document.createElement('i'));
+    root.append(probe);
+    const style = getComputedStyle(probe.firstChild), own = getComputedStyle(root);
+    const corners = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].map((corner) => { const [x, y = x] = style[`border${corner}Radius`].split(' ').map((part) => parseFloat(part) / 100); return [x, y]; });
+    const turn = (-(parseFloat(own.getPropertyValue('--turn')) || 0) * Math.PI) / 180, fit = Number(own.getPropertyValue('--fit')) || 1;
+    probe.remove();
+    return ({ x, y, size }, px, py) => {
+      const dx = (px - x) / size / fit, dy = (py - y) / size / fit;
+      const u = dx * Math.cos(turn) - dy * Math.sin(turn), v = dx * Math.sin(turn) + dy * Math.cos(turn);
+      if (Math.abs(u) > 0.5 || Math.abs(v) > 0.5) return false;
+      // A round corner can be larger than a quarter of the box, so each corner looks at the point.
+      return corners.every(([rx, ry], i) => {
+        const ex = rx - (i === 0 || i === 3 ? u + 0.5 : 0.5 - u), ey = ry - (i < 2 ? v + 0.5 : 0.5 - v);
+        return ex <= 0 || ey <= 0 || (ex / rx) ** 2 + (ey / ry) ** 2 <= 1;
+      });
+    };
+  }
+  const covers = (holds, place, { width, height }) => [[0, 0], [width, 0], [0, height], [width, height]].every(([x, y]) => holds(place, x, y));
+
+  // The smallest place at which the body covers the whole picture, and a fifth more.
+  function coverOf(holds, show) {
+    let best = null;
+    for (let across = -0.3; across <= 0.301; across += 0.05) for (let down = -0.3; down <= 0.301; down += 0.05) {
+      const at = (size) => ({ x: show.width / 2 - across * size, y: show.height / 2 - down * size, size });
+      let low = 500, high = 20000;
+      if (!covers(holds, at(high), show)) continue;
+      while (high - low > 10) { const middle = (low + high) / 2; if (covers(holds, at(middle), show)) high = middle; else low = middle; }
+      if (!best || high < best.high) best = { high, across, down };
+    }
+    const size = best.high * 1.2;
+    return { x: show.width / 2 - best.across * size, y: show.height / 2 - best.down * size, size, rise: 0, grow: 0 };
   }
 
   async function loadFonts(stage) {
@@ -373,7 +454,7 @@
         wanted.set(font, (wanted.get(font) || '') + element.textContent);
       }
     }
-    for (const part of stage.root.querySelectorAll('[data-frame], [data-glyph]')) {
+    for (const part of stage.root.querySelectorAll('[data-frame=title], [data-glyph]')) {
       const style = getComputedStyle(part);
       const font = `${style.fontWeight} 48px ${style.fontFamily}`;
       wanted.set(font, (wanted.get(font) || '') + part.textContent);
@@ -393,97 +474,204 @@
     root.style.height = `${show.height}px`;
     for (const side of ['left', 'top', 'right', 'bottom']) root.style.setProperty(`--safe-${side}`, `${show.safe[side]}px`);
     for (const [name, value] of Object.entries(show.colours || {})) root.style.setProperty(name, value);
-    paint(root);
+    stage.grounds = paint(root);
+    stage.holds = shapeOf(root);
+    stage.cover = coverOf(stage.holds, show);
+    const add = (name, count = 1) => Array.from({ length: count }, () => {
+      const part = document.createElement('div');
+      part.className = `video-${name}`;
+      root.append(part);
+      return part;
+    });
+    stage.skies = add('sky', 2);
+    [stage.far] = add('far');
+    for (const name of ['far-dark', 'far-light']) stage.far.append(Object.assign(document.createElement('i'), { className: name }));
+    [stage.ring] = add('ring');
+    [stage.moon] = add('moon');
 
     const turns = {};
     show.scenes.forEach((scene, index) => {
       turns[scene.kind] = (turns[scene.kind] ?? -1) + 1;
       stage.scenes.push(buildScene(scene, turns[scene.kind], index, stage));
     });
-    stage.wave = document.createElement('div');
-    stage.wave.className = 'video-wave';
-    root.append(stage.wave);
+    stage.head = headOf(stage);
     await loadFonts(stage);
-    for (const { element } of stage.scenes) {
-      const title = element.querySelector('[data-frame=title]');
-      if (title && title.scrollWidth > title.clientWidth) title.remove();
-      for (const sign of element.querySelectorAll('[data-glyph]')) fillWithGlyph(sign);
-    }
+    const title = stage.head.querySelector('[data-frame=title]');
+    if (title && title.scrollWidth > title.clientWidth) title.remove();
     for (const built of stage.scenes) {
+      for (const sign of built.element.querySelectorAll('[data-glyph]')) if (sign.offsetWidth) fillWithGlyph(sign);
       const before = stage.faults.length;
       const sizes = (show.kinds[built.scene.kind] || {}).sizes || {};
       for (const box of new Set(built.texts.map((text) => text.box))) {
         const fault = fit(built.texts.filter((text) => text.box === box), sizes, stage);
         if (fault) stage.faults.push({ scene: built.scene.id, ...fault });
       }
-      built.units = unitsOf(built, stage.faults.length === before);
+      Object.assign(built, placesOf(built, stage));
+      unitsOf(built, stage.faults.length === before);
     }
-    stage.opening = openingOf(stage);
+    // The parts of the body lie one behind the other: the first one is in front.
+    stage.bodies = Array.from({ length: Math.max(1, ...stage.scenes.map(({ places }) => places.length)) }, () => {
+      const part = document.createElement('div');
+      part.className = 'video-body';
+      part.append(document.createElement('i'));
+      return part;
+    });
+    stage.bodies[0].classList.add('is-first');
+    for (const part of [...stage.bodies].reverse()) stage.ring.before(part);
     const drawn = { seek: (frame) => seek(stage, frame), problems: () => stage.faults.map((fault) => ({ ...fault })) };
     drawn.seek(0);
     return drawn;
   }
 
-  // How a new scene opens: a clip in the shape of the look that grows from the place where the figure stands.
-  function openingOf({ show: { width, height }, root }) {
-    const style = getComputedStyle(root);
-    const read = (name) => style.getPropertyValue(name).trim();
-    const [atX, atY] = read('--opening-at').split(/\s+/).map(Number); // the place on the stage, 0 to 1
-    const [ownX, ownY] = read('--stands-on').split(/\s+/).map(Number); // the same place in the figure, 0 to 1
-    const shape = read('--shape'); // Its percents are of the clip, but CSS takes them of the whole scene.
-    const x = atX * width, y = atY * height, diamond = parseFloat(read('--turn')) === 45;
-    const reach = 2.2 * Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
-    return (share) => {
-      if (share >= 1) return 'none';
-      const size = reach * share, left = x - ownX * size, top = y - ownY * size;
-      if (diamond) {
-        const half = size * 0.71;
-        return `polygon(${x}px ${y - half}px, ${x + half}px ${y}px, ${x}px ${y + half}px, ${x - half}px ${y}px)`;
-      }
-      return `inset(${top}px ${width - left - size}px ${height - top - size}px ${left}px round ${shape.replace(/([\d.]+)%/g, (_, part) => `${(part / 100) * size}px`)})`;
-    };
+  // ---------- one picture ----------
+  // The place of a part of the body at a moment of a scene. It rises and grows a little until the scene ends.
+  function rest(built, part, seconds, fps) {
+    const place = part === 'far' ? built.far : built.places[Math.min(part, built.places.length - 1)];
+    const share = clamp((seconds * fps) / built.scene.frames);
+    return { x: place.x, y: place.y - place.rise * share, size: place.size * (1 + place.grow * share) };
   }
 
-  function pose(built, frame, fps) {
-    const { scene, element, units, motion } = built;
-    const seconds = frame / fps;
-    element.style.setProperty('--p', scene.frames > 1 ? clamp(frame / (scene.frames - 1)) : 0);
-    element.style.setProperty('--open', arrive(clamp(seconds / OPEN_SECONDS)));
-    units.forEach(({ element: part, mask, height }, i) => {
-      const come = entrance(motion, i, units.length, seconds, scene.frames / fps);
-      part.style.setProperty('--in', come);
-      if (mask) {
-        // The mask goes when the line stands, so it never cuts a mark.
-        mask.style.clipPath = come < 1 ? 'inset(-.24em -.2em -.1em)' : 'none';
-        part.style.transform = come < 1 ? `translateY(${Math.round(1.4 * height * (1 - come))}px)` : 'none';
-        return;
-      }
-      part.style.opacity = Math.round(come * 255) / 255;
-      // Whole pixels: letters keep their shape on the way, and the browser rounds nothing by itself.
-      part.style.transform = come < 1 ? `translate(${Math.round(motion.x * (1 - come))}px, ${Math.round(motion.y * (1 - come))}px)` : 'none';
+  // The place on the way from scene `from` to scene `to`. A part that has no task there goes behind the first one.
+  function onTheWay(stage, part, { from, to, share, since }) {
+    const { fps } = stage.show, [a, b] = [from, to].map((index) => stage.scenes[index]);
+    const at = (built, seconds, other) => {
+      const place = rest(built, part, seconds, fps);
+      if (part !== 'far' && part >= built.places.length) place.size = Math.min(place.size, other) * 0.6;
+      return place;
+    };
+    const end = from === to ? since : since + a.scene.frames / fps;
+    const lag = part === 'far' ? 0 : part * 0.06, way = glide(clamp((share - lag) / (1 - lag)));
+    const start = at(a, end, Infinity), goal = at(b, since, Infinity);
+    if (from === to) return goal;
+    return { x: mix(start.x, goal.x, way), y: mix(start.y, goal.y, way), size: mix(start.size, goal.size, way) };
+  }
+
+  function sky(ground, body, seconds, turned, { width, height }) {
+    const across = Math.hypot(width, height);
+    const lights = ground.lights.map(({ x, y, reach, colour, share }, i) => {
+      const pace = 1 + i * 0.4, own = x === 0 && y === 0;
+      const left = (own ? body.x : (turned ? 1 - x : x) * width) + Math.sin(seconds * 0.8 * pace + i * 2) * across * 0.043;
+      const top = (own ? body.y : y * height) + Math.cos(seconds * 0.66 * pace + i) * across * 0.05;
+      const far = Math.max(reach * across, own ? Math.min(body.size, across) * 0.8 : 0) * (1 + 0.07 * Math.sin(seconds * 1.1 + i));
+      return `radial-gradient(circle ${far.toFixed(1)}px at ${left.toFixed(1)}px ${top.toFixed(1)}px,${FADE.map(([at, part]) => `rgba(${colour.join()},${(share * part).toFixed(4)}) ${at}%`).join()})`;
     });
+    return `${lights.join()},linear-gradient(${(168 + 14 * Math.sin(seconds * 0.3)).toFixed(2)}deg,${ground.ends.map(rgb).join()})`;
   }
 
   function seek(stage, wanted) {
-    const { show, scenes, wave } = stage;
+    const { show, scenes, skies, head } = stage, { fps } = show;
     const frame = Math.min(show.frames - 1, Math.max(0, Math.floor(wanted)));
     let now = 0;
     scenes.forEach((built, i) => { if (built.scene.start <= frame) now = i; });
-    const since = scenes.length ? frame - scenes[now].scene.start : 0;
-    const opened = (seconds) => (now === 0 ? 1 : clamp(seconds / COVER_SECONDS) ** 1.8);
-    const cover = opened((since + 1) / show.fps);
-    scenes.forEach((built, i) => {
-      const { element, scene } = built;
-      const below = i === now - 1 && cover < 1;
-      element.style.display = i === now || below ? '' : 'none';
-      element.style.zIndex = i === now ? 2 : 0;
-      element.style.clipPath = i === now ? stage.opening(cover) : 'none';
-      if (below) pose(built, scene.frames - 1, show.fps);
-      if (i === now) pose(built, Math.min(since, scene.frames - 1), show.fps);
+    if (!scenes.length) return;
+    const time = frame / fps, { scene } = scenes[now], since = (frame - scene.start) / fps, left = scene.frames / fps - since;
+    // The change that is on its way: into this scene, or already into the next one.
+    const next = now + 1 < scenes.length && left <= MOVE[0];
+    const change = next ? { from: now, to: now + 1, since: -left } : now && since <= MOVE[1] ? { from: now - 1, to: now, since } : { from: now, to: now, since };
+    change.share = change.from === change.to ? 1 : (change.since + MOVE[0]) / (MOVE[0] + MOVE[1]);
+
+    // The body: it breathes and sways, and a step beats when its words come.
+    const enter = arrive(clamp((time + 0.2) / 1.3));
+    const beat = (part) => {
+      const sign = scenes[now].signs.find(({ body, unit }) => body === part && unit !== null);
+      return sign ? 0.14 * Math.sin(clamp((since - startOf(scenes[now], sign.unit, fps)) / 0.9) * Math.PI) ** 2 : 0;
+    };
+    const several = Math.max(scenes[change.from].places.length, scenes[change.to].places.length);
+    const places = stage.bodies.map((element, part) => {
+      const place = onTheWay(stage, part, change), sway = Math.min(18, place.size * 0.022);
+      place.x += Math.sin(time * 0.9 + part) * sway;
+      place.y += Math.cos(time * 1.1 + part) * sway * 1.2;
+      place.size *= (1 + 0.03 * Math.sin(time * 1.5 + part * 0.7) + beat(part)) * enter;
+      element.style.display = part === 0 || (part < several && (change.share < 1 || part < scenes[now].places.length)) ? '' : 'none';
+      element.style.transform = `translate(${(place.x - 500).toFixed(2)}px,${(place.y - 500).toFixed(2)}px) scale(${(place.size / 1000).toFixed(5)})`;
+      return place;
     });
-    wave.dataset.ground = scenes[now]?.element.dataset.ground;
-    wave.style.display = cover < 1 ? '' : 'none';
-    wave.style.clipPath = stage.opening(cover * WAVE_LEAD);
+    const [body] = places;
+
+    // Into the strong ground and out of it, the body itself covers the picture, and the ground changes behind it. Into
+    // every other scene the new ground floods out from the body.
+    const { from, to } = change, strong = (index) => scenes[index].element.dataset.ground === 'strong';
+    const full = covers(stage.holds, body, show);
+    let under = from, flood = 0, solid = 1;
+    if (from === to) under = now;
+    else if (strong(to)) under = full && change.share > 0.5 ? to : from;
+    else if (strong(from)) under = to;
+    else flood = swell((change.since + FLOOD[0]) / (FLOOD[0] + FLOOD[1]));
+    if (flood === 1) { under = to; flood = 0; }
+    if (strong(now) && !next) solid = Math.max(1 - clamp((since - 0.4) / 0.5), clamp((MOVE[0] + 0.13 - left) / 0.1));
+    if (strong(now) && now === scenes.length - 1) solid = 1 - clamp((since - 0.4) / 0.5);
+    stage.bodies[0].style.opacity = strong(now) ? solid.toFixed(3) : '';
+    if (strong(now)) stage.bodies.slice(1).forEach((element) => { if (solid < 1) element.style.display = 'none'; });
+    const wear = (element, index) => {
+      element.dataset.ground = scenes[index].element.dataset.ground;
+      element.style.backgroundImage = sky(stage.grounds[element.dataset.ground], body, time, Math.floor(index / TURNS.length) % 2, show);
+    };
+    wear(skies[0], under);
+    skies[1].style.display = flood ? '' : 'none';
+    if (flood) {
+      // It begins behind the body, so that also a very large body lets it out slowly.
+      const corner = Math.hypot(Math.max(body.x, show.width - body.x), Math.max(body.y, show.height - body.y));
+      const far = mix(body.size * 0.22, corner, flood) / 0.62;
+      wear(skies[1], to);
+      skies[1].style.maskImage = `radial-gradient(circle ${far.toFixed(1)}px at ${body.x.toFixed(1)}px ${body.y.toFixed(1)}px,#000 62%,rgba(0,0,0,.5) 80%,transparent 100%)`;
+    }
+
+    // The far body.
+    const way = glide(change.share), far = onTheWay(stage, 'far', change);
+    stage.far.style.transform = `translate(${(far.x + Math.sin(time * 0.5) * 14 - 500).toFixed(2)}px,${(far.y + Math.cos(time * 0.6) * 10 - 500).toFixed(2)}px) scale(${(far.size / 1000).toFixed(5)})`;
+    const lit = (index) => (DARK(scenes[index].element.dataset.ground) ? 0 : 1);
+    stage.far.lastChild.style.opacity = mix(lit(from), lit(to), from === to ? 1 : way).toFixed(3);
+
+    // The ring around a small body, and what goes round on it.
+    const ring = scenes[now].places[0].ring ? arrive(clamp((since - 0.75) / 0.9)) * (now === scenes.length - 1 ? 1 : clamp((left - 0.1) / 0.33)) : 0;
+    for (const element of [stage.ring, stage.moon]) { element.style.display = ring ? '' : 'none'; element.style.opacity = ring.toFixed(3); element.style.color = scenes[now].element.style.getPropertyValue('--mark'); }
+    if (ring) {
+      const reach = body.size * 0.78 * (0.7 + 0.3 * ring), turn = time * 1.15;
+      stage.ring.style.transform = `translate(${(body.x - 500).toFixed(2)}px,${(body.y - 500).toFixed(2)}px) scale(${(reach / 500).toFixed(5)})`;
+      stage.ring.style.borderWidth = `${(2000 / reach).toFixed(2)}px`;
+      stage.moon.style.transform = `translate(${(body.x + reach * Math.cos(turn) - 21).toFixed(2)}px,${(body.y + reach * Math.sin(turn) - 21).toFixed(2)}px)`;
+    }
+
+    scenes.forEach(({ element }, i) => { element.style.display = i === now ? '' : 'none'; });
+    pose(scenes[now], since, now === scenes.length - 1 ? Infinity : left, fps, places);
+
+    // The head changes its colour while the new ground goes past it.
+    const there = (index) => index > 0 && scenes[index].scene.kind !== 'source';
+    const passed = from === to ? 1 : strong(from) || strong(to) ? way : flood || (under === to ? 1 : 0);
+    const shown = passed > 0.35 ? clamp((passed - 0.35) / 0.45) : 1 - passed / 0.35;
+    const owner = passed > 0.35 ? to : from;
+    head.style.opacity = (there(owner) ? shown : 0).toFixed(3);
+    head.style.color = scenes[owner].element.style.getPropertyValue('--on');
+    head.lastChild.firstChild.style.transform = `scaleX(${((frame + 1) / show.frames).toFixed(5)})`;
+  }
+
+  // The time at which a word of a scene comes, in seconds.
+  const startOf = ({ units, motion, scene }, index, fps) => begins(motion, Math.min(index, units.length - 1), units.length, scene.frames / fps);
+
+  // The words and signs of a scene, `since` seconds after its start and `left` seconds before its end.
+  function pose(built, since, left, fps, places) {
+    const { scene, element, units, signs, motion } = built, seconds = scene.frames / fps;
+    element.style.setProperty('--p', clamp(since / (seconds - 1 / fps)).toFixed(5));
+    // The upper words leave first, all within the same moment.
+    const gone = (i, count) => glide((LEAVE - left - (0.1 * i) / Math.max(1, count - 1)) / 0.3);
+    units.forEach((unit, i) => {
+      const come = entrance(motion, i, units.length, since, seconds), go = gone(i, units.length);
+      unit.style.setProperty('--in', come);
+      unit.style.opacity = (come * (1 - go)).toFixed(3);
+      // Whole pixels: letters keep their shape on the way.
+      const up = Math.round(motion.rise * (1 - come) - 50 * go);
+      unit.style.transform = up ? `translateY(${up}px)` : 'none';
+    });
+    signs.forEach(({ element: sign, body, unit }) => {
+      const start = unit === null ? Math.min(0.6, seconds * READ_SHARE - 0.75) : startOf(built, unit, fps) - 0.1;
+      const come = clamp((since - start) / 0.65);
+      sign.style.opacity = (arrive(clamp(come * 1.6)) * (1 - glide((LEAVE - left) / 0.3))).toFixed(3);
+      if (body < 0) { sign.style.transform = `translateY(${Math.round(60 * (1 - arrive(come)) - 26 * clamp(since / seconds))}px)`; return; }
+      // A number stands in the body and goes with it.
+      const { anchor, x, y, size } = built.places[body], at = places[body];
+      sign.style.transform = `scale(${(0.6 + 0.4 * spring(come)).toFixed(4)})`;
+      anchor.style.transform = `translate(${(at.x - x).toFixed(2)}px,${(at.y - y).toFixed(2)}px) scale(${(at.size / size).toFixed(5)})`;
+    });
   }
 
   // One show for the whole page: what the drawing page uses. `create` gives a stage of its own to each place of

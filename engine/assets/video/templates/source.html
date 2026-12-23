@@ -1,21 +1,18 @@
 <style>
-/* The end card: the piece signs with its name, and all its ideas are full. */
-.video-title{padding-bottom:44px}
-.from{display:flex;flex-direction:column;gap:32px}
-.from::before{content:"";height:10px;width:220px;background:var(--mark)}
-.video-row{left:var(--safe-left);top:1450px;bottom:70px;width:900px;align-content:center;--largest:300px}
-:scope[data-of="1"] .video-row{--largest:400px}
-:scope:is([data-of="5"],[data-of="6"]) .video-row{--largest:188px}
-.video-row [data-state]{--full:clamp(0,var(--p) * var(--of) - var(--i),1)}
+/* The end card: the name of the piece, and the body as a small sign beside the name of its source. */
+.video-safe{top:330px;justify-content:center;gap:30px}
+.sign{display:flex;align-items:center;gap:34px;min-height:110px}
+.sign>i{position:relative;flex:none;width:96px}
+.from{flex:1;min-width:0}
+.video-text{font-weight:650}
+.hill{left:-60px;top:1500px;width:1800px;--rise:46}
 :scope[data-format=wide]{
-  .video-safe{right:760px;justify-content:center}
-  .video-row{left:auto;right:140px;top:var(--top);bottom:var(--safe-bottom);width:500px;--columns:min(var(--of),2);--largest:238px}
-  &:is([data-of="5"],[data-of="6"],[data-of="7"],[data-of="8"]) .video-row{--columns:3;--largest:238px}
-  &[data-of="1"] .video-row{--largest:500px}
+  .video-safe{top:var(--safe-top);right:500px}
+  .hill{left:1400px;top:560px;width:1600px;--rise:36}
 }
 </style>
-<div class="video-row video-fill" aria-hidden="true"><i data-each="idea"></i></div>
+<div class="hill" data-far></div>
 <div class="video-safe">
-  <h2 class="video-title" data-slot="title" data-part data-lines data-break></h2>
-  <div class="from" data-part data-optional><p class="video-text" data-slot="source" data-break></p></div>
+  <h2 class="video-title" data-slot="title" data-break></h2>
+  <div class="sign"><i data-body></i><div class="from" data-optional><p class="video-text" data-slot="source" data-break></p></div></div>
 </div>

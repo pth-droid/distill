@@ -114,10 +114,15 @@ describe("the stage", () => {
     await page.setContent(`<!doctype html><meta charset="utf-8">${kitHtml(kit)}<body style="margin:0"><div id="stage"></div>`);
   });
   after(() => browser?.close());
-  const build = async (scenes, format = "upright") => {
-    const show = showOf(kit, format, "maroon", scenes);
+  const build = async (scenes, format = "upright", look = "maroon") => {
+    const show = showOf(kit, format, look, scenes);
     const problems = await page.evaluate(async (show) => { await VideoStage.build(show, document.getElementById("stage")); return VideoStage.problems(); }, show);
     return { show, problems };
+  };
+  // A film with every kind, and four ideas.
+  const film = (set) => {
+    const all = (kind) => scenesOf(kit, kind, { set }), ideas = all("idea");
+    return [...all("hook"), ideas[0], ideas[1], all("steps")[0], all("quote")[0], ideas[2], ideas[3], ...all("takeaway"), ...all("source")];
   };
   const hook = (line) => ({ kind: "hook", texts: { line }, label: null, source: null });
   const size = (slot) => page.evaluate((slot) => parseFloat(getComputedStyle(document.querySelector(`[data-slot=${slot}]`)).fontSize), slot);
@@ -155,99 +160,192 @@ describe("the stage", () => {
     await build([hook('<b onclick="x">Vì sao</b>')]);
     assert.equal(await page.evaluate(() => document.querySelector("[data-slot=line]").innerHTML.includes("<b")), false);
   });
-  test("the frame alone decides which scene shows, in any order", async () => {
-    const { show } = await build([hook("Một?"), ...scenesOf(kit, "steps"), hook("Hai?")]);
+  test("the frame alone decides the picture, in any order", async () => {
+    const { show } = await build(film("usual"));
     const state = (frame) => page.evaluate((frame) => {
       VideoStage.seek(frame);
-      return [...document.querySelectorAll(".video-scene")].map((scene) => [scene.style.cssText, ...[...scene.querySelectorAll("[data-part]")].map((part) => part.style.cssText)].join());
+      const shown = [...document.getElementById("stage").children].filter((part) => part.style.display !== "none");
+      return shown.map((part) => [part, ...part.querySelectorAll("*")].map((inner) => inner.style.cssText).join("|")).join("\n");
     }, frame);
-    // A scene that is not shown may keep its old pose, so only the shown ones count.
-    const shown = (list) => list.map((text) => (text.includes("display: none") ? "" : text));
-    const frames = [0, show.scenes[1].start + 4, show.scenes[1].start + 60, show.scenes[2].start + 5, show.frames - 1];
+    const frames = show.scenes.flatMap((scene) => [scene.start - 6, scene.start + 6, scene.start + 50]).filter((frame) => frame >= 0);
     const forward = [];
-    for (const frame of frames) forward.push(shown(await state(frame)));
-    for (const i of [3, 0, 4, 2, 1]) assert.deepEqual(shown(await state(frames[i])), forward[i]);
-    assert.deepEqual(forward.map((list) => list.map(Boolean)), [[true, false, false], [true, true, false], [false, true, false], [false, true, true], [false, false, true]]);
+    for (const frame of frames) forward.push(await state(frame));
+    for (const i of frames.keys()) { const back = frames.length - 1 - i; assert.equal(await state(frames[back]), forward[back], `frame ${frames[back]}`); }
   });
-  test("neighbours never have the same ground, and dark and light take turns", async () => {
+  test("neighbours never have the same ground, dark and light take turns, and the takeaway alone has the strong one", async () => {
     await build(Array.from({ length: 10 }, () => hook("Vì sao?")));
-    const grounds = await page.evaluate(() => [...document.querySelectorAll(".video-scene")].map((scene) => scene.dataset.ground));
-    grounds.forEach((ground, i) => assert.equal(ground === "deep", i % 2 === 0, grounds.join()));
+    const grounds = () => page.evaluate(() => [...document.querySelectorAll(".video-scene")].map((scene) => scene.dataset.ground));
+    (await grounds()).forEach((ground, i, all) => { assert.equal(["night", "deep"].includes(ground), i % 2 === 0, all.join()); assert.notEqual(ground, all[i + 1]); });
+    await build(film("usual"));
+    assert.deepEqual((await grounds()).map((ground) => ground === "strong"), film("usual").map(({ kind }) => kind === "takeaway"));
   });
-  test("the takeaway alone has the strong ground", async () => {
-    await build([hook("Vì sao?"), { kind: "takeaway", texts: { line: "Hãy nghe." } }, { kind: "source", texts: { title: "Rang cà phê", source: "" } }]);
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".video-scene")].map((scene) => scene.dataset.ground)), ["deep", "pop", "deep"]);
-  });
-  const frame = () => page.evaluate(() => [...document.querySelectorAll(".video-scene")].map((scene) => [...scene.querySelectorAll("[data-frame]")].map((part) => part.textContent)));
-  test("the page frame has the title of the piece and the place in the film, and the end card no second title", async () => {
-    const end = (title) => ({ kind: "source", texts: { title, source: "" } });
-    await build([hook("Vì sao?"), end("Rang cà phê tại nhà")]);
-    assert.deepEqual(await frame(), [["Rang cà phê tại nhà", "01 / 02"], ["02 / 02"]]);
-    await build([hook("Vì sao?"), end("Rang cà phê tại nhà ".repeat(6).trim())]);
-    assert.deepEqual(await frame(), [["01 / 02"], ["02 / 02"]], "a title that is too long is left out, not cut");
-    await build([hook("Vì sao?")]);
-    assert.deepEqual(await frame(), [["01 / 01"]]);
-  });
-  test("each idea shows its own number, and the row has one shape for each idea", async () => {
-    const idea = { kind: "idea", texts: { headline: "Nhiệt độ", support: "Rang chậm." } };
-    await build([hook("Vì sao?"), ...Array(6).fill(idea), { kind: "source", texts: { title: "Rang", source: "" } }]);
-    const seen = await page.evaluate(() => [...document.querySelectorAll(".video-scene[data-kind=idea], .video-scene[data-kind=source]")].map((scene) => ({
-      numbers: [...new Set([...scene.querySelectorAll("[data-glyph]")].map((sign) => sign.textContent))].join(),
-      row: [...scene.querySelectorAll("[data-state]")].map((shape) => ({ past: "p", now: "n", next: "x" })[shape.dataset.state]).join(""),
-    })));
-    assert.deepEqual(seen.map(({ numbers }) => numbers), ["1", "2", "3", "4", "5", "6", ""]);
-    assert.deepEqual(seen.map(({ row }) => row), ["nxxxxx", "pnxxxx", "ppnxxx", "pppnxx", "ppppnx", "pppppn", "pppppp"]);
-  });
-  test("the row of shapes keeps clear of every text, for one to eight ideas", async () => {
-    for (const format of ["upright", "wide"]) for (let ideas = 1; ideas <= 8; ideas++) {
-      const all = scenesOf(kit, "idea");
-      const scenes = [...Array.from({ length: ideas }, (_, i) => all[i % all.length]), scenesOf(kit, "source")[0]];
-      const faults = await page.evaluate(async (show) => {
-        await VideoStage.build(show, document.getElementById("stage"));
-        return show.scenes.flatMap((scene, i) => {
-          VideoStage.seek(scene.start + scene.frames - 1);
-          const element = document.querySelectorAll(".video-scene")[i];
-          const boxes = (list) => [...element.querySelectorAll(list)].map((part) => part.getBoundingClientRect()).filter((box) => box.width);
-          const shapes = boxes(".video-row i"), texts = boxes("[data-slot], [data-chip], .video-card, .video-head");
-          return shapes.flatMap((a) => (a.left < 0 || a.right > show.width || a.bottom > show.height + 1 || texts.some((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom) ? [`${show.format} ${ideas(show)} ideas, scene ${i + 1}`] : []));
-        });
-        function ideas(show) { return show.scenes.length - 1; }
-      }, showOf(kit, format, "contrast", scenes));
-      assert.deepEqual([...new Set(faults)], []);
+
+  // Words. A viewer has read nothing yet when a word comes late, and nothing any more when it leaves early.
+  test("all words are in by 45 % of a scene and by 2.4 s, and stay until its last 0.45 s; the last scene keeps them", async () => {
+    for (const scenes of [film("usual"), film("limit"), [hook("Vì sao?"), hook("Rồi sao?"), hook("Hết?")]]) {
+      const { show } = await build(scenes);
+      for (const [i, scene] of show.scenes.entries()) {
+        const least = (frame) => page.evaluate(([i, frame]) => {
+          VideoStage.seek(frame);
+          return Math.min(...[...document.querySelectorAll(".video-scene")[i].querySelectorAll(".video-word > span, .video-chips, [data-glyph] > span")].map((part) => Number(getComputedStyle(part).opacity)));
+        }, [i, frame]);
+        const seconds = scene.frames / show.fps, last = i === show.scenes.length - 1;
+        assert.equal(await least(scene.start + Math.ceil(Math.min(2.4, seconds * 0.45) * show.fps)), 1, `${scene.kind} is late`);
+        assert.equal(await least(scene.start + scene.frames - (last ? 1 : Math.floor(0.45 * show.fps))), 1, `${scene.kind} leaves early`);
+        assert.equal((await least(scene.start + scene.frames - 1)) < 0.05, !last, `${scene.kind} at its end`);
+      }
     }
   });
-  test("text on the strong ground is readable in all looks and with the colours of a deck", async () => {
-    const tokens = lookTokens(kit.looks);
-    const cases = [...Object.keys(tokens).map((look) => [look, {}]), ...["#cf5f1c", "#ffe14a", "#777777", "#101010", "#ffffff", "#3aa0ff"].map((colour) => ["slate", { "--data-2": colour }])];
-    for (const [look, colours] of cases) {
-      const show = showOf(kit, "upright", look, [{ kind: "takeaway", texts: { line: "Hãy nghe." } }], colours);
-      const contrast = await page.evaluate(async (show) => {
-        await VideoStage.build(show, document.getElementById("stage"));
-        const pen = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
-        const light = (colour) => {
-          pen.fillStyle = colour; pen.fillRect(0, 0, 1, 1);
-          const [r, g, b] = [...pen.getImageData(0, 0, 1, 1).data].map((part) => part / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
-          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        };
-        const { color, backgroundColor } = getComputedStyle(document.querySelector(".video-scene"));
-        const [low, high] = [light(color), light(backgroundColor)].sort((a, b) => a - b);
-        return (high + 0.05) / (low + 0.05);
-      }, show);
-      assert.ok(contrast >= 4.5, `${look} ${JSON.stringify(colours)}: ${contrast.toFixed(2)}`);
-    }
-  });
-  test("a title comes in line by line, and stands whole and without a mask after that", async () => {
+  test("a text in words keeps its text and its lines", async () => {
     const line = "Vì sao cùng một hạt cà phê lại cho hai hương vị khác hẳn?";
-    const { show } = await build([hook(line)]);
-    const masks = (frame) => page.evaluate((frame) => { VideoStage.seek(frame); return [...document.querySelectorAll(".video-line")].map((mask) => mask.style.clipPath); }, frame);
-    assert.ok((await masks(9)).length > 1 && (await masks(9)).at(-1).startsWith("inset"));
-    assert.ok((await masks(Math.floor(show.frames / 2))).every((clip) => clip === "none"));
-    assert.equal(await page.evaluate(() => document.querySelector("[data-slot=line]").textContent), line);
+    await build([hook(line)]);
+    const seen = await page.evaluate(() => { VideoStage.seek(80); const slot = document.querySelector("[data-slot=line]"); return { text: slot.textContent, words: slot.querySelectorAll(".video-word").length, tops: new Set([...slot.querySelectorAll(".video-word")].map((word) => Math.round(word.getBoundingClientRect().top))).size, lines: slot.querySelectorAll(".video-line").length }; });
+    assert.deepEqual({ text: seen.text, words: seen.words }, { text: line, words: 14 });
+    assert.equal(seen.tops, seen.lines);
   });
-  test("every part has come in before a third of the scene, for each motion and many parts", async () => {
-    const late = await page.evaluate(() => VideoStage.motions.flatMap((motion) => [3, 5, 12].flatMap((seconds) => [1, 2, 6].map((count) => VideoStage.entrance(motion, count - 1, count, seconds / 3, seconds)))));
-    assert.ok(late.every((come) => come === 1), late.join());
-    assert.equal(await page.evaluate(() => VideoStage.entrance("rise", 0, 1, 0, 5)), 0);
+
+  // The body.
+  const bodies = (from, to) => page.evaluate(([from, to]) => Array.from({ length: to - from }, (_, i) => {
+    VideoStage.seek(from + i);
+    return [".video-body.is-first", ".video-far"].map((name) => { const box = document.querySelector(name).getBoundingClientRect(); return [(box.left + box.right) / 2, (box.top + box.bottom) / 2, box.width]; }).flat();
+  }), [from, to]);
+  test("the body and the far body never jump, also not where a scene changes", async () => {
+    for (const format of ["upright", "wide"]) {
+      const { show } = await build(film("usual"), format), way = await bodies(0, show.frames);
+      const step = way.slice(1).map((now, i) => now.map((value, k) => value - way[i][k]));
+      // A smooth way: a step differs little from the one before it, compared with the longest side of the picture.
+      step.slice(1).forEach((now, i) => now.forEach((value, k) => {
+        const jolt = Math.abs(value - step[i][k]) / (k % 3 === 2 ? 3 : 1);
+        assert.ok(jolt < 40, `${format}, frame ${i + 2}, value ${k}: a jolt of ${jolt.toFixed(0)} px`);
+      }));
+    }
+  });
+  test("the body is one, stands apart for each step beside its words, and is one again", async () => {
+    for (const format of ["upright", "wide"]) for (const count of [2, 3, 4]) {
+      const steps = { kind: "steps", texts: { title: "Mẻ rang", step: Array(count).fill("Làm khô hạt") } };
+      const { show } = await build([hook("Vì sao?"), steps, hook("Hết?")], format);
+      const at = (scene, share) => page.evaluate((frame) => {
+        VideoStage.seek(frame);
+        const seen = [...document.querySelectorAll(".video-body")].reverse().filter((body) => body.style.display !== "none").map((body) => body.getBoundingClientRect());
+        const rows = [...document.querySelectorAll("[data-slot=step]")].map((row) => row.getBoundingClientRect());
+        return { count: seen.length, near: rows.every((row, i) => seen[i] && Math.min(Math.abs((row.top + row.bottom) / 2 - (seen[i].top + seen[i].bottom) / 2), Math.abs(row.left - seen[i].left)) < 60) };
+      }, show.scenes[scene].start + Math.round(show.scenes[scene].frames * share));
+      assert.equal((await at(0, 0.6)).count, 1);
+      assert.deepEqual(await at(1, 0.6), { count, near: true }, `${format} ${count}`);
+      assert.equal((await at(2, 0.6)).count, 1);
+    }
+  });
+  test("the ground of the takeaway changes only while the body covers the whole picture, in every look", async () => {
+    for (const look of Object.keys(lookTokens(kit.looks))) for (const format of ["upright", "wide"]) {
+      const { show } = await build(film("usual"), format, look), index = show.scenes.findIndex(({ kind }) => kind === "takeaway"), { start, frames } = show.scenes[index];
+      await page.setViewportSize({ width: show.width, height: show.height });
+      const seen = await page.evaluate(([from, to]) => Array.from({ length: to - from }, (_, i) => {
+        VideoStage.seek(from + i);
+        const { clientWidth: w, clientHeight: h } = document.getElementById("stage");
+        const body = document.querySelector(".video-body.is-first");
+        const covers = [[1, 1], [w - 2, 1], [1, h - 2], [w - 2, h - 2]].every(([x, y]) => document.elementsFromPoint(x, y).some((part) => part.parentNode === body));
+        return { strong: document.querySelector(".video-sky").dataset.ground === "strong", covers: covers && Number(body.style.opacity || 1) === 1 };
+      }), [start - 20, start + frames + 20]);
+      const changes = seen.flatMap(({ strong }, i) => (i && strong !== seen[i - 1].strong ? [i] : []));
+      assert.equal(changes.length, 2, `${look} ${format}`);
+      for (const i of changes) assert.ok(seen[i].covers, `${look} ${format}: frame ${i - 20} of the scene`);
+      const words = await page.evaluate(([i, frame]) => { VideoStage.seek(frame); return Number(getComputedStyle(document.querySelectorAll(".video-scene")[i].querySelector(".video-word > span")).opacity); }, [index, start + changes[0] - 20]);
+      assert.equal(words, 0, `${look} ${format}: a word is there before its ground`);
+    }
+    await page.setViewportSize({ width: 1080, height: 1920 });
+  });
+  test("no word lies over the edge of a body, from the time when it can be read", async () => {
+    const faults = [];
+    for (const look of ["forest", "maroon", "slate"]) for (const format of ["upright", "wide"]) for (const set of ["usual", "limit"]) {
+      const { show } = await build(film(set), format, look);
+      await page.setViewportSize({ width: show.width, height: show.height });
+      faults.push(...await page.evaluate(([show, name]) => show.scenes.flatMap((scene, i) => {
+        const element = document.querySelectorAll(".video-scene")[i], found = new Set();
+        for (let frame = scene.start; frame < scene.start + scene.frames; frame += 5) {
+          VideoStage.seek(frame);
+          const shapes = [...document.querySelectorAll(".video-body, .video-far")].filter((part) => part.style.display !== "none" && Number(part.style.opacity || 1) > 0.05);
+          for (const text of element.querySelectorAll(".video-word > span, .video-chip")) {
+            if (Number(getComputedStyle(text.closest(".video-chips") || text).opacity) < 0.3) continue;
+            const box = text.getBoundingClientRect(), pad = box.height * 0.2;
+            const points = [box.left, (box.left + box.right) / 2, box.right].flatMap((x) => [box.top + pad, box.bottom - pad].map((y) => document.elementsFromPoint(x, y)));
+            for (const shape of shapes) {
+              const inside = points.filter((hit) => hit.some((part) => part.parentNode === shape)).length;
+              if (inside && inside < points.length) found.add(`${name}, ${scene.kind} ${scene.id}: "${text.textContent}" on the edge of ${shape.className}`);
+            }
+          }
+        }
+        return [...found];
+      }), [show, `${look} ${format} ${set}`]));
+    }
+    await page.setViewportSize({ width: 1080, height: 1920 });
+    assert.deepEqual(faults, []);
+  });
+  test("two scenes side by side never have the same layout", async () => {
+    const all = (kind, count) => Array.from({ length: count }, (_, i) => { const list = scenesOf(kit, kind, { set: "usual" }); return list[i % list.length]; });
+    for (const format of ["upright", "wide"]) for (const kind of ["idea", "steps", "quote"]) {
+      const { show } = await build(all(kind, kind === "idea" ? 5 : 2), format);
+      const seen = [];
+      for (const [i, scene] of show.scenes.entries()) seen.push(await page.evaluate(([i, frame]) => {
+        VideoStage.seek(frame);
+        const middle = (part) => { const box = part.getBoundingClientRect(); return [(box.left + box.right) / 2, (box.top + box.bottom) / 2]; };
+        return [middle(document.querySelector(".video-body.is-first")), middle(document.querySelectorAll(".video-scene")[i].querySelector(".video-title"))];
+      }, [i, scene.start + Math.round(scene.frames * 0.6)]));
+      seen.slice(1).forEach((now, i) => {
+        const [body, title] = now.map(([x, y], k) => Math.hypot(x - seen[i][k][0], y - seen[i][k][1]));
+        assert.ok(body > 250 && title + body > 400, `${format} ${kind} ${i + 1} and ${i + 2}: body ${body.toFixed(0)}, title ${title.toFixed(0)}`);
+      });
+    }
+  });
+  test("each idea shows its own number once", async () => {
+    const idea = { kind: "idea", texts: { headline: "Nhiệt độ", support: "Rang chậm." } };
+    await build([hook("Vì sao?"), ...Array(8).fill(idea)]);
+    const numbers = await page.evaluate(() => [...document.querySelectorAll(".video-scene[data-kind=idea]")].map((scene) => [...scene.querySelectorAll("[data-glyph]")].map((sign) => sign.textContent).join()));
+    assert.deepEqual(numbers, ["1", "2", "3", "4", "5", "6", "7", "8"]);
+  });
+
+  test("the head has the title and a line that grows, but not in the hook and not in the end card", async () => {
+    const at = (frame) => page.evaluate((frame) => {
+      VideoStage.seek(frame);
+      const head = document.querySelector(".video-head"), line = head.querySelector("b").getBoundingClientRect();
+      return { title: head.querySelector("[data-frame=title]")?.textContent ?? null, there: Number(head.style.opacity), line: line.width };
+    }, frame);
+    const { show } = await build(film("usual")), middle = (i) => show.scenes[i].start + Math.round(show.scenes[i].frames / 2);
+    const seen = [];
+    for (const i of show.scenes.keys()) seen.push(await at(middle(i)));
+    assert.deepEqual(seen.map(({ there }) => there), show.scenes.map((_, i) => (i === 0 || i === show.scenes.length - 1 ? 0 : 1)));
+    seen.slice(1).forEach(({ line }, i) => assert.ok(line > seen[i].line));
+    assert.equal(seen[1].title, show.scenes.at(-1).texts.title);
+    const end = { kind: "source", texts: { title: "Rang cà phê tại nhà ".repeat(6).trim(), source: "" } };
+    await build([hook("Vì sao?"), hook("Vì sao?"), end]);
+    assert.equal((await at(150)).title, null, "a title that is too long is left out, not cut");
+  });
+  test("the head never comes, goes or changes its colour at once", async () => {
+    const { show } = await build(film("usual"));
+    const seen = await page.evaluate((count) => Array.from({ length: count }, (_, frame) => { VideoStage.seek(frame); const { opacity, color } = document.querySelector(".video-head").style; return [Number(opacity), color]; }), show.frames);
+    seen.slice(1).forEach(([opacity, color], i) => {
+      assert.ok(Math.abs(opacity - seen[i][0]) < 0.6, `frame ${i + 1}: from ${seen[i][0]} to ${opacity}`);
+      if (color !== seen[i][1]) assert.ok(opacity < 0.75 && seen[i][0] < 0.75, `frame ${i + 1}: the colour changes in sight`);
+    });
+  });
+  test("text is readable on every tone of its ground, in all looks and with the colours of a deck", async () => {
+    const cases = [...Object.keys(lookTokens(kit.looks)).map((look) => [look, {}]), ...["#cf5f1c", "#ffe14a", "#777777", "#101010", "#ffffff", "#3aa0ff"].flatMap((colour) => [["slate", { "--data-2": colour }], ["forest", { "--data-1": colour, "--feature": "#404040" }]])];
+    for (const [look, colours] of cases) {
+      const show = showOf(kit, "upright", look, film("usual"), colours);
+      const low = await page.evaluate(async (show) => {
+        await VideoStage.build(show, document.getElementById("stage"));
+        const light = (colour) => { const [r, g, b] = colour.match(/[\d.]+/g).map((part) => part / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+        return show.scenes.map((scene, i) => {
+          VideoStage.seek(scene.start + Math.round(scene.frames / 2));
+          const on = light(getComputedStyle(document.querySelectorAll(".video-scene")[i]).color);
+          // Each light alone over each end of the ground.
+          const sky = document.querySelector(".video-sky").style.backgroundImage.match(/rgba?\([^)]*\)/g);
+          const base = sky.slice(-2), peaks = sky.filter((colour) => colour.startsWith("rgba"));
+          const over = (top, under) => { const [r, g, b, a] = top.match(/[\d.]+/g).map(Number), low = under.match(/[\d.]+/g).map(Number); return `rgb(${[r, g, b].map((part, k) => part * a + low[k] * (1 - a)).join()})`; };
+          return Math.min(...[...base, ...peaks.flatMap((peak) => base.map((end) => over(peak, end)))].map((tone) => { const [low, high] = [on, light(tone)].sort((a, b) => a - b); return (high + 0.05) / (low + 0.05); }));
+        });
+      }, show);
+      low.forEach((contrast, i) => assert.ok(contrast >= 4.5, `${look} ${JSON.stringify(colours)} ${show.scenes[i].kind}: ${contrast.toFixed(2)}`));
+    }
   });
 });
 

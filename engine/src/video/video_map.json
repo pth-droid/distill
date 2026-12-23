@@ -15,7 +15,7 @@
       "avoid_when": "The source has no real question: state its sharpest claim.",
       "use_instead": [],
       "slots": {"line": {"words": 14}}, "say": true,
-      "template": "hook.html", "motion": "rise",
+      "template": "hook.html", "motion": "open",
       "sizes": {"upright": {"line": [190, 60]}, "wide": {"line": [182, 64]}}
     },
     "idea": {
