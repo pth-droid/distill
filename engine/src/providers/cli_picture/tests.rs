@@ -129,7 +129,26 @@ fn running(pid: u32) -> bool {
 }
 
 fn limits() -> PictureLimits {
-    PictureLimits { timeout: Duration::from_secs(30), max_answer_bytes: 8192 }
+    limited_to(30_000)
+}
+
+fn limited_to(milliseconds: u64) -> PictureLimits {
+    PictureLimits { timeout: Duration::from_millis(milliseconds), max_answer_bytes: 8192 }
+}
+
+/// The limits for a test of the time limit itself, in milliseconds. The limit counts from the start of the tool, and a
+/// busy computer can need longer than the first one before the tool is at work. Such a call proves nothing, so the
+/// test makes it again with the next limit. The stand-ins work for 8 s, longer than every limit here.
+const SHORT_LIMITS: [u64; 3] = [1500, 3000, 6000];
+
+/// The tool came to work and was stopped in the middle of it: it does not run any more and never reached its end. The
+/// stand-ins work on for 6 s or more after the moment that must stop them, so a call that waits for the tool fails
+/// here. The time of the whole call is not a proof: on a busy computer the start of the tool and the start of
+/// `taskkill` take seconds of their own (1.8 s and 3.6 s were measured).
+fn assert_stopped_at_work(rig: &Rig, what: &str) {
+    let pid = rig.pid("pid.txt").unwrap_or_else(|| panic!("{what}: the tool did not come to work"));
+    assert!(!running(pid), "{what}: the tool is stopped");
+    assert!(!rig.exists("finished.txt"), "{what}: the tool was stopped only after its work");
 }
 
 fn answer() -> Value {
@@ -333,18 +352,14 @@ async fn a_claude_call_that_reports_a_tool_or_a_server_at_init_is_refused_and_it
             }}"#
         ));
         let (provider, _tool) = rig.claude(&body);
-        let started = Instant::now();
         let (result, sent) = read(&provider, &limits()).await;
         assert_eq!(code(&result), "lockdown_failed", "{init}");
         assert!(sent, "the picture reached the tool");
-        assert!(started.elapsed() < Duration::from_secs(5), "{init}: the tool was stopped at once");
         let error = result.unwrap_err();
         assert!(error.message.contains("Claude Code"), "{}", error.message);
         // Nothing the tool said is in the error: only the app's own words.
         assert!(!format!("{error:?}").contains("Bash") && !format!("{error:?}").contains("WebSearch"));
-        let pid = rig.pid("pid.txt").expect("the tool started");
-        assert!(!running(pid), "{init}: the tool is stopped");
-        assert!(!rig.exists("finished.txt"));
+        assert_stopped_at_work(&rig, init);
     }
 }
 
@@ -446,11 +461,9 @@ async fn an_answer_or_an_output_over_the_limit_is_refused_and_the_tool_is_stoppe
         let rig = Rig::new();
         let body = format!("async function main(info) {{ mark('pid.txt'); {CLAUDE_INIT} {flood} await sleep(6000); mark('finished.txt'); }}");
         let (provider, _tool) = rig.claude(&body);
-        let started = Instant::now();
         let (result, _) = read(&provider, &limits()).await;
         assert_eq!(code(&result), "answer_too_large", "{flood}");
-        assert!(started.elapsed() < Duration::from_secs(5));
-        assert!(!running(rig.pid("pid.txt").unwrap()));
+        assert_stopped_at_work(&rig, flood);
     }
 }
 
@@ -468,17 +481,19 @@ fn assert_call_folder_gone(rig: &Rig) {
 #[tokio::test]
 async fn a_slow_tool_is_stopped_at_the_time_limit_and_leaves_nothing() {
     for tool in ["claude", "codex"] {
-        let rig = Rig::new();
-        let (provider, _tool) = if tool == "claude" { rig.claude(&sleeper(CLAUDE_INIT)) } else { rig.codex(&sleeper("emit({type:'thread.started'});")) };
-        let short = PictureLimits { timeout: Duration::from_millis(1500), max_answer_bytes: 8192 };
-        let started = Instant::now();
-        let (result, sent) = read(&provider, &short).await;
-        assert_eq!(code(&result), "timeout", "{tool}");
-        assert!(sent);
-        assert!(started.elapsed() < Duration::from_secs(6), "{tool}: {:?}", started.elapsed());
-        assert!(!running(rig.pid("pid.txt").unwrap()), "{tool}: the tool is stopped");
-        assert!(!rig.exists("finished.txt"));
-        assert_call_folder_gone(&rig);
+        for limit in SHORT_LIMITS {
+            let rig = Rig::new();
+            let (provider, _tool) = if tool == "claude" { rig.claude(&sleeper(CLAUDE_INIT)) } else { rig.codex(&sleeper("emit({type:'thread.started'});")) };
+            let (result, sent) = read(&provider, &limited_to(limit)).await;
+            assert_eq!(code(&result), "timeout", "{tool}");
+            assert!(sent);
+            if !rig.exists("pid.txt") && limit != SHORT_LIMITS[2] {
+                continue;
+            }
+            assert_stopped_at_work(&rig, tool);
+            assert_call_folder_gone(&rig);
+            break;
+        }
     }
 }
 
@@ -505,14 +520,11 @@ async fn a_cancel_stops_the_tool_and_removes_its_files() {
             std::thread::sleep(Duration::from_millis(200));
             flag.store(true, Ordering::SeqCst);
         });
-        let started = Instant::now();
         let (result, sent) = read(&provider, &limits()).await;
         watcher.join().unwrap();
         assert_eq!(code(&result), "cancelled", "{tool}");
         assert!(sent, "the tool had started");
-        assert!(started.elapsed() < Duration::from_secs(6), "{tool}");
-        assert!(!running(rig.pid("pid.txt").unwrap()), "{tool}: the tool is stopped");
-        assert!(!rig.exists("finished.txt"));
+        assert_stopped_at_work(&rig, tool);
         assert_call_folder_gone(&rig);
     }
     // A cancel that came before the call starts nothing at all.
@@ -682,14 +694,11 @@ async fn a_codex_stream_that_shows_a_command_a_file_a_tool_or_a_search_is_refuse
             event_call = format!("emit({event});")
         ));
         let (provider, _tool) = rig.codex(&body);
-        let started = Instant::now();
         let (result, sent) = read(&provider, &limits()).await;
         assert_eq!(code(&result), "lockdown_failed", "{event}");
         assert!(sent);
-        assert!(started.elapsed() < Duration::from_secs(5), "{event}");
         assert!(result.unwrap_err().message.contains("Codex"));
-        assert!(!running(rig.pid("pid.txt").unwrap()), "{event}: the tool is stopped");
-        assert!(!rig.exists("finished.txt"));
+        assert_stopped_at_work(&rig, event);
         assert_call_folder_gone(&rig);
     }
 }
@@ -820,13 +829,10 @@ async fn a_stdout_line_that_is_not_json_ends_the_call_and_a_blank_line_does_not(
         ] {
             let rig = Rig::new();
             let (provider, _tool) = if tool == "claude" { rig.claude(&claude_with_lines(line)) } else { rig.codex(&codex_with_lines(line)) };
-            let started = Instant::now();
             let (result, sent) = read(&provider, &limits()).await;
             assert_eq!(code(&result), "lockdown_failed", "{tool}: {line}");
             assert!(sent);
-            assert!(started.elapsed() < Duration::from_secs(5), "{tool}: {line}: the tool was stopped at once");
-            assert!(!running(rig.pid("pid.txt").unwrap()), "{tool}: {line}: the tool is stopped");
-            assert!(!rig.exists("finished.txt"));
+            assert_stopped_at_work(&rig, &format!("{tool}: {line}"));
             assert_call_folder_gone(&rig);
         }
         // Blank lines (an empty line, spaces, a line that ends in a carriage return) are not data and not a breach.
@@ -853,11 +859,9 @@ async fn a_codex_event_of_a_type_the_app_does_not_know_is_refused_and_the_known_
     ] {
         let rig = Rig::new();
         let (provider, _tool) = rig.codex(&codex_with_lines(&format!("emit({event});")));
-        let started = Instant::now();
         let (result, _) = read(&provider, &limits()).await;
         assert_eq!(code(&result), "lockdown_failed", "{event}");
-        assert!(started.elapsed() < Duration::from_secs(5), "{event}");
-        assert!(!running(rig.pid("pid.txt").unwrap()), "{event}: the tool is stopped");
+        assert_stopped_at_work(&rig, event);
     }
     // Every type and item the app expects from a quiet run goes through.
     let rig = Rig::new();
@@ -921,7 +925,15 @@ async fn a_process_that_the_tool_left_running_is_stopped_with_the_call_also_when
 
 #[tokio::test]
 async fn what_a_tool_started_is_stopped_with_it_at_the_time_limit_and_at_a_cancel() {
-    for how in ["timeout", "cancel", "breach"] {
+    // Only the test of the time limit has a short limit. With one in the other two, a tool that starts slowly meets the
+    // limit before the cancel or the breach.
+    let mut runs: Vec<(&str, u64)> = SHORT_LIMITS.iter().map(|limit| ("timeout", *limit)).collect();
+    runs.extend([("cancel", 30_000), ("breach", 30_000)]);
+    let mut limit_seen = false;
+    for (how, limit) in runs {
+        if how == "timeout" && limit_seen {
+            continue;
+        }
         let rig = Rig::new();
         let _reaper = Reaper(rig.dir.join("grand.txt"));
         let tail = if how == "breach" { "emit({type:'system', subtype:'init', tools:['Bash'], mcp_servers:[]});" } else { CLAUDE_INIT };
@@ -933,25 +945,30 @@ async fn what_a_tool_started_is_stopped_with_it_at_the_time_limit_and_at_a_cance
             Arc::new(move || stop.load(Ordering::SeqCst))
         }));
         let pid_file = rig.dir.join("grand.txt");
-        let flag = stop.clone();
-        let cancel = how == "cancel";
-        let watcher = std::thread::spawn(move || {
-            for _ in 0..200 {
-                if pid_file.exists() {
-                    break;
+        let watcher = (how == "cancel").then(|| {
+            std::thread::spawn(move || {
+                for _ in 0..200 {
+                    if pid_file.exists() {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
                 }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-            if cancel {
                 std::thread::sleep(Duration::from_millis(300));
-                flag.store(true, Ordering::SeqCst);
-            }
+                stop.store(true, Ordering::SeqCst);
+            })
         });
-        let short = PictureLimits { timeout: Duration::from_millis(2500), max_answer_bytes: 8192 };
-        let (result, _) = read(&provider, &short).await;
-        watcher.join().unwrap();
+        let (result, _) = read(&provider, &limited_to(limit)).await;
+        if let Some(watcher) = watcher {
+            watcher.join().unwrap();
+        }
         assert_eq!(code(&result), match how { "timeout" => "timeout", "cancel" => "cancelled", _ => "lockdown_failed" }, "{how}");
-        assert!(!running(rig.pid("pid.txt").unwrap()), "{how}: the tool is stopped");
+        if how == "timeout" {
+            limit_seen = rig.exists("grand.txt");
+            if !limit_seen && limit != SHORT_LIMITS[2] {
+                continue;
+            }
+        }
+        assert_stopped_at_work(&rig, how);
         assert!(gone_within(rig.pid("grand.txt").unwrap(), 5), "{how}: what the tool started is still running");
         assert_call_folder_gone(&rig);
     }
