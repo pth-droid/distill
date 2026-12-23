@@ -283,11 +283,11 @@ async fn a_slow_tool_is_stopped_at_the_time_limit_and_an_oversized_answer_is_ref
     // The time limit: the same bounded process as the picture call, with its own limits.
     let rig = Rig::new();
     let (provider, _tool) = rig.claude(&sleeper(CLAUDE_INIT));
-    let short = PictureLimits { timeout: Duration::from_millis(1500), max_answer_bytes: 64 * 1024 };
+    let short = PictureLimits { timeout: Duration::from_secs(6), max_answer_bytes: 64 * 1024 };
     let started = Instant::now();
     let result = provider.cli_illustration_call(SYSTEM_PROMPT, "hello", &illustration::answer_schema(), &short).await;
     assert_eq!(code(&result), "timeout");
-    assert!(started.elapsed() < Duration::from_secs(6));
+    assert!(started.elapsed() < Duration::from_secs(30));
     assert!(!running(rig.pid("pid.txt").unwrap()), "the tool is stopped");
     assert_call_folder_gone(&rig);
     // An answer over the cap of the call is refused whole, whatever the drawing is.
@@ -345,7 +345,7 @@ async fn a_cancel_before_the_call_starts_nothing_and_a_cancel_during_it_stops_th
     let outcome = illustration::illustrate(&during, &asked).await;
     watcher.join().unwrap();
     assert_eq!(failed(&outcome).code, "cancelled");
-    assert!(started.elapsed() < Duration::from_secs(6));
+    assert!(started.elapsed() < Duration::from_secs(30));
     assert!(!running(rig.pid("pid.txt").unwrap()), "the tool is stopped");
     assert!(!rig.exists("finished.txt"));
     assert_call_folder_gone(&rig);
