@@ -5,24 +5,27 @@
 
 /* The character of a look that is not a colour or a typeface. A look with no line here gets the first one.
      --shape, --turn, --fit                      the shape of the body
+     --far-turn, --far-fit, --far-lift           the same shape as the far body, when it must stand in another way
      --strong                                    its second colour: the body, and the ground of the takeaway
      --second                                    the colour of the light on dark grounds, and of the far body
      --weight, --tight, --lead, --side, --round  its titles, and the corners of its chips
    The tones of the grounds come from the tokens. stage.js reads them and keeps the text on them readable. */
-.video-stage{--shape:50%;--turn:0deg;--fit:1;--strong:var(--data-2);--second:var(--data-1);--weight:700;--tight:-.02em;--lead:1.17;--side:0;--round:14px;
+.video-stage{--shape:50%;--turn:0deg;--fit:1;--far-turn:var(--turn);--far-fit:var(--fit);--far-lift:0%;--strong:var(--data-2);--second:var(--data-1);--weight:700;--tight:-.02em;--lead:1.17;--side:0;--round:14px;
   --deep:var(--feature);
   --night:oklch(from var(--feature) calc(l*.6) calc(c*1.05) h);
   --glow:color-mix(in oklab,var(--strong) 72%,var(--warning-bg));
   --ember:oklch(from var(--strong) calc(l*.74) c calc(h - 6));
+  --umber:oklch(from var(--strong) calc(l*.52) calc(c*.9) calc(h - 8));
+  --pale:color-mix(in oklab,var(--strong) 42%,var(--warning-bg));
   --cream:color-mix(in oklab,var(--warning-bg) 72%,var(--paper));
   --peach:color-mix(in oklab,var(--strong) 38%,var(--warning-bg));
   --dawn:color-mix(in oklab,var(--paper) 62%,var(--warning-bg));
   --mist:color-mix(in oklab,var(--tint) 74%,var(--accent) 12%);
   --leaf:color-mix(in oklab,var(--tint) 64%,var(--second) 36%)}
 .video-stage[data-look=forest]{--weight:600;--tight:-.018em;--lead:1.18}
-.video-stage[data-look=maroon]{--shape:50% 50% 0 0;--strong:color-mix(in srgb,var(--warning-bg) 60%,var(--data-4));--weight:800;--tight:-.03em;--lead:1.14;--round:0px}
-.video-stage[data-look=navy]{--shape:0 100% 0 0;--strong:color-mix(in srgb,var(--warning-bg) 42%,var(--data-2));--weight:600;--tight:-.025em;--round:0 14px 0 0}
-.video-stage[data-look=contrast]{--shape:0;--weight:800;--tight:-.03em;--lead:1.14;--round:0px}
+.video-stage[data-look=maroon]{--shape:50% 50% 0 0;--leaf:color-mix(in oklab,var(--tint) 46%,var(--second) 54%);--night:oklch(from var(--feature) calc(l*.46) calc(c*1.05) h);--second:color-mix(in oklab,var(--data-1) 72%,var(--data-4));--strong:color-mix(in srgb,var(--warning-bg) 60%,var(--data-4));--weight:800;--tight:-.03em;--lead:1.14;--round:0px}
+.video-stage[data-look=navy]{--shape:0 100% 0 0;--leaf:color-mix(in oklab,var(--tint) 54%,var(--second) 46%);--far-turn:-45deg;--far-fit:.85;--far-lift:-25%;--strong:color-mix(in srgb,var(--warning-bg) 42%,var(--data-2));--weight:600;--tight:-.025em;--round:0 14px 0 0}
+.video-stage[data-look=contrast]{--shape:0;--turn:-8deg;--fit:.9;--weight:800;--tight:-.03em;--lead:1.14;--round:0px}
 .video-stage[data-look=editorial]{--shape:50%/100% 100% 0 0;--strong:var(--accent);--second:var(--data-2);--tight:-.016em;--lead:1.18;--round:0px}
 .video-stage[data-look=slate]{--shape:0;--turn:45deg;--fit:.7071;--side:.03em;--weight:600;--tight:-.012em;--lead:1.16;--round:0px}
 .video-stage[data-look=workshop]{--shape:34%;--turn:12deg;--fit:.92;--second:var(--data-3);--tight:-.012em}
@@ -38,9 +41,10 @@
 .video-scene.has-chips{--foot:100px}
 .video-far,.video-body,.video-ring{position:absolute;left:0;top:0;width:1000px;height:1000px}
 .video-far i,.video-body i{position:absolute;inset:0;border-radius:var(--shape);transform:rotate(var(--turn)) scale(var(--fit))}
+.video-far i{transform:translateY(var(--far-lift)) rotate(var(--far-turn)) scale(var(--far-fit))}
 .video-body i{background:radial-gradient(circle at var(--shine),color-mix(in oklab,var(--strong) 60%,var(--warning-bg)) 0,color-mix(in oklab,var(--strong) 88%,var(--warning-bg)) var(--lit),var(--strong) var(--core),var(--ember) 86%,oklch(from var(--strong) calc(l*.6) c calc(h - 8)) 100%)}
-.far-dark{background:linear-gradient(calc(200deg - var(--turn)),var(--second) 0,var(--deep) 24%,var(--night) 58%)}
-.far-light{background:linear-gradient(calc(200deg - var(--turn)),color-mix(in oklab,var(--second) 62%,var(--tint)) 0,color-mix(in oklab,var(--second) 88%,var(--tint)) 18%,var(--deep) 46%,var(--night) 78%)}
+.far-dark{background:linear-gradient(calc(200deg - var(--far-turn)),var(--second) 0,color-mix(in oklab,var(--second) 48%,var(--deep)) 30%,var(--deep) 62%,var(--night) 100%)}
+.far-light{background:linear-gradient(calc(200deg - var(--far-turn)),color-mix(in oklab,var(--second) 62%,var(--tint)) 0,color-mix(in oklab,var(--second) 88%,var(--tint)) 18%,var(--deep) 46%,var(--night) 78%)}
 .video-ring{border:4px solid;border-radius:50%}
 .video-moon{position:absolute;left:0;top:0;width:42px;height:42px;border-radius:50%;background:currentColor}
 
@@ -49,7 +53,7 @@
    --ring:1 a ring stands round it. */
 :where([data-body],[data-far]){position:absolute;aspect-ratio:1}
 /* A pointed shape shows little of itself at the foot of a wide picture, so it stands higher. */
-.video-stage[data-look=slate] [data-format=wide] [data-far]{margin-top:-130px}
+.video-stage[data-look=slate] [data-format=wide] [data-far]{margin-top:-100px}
 
 /* The head, from the stage. Text starts at --top, below it. */
 .video-head{position:absolute;left:var(--safe-left);right:var(--safe-right);top:var(--safe-top);height:60px;font:600 30px/40px var(--sans);white-space:nowrap}

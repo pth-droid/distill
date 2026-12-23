@@ -18,7 +18,7 @@ entry and one template file.
 | One template for each kind, the only copy | `engine/assets/video/templates/*.html` |
 | The stage: builds scenes, fits text, draws a frame | `engine/assets/video/stage.js`, `stage.css` |
 | The looks (colour and type tokens, shared with the decks) | `engine/assets/reader/slide-looks.css` |
-| Gallery and check | `gallery.mjs`, `check.mjs`, `samples.json`, `test.mjs` in this folder |
+| Gallery, checks and tests | `gallery.mjs`, `check.mjs`, `film.mjs`, `samples.json`, `test.mjs` in this folder |
 
 `engine/build.rs` compiles the templates in. The build stops when a kind has no file or a file has no kind.
 
@@ -29,9 +29,13 @@ On Windows start them from PowerShell: Edge does not start well from Git Bash. T
 
 - `node .claude/skills/video-design/gallery.mjs OUT.html` writes a page with every kind, format and look. It needs no
   server; Play or the slider moves the time. `--texts usual` shows texts of a normal length.
-- `node .claude/skills/video-design/check.mjs` checks everything, about four minutes for all looks. While you work, use
-  `--look forest --format upright`. `--sheets DIR` also writes the contact sheets.
-- `node --test .claude/skills/video-design/test.mjs` tests the stage, the recipe below, and that the check can fail.
+- `node .claude/skills/video-design/check.mjs` checks every scene, about three minutes for all looks. While you work, use
+  `--look forest --format upright --kind idea`. `--sheets DIR` also writes the contact sheets.
+- `node .claude/skills/video-design/film.mjs --look slate --format wide` draws a film of 90 seconds with the encoder and the
+  bit rate of the app, and measures still pictures and bands, for each scene. With `--file pictures.h264` it measures a film
+  that exists.
+- `node --test .claude/skills/video-design/test.mjs` tests the stage, the recipe below, and that the checks can fail:
+  about two minutes.
 
 ## The template contract
 
@@ -46,77 +50,91 @@ One HTML fragment: one `<style>` block, then the markup. The same markup draws b
 - **Boxes.** Text stays inside the nearest `data-box`, or inside `.video-safe`. The texts of one box shrink together, from
   the largest size of the map to the smallest. A text that does not fit at the smallest size fails the job.
 - **Long words.** `data-break` lets a text break inside a word, only when no size fits. For names from outside.
-- **Ready parts.** `.video-safe` (the place for text), `.video-title`, `.video-text`, `.video-card`, `.video-field` (a large
-  area of the opposite ground), `.video-figure`, `.video-sign`, `.video-row`. The chapters below explain them.
-- **Page frame and chips.** The stage puts the page frame at the top of each scene: the title of the piece, "02 / 09" and a
-  line. A title that does not fit on one line is left out there. The stage puts the chips ("Suy luận", "Nguồn 12:34") at the
-  bottom of the safe area. `.video-safe` lies between the two; a box of your own starts at `var(--top)` and ends at
-  `calc(var(--safe-bottom) + var(--foot))`.
-- **Colour and type.** Only `var(--token)` of the looks, `currentColor`, `transparent`, and `color-mix(in srgb, …)` of two
-  tokens. For a lighter tone use `opacity` on a shape. Do not name a token for a ground: use the names of the ground (next chapter).
-- **Character of a look.** The first lines of `stage.css` give each look its shape, its second colour, its material, its
-  title weight and its corners. Use these names in place of fixed values, so a template feels different in each look.
+- **Ready parts.** `.video-safe` (the place for text), `.video-title`, `.video-text`, `.video-sign`, `.video-chips`.
+- **Body and far body.** `data-body` and `data-far` on empty elements say where they stand (see below).
+- **Head and chips.** The stage puts the head at the top: the title of the piece and a line that shows how far the film is.
+  The hook and the end card have none. A title that does not fit on one line is left out there. The chips ("Suy luận",
+  "Nguồn 12:34") stand at the bottom of the safe area; a template can move `.video-chips`. `.video-safe` lies between the
+  two; a box of your own starts at `var(--top)` or lower.
+- **Colour and type.** Only `var(--token)` of the looks, `currentColor`, `transparent`, and a colour made from them: `color-mix(in oklab, …)`
+  of two, or `oklch(from var(--token) …)`. In a template use the names of the ground (see below), not a token for a ground.
+- **Character of a look.** The first lines of `stage.css` give each look its shape, its two colours, its title
+  weight and its corners. The stage uses them for the body, the far body and the light.
 - **More compositions.** `<style data-turns="4">` says that the kind has four compositions. The stage gives its scenes
   `data-turn` 0, 1, 2, 3 in turn; write one block of rules for each. For a kind that comes often, such as `idea`.
-- **Titles by line.** `data-lines` on a title makes it come in line by line.
+- **Short texts on one line.** `data-lines="1"` on the text of a list: the stage makes it up to 16% smaller when each text
+  then stands on one line.
 - No script, no `url()`, no picture, no inline event.
 
-## Words are the picture
+## The picture: light, one body, words
 
-Titles are very large and fill their width. The largest sizes stand in the map; a title gets smaller only when its text
-needs it, or when a smaller size gives better lines. Then come one solid figure, a giant number, or a row of shapes. No
-large pale shape lies behind words.
+A film is one room with soft light. One **body**, a round solid shape of the look, lives in it from the first picture to
+the last. It never disappears between two scenes: it goes from place to place, gets large or small, and comes apart. The
+words are large and stand on the ground itself. There are no cards, no panels and no patterns.
 
-## Grounds
+## The body and the far body
 
-The stage gives each scene a ground by its place in the film: deep, tone, deep, sand, and again. A template must work on
-all of them. `<style data-ground="pop">` asks for the strong second colour as the ground. Only the takeaway has it.
+A template does not draw them. It has empty elements, and the stage takes left, top and width from them.
 
-- **Names.** `--on` is text on the ground, `--mark` a figure or a number on it, `--on-mark` text on that. Text on a field
-  uses `--on-field`.
-- **Cards.** `data-fill` gives a `.video-card` its fill: `other` (the opposite ground), `light`, `pop` or `lift` (dark, a little
-  lighter). `data-fills="other light pop lift"` on a repeated card gives one after the other. Keep text away from the edge.
-- **Never white.** No ground and no field is `--surface`. At most 10% of a picture may be white or nearly white.
-- **Material.** Each look has one quiet material: dots, lines, a grid, small signs. The stage puts it on each ground and each
-  field. It is tone on tone, has sharp edges and stands still. Do not draw your own. Small text that is hard to read on
-  it goes on a card.
-- **No empty block of colour.** A figure must show its outline. The check measures the largest plain area (30% of the
-  picture at most) and plain bands from edge to edge (20% at most).
-- **The second colour** comes from the tokens. The stage makes it darker or lighter and chooses the text on it, by measured
-  contrast. So it is also readable when a deck changes its colours.
+- **`data-body`**: the body of the scene. One, or one in each item of a list: then the body comes apart into as many parts,
+  and each part beats when its words come. Without it the body is a horizon below the text.
+- **`data-far`**: a large dark shape far away, at the foot or in a corner. Without it there is none, and the light alone fills
+  the foot. The hook has none.
+- **Movement of a scene.** `--rise:40` moves the shape 40 pixels up until the scene ends, `--grow:.06` makes it 6% larger, and
+  `--ring:1` puts a ring with a small moon round the body. The breathing and the way to the next scene come from the stage.
+- **Give each composition its own far body**: another side, size and steepness. A small steep one in a corner and a broad
+  horizon are different; two hills at one height are not. The check compares them.
+- **No word on an edge.** Text stands wholly on the ground or wholly on a body. The far body has another outline in each
+  look (a circle, an arch, a square, a wedge), so look at all of them.
+- **Number.** `.video-sign` with `data-glyph` inside `data-body` shows the number of the scene among its kind, or of the list
+  item. When one idea shows its number, all of them do. `--at-x` and `--at-y` (0 to 1) place a sign in its box.
 
-## Figure, numbers and rows
+## Grounds and light
 
-- **Figure.** `.video-figure` is one solid shape of the look, at most one in a scene. Give it a width, a place and `--grow`.
-  `--broad` and `--stands` say how wide it may be at the foot and where it stands. No text lies on it, except a number.
-- **Giant sign.** `.video-sign` with `data-glyph` fills its box with one number or mark. `data-glyph` without a text shows
-  the number of the scene among its kind, or of the list item it stands in. `--at-x` (0 to 1) places it in the box.
-- **A number means something.** When one idea shows its number, all of them do.
-- **Row.** `.video-row.video-fill` with `<i data-each="idea">` has one shape for each idea of the film: full up to this one, pale
-  after it. The scene has `data-of`, the number of ideas. A row must look good with 1, 4, 5 and 8.
+The stage gives each scene a ground by its place in the film: night, dawn, deep, mist, and again. So dark and light take
+turns, and a template must work on all of them. `<style data-ground="strong">` asks for the strong colour of the look as the
+ground: the body grows until it covers the picture. Only the takeaway has it.
+
+- **A ground is never one plain colour.** It goes from one tone to another, and two or three soft lights move on it. The
+  first light stands behind the body. `GROUNDS` in `stage.js` has the tones and places.
+- **Names.** `--on` is text on the ground, `--mark` a sign on it.
+- **Readable.** The stage reads the tokens, also those of a deck with its own colours. It moves a tone away from the text and
+  makes a light weaker until the contrast is enough, also where two lights meet.
+- **Never white.** At most 10% of a picture may be white or nearly white.
 
 ## Time and motion
 
 The same frame number always gives the same picture. No clock, no random number, no CSS animation or transition.
 
-- **Entrance.** `data-part` on each part that comes in; the order in the file is the order in time. The map names the
-  motion: `rise`, `stagger` or `fade`. All parts stand still within 30% of the scene and 1.2 seconds.
-- **During the scene.** `--p` goes from 0 to 1 over the whole scene. Use it with `calc()` in `transform` or a background
-  size: a number that rises, shapes that fill, a figure that grows. Something must move until the last frame; a scene
-  with a still picture fails the job.
-- **Text does not move after its entrance.** Move the figure, not the words.
-- **One movement for each scene, with a meaning**: the shapes of the steps fill in their order; the number of an idea
-  rises. The material does not move.
-- A new motion is one line in `MOTIONS` of `stage.js`: start, gap, length in seconds and the distance. The curves are the
-  ones of `slide-design` (`motion/MOTION.md`, with their notice).
-- The next scene opens over the last one in 0.6 seconds, in the shape of the look, from the place where its figure
-  stands. The stage does this; a template does nothing for it.
+- **Words come one by one**, in the order of the file. The map names the motion: `open`, `rise`, `stagger` or `fade`. All words
+  stand after 45% of the scene, and after 2.4 seconds at the latest. They leave in the last 0.43 seconds; the last
+  scene keeps them.
+- **Words do not move while they are read.** The body, the far body and the light move, until the last frame.
+- **The change of scene** takes 1.1 seconds: the body goes to its new place, and the new ground floods out from it. The
+  stage does this; a template does nothing for it.
+- `--p` goes from 0 to 1 over the whole scene, for a movement that only one template has.
+- A new motion is one line in `MOTIONS` of `stage.js`: start, length in seconds and the distance.
+
+## What the checks measure
+
+| Rule | Limit | Tool |
+|---|---|---|
+| Contrast of text with the picture behind it, at five times or more | 4.5 | `check.mjs` |
+| Contrast of a number in a body (large text) | 3 | `check.mjs` |
+| Span of the tones of a ground (OKLab, x100) | 7 | `check.mjs` |
+| Distance between two texts, one above the other | 20 px | `check.mjs` |
+| White or nearly white | 10% of a picture | `check.mjs` |
+| Same layout after each other, same far body twice, word on an edge, cut letters, safe area | none | `check.mjs` |
+| Pictures that nearly stand still, after the encoder | 5% of a film, 10 in a row | `film.mjs` |
+| Bands in the ground, after the encoder | 0.25% of the smooth places | `film.mjs` |
+
+A quotation mark is decoration and has no limit in the check; the stage chooses a colour that a viewer can see.
 
 ## Safe areas
 
 In stage pixels, from the map. Upright 1080x1920: left 90, top 150, right 90, bottom 484, because phone apps put their
-buttons and captions there. Wide 1920x1080: left 140, top 90, right 140, bottom 110. Letters stay inside; colour and
-figures go to the edge. In upright, the low quarter has a figure, a giant number or a row, and no text.
+buttons and captions there. Wide 1920x1080: left 140, top 90, right 140, bottom 110. Letters stay inside; the body,
+the far body and the light go to the edge. In upright, the low quarter has a body, a far body or light, and no text.
 
 ## Recipe: add a template
 
@@ -128,11 +146,12 @@ figures go to the edge. In upright, the low quarter has a figure, a giant number
    Make the wide form a composition of its own. Look at it on a dark and on a light ground.
 3. **Samples.** Add its texts to `samples.json`: under `limit` exactly at the limit, with long real Vietnamese words; under
    `usual` a normal text. Without this step the gallery makes the texts from the `passage`.
-4. **Check.** Run `check.mjs`, then look at the gallery in every look. The check does not judge if it is beautiful.
-5. **Tests.** The engine test in `map.rs` that lists the kinds needs the new name. Then run `cargo test video::` in
-   `engine`.
+4. **Check.** Run `check.mjs`, then `film.mjs`, then look at the gallery in every look. The checks do not judge if it is
+   beautiful.
+5. **Tests.** Run `cargo test video::` in `engine`. No test and no other code needs the name of the new kind.
 
 To try a kind before it goes into the repository, keep both files elsewhere:
 `node check.mjs --map MY_MAP.json --templates MY_FOLDER --sheets OUT`.
 
-A new look needs no change here: it gets the first line of characters in `stage.css`. Add a line for it to give it its own. Its material must have a sign in each square of 100 pixels.
+A new look needs no change here: it gets the first line of characters in `stage.css`. Add a line for it to give
+it its own shape and colours, then run both checks for it.

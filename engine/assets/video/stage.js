@@ -57,18 +57,22 @@
 
   // ---------- colour ----------
   const READABLE = 5.6; // Above the 4.5 of WCAG 2: two lights can meet, and a video softens the letters.
+  const STACKED = 5; // The same where several lights meet.
   const VISIBLE = 1.9; // The least contrast between a sign and its ground.
 
   // The grounds take turns, dark and light, so two scenes side by side never have the same one. Only a template can ask
   // for the strong ground: <style data-ground="strong">. A ground goes from one tone to another, and lights lie on it:
-  // [x, y, reach, tone, strength], in shares of the picture. The first light stands behind the body.
+  // [x, y, reach, tone, strength], in shares of the picture; one at 0, 0 stands behind the body. `sway` is how far they go.
   const TURNS = ['night', 'dawn', 'deep', 'mist'];
   const GROUNDS = {
     night: { from: 'night', to: 'deep', text: 'on-feature', lights: [[0, 0, 0.36, 'glow', 0.5], [0.04, 0.92, 0.57, 'second', 0.8], [1, 0.6, 0.38, 'second', 0.35]] },
     deep: { from: 'deep', to: 'night', text: 'on-feature', lights: [[0, 0, 0.36, 'glow', 0.5], [0.06, 0.03, 0.57, 'second', 0.85], [1, 0.36, 0.38, 'second', 0.4]] },
     dawn: { from: 'dawn', to: 'mist', text: 'ink', lights: [[0, 0, 0.48, 'peach', 0.95], [0.93, 0.91, 0.59, 'leaf', 0.9], [0.83, 0.16, 0.38, 'cream', 0.8]] },
     mist: { from: 'mist', to: 'dawn', text: 'ink', lights: [[0, 0, 0.48, 'peach', 0.95], [0.93, 0.09, 0.55, 'leaf', 0.95], [0.83, 0.8, 0.42, 'cream', 0.8]] },
-    strong: { from: 'strong', to: 'ember', text: 'on-strong', lights: [[0.9, 0.06, 0.57, 'glow', 0.75], [0.04, 0.98, 0.59, 'ember', 0.9], [0.18, 0.36, 0.38, 'strong', 0.5]] },
+    // The strong ground has more tones and moves more: no other thing fills it. Its tones go to the side that keeps the
+    // text readable: darker below light text, lighter below dark text.
+    strong: { from: 'strong', to: 'ember', text: 'on-strong', sway: 2.4, lights: [[0.88, 0.1, 0.6, 'glow', 0.8], [0.06, 0.96, 0.62, 'umber', 0.9], [0.2, 0.36, 0.4, 'strong', 0.6]] },
+    'strong-pale': { from: 'strong', to: 'pale', text: 'on-strong', sway: 2.4, lights: [[0.88, 0.14, 0.62, 'cream', 0.95], [0.1, 0.9, 0.5, 'strong', 1], [0.16, 0.2, 0.42, 'ember', 0.9]] },
   };
   const DARK = (ground) => ground === 'night' || ground === 'deep';
   // How a light fades from its middle to its edge: soft, with no ring.
@@ -100,7 +104,7 @@
     const probe = document.createElement('i');
     root.append(probe);
     const read = (name) => numbers(probe, `var(--${name})`);
-    const tone = Object.fromEntries(['night', 'deep', 'dawn', 'mist', 'second', 'glow', 'peach', 'leaf', 'cream', 'strong', 'ember', 'ink', 'on-feature', 'surface', 'feature'].map((name) => [name, read(name)]));
+    const tone = Object.fromEntries(['night', 'deep', 'dawn', 'mist', 'second', 'glow', 'peach', 'leaf', 'cream', 'strong', 'ember', 'umber', 'pale', 'ink', 'on-feature', 'surface', 'feature'].map((name) => [name, read(name)]));
     probe.remove();
     const away = (colour, text) => {
       const far = light(text) > light(colour) ? [0, 0, 0] : [255, 255, 255];
@@ -110,22 +114,29 @@
     const better = (ground, names) => names.map((name) => tone[name]).find((text) => contrast(text, ground) >= READABLE) || names.map((name) => tone[name]).sort((a, b) => contrast(b, ground) - contrast(a, ground))[0];
     tone['on-strong'] = better(tone.strong, ['on-feature', 'surface', 'ink', 'feature']);
     tone.strong = away(tone.strong, tone['on-strong']);
-    const grounds = {};
-    for (const [name, { from, to, text, lights }] of Object.entries(GROUNDS)) {
+    const dark = light(tone['on-strong']) < light(tone.strong), grounds = {};
+    for (const [name, { from, to, text, lights, sway = 2.2 }] of Object.entries(GROUNDS)) {
       const on = text === 'on-strong' ? tone[text] : better(tone[from], [text, 'ink', 'on-feature', 'surface']);
       const ends = [from, to].map((end) => away(tone[end], on));
-      grounds[name] = { on, ends, lights: lights.map(([x, y, reach, colour, strength]) => {
+      grounds[name] = { on, ends, sway, lights: lights.map(([x, y, reach, colour, strength]) => {
         let share = strength;
         while (share > 0.02 && ends.some((end) => contrast(blend(end, tone[colour], share), on) < READABLE)) share -= 0.02;
         return { x, y, reach, colour: tone[colour], share };
       }) };
+      // Lights move and can lie on each other. Together they also leave the text readable.
+      const all = grounds[name].lights, stack = (end) => all.reduceRight((under, { colour, share }) => {
+        const over = blend(under, colour, share * 0.7);
+        return contrast(over, on) < contrast(under, on) ? over : under;
+      }, end);
+      while (all.some(({ share }) => share > 0.02) && ends.some((end) => contrast(stack(end), on) < STACKED)) for (const one of all) one.share *= 0.95;
       // A sign, such as a quotation mark, in the strong colour of the look, when a viewer can see it on this ground.
       const least = (colour) => Math.min(...ends.map((end) => contrast(colour, end)));
       const seen = [tone.glow, tone.strong, tone.ember].sort((x, y) => least(y) - least(x))[0];
-      grounds[name].mark = name === 'strong' || least(seen) < VISIBLE ? on : seen;
+      grounds[name].mark = text === 'on-strong' || least(seen) < VISIBLE ? on : seen;
     }
+    if (dark) grounds.strong = grounds['strong-pale'];
     // A dark number needs the light part of the body to reach further, a light number the shade to begin sooner.
-    const [shine, lit, core] = light(tone['on-strong']) < light(tone.strong) ? ['30% 19%', '25%', '68%'] : ['25% 14%', '17%', '38%'];
+    const [shine, lit, core] = dark ? ['30% 19%', '25%', '68%'] : ['25% 14%', '17%', '38%'];
     for (const [name, value] of [['--shine', shine], ['--lit', lit], ['--core', core]]) root.style.setProperty(name, value);
     for (const name of ['strong', 'on-strong']) root.style.setProperty(`--${name}`, rgb(tone[name]));
     return grounds;
@@ -160,7 +171,9 @@
   }
 
   const inside = (a, b) => a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
-  const meet = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  // Two texts one above the other keep a distance, so that a reader sees two things.
+  const APART = 22;
+  const meet = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom + APART && b.top < a.bottom + APART;
 
   function safeArea(show) {
     return { left: show.safe.left, top: show.safe.top, right: show.width - show.safe.right, bottom: show.height - show.safe.bottom };
@@ -195,7 +208,18 @@
       for (let step = 0; step <= steps; step++) {
         wear(step);
         fault = misfit(texts, stage);
-        if (!fault) return null;
+        if (fault) continue;
+        // Short texts with data-lines="1" get a slightly smaller size when each of them then stands on one line.
+        const short = texts.filter((text) => text.element.dataset.lines === '1');
+        const whole = () => short.every((text) => new Set(ink(text.element, stage).map((line) => Math.round(line.top))).size === 1);
+        const size = () => parseFloat(short[0].element.style.fontSize), first = short.length && size();
+        for (let less = step; short.length && less <= steps; less++) {
+          wear(less);
+          if (size() < first * 0.84) break;
+          if (whole() && !misfit(texts, stage)) return null;
+        }
+        wear(step);
+        return null;
       }
     }
     return fault;
@@ -549,9 +573,9 @@
   function sky(ground, body, seconds, turned, { width, height }) {
     const across = Math.hypot(width, height);
     const lights = ground.lights.map(({ x, y, reach, colour, share }, i) => {
-      const pace = 1 + i * 0.4, own = x === 0 && y === 0;
-      const left = (own ? body.x : (turned ? 1 - x : x) * width) + Math.sin(seconds * 0.8 * pace + i * 2) * across * 0.043;
-      const top = (own ? body.y : y * height) + Math.cos(seconds * 0.66 * pace + i) * across * 0.05;
+      const pace = 1 + i * 0.4, own = x === 0 && y === 0, way = across * (own ? 1 : ground.sway);
+      const left = (own ? body.x : (turned ? 1 - x : x) * width) + Math.sin(seconds * pace + i * 2) * way * 0.043;
+      const top = (own ? body.y : y * height) + Math.cos(seconds * 0.84 * pace + i) * way * 0.05;
       const far = Math.max(reach * across, own ? Math.min(body.size, across) * 0.8 : 0) * (1 + 0.07 * Math.sin(seconds * 1.1 + i));
       return `radial-gradient(circle ${far.toFixed(1)}px at ${left.toFixed(1)}px ${top.toFixed(1)}px,${FADE.map(([at, part]) => `rgba(${colour.join()},${(share * part).toFixed(4)}) ${at}%`).join()})`;
     });
@@ -598,7 +622,7 @@
     else if (strong(from)) under = to;
     else flood = swell((change.since + FLOOD[0]) / (FLOOD[0] + FLOOD[1]));
     if (flood === 1) { under = to; flood = 0; }
-    if (strong(now) && !next) solid = Math.max(1 - clamp((since - 0.4) / 0.5), clamp((MOVE[0] + 0.13 - left) / 0.1));
+    if (strong(now) && !next) solid = Math.max(1 - clamp((since - 0.4) / 0.5), clamp((MOVE[0] + 0.09 - left) / 0.25));
     if (strong(now) && now === scenes.length - 1) solid = 1 - clamp((since - 0.4) / 0.5);
     stage.bodies[0].style.opacity = strong(now) ? solid.toFixed(3) : '';
     if (strong(now)) stage.bodies.slice(1).forEach((element) => { if (solid < 1) element.style.display = 'none'; });
@@ -613,12 +637,12 @@
       const corner = Math.hypot(Math.max(body.x, show.width - body.x), Math.max(body.y, show.height - body.y));
       const far = mix(body.size * 0.22, corner, flood) / 0.62;
       wear(skies[1], to);
-      skies[1].style.maskImage = `radial-gradient(circle ${far.toFixed(1)}px at ${body.x.toFixed(1)}px ${body.y.toFixed(1)}px,#000 62%,rgba(0,0,0,.5) 80%,transparent 100%)`;
+      skies[1].style.maskImage = `radial-gradient(circle ${far.toFixed(1)}px at ${body.x.toFixed(1)}px ${body.y.toFixed(1)}px,currentColor 62%,color-mix(in srgb,currentColor 50%,transparent) 80%,transparent 100%)`;
     }
 
     // The far body.
     const way = glide(change.share), far = onTheWay(stage, 'far', change);
-    stage.far.style.transform = `translate(${(far.x + Math.sin(time * 0.5) * 14 - 500).toFixed(2)}px,${(far.y + Math.cos(time * 0.6) * 10 - 500).toFixed(2)}px) scale(${(far.size / 1000).toFixed(5)})`;
+    stage.far.style.transform = `translate(${(far.x + Math.sin(time * 0.6) * 26 - 500).toFixed(2)}px,${(far.y + Math.cos(time * 0.75) * 16 - 500).toFixed(2)}px) scale(${(far.size / 1000).toFixed(5)})`;
     const lit = (index) => (DARK(scenes[index].element.dataset.ground) ? 0 : 1);
     stage.far.lastChild.style.opacity = mix(lit(from), lit(to), from === to ? 1 : way).toFixed(3);
 

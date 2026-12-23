@@ -46,10 +46,8 @@ mod tests {
     #[test]
     fn every_kind_names_its_slots_sizes_and_template() {
         let map = catalogue();
-        assert_eq!(
-            kinds(map).keys().collect::<Vec<_>>(),
-            ["hook", "idea", "steps", "quote", "takeaway", "source"]
-        );
+        // The map alone lists the kinds, so a new one needs no change here. The app itself writes the end card.
+        assert_eq!(kinds(map)["source"]["written_by"], "app");
         for (name, kind) in kinds(map) {
             assert!(!kind["use_when"].as_str().unwrap().is_empty(), "{name}");
             assert!(kind["template"].as_str().unwrap().ends_with(".html"), "{name}");

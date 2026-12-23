@@ -1,22 +1,21 @@
 #!/usr/bin/env node
 // check.mjs - checks the templates of the summary video in a real browser (headless Edge) and draws the sheets.
 //
-//   node check.mjs [--map FILE] [--templates DIR] [--kit DIR] [--look NAME] [--format NAME] [--sheets DIR]
+//   node check.mjs [--map FILE] [--templates DIR] [--kit DIR] [--look NAME] [--format NAME] [--kind NAME] [--sheets DIR]
 //
 //   --map        another selection map in place of engine/src/video/video_map.json
 //   --templates  one more folder of templates; a file here wins over the kit's file of the same name
 //   --kit        another copy of engine/assets/video (to try a change)
-//   --look, --format  only this one (looks: one or more, with commas)
+//   --look, --format, --kind  only this one (looks and kinds: one or more, with commas)
 //   --sheets     also write the contact sheets (PNG) into this folder
 //
-// In the files: each kind has a template and each template a kind; no clock, no CSS animation or transition, no
-// colour or typeface that is not a look token; the looks pass check_look.mjs; each sample text is at its limit.
-// In the browser, for each kind, format and look, with each text at its limit: the stage reports no problem; every
-// letter is inside its box and the safe area, none is cut or covered; one typeface draws all the letters of a
-// text and stands out from what is really behind it (4.5:1); the same frame drawn twice is the same picture; the
-// picture never stands still; no more than a tenth of it is white or nearly white; no large area is plain, and no
-// plain band runs from edge to edge; the material of a ground is neither too weak nor too strong; no text lies on a
-// figure or a giant number. With PLAIN=1 in the environment it lists the measured values for each scene.
+// In the files: each kind has a template and each template a kind; no clock, no CSS animation or transition, no colour
+// or typeface that is not made from the look tokens; the looks pass check_look.mjs; each sample text is at its limit.
+// In the browser, for each kind, format and look, with each text at its limit: see LIMITS below, and also: the stage
+// reports no problem; every letter is inside its box and the safe area, none is cut or covered; one typeface draws all
+// the letters of a text; the same frame drawn twice is the same picture; no word lies over the edge of a body.
+// Bands and still pictures after the encoder are measured on a real film, with film.mjs.
+// With VALUES=1 in the environment it lists the measured values. CHECK_JOBS sets how many browsers work side by side.
 // Exit status: 0 all pass, 1 a check failed, 2 bad input or no browser. Start it from PowerShell on Windows.
 
 import { execFileSync } from "node:child_process";
@@ -29,7 +28,7 @@ import { LOOKS_CSS, REPO, kitHtml, lookTokens, readKit, rowsOf, scenesOf, sheetH
 const options = {};
 for (let i = 2; i < process.argv.length; i += 2) {
   const name = process.argv[i].replace(/^--/, "");
-  if (!["map", "templates", "kit", "look", "format", "sheets"].includes(name) || !process.argv[i + 1]) stop(`unknown option or no value: ${process.argv[i]}`);
+  if (!["map", "templates", "kit", "look", "format", "kind", "sheets"].includes(name) || !process.argv[i + 1]) stop(`unknown option or no value: ${process.argv[i]}`);
   options[name] = process.argv[i + 1];
 }
 function stop(message) { console.error(message); process.exit(2); }
@@ -40,6 +39,8 @@ const looks = lookTokens(kit.looks);
 if (options.look?.split(",").some((name) => !looks[name])) stop(`no look "${options.look}"; there are: ${Object.keys(looks).join(", ")}`);
 if (options.format && !kit.map.formats[options.format]) stop(`no format "${options.format}"`);
 const lookNames = options.look ? options.look.split(",") : Object.keys(looks);
+if (options.kind?.split(",").some((name) => !kit.map.kinds[name])) stop(`no kind "${options.kind}"`);
+const kindNames = Object.keys(kit.map.kinds).filter((kind) => kit.templates[kit.map.kinds[kind].template] && (!options.kind || options.kind.split(",").includes(kind)));
 const formats = options.format ? [options.format] : Object.keys(kit.map.formats);
 
 const faults = [];
@@ -65,9 +66,12 @@ const NAMED = new RegExp(`(?<![\\w-])(${("aliceblue antiquewhite aqua aquamarine
   "saddlebrown salmon sandybrown seagreen seashell sienna silver skyblue slateblue slategray slategrey snow springgreen steelblue tan teal thistle " +
   "tomato turquoise violet wheat white whitesmoke yellow yellowgreen").split(" ").join("|")})(?![\\w-])`, "i");
 
-const MIX = /color-mix\(in srgb,\s*var\(--[\w-]+\)( \d+%)?,\s*var\(--[\w-]+\)( \d+%)?\)/g; // A mix of two tokens of the look.
+// A colour made from tokens alone: a mix of two, or one with another lightness, chroma or hue. A mix can hold a mix.
+const PART = String.raw`(?:var\(--[\w-]+\)|currentColor|transparent)`, SHARE = String.raw`(?:\s+[\d.]+%)?`;
+const MADE = new RegExp(String.raw`color-mix\(in (?:srgb|oklab),\s*${PART}${SHARE},\s*${PART}${SHARE}\)|oklch\(from ${PART}(?:\s+(?:[lch]|calc\([lch]\s*[*+-]\s*[\d.]+\))){3}\)`, "g");
+const fromTokens = (css) => { for (let last; last !== css;) { last = css; css = css.replace(MADE, "currentColor"); } return css; };
 function checkStyle(where, css) {
-  css = css.replace(MIX, "currentColor");
+  css = fromTokens(css);
   if (/(?<![\w-])(animation|transition|offset|view-transition)[\w-]*\s*:|@keyframes|@starting-style/i.test(css)) fail(where, "a CSS animation or transition");
   // Selectors and @-rules may hold a word such as [data-look=navy]; only the values can hold a colour.
   for (const [, property, value] of css.matchAll(/([\w-]+)\s*:\s*([^;{}]+)(?=[;}])/g)) {
@@ -94,7 +98,8 @@ const script = bare(kit.js).replace(/^\s*\/\/.*$/gm, "");
 const clock = CLOCK.exec(script);
 if (clock) fail("stage.js", `a clock or a random number: "${clock[0]}"`);
 if (/innerHTML|outerHTML|insertAdjacentHTML|document\.write/.test(script)) fail("stage.js", "text goes in with textContent only");
-if (/["'`]#[0-9a-f]{3,8}["'`]|rgba?\(/i.test(script)) fail("stage.js", "a colour that is not a token");
+// The stage writes the tones that it made from the tokens; it never names a colour itself.
+if (/#[0-9a-f]{3,8}\b|\b(rgba?|hsla?|oklab|oklch)\(\s*[\d.]/i.test(script)) fail("stage.js", "a colour that is not a token");
 
 for (const [kind, texts] of Object.entries(kit.samples.limit)) {
   for (const [slot, text] of Object.entries(texts)) {
@@ -110,18 +115,28 @@ try {
 console.log(`files: ${Object.keys(kit.templates).length} templates, ${Object.keys(kit.map.kinds).length} kinds, ${faults.length} faults`);
 
 // ---------- the browser ----------
-// Share of the picture. Measured in forest and maroon: below 4% with the grounds of the stage; with --surface as
-// the field of an idea 10% (a narrow band) to 53%.
-const MOST_WHITE = 0.1;
-// Share of a large area (a ground, or a field) in one flat colour. Without a design of the ground it was up to 99%;
-// with it, 20% to 73%.
-// Plain: a tile of 100px without any edge in it. The material of each look has a sign in each such tile.
-// The largest plain area with one colour, as a share of the picture; and the highest plain band across the picture.
-const MOST_PLAIN = 0.3;
-const MOST_BAND = 0.2;
-// The contrast between a ground and its material. Below the first a viewer does not see it on a phone; above the
-// second it disturbs the reading of small text.
-const MATERIAL = [1.06, 1.7];
+const LIMITS = {
+  // The contrast (WCAG 2) between a text and the picture behind its letters, at each of the TIMES.
+  text: 4.5,
+  // A number in a body: 3 is the limit of WCAG 2 for large text (from 24 px), and these figures are 60 px high or more.
+  // With 4.5 the body of a look with a light number would lose the light side that makes it round.
+  number: 3,
+  // The most of a picture that may be white or nearly white: each channel at `nearWhite` or above.
+  white: 0.1, nearWhite: 236,
+  // The least span of tones in a ground: the distance in OKLab (x100) between its 4 % and 96 % ends. A ground that
+  // looked like one plain colour had 3.5 to 4.4; the present ones have 9 and more.
+  span: 7,
+  // The least mean change of brightness between two neighbour pictures, in 1/255. The encoder drops what is weaker, and
+  // the film stands still there: a scene with 0.01 to 0.02 did, scenes with 0.04 do not. film.mjs measures the film.
+  change: 0.03,
+  // The least distance between two blocks of text, one above the other, in stage pixels between their letters.
+  gap: 20,
+  // Two compositions of one kind that can follow each other: the body and the title together move by this many pixels.
+  moved: 400,
+};
+// When a scene is measured, as a share of it: all words stand, and none has begun to leave.
+const TIMES = [0.46, 0.56, 0.66, 0.76, 0.86];
+
 function playwright() {
   for (const from of [process.env.NODE_PATH, REPO, ...(process.env.NODE_PATH || "").split(";")].filter(Boolean)) {
     for (const place of [join(from, "playwright-core"), "playwright-core"]) {
@@ -130,333 +145,267 @@ function playwright() {
   }
   stop("playwright-core not found: run npm ci, or set NODE_PATH to a node_modules folder that has it");
 }
-let browser;
-try {
-  browser = await playwright().chromium.launch({ channel: "msedge", headless: true });
-} catch (error) { stop(`Edge did not start (on Windows, use PowerShell): ${error.message.split("\n")[0]}`); }
+const { chromium } = playwright();
+const launch = () => chromium.launch({ channel: "msedge", headless: true }).catch((error) => stop(`Edge did not start (on Windows, use PowerShell): ${error.message.split("\n")[0]}`));
 
 // The ground of a scene follows from its place in the film, and its composition from how many of its kind came before.
 // So the cases run once more, one place later, and each scene is seen on a dark and on a light ground.
-const once = Object.keys(kit.map.kinds).filter((kind) => kit.templates[kit.map.kinds[kind].template])
-  .flatMap((kind) => { const list = scenesOf(kit, kind, { all: true }); while (list.length % turnsOf(kit, kind)) list.push(list[0]); return list; });
-const spare = scenesOf(kit, Object.keys(kit.map.kinds).find((kind) => turnsOf(kit, kind) === 1 && kit.templates[kit.map.kinds[kind].template]))[0];
-// The first scene gives the page frame a title that fits; the titles at their limit are too long for it.
-const titled = Object.keys(kit.map.kinds).filter((kind) => kind === "source").map((kind) => scenesOf(kit, kind, { set: "usual" })[0]);
-const cases = [...titled, ...once, ...(once.length % 2 ? [] : [spare]), ...once];
-const seen = { pictures: 0, scenes: 0, white: [], plain: [], band: [], material: [], contrast: [], fonts: new Map() };
+const once = kindNames.flatMap((kind) => { const list = scenesOf(kit, kind, { all: true }); while (list.length % turnsOf(kit, kind)) list.push(list[0]); return list; });
+const others = Object.keys(kit.map.kinds).filter((kind) => kit.templates[kit.map.kinds[kind].template]);
+const spare = scenesOf(kit, others.find((kind) => turnsOf(kit, kind) === 1 && !kindNames.includes(kind)) || others.find((kind) => turnsOf(kit, kind) === 1) || others[0])[0];
+// The last scene gives the head a title that fits; the titles at their limit are too long for it.
+const titled = others.filter((kind) => kind === "source").map((kind) => scenesOf(kit, kind, { set: "usual" })[0]);
+const cases = [...once, ...(once.length % 2 ? [] : [spare]), ...once, ...titled];
+// Of these the first `source` gives the title, so the one that fits goes in front when there is one at its limit.
+if (kindNames.includes("source") && titled.length) cases.unshift(cases.pop());
+const seen = { scenes: 0, pictures: 0, white: [], text: [], number: [], span: [], change: [], gap: [], fonts: new Map() };
+const worst = { white: Math.max, text: Math.min, number: Math.min, span: Math.min, change: Math.min, gap: Math.min };
 
-/** How much of a picture is white or nearly white, 0 to 1, and the lowest contrast between each text and what is behind
-    its letters (WCAG 2). `bare` is the picture without letters. */
-const NEAR_WHITE = 236; // Each channel at or above this. The white tokens of the looks start at 238.
-const ground = (page, bare, full, texts) => page.evaluate(async ([bare, full, texts, limit]) => {
-  const pixels = async (data) => {
-    const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
-    const pen = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
-    pen.drawImage(picture, 0, 0);
-    return pen.getImageData(0, 0, picture.width, picture.height);
+/** What runs in the page. Two stages of one show: one in a canvas, drawn as the drawing page of the app does it, for
+    pixels; and a plain one, for places. */
+function lab(show, limits, times, openers) {
+  const film = document.getElementById("film"), pen = film.getContext("2d", { willReadFrequently: true });
+  const { width, height } = show, root = document.getElementById("stage");
+  let stage, plain, pictures = 0;
+  const part = Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
+  const light = (r, g, b) => 0.2126 * part[r] + 0.7152 * part[g] + 0.0722 * part[b];
+  const draw = (frame, hide = "") => new Promise((done) => {
+    document.body.className = hide;
+    stage.seek(frame);
+    pictures++;
+    film.onpaint = () => { film.onpaint = null; pen.reset(); pen.drawElementImage(root, 0, 0); done(pen.getImageData(0, 0, width, height).data); };
+    film.requestPaint();
+  });
+  const same = (a, b) => { const x = new Uint32Array(a.buffer), y = new Uint32Array(b.buffer); return x.every((value, i) => value === y[i]); };
+
+  /** A kind that always comes first has no head above it, and nothing moves into its place. Here such scenes follow others. */
+  const first = (kind) => openers.includes(kind);
+  /** The texts of a scene: their boxes and colours, and the boxes of their lines. */
+  const textsOf = (element) => [...element.querySelectorAll("[data-slot], [data-chip], [data-body] [data-glyph]"), ...root.querySelectorAll("[data-frame=title]")]
+    .filter((text) => text.textContent.trim() && (!text.dataset.frame || !first(element.dataset.kind) && Number(text.closest(".video-head").style.opacity) === 1))
+    .map((text) => {
+      const style = getComputedStyle(text), size = parseFloat(style.fontSize);
+      const box = (text.closest("[data-box], .video-safe, .video-chips, .video-head") || element).getBoundingClientRect();
+      const range = document.createRange(), walk = document.createTreeWalker(text, NodeFilter.SHOW_TEXT), rects = [];
+      while (walk.nextNode()) { range.selectNodeContents(walk.currentNode); rects.push(...[...range.getClientRects()].filter((rect) => rect.width)); }
+      const number = "glyph" in text.dataset;
+      return {
+        slot: number ? "number" : text.dataset.slot || text.dataset.chip || "title of the film", number, size, colour: style.color,
+        over: !number && rects.some((rect) => rect.left < box.left - 1 || rect.right > box.right + 1 || rect.top + size * 0.3 < box.top || rect.bottom - size * 0.3 > box.bottom),
+        chip: text.dataset.chip ? text.getBoundingClientRect() : null, frame: Boolean(text.dataset.frame),
+        rects, left: Math.min(...rects.map((r) => r.left)), top: Math.min(...rects.map((r) => r.top)), right: Math.max(...rects.map((r) => r.right)), bottom: Math.max(...rects.map((r) => r.bottom)),
+      };
+    });
+  /** The letters of a text that a viewer sees: where the picture changes when they go. Their box, and their contrast. */
+  const lettersOf = (text, full, bare) => {
+    const [r, g, b] = text.colour.match(/[\d.]+/g).map(Number), own = light(Math.round(r), Math.round(g), Math.round(b));
+    const box = { left: 1e9, top: 1e9, right: -1, bottom: -1 }, found = [];
+    for (let y = Math.max(0, Math.floor(text.top)); y < Math.min(height, text.bottom); y++) for (let x = Math.max(0, Math.floor(text.left)); x < Math.min(width, text.right); x++) {
+      const i = (y * width + x) * 4, change = Math.abs(full[i] - bare[i]) + Math.abs(full[i + 1] - bare[i + 1]) + Math.abs(full[i + 2] - bare[i + 2]);
+      if (!change) continue;
+      box.left = Math.min(box.left, x); box.right = Math.max(box.right, x + 1); box.top = Math.min(box.top, y); box.bottom = y + 1;
+      if (change < 24 || (x + y) % 2) continue;
+      const behind = light(bare[i], bare[i + 1], bare[i + 2]);
+      found.push((Math.max(own, behind) + 0.05) / (Math.min(own, behind) + 0.05));
+    }
+    found.sort((a, b) => a - b); // The edge of a layer may touch a few points of a letter.
+    return { box, contrast: found.length ? found[Math.floor(found.length * 0.03)] : 0 };
   };
-  const [one, two] = await Promise.all([pixels(bare), pixels(full)]);
-  const { data, width, height } = one;
-  let white = 0;
-  for (let i = 0; i < data.length; i += 4) if (data[i] >= limit && data[i + 1] >= limit && data[i + 2] >= limit) white++;
-  const part = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-  const light = (r, g, b) => 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b);
-  const contrasts = texts.map(({ slot, colour, rects }) => {
-    const own = light(...colour.match(/[\d.]+/g).slice(0, 3).map((value) => Number(value) * (colour.startsWith("color") ? 255 : 1)));
-    const found = [];
-    for (const rect of rects) {
-      for (let y = Math.max(0, Math.floor(rect.top)); y < Math.min(height, rect.bottom); y += 2) {
-        for (let x = Math.max(0, Math.floor(rect.left)); x < Math.min(width, rect.right); x += 2) {
-          const i = (y * width + x) * 4;
-          if (Math.abs(data[i] - two.data[i]) + Math.abs(data[i + 1] - two.data[i + 1]) + Math.abs(data[i + 2] - two.data[i + 2]) < 24) continue;
-          const behind = light(data[i], data[i + 1], data[i + 2]);
-          found.push((Math.max(own, behind) + 0.05) / (Math.min(own, behind) + 0.05));
+  const change = (a, b) => {
+    let sum = 0, count = 0;
+    for (let y = 0; y < height; y += 2) for (let i = y * width * 4, end = i + width * 4; i < end; i += 8, count++) sum += Math.abs(0.2126 * (a[i] - b[i]) + 0.7152 * (a[i + 1] - b[i + 1]) + 0.0722 * (a[i + 2] - b[i + 2]));
+    return sum / count;
+  };
+  /** The distance between the ends of the tones of a picture, in OKLab, x100: 4 % and 96 % of each of the three parts. */
+  const spanOf = (data) => {
+    const parts = [[], [], []];
+    for (let i = 0; i < data.length; i += 4 * 97) {
+      const [r, g, b] = [part[data[i]], part[data[i + 1]], part[data[i + 2]]];
+      const l = Math.cbrt(0.4122 * r + 0.5363 * g + 0.0514 * b), m = Math.cbrt(0.2119 * r + 0.6807 * g + 0.1074 * b), s = Math.cbrt(0.0883 * r + 0.2817 * g + 0.63 * b);
+      parts[0].push(0.2105 * l + 0.7936 * m - 0.0041 * s); parts[1].push(1.978 * l - 2.4286 * m + 0.4506 * s); parts[2].push(0.0259 * l + 0.7828 * m - 0.8087 * s);
+    }
+    return 100 * Math.hypot(...parts.map((list) => { list.sort((a, b) => a - b); return list[Math.floor(list.length * 0.96)] - list[Math.floor(list.length * 0.04)]; }));
+  };
+
+  async function pixelsOf(index, tokens) {
+    const scene = show.scenes[index], element = root.querySelectorAll(".video-scene")[index], faults = [], values = [];
+    const last = index === show.scenes.length - 1, seconds = scene.frames / show.fps;
+    const end = last ? scene.frames - 2 : scene.frames - Math.ceil(0.46 * show.fps), at = [...times.map((share) => Math.round(share * scene.frames)), end].filter((frame) => frame <= end).map((frame) => scene.start + frame);
+    const middle = at[1] ?? at[0], entering = scene.start + 11;
+    const first = { entering: await draw(entering), middle: await draw(middle) };
+    let least = null;
+    for (const frame of at) {
+      const full = frame === middle ? first.middle : await draw(frame), texts = textsOf(element), bare = await draw(frame, "no-letters");
+      const letters = texts.map((text) => lettersOf(text, full, bare));
+      texts.forEach((text, i) => {
+        const { contrast } = letters[i], kind = text.number ? "number" : "text";
+        values.push([kind, contrast, text.slot]);
+        if (contrast < limits[kind]) faults.push(`${text.slot} has a contrast of ${contrast.toFixed(2)} with what is behind it at ${(frame - scene.start) / show.fps} s of ${seconds} s; ${limits[kind]} is the least`);
+      });
+      let white = 0;
+      for (let i = 0; i < bare.length; i += 4) if (bare[i] >= limits.nearWhite && bare[i + 1] >= limits.nearWhite && bare[i + 2] >= limits.nearWhite) white++;
+      white /= bare.length / 4;
+      values.push(["white", white, ""]);
+      if (white > limits.white) faults.push(`${Math.round(white * 100)}% of the picture is white or nearly white; the limit is ${limits.white * 100}%`);
+      const moved = change(full, await draw(frame + 1));
+      values.push(["change", moved, `at ${frame - scene.start}`]);
+      if (moved < limits.change) faults.push(`the picture nearly stands still: a change of ${moved.toFixed(3)} at frame ${frame - scene.start} of ${scene.frames}; ${limits.change} is the least`);
+      if (frame !== middle) continue;
+
+      least = { safe: show.safe };
+      const { safe } = show;
+      texts.forEach((text, i) => {
+        if (text.over) faults.push(`${text.slot} leaves its box`);
+        if (text.number) return;
+        const { box } = letters[i], room = { left: 0.3, top: 0.75, right: 0.3, bottom: 0.75 }; // Empty room of a letter, in its size.
+        if (box.left < safe.left - 1 || box.top < safe.top - 1 || box.right > width - safe.right + 1 || box.bottom > height - safe.bottom + 1) faults.push(`${text.slot}: letters outside the safe area: ${JSON.stringify(box)}`);
+        const cut = Object.keys(room).filter((side) => Math.abs(box[side] - text[side]) > text.size * room[side]);
+        if (cut.length) faults.push(`${text.slot}: letters are cut or covered at the ${cut.join(", ")}`);
+      });
+      // The blocks of text: a chip counts with its line, the other texts with their letters.
+      const blocks = texts.map((text, i) => ({ slot: text.slot, ...(text.chip ? { left: text.chip.left, right: text.chip.right, top: text.chip.top, bottom: text.chip.bottom } : letters[i].box), number: text.number })).filter((block) => !block.number);
+      blocks.forEach((a, i) => blocks.forEach((b, k) => {
+        if (i === k || a.left >= b.right || b.left >= a.right || a.top > b.top) return;
+        const gap = b.top - a.bottom;
+        values.push(["gap", gap, `${a.slot} to ${b.slot}`]);
+        if (gap < limits.gap) faults.push(`only ${Math.round(gap)} px between ${a.slot} and ${b.slot}; ${limits.gap} is the least`);
+      }));
+
+      const probe = document.createElement("i"), allowed = new Set(["rgba(0, 0, 0, 0)"]);
+      element.append(probe);
+      for (const value of [...tokens, "var(--on)", "var(--ground)", "var(--mark)", "var(--strong)", "var(--on-strong)"]) { probe.style.color = value; allowed.add(getComputedStyle(probe).color); }
+      probe.remove();
+      for (const node of [element, ...element.querySelectorAll("*")]) for (const pseudo of [null, "::before", "::after"]) {
+        const style = getComputedStyle(node, pseudo);
+        if (pseudo && style.content === "none") continue;
+        for (const property of ["color", "backgroundColor", "borderTopColor"]) {
+          if (property === "borderTopColor" && !parseFloat(style.borderTopWidth)) continue;
+          if (!allowed.has(style[property])) faults.push(`a colour that is not a token: ${property} ${style[property]}`);
+        }
+      }
+      if (document.getAnimations().length) faults.push("running CSS animations or transitions");
+    }
+    const span = spanOf(await draw(middle, "only-grounds"));
+    values.push(["span", span, ""]);
+    if (span < limits.span) faults.push(`the ground is nearly one flat colour: its tones span ${span.toFixed(1)}; ${limits.span} is the least`);
+    for (const [when, frame] of [["entering", entering], ["middle", middle]]) if (!same(first[when], await draw(frame))) faults.push(`the same frame (${when}) drawn twice gives two pictures`);
+    return { faults: [...new Set(faults)], values, pictures };
+  }
+
+  /** No word lies over the edge of a body, from the time when it can be read. And where the things of the scene stand. */
+  function placesOf(index) {
+    const scene = show.scenes[index], home = document.getElementById("plain"), element = home.querySelectorAll(".video-scene")[index], faults = new Set(), found = new Set();
+    for (let frame = scene.start + (first(scene.kind) ? 30 : 0); frame < scene.start + scene.frames; frame += 5) {
+      plain.seek(frame);
+      const shapes = [...home.querySelectorAll(".video-body, .video-far")].filter((shape) => shape.style.display !== "none" && Number(shape.style.opacity || 1) > 0.05);
+      for (const text of element.querySelectorAll(".video-word > span, .video-chip")) {
+        if (Number(getComputedStyle(text.closest(".video-chips") || text).opacity) < 0.3) continue;
+        const box = text.getBoundingClientRect(), pad = box.height * 0.2;
+        const points = [box.left, (box.left + box.right) / 2, box.right].flatMap((x) => [box.top + pad, box.bottom - pad].map((y) => document.elementsFromPoint(x, y)));
+        for (const shape of shapes) {
+          const inside = points.filter((hit) => hit.some((node) => node.parentNode === shape)).length;
+          if (inside && inside < points.length && !found.has(text)) faults.add(`"${text.textContent}" lies over the edge of the ${shape.classList.contains("video-far") ? "far body" : "body"} at ${((frame - scene.start) / show.fps).toFixed(1)} s of ${(scene.frames / show.fps).toFixed(1)} s`), found.add(text);
         }
       }
     }
-    // A line under the words or the edge of a layer may touch a few points of a letter.
-    found.sort((a, b) => a - b);
-    return { slot, contrast: found.length ? found[Math.floor(found.length * 0.03)] : 0 };
-  });
-  return { white: white / (data.length / 4), contrasts };
-}, [bare, full, texts, NEAR_WHITE]);
-
-/** Plain areas of a picture: `plain`, the largest group of touching plain tiles with one colour, and `band`, the
-    highest group of rows (or columns) that are plain from edge to edge; both as a share of the picture. */
-const plainAreas = (page, picture) => page.evaluate(async (data) => {
-  const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
-  const { width, height } = picture, tile = 100, step = 20;
-  const pen = new OffscreenCanvas(width, height).getContext("2d");
-  pen.drawImage(picture, 0, 0);
-  const points = pen.getImageData(0, 0, width, height).data;
-  const across = Math.floor((width - tile) / step) + 1, down = Math.floor((height - tile) / step) + 1;
-  const plain = [];
-  for (let row = 0; row < down; row++) for (let column = 0; column < across; column++) {
-    const at = (x, y) => ((row * step + y) * width + column * step + x) * 4, first = at(0, 0);
-    let same = true;
-    for (let y = 0; y < tile && same; y += 1) for (let x = 0; x < tile && same; x += 2) {
-      const i = at(x, y);
-      same = Math.abs(points[i] - points[first]) + Math.abs(points[i + 1] - points[first + 1]) + Math.abs(points[i + 2] - points[first + 2]) <= 6;
-    }
-    plain.push(same ? (points[first] << 16) | (points[first + 1] << 8) | points[first + 2] : -1);
+    plain.seek(scene.start + Math.round(scene.frames * 0.6));
+    const middle = (part) => { const box = part.getBoundingClientRect(); return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, top: box.top, size: box.width }; };
+    const far = middle(home.querySelector(".video-far"));
+    return { faults: [...faults], body: middle(home.querySelector(".video-body.is-first")), title: middle(element.querySelector(".video-title, [data-slot]")), far: far.top < height - 40 ? far : null };
   }
-  // The tiles overlap: the picture in cells of one step, each plain when a plain tile covers it.
-  const columns = Math.ceil(width / step), rows = Math.ceil(height / step), cells = new Int32Array(columns * rows).fill(-1);
-  plain.forEach((colour, i) => {
-    if (colour < 0) return;
-    const row = Math.floor(i / across), column = i % across;
-    for (let y = row; y < row + tile / step; y++) for (let x = column; x < column + tile / step; x++) cells[y * columns + x] = colour;
-  });
-  const seen = new Uint8Array(cells.length);
-  let largest = 0;
-  for (let from = 0; from < cells.length; from++) {
-    if (seen[from] || cells[from] < 0) continue;
-    const todo = [from];
-    let size = 0;
-    seen[from] = 1;
-    while (todo.length) {
-      const cell = todo.pop(), x = cell % columns;
-      size++;
-      for (const next of [x > 0 ? cell - 1 : -1, x < columns - 1 ? cell + 1 : -1, cell - columns, cell + columns]) {
-        if (next >= 0 && next < cells.length && !seen[next] && cells[next] === cells[from]) { seen[next] = 1; todo.push(next); }
-      }
-    }
-    largest = Math.max(largest, size);
-  }
-  const longest = (count, whole) => { let most = 0, now = 0; for (let i = 0; i < count; i++) { now = whole(i) ? now + 1 : 0; most = Math.max(most, now); } return most / count; };
-  const one = (list) => list[0] >= 0 && list.every((colour) => colour === list[0]);
-  const band = Math.max(
-    longest(rows, (row) => one([...cells.subarray(row * columns, row * columns + columns)])),
-    longest(columns, (column) => one(Array.from({ length: rows }, (_, row) => cells[row * columns + column]))));
-  return { plain: largest / cells.length, band };
-}, picture);
-
-/** How strong the material of each large area is: the contrast between its lightest and its darkest tone (WCAG 2),
-    with only the grounds drawn. A tone counts from 0.8% of the area on, so the soft edge of a sign does not. */
-const strength = (page, picture, areas) => page.evaluate(async ([data, areas]) => {
-  const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
-  const pen = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
-  pen.drawImage(picture, 0, 0);
-  const { data: points, width, height } = pen.getImageData(0, 0, picture.width, picture.height);
-  const part = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
-  const fields = areas.filter((area) => !area.scene);
-  return areas.map((area) => {
-    const tones = new Map();
-    let all = 0;
-    for (let y = Math.max(0, Math.ceil(area.top)); y < Math.min(height, area.bottom); y += 2) {
-      for (let x = Math.max(0, Math.ceil(area.left)); x < Math.min(width, area.right); x += 1) {
-        if (area.scene && fields.some((field) => x >= field.left - 1 && x <= field.right && y >= field.top - 1 && y <= field.bottom)) continue;
-        const i = (y * width + x) * 4, key = `${points[i]},${points[i + 1]},${points[i + 2]}`;
-        tones.set(key, (tones.get(key) || 0) + 1);
-        all++;
-      }
-    }
-    if (all * 2 < width * height * 0.1) return null;
-    const lights = [...tones].filter(([, count]) => count > all * 0.008).map(([key]) => { const [r, g, b] = key.split(",").map(Number); return 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b); });
-    return (Math.max(...lights) + 0.05) / (Math.min(...lights) + 0.05);
-  }).filter(Boolean);
-}, [picture, areas]);
-
-/** Which pixels change when the letters go: the box of the ink that a viewer can see. With `places`, also the box of
-    the ink inside each place. */
-const inkBox = (page, a, b, places = []) => page.evaluate(async ([a, b, places]) => {
-  const pixels = async (data) => {
-    const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
-    const pen = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
-    pen.drawImage(picture, 0, 0);
-    return pen.getImageData(0, 0, picture.width, picture.height);
+  return {
+    pixelsOf, placesOf,
+    async start() {
+      stage = await VideoStage.create(show, root);
+      return stage.problems();
+    },
+    async toPlaces() {
+      film.remove();
+      plain = await VideoStage.create(show, document.getElementById("plain"));
+    },
   };
-  const [one, two] = await Promise.all([pixels(a), pixels(b)]);
-  const box = { left: 1e9, top: 1e9, right: -1, bottom: -1, pixels: 0, most: 0 };
-  const x4 = new Uint32Array(one.data.buffer), y4 = new Uint32Array(two.data.buffer);
-  for (let i = 0; i < x4.length; i++) {
-    if (x4[i] === y4[i]) continue;
-    const x = i % one.width, y = (i - x) / one.width;
-    if (x < box.left) box.left = x;
-    if (x >= box.right) box.right = x + 1;
-    if (y < box.top) box.top = y;
-    box.bottom = y + 1;
-    box.pixels++;
-    for (let part = 0; part < 4; part++) box.most = Math.max(box.most, Math.abs(one.data[i * 4 + part] - two.data[i * 4 + part]));
-  }
-  box.places = places.map((place) => {
-    const own = { left: 1e9, top: 1e9, right: -1, bottom: -1 };
-    for (let y = Math.max(0, Math.floor(place.top)); y < Math.min(one.height, place.bottom); y++) for (let x = Math.max(0, Math.floor(place.left)); x < Math.min(one.width, place.right); x++) {
-      if (x4[y * one.width + x] === y4[y * one.width + x]) continue;
-      own.left = Math.min(own.left, x); own.right = Math.max(own.right, x + 1); own.top = Math.min(own.top, y); own.bottom = Math.max(own.bottom, y + 1);
-    }
-    return own;
-  });
-  return box;
-}, [a, b, places]);
+}
 
-async function checkShow(look, format) {
+async function checkShow(browser, look, format) {
   const show = showOf(kit, format, look, cases);
   const context = await browser.newContext({ viewport: { width: show.width, height: show.height } });
   const page = await context.newPage();
   const place = `${look} ${format}`;
   page.on("pageerror", (error) => fail(place, `script error: ${error.message}`));
-  await page.setContent(`<!doctype html><html><head><meta charset="utf-8">${kitHtml(kit)}<style>body{margin:0}
-.no-letters [data-slot],.no-letters [data-chip],.no-letters [data-frame]{color:transparent!important}
-.only-grounds .video-scene>:not(.video-field),.only-grounds .video-field>*{visibility:hidden!important}</style></head><body><canvas id="film" content="drawable" width="${show.width}" height="${show.height}" style="display:block"><div id="stage" drawable></div></canvas></body></html>`);
-  // The drawing page of the app draws the stage into a canvas; so does the check. One way of drawing for all frames.
+  await page.setContent(`<!doctype html><html><head><meta charset="utf-8">${kitHtml(kit)}<style>body{margin:0;overflow:hidden}
+.no-letters :is([data-slot],[data-chip],[data-frame],[data-body] [data-glyph]){color:transparent!important}
+.only-grounds .video-stage>:not(.video-sky){visibility:hidden!important}</style></head><body><canvas id="film" content="drawable" width="${show.width}" height="${show.height}" style="display:block"><div id="stage" drawable></div></canvas><div id="plain"></div></body></html>`);
   if (!(await page.evaluate(() => "drawElementImage" in CanvasRenderingContext2D.prototype))) stop("this Edge has no HTML-in-Canvas; version 157 or later has it");
-  await page.evaluate(async (show) => {
-    const film = document.getElementById("film"), pen = film.getContext("2d", { willReadFrequently: true });
-    const stage = document.getElementById("stage");
-    await VideoStage.build(show, stage);
-    window.draw = (frame) => new Promise((done) => {
-      VideoStage.seek(frame);
-      film.onpaint = () => { film.onpaint = null; pen.reset(); pen.drawElementImage(stage, 0, 0); done(); };
-      film.requestPaint();
-    });
-  }, show);
+  await page.evaluate((look) => { document.documentElement.dataset.look = look; }, look);
   const name = (id) => { const scene = show.scenes.find((scene) => scene.id === id); return `${place} ${scene.kind}${scene.note ? ` (${scene.note})` : ""}`; };
-  for (const problem of await page.evaluate(() => VideoStage.problems())) fail(name(problem.scene), `${problem.slot || "scene"} ${problem.reason}`);
+  const problems = await page.evaluate(([source, ...given]) => { window.kitLab = (0, eval)(`(${source})`)(...given); return window.kitLab.start(); }, [lab.toString(), show, LIMITS, TIMES, Object.keys(kit.map.kinds).filter((kind) => kit.map.kinds[kind].place === "first")]);
+  for (const problem of problems) fail(name(problem.scene), `${problem.slot || "scene"} ${problem.reason}`);
 
+  const tokens = Object.entries(looks[look]).filter(([key]) => !/--(display|sans|mono)$/.test(key)).map(([, value]) => value);
+  let pictures = 0;
+  for (const [index, scene] of show.scenes.entries()) {
+    const found = await page.evaluate(([index, tokens]) => window.kitLab.pixelsOf(index, tokens), [index, tokens]);
+    for (const fault of found.faults) fail(name(scene.id), fault);
+    for (const [what, value, note] of found.values) seen[what].push([value, `${name(scene.id)}${note ? ` ${note}` : ""}`]);
+    seen.scenes++;
+    pictures = found.pictures;
+  }
+  seen.pictures += pictures;
+
+  await page.evaluate(() => window.kitLab.toPlaces());
+  const forms = new Map();
+  for (const [index, scene] of show.scenes.entries()) {
+    const { faults, ...form } = await page.evaluate((index) => window.kitLab.placesOf(index), index);
+    for (const fault of faults) fail(name(scene.id), fault);
+    if (!scene.note || scene.note.startsWith("composition")) forms.set(`${scene.kind} ${show.scenes.slice(0, index).filter(({ kind }) => kind === scene.kind).length % turnsOf(kit, scene.kind) + 1}`, { ...form, kind: scene.kind });
+  }
+  // Scenes of one kind can follow each other when the map allows two of them. Then they need two layouts.
+  for (const kind of kindNames) {
+    const own = [...forms].filter(([, form]) => form.kind === kind);
+    if ((kit.map.kinds[kind].count?.[1] ?? 1) < 2) continue;
+    own.forEach(([name, a], i) => {
+      const [next, b] = own[(i + 1) % own.length], far = (what) => Math.hypot(a[what].x - b[what].x, a[what].y - b[what].y);
+      if (far("body") + far("title") < LIMITS.moved) fail(place, `${name} and ${next} can follow each other and have the same layout`);
+    });
+  }
+  // Each composition has its own far body, so a film does not show the same outline at its foot again and again.
+  const hills = [...forms].filter(([, form]) => form.far);
+  hills.forEach(([name, { far: a }], i) => hills.slice(i + 1).forEach(([other, { far: b }]) => {
+    if (Math.abs(a.x - b.x) < 120 && Math.abs(a.top - b.top) < 60 && Math.abs(a.size / b.size - 1) < 0.15) fail(place, `${name} and ${other} have the same far body`);
+  }));
+
+  // One typeface for all the letters of a text, marks included.
   const devtools = await context.newCDPSession(page);
   await devtools.send("DOM.enable");
   await devtools.send("CSS.enable");
-  const draw = async (frame) => {
-    await page.evaluate((frame) => window.draw(frame), frame);
-    seen.pictures++;
-    return (await devtools.send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true })).data;
-  };
-  const tokens = Object.entries(looks[look]).filter(([key]) => !/--(display|sans|mono)$/.test(key)).map(([, value]) => value);
-
-  for (const scene of show.scenes) {
-    seen.scenes++;
-    const at = (share) => scene.start + Math.round(share * (scene.frames - 1));
-    const entering = scene.start + 11;
-    // Each frame twice, with other frames in between.
-    const first = { entering: await draw(entering), middle: await draw(at(0.5)) };
-    const letters = await page.evaluate((id) => {
-      const element = [...document.querySelectorAll(".video-scene")].find((scene) => scene.style.display !== "none");
-      const lines = [];
-      for (const slot of element.querySelectorAll("[data-slot], [data-chip], [data-frame]")) {
-        const style = getComputedStyle(slot), size = parseFloat(style.fontSize);
-        const box = (slot.closest("[data-box], .video-safe, .video-chips, .video-head") || element).getBoundingClientRect();
-        // The letters alone: a range over the lines of a title would also give the boxes of the lines.
-        const range = document.createRange(), walk = document.createTreeWalker(slot, NodeFilter.SHOW_TEXT), rects = [];
-        while (walk.nextNode()) {
-          range.selectNodeContents(walk.currentNode);
-          rects.push(...[...range.getClientRects()].filter((rect) => rect.width));
-        }
-        const over = rects.some((rect) => rect.left < box.left - 1 || rect.right > box.right + 1 || rect.top + size * 0.3 < box.top || rect.bottom - size * 0.3 > box.bottom);
-        lines.push({ slot: slot.dataset.slot || slot.dataset.chip || `frame ${slot.dataset.frame}`, colour: style.color, size, over, rects: rects.map(({ left, right, top, bottom }) => ({ left, right, top, bottom })) });
-      }
-      const tokens = new Set(id.tokens.map((value) => { const probe = document.createElement("i"); probe.style.color = value; document.body.append(probe); const read = getComputedStyle(probe).color; probe.remove(); return read; }));
-      tokens.add("rgba(0, 0, 0, 0)");
-      // The colours that the stage makes from the tokens. The files say that it makes them from nothing else.
-      const probe = document.createElement("i");
-      element.parentElement.append(probe);
-      for (const made of ["--tone", "--sand", "--lift", "--pop", "--on-pop", "--pop-on-light"]) { probe.style.color = `var(${made})`; tokens.add(getComputedStyle(probe).color); }
-      probe.remove();
-      const strange = new Set();
-      for (const node of [element, ...element.querySelectorAll("*")]) {
-        for (const pseudo of [null, "::before", "::after"]) {
-          const style = getComputedStyle(node, pseudo);
-          if (pseudo && style.content === "none") continue;
-          for (const property of ["color", "backgroundColor", "borderTopColor", "borderRightColor", "borderBottomColor", "borderLeftColor", "fill", "stroke"]) {
-            if (property.startsWith("border") && parseFloat(style[property.replace("Color", "Width")]) === 0) continue;
-            if (["fill", "stroke"].includes(property) && !(node instanceof SVGElement)) continue;
-            if (style[property] !== "none" && !tokens.has(style[property])) strange.add(`${property} ${style[property]}`);
-          }
-        }
-      }
-      const areas = [...element.querySelectorAll(".video-field")].filter((field) => getComputedStyle(field).display !== "none").map((field) => {
-        const { left, top, right, bottom } = field.getBoundingClientRect();
-        return { left, top, right, bottom };
-      });
-      const { width, height } = element.getBoundingClientRect();
-      const scene = { left: 0, top: 0, right: width, bottom: height, scene: true };
-      // The solid things: figures, the shapes of a row, and the letters of giant numbers.
-      const solid = [...element.querySelectorAll(".video-figure, .video-fill i, .video-sign")].filter((thing) => !thing.closest(".video-card")).map((thing) => thing.getBoundingClientRect()).filter((box) => box.width);
-      const covered = lines.filter((line) => line.rects.some((a) => solid.some((b) => a.left < b.right && b.left < a.right && a.top + line.size * 0.3 < b.bottom && b.top < a.bottom - line.size * 0.3))).map((line) => line.slot);
-      // Text on a card keeps clear of its edge.
-      const cards = [...element.querySelectorAll(".video-card")].map((card) => card.getBoundingClientRect()).filter((box) => box.width);
-      const tight = lines.filter((line) => line.rects.some((a) => cards.some((b) => {
-        const x = (a.left + a.right) / 2, y = (a.top + a.bottom) / 2;
-        return x > b.left && x < b.right && y > b.top && y < b.bottom && (a.left < b.left + 24 || a.right > b.right - 24 || a.top < b.top + 8 || a.bottom > b.bottom - 8);
-      }))).map((line) => line.slot);
-      return { lines, areas, scene, covered, tight, strange: [...strange], moving: document.getAnimations().length };
-    }, { tokens });
-    for (const colour of letters.strange) fail(name(scene.id), `a colour that is not a token: ${colour}`);
-    if (letters.moving) fail(name(scene.id), `${letters.moving} running CSS animations or transitions`);
-    for (const slot of letters.tight) fail(name(scene.id), `${slot} is too near the edge of its card`);
-    for (const slot of letters.covered) fail(name(scene.id), `${slot} lies on a figure or a giant number`);
-    for (const line of letters.lines) if (line.over) fail(name(scene.id), `${line.slot} leaves its box`);
-
-    // The visible ink against the safe area, and against where the letters should be.
-    await page.evaluate(() => document.body.classList.add("no-letters"));
-    const without = await draw(at(0.5));
-    await page.evaluate(() => document.body.classList.remove("no-letters"));
-    await page.evaluate(() => document.body.classList.add("only-grounds"));
-    const strengths = await strength(page, await draw(at(0.5)), [letters.scene, ...letters.areas]);
-    await page.evaluate(() => document.body.classList.remove("only-grounds"));
-    for (const ratio of strengths) {
-      seen.material.push([ratio, name(scene.id)]);
-      if (ratio < MATERIAL[0] || ratio > MATERIAL[1]) fail(name(scene.id), `the material of a ground has a contrast of ${ratio.toFixed(2)}; it must be ${MATERIAL[0]} to ${MATERIAL[1]}`);
-    }
-    const places = letters.lines.map(({ slot, size, rects }) => ({ slot, size, left: Math.min(...rects.map((rect) => rect.left)), top: Math.min(...rects.map((rect) => rect.top)), right: Math.max(...rects.map((rect) => rect.right)), bottom: Math.max(...rects.map((rect) => rect.bottom)) }));
-    const ink = await inkBox(page, first.middle, without, places);
-    const { safe } = show;
-    if (ink.left < safe.left - 1 || ink.top < safe.top - 1 || ink.right > show.width - safe.right + 1 || ink.bottom > show.height - safe.bottom + 1) {
-      fail(name(scene.id), `letters outside the safe area: ${JSON.stringify(ink)}`);
-    }
-    const { white, contrasts } = await ground(page, without, first.middle, letters.lines);
-    seen.white.push([white, name(scene.id)]);
-    if (white > MOST_WHITE) fail(name(scene.id), `${Math.round(white * 100)}% of the picture is white or nearly white; the limit is ${MOST_WHITE * 100}%`);
-    for (const { slot, contrast } of contrasts) {
-      seen.contrast.push([contrast, `${name(scene.id)} ${slot}`]);
-      if (contrast < 4.5) fail(name(scene.id), `${slot} has a contrast of ${contrast.toFixed(2)} with what is behind it; 4.5 is the least`);
-    }
-    places.forEach((place, i) => {
-      const own = ink.places[i], room = { left: 0.3, top: 0.75, right: 0.3, bottom: 0.75 }; // Empty room of a letter, in its size.
-      const cut = Object.keys(room).filter((side) => Math.abs(own[side] - place[side]) > place.size * room[side]);
-      if (cut.length) fail(name(scene.id), `${place.slot}: letters are cut or covered at the ${cut.join(", ")}`);
-    });
-
-    for (const [when, frame] of [["entering", entering], ["middle", at(0.5)]]) {
-      const again = await draw(frame);
-      if (again !== first[when]) fail(name(scene.id), `the same frame (${when}) drawn twice gives two pictures: ${JSON.stringify(await inkBox(page, first[when], again))}`);
-    }
-    const later = [first.middle, await draw(at(0.6)), await draw(at(0.8)), await draw(at(0.9)), await draw(at(1))];
-    if (new Set(later).size !== later.length) fail(name(scene.id), "the picture stands still");
-    // At the last frame, when the figures have their full size.
-    const { plain, band } = await plainAreas(page, later.at(-1));
-    seen.plain.push([plain, name(scene.id)]);
-    seen.band.push([band, name(scene.id)]);
-    if (plain > MOST_PLAIN) fail(name(scene.id), `a plain area covers ${Math.round(plain * 100)}% of the picture; the limit is ${MOST_PLAIN * 100}%`);
-    if (band > MOST_BAND) fail(name(scene.id), `a plain band from edge to edge covers ${Math.round(band * 100)}% of the picture; the limit is ${MOST_BAND * 100}%`);
-  }
-
-  // One typeface for all the letters of a text, marks included.
   const { root } = await devtools.send("DOM.getDocument");
   await page.addStyleTag({ content: ".video-scene{display:block!important}" });
-  const { nodeIds } = await devtools.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: ".video-stage [data-slot]:not(:has(.video-line)), .video-stage .video-line > span, .video-stage [data-frame]" });
-  for (const nodeId of nodeIds) {
-    const { fonts } = await devtools.send("CSS.getPlatformFontsForNode", { nodeId });
-    const used = [...new Set(fonts.map((font) => font.familyName))];
-    if (used.length !== 1) fail(place, `a text needs ${used.length} typefaces: ${used.join(", ")}`);
-    seen.fonts.set(look, new Set([...(seen.fonts.get(look) || []), ...used]));
-  }
+  const { nodeIds } = await devtools.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: "#plain .video-word > span, #plain [data-chip], #plain [data-frame]" });
+  const used = new Set((await Promise.all(nodeIds.map((nodeId) => devtools.send("CSS.getPlatformFontsForNode", { nodeId })))).flatMap(({ fonts }) => { if (new Set(fonts.map((font) => font.familyName)).size > 1) fail(place, `a word needs more than one typeface: ${fonts.map((font) => font.familyName).join(", ")}`); return fonts.map((font) => font.familyName); }));
+  seen.fonts.set(look, new Set([...(seen.fonts.get(look) || []), ...used]));
   await context.close();
 }
 
-const work = lookNames.flatMap((look) => formats.map((format) => [look, format]));
-await Promise.all(Array.from({ length: Math.min(work.length, Math.max(2, Math.floor(cpus().length / 4))) }, async () => {
-  while (work.length) await checkShow(...work.shift());
+// One browser for each worker: the drawing of a browser runs in one process, so more pages in it gain nothing.
+const started = Date.now(), work = lookNames.flatMap((look) => formats.map((format) => [look, format]));
+let version = "";
+await Promise.all(Array.from({ length: Math.min(work.length, Number(process.env.CHECK_JOBS) || Math.max(2, Math.floor(cpus().length / 4))) }, async () => {
+  const browser = await launch();
+  version = browser.version();
+  while (work.length) await checkShow(browser, ...work.shift());
+  await browser.close();
 }));
-console.log(`browser: Edge ${browser.version()}, ${seen.scenes} scenes, ${seen.pictures} pictures`);
+console.log(`browser: Edge ${version}, ${seen.scenes} scenes, ${seen.pictures} pictures, ${Math.round((Date.now() - started) / 1000)} s`);
 for (const [look, fonts] of seen.fonts) console.log(`  ${look}: ${[...fonts].join(", ")}`);
-
-const [most] = seen.white.sort((a, b) => b[0] - a[0]), [least] = seen.contrast.sort((a, b) => a[0] - b[0]);
-if (process.env.PLAIN) for (const what of ["plain", "band", "material"]) for (const [value, place] of seen[what].sort((a, b) => b[0] - a[0])) console.log(`${what} ${value.toFixed(3)} ${place}`);
-if (most) console.log(`  most white: ${(most[0] * 100).toFixed(1)}% (${most[1]}); lowest contrast: ${least[0].toFixed(2)} (${least[1]})`);
+for (const [what, pick] of Object.entries(worst)) {
+  const list = seen[what].sort((a, b) => (pick === Math.min ? a[0] - b[0] : b[0] - a[0]));
+  if (list.length) console.log(`  ${what}: ${list[0][0].toFixed(2)} (${list[0][1]}); the limit is ${LIMITS[what]}`);
+  if (process.env.VALUES) for (const [value, where] of list) console.log(`${what} ${value.toFixed(3)} ${where}`);
+}
 
 // ---------- the sheets ----------
 if (options.sheets) {
+  const browser = await launch();
   if (!existsSync(options.sheets)) mkdirSync(options.sheets, { recursive: true });
   const about = { limit: "every text at its limit", usual: "texts of a usual length" };
   for (const format of formats) {
@@ -477,8 +426,8 @@ if (options.sheets) {
       console.log(`sheet: ${resolve(options.sheets, `${file}.png`)}`);
     }
   }
+  await browser.close();
 }
-await browser.close();
 
 for (const fault of [...new Set(faults)]) console.log(`FAIL ${fault}`);
 console.log(faults.length ? `${new Set(faults).size} faults` : "all checks passed");

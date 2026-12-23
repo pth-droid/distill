@@ -1,13 +1,11 @@
 <style>
-/* The film begins with its question. The body stands behind it like a sun, and a dark hill lies far away. */
+/* The film begins with its question. The body stands behind it like a sun; the light alone fills the foot. */
 .sun{left:470px;top:-120px;width:760px;--grow:.06}
-.hill{left:-560px;top:1500px;width:1700px;--rise:40}
 .video-safe{top:710px;justify-content:flex-end}
 :scope[data-format=wide]{
   .sun{left:1240px;top:60px;width:860px;--grow:.08}
-  .hill{left:500px;top:1010px;width:1700px}
   .video-safe{top:var(--safe-top);right:740px;justify-content:center}
 }
 </style>
-<div class="sun" data-body></div><div class="hill" data-far></div>
+<div class="sun" data-body></div>
 <div class="video-safe"><h1 class="video-title" data-slot="line"></h1></div>

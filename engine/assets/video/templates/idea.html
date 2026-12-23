@@ -21,7 +21,7 @@
 /* 2. A small body with a ring round it above the words; the far body below. */
 :scope[data-turn="1"]{
   .holder{left:110px;top:330px;width:290px;--ring:1}
-  .hill{left:-70px;top:1480px;width:1800px;--rise:26}
+  .hill{left:600px;top:1410px;width:900px;--rise:40}
   .first{top:700px;height:390px;justify-content:flex-end}
   .second{top:1106px;height:220px}
   .video-chips{top:1352px}
@@ -37,7 +37,7 @@
 /* 3. The title over the whole width; under it the meaning in a narrow column beside the body. */
 :scope[data-turn="2"]{
   .holder{left:650px;top:790px;width:510px;--rise:20}
-  .hill{left:-820px;top:1530px;width:1900px;--rise:26}
+  .hill{left:-470px;top:1470px;width:1060px;--rise:44}
   .first{top:var(--top);height:480px}
   .second{top:790px;height:500px;right:500px;justify-content:center}
   .video-chips{top:1340px}
@@ -50,21 +50,21 @@
   .video-chips{top:826px}
 }
 
-/* 4. All in the middle, the body above. */
+/* 4. All in the middle, the body above; in an upright picture the light alone fills the foot. */
 :scope[data-turn="3"]{
   text-align:center;
   .holder{left:400px;top:320px;width:280px;--ring:1}
-  .hill{left:-360px;top:1500px;width:1800px;--rise:26}
-  .first{top:712px;height:390px;justify-content:center}
-  .second{top:1112px;height:220px}
-  .video-chips{top:1356px;justify-content:center}
+  .hill{display:none}
+  .first{top:716px;height:350px;justify-content:center}
+  .second{top:1112px;height:210px}
+  .video-chips{top:1366px;justify-content:center}
 }
 :scope[data-turn="3"][data-format=wide]{
   .holder{left:830px;top:176px;width:260px;--ring:0}
-  .hill{left:900px;top:960px;width:1600px}
-  .first{top:448px;height:270px;justify-content:center}
-  .second{left:320px;right:320px;top:726px;height:130px}
-  .video-chips{top:880px}
+  .hill{display:block;left:900px;top:960px;width:1600px}
+  .first{top:442px;height:236px;justify-content:center}
+  .second{left:320px;right:320px;top:714px;height:134px}
+  .video-chips{top:894px}
 }
 </style>
 <div class="hill" data-far></div>

@@ -16,9 +16,11 @@ const CHECK = join(dirname(fileURLToPath(import.meta.url)), "check.mjs");
 const scratch = mkdtempSync(join(tmpdir(), "distill-video-kit-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
 
-const check = (...args) => new Promise((done) => {
-  execFile(process.execPath, [CHECK, "--look", "forest", ...args], { encoding: "utf8" }, (error, out, err) => done({ code: error ? error.code : 0, out: out + err }));
+const run = (...args) => new Promise((done) => {
+  execFile(process.execPath, args, { encoding: "utf8" }, (error, out, err) => done({ code: error ? error.code : 0, out: out + err }));
 });
+const check = (...args) => run(CHECK, "--look", "forest", ...args);
+const film = (...args) => run(join(dirname(CHECK), "film.mjs"), ...args);
 
 /** A copy of the kit with one file changed. */
 function brokenKit(name, file, change) {
@@ -30,6 +32,9 @@ function brokenKit(name, file, change) {
   return folder;
 }
 
+// The parts run side by side, and each of them starts few browsers: the whole run takes a few minutes and leaves room for
+// other work on the computer.
+describe("the kit", { concurrency: 3 }, () => {
 describe("the recipe: one map entry and one template file", { concurrency: true }, () => {
   const map = JSON.parse(readFileSync(join(REPO, "engine/src/video/video_map.json"), "utf8"));
   map.kinds.pair = {
@@ -40,32 +45,51 @@ describe("the recipe: one map entry and one template file", { concurrency: true 
   const mapFile = join(scratch, "map.json"), folder = join(scratch, "more"), empty = join(scratch, "empty");
   writeFileSync(mapFile, JSON.stringify(map));
   mkdirSync(folder); mkdirSync(empty);
-  writeFileSync(join(folder, "pair.html"), `<style>
-.half{position:absolute;left:var(--safe-left);right:var(--safe-right);height:520px}
-.one{top:var(--top)}.two{top:800px}
-.bar{position:absolute;left:0;top:775px;width:100%;height:10px;background:var(--mark);transform:scaleX(var(--p));transform-origin:0 50%}
-:scope[data-format=wide] .half{right:auto;top:var(--top);width:760px}
-:scope[data-format=wide] .two{left:1020px}
-:scope[data-format=wide] .bar{top:760px}
+  writeFileSync(join(folder, "pair.html"), `<style data-turns="2">
+/* Two things, one above the other, or side by side. */
+.half{position:absolute;left:var(--safe-left);right:var(--safe-right);height:380px}
+.one{top:var(--top)}.two{top:720px}
+.video-chips{bottom:auto;top:1130px}
+.ball{left:-160px;top:1290px;width:760px;--rise:30}
+.hill{left:500px;top:1560px;width:1500px;--rise:30}
+:scope[data-turn="1"]{
+  .ball{left:560px;top:300px;width:460px}
+  .hill{left:-900px;top:1590px;width:1900px}
+  .one{top:800px;height:260px}.two{top:1100px;height:230px}
+  .video-chips{top:1362px}
+}
+:scope[data-format=wide]{
+  .half{right:auto;top:var(--top);width:760px}
+  .two{left:1020px}
+  .ball{left:1200px;top:700px;width:560px}
+  .hill{left:-500px;top:960px;width:1500px}
+  .video-chips{top:700px}
+}
+:scope[data-turn="1"][data-format=wide]{
+  .half{top:560px;height:260px}
+  .ball{left:200px;top:210px;width:280px}
+  .hill{left:700px;top:1000px;width:1900px}
+  .video-chips{top:850px}
+}
 </style>
-<div class="bar"></div>
-<div class="half one" data-box><h2 class="video-title" data-slot="left" data-part></h2></div>
-<div class="half two" data-box><h2 class="video-title" data-slot="right" data-part></h2></div>`);
+<div class="hill" data-far></div><div class="ball" data-body></div>
+<div class="half one" data-box><h2 class="video-title" data-slot="left"></h2></div>
+<div class="half two" data-box><h2 class="video-title" data-slot="right"></h2></div>`);
 
   test("the new kind is drawn and passes, with no other change", async () => {
     const sheets = join(scratch, "sheets");
-    const { code, out } = await check("--map", mapFile, "--templates", folder, "--sheets", sheets);
+    const { code, out } = await check("--map", mapFile, "--templates", folder, "--kind", "pair", "--sheets", sheets);
     assert.equal(code, 0, out);
     assert.match(out, /7 templates, 7 kinds, 0 faults/);
     assert.equal(readFileSync(join(sheets, "upright-kinds-limit.png")).subarray(1, 4).toString(), "PNG");
   });
   test("a kind without its file is a fault", async () => {
-    const { code, out } = await check("--map", mapFile, "--templates", empty, "--format", "wide");
+    const { code, out } = await check("--map", mapFile, "--templates", empty, "--format", "wide", "--kind", "source");
     assert.equal(code, 1, out);
     assert.match(out, /pair: no template file "pair.html"/);
   });
   test("a file without its kind is a fault", async () => {
-    const { code, out } = await check("--templates", folder, "--format", "wide");
+    const { code, out } = await check("--templates", folder, "--format", "wide", "--kind", "source");
     assert.equal(code, 1, out);
     assert.match(out, /pair.html: no kind in the map/);
   });
@@ -73,38 +97,60 @@ describe("the recipe: one map entry and one template file", { concurrency: true 
 
 describe("the check fails when a rule is broken", { concurrency: 4 }, () => {
   const style = (css) => (text) => text.replace("</style>", `${css}\n</style>`);
-  for (const [name, file, change, expected, look = "forest"] of [
-    ["text outside its box", "templates/idea.html", style(".second p{margin-left:300px;width:900px}"), /support outside_box/],
-    ["text outside the safe area", "templates/hook.html", style(".video-safe{left:20px}"), /letters outside the safe area/],
-    ["text that is cut", "templates/hook.html", style(".video-title{clip-path:inset(0 40% 0 0)}"), /letters are cut or covered at the right/],
-    ["a CSS transition", "templates/quote.html", style(".open{transition:opacity 1s}"), /quote.html: a CSS animation or transition/],
-    ["a CSS animation in the stage", "stage.css", (css) => `${css}@keyframes x{to{opacity:0}}`, /stage.css: a CSS animation or transition/],
-    ["a script in a template", "templates/hook.html", (text) => `${text}<script>1</script>`, /hook.html: a script/],
-    ["a clock in the stage", "stage.js", (js) => js.replace("element.style.setProperty('--p', scene", "element.style.setProperty('--now', performance.now() % 7); element.style.setProperty('--p', scene"), /stage.js: a clock/],
-    ["a picture that depends on the way to the frame", "stage.js", (js) => js.replace("function pose(", "let turn = 0;\n  function pose(").replace("element.style.setProperty('--p', scene", "element.style.marginLeft = `${(turn++ % 5) * 9}px`; element.style.setProperty('--p', scene"), /drawn twice gives two pictures/],
-    ["a colour that is not a token", "templates/idea.html", style(".edge{background:#c00}"), /idea.html: a colour that is not a token: "background: #c00"/],
-    ["a named colour", "templates/idea.html", style(".edge{background:teal}"), /idea.html: a colour that is not a token/],
-    ["a white ground", "stage.css", (css) => css.replace("--ground:var(--tone)", "--ground:var(--surface)"), /of the picture is white or nearly white/],
-    ["a large white field", "templates/idea.html", style(".video-field{background:var(--surface)}"), /idea: \d+% of the picture is white/],
-    ["grounds without their material", "stage.css", (css) => `${css}\n.video-stage .video-scene.video-scene::before{visibility:hidden}`, /a plain area covers \d+% of the picture/],
-    ["a square figure across the whole width", "templates/hook.html", style(".video-figure{width:1180px!important;left:-50px!important;top:1390px!important}"), /hook: a plain band from edge to edge covers \d+% of the picture/, "contrast"],
-    ["a material that is too strong", "stage.css", (css) => css.replace("--grain:.16", "--grain:.6"), /the material of a ground has a contrast of/],
-    ["a chip on the figure", "templates/idea.html", style(".video-chips{bottom:300px!important}"), /idea \(composition 3\): (label|source) lies on a figure/],
-    ["a text at the edge of its card", "templates/steps.html", style("li{padding-left:0!important}.number{display:none!important}"), /steps: step is too near the edge of its card/],
-    ["a colour that is mixed with no token", "stage.css", (css) => css.replace("var(--accent) 17%", "red 17%"), /stage.css: a colour that is not a token/],
-    ["text without contrast to what is behind it", "templates/quote.html", style(".video-title{color:var(--mark)}"), /quote has a contrast of/],
-    ["a scene that stands still", "templates/hook.html", style(".video-figure{transform:none!important}"), /hook: the picture stands still/],
+  const swap = (from, to) => (text) => text.replace(from, to);
+  const P = "element.style.setProperty('--p', clamp(since";
+  const FAR = ".hill{left:-470px;top:1470px;width:1060px";
+  for (const [name, kind, file, change, expected] of [
+    ["text outside its box", "idea", "templates/idea.html", style(".second p{margin-left:300px;width:900px}"), /support outside_box/],
+    ["text outside the safe area", "hook", "templates/hook.html", style(".video-safe{left:20px}"), /letters outside the safe area/],
+    ["text that is cut", "hook", "templates/hook.html", style(".video-title{clip-path:inset(0 40% 0 0)}"), /letters are cut or covered at the right/],
+    ["text at the edge of a body", "quote", "templates/quote.html", style(".light{top:1000px!important}"), /quote.*: ".+" lies over the edge of the body/],
+    ["two texts that nearly touch", "idea", "templates/idea.html", swap("top:1352px", "top:1318px"), /only -?\d+ px between support and label/],
+    ["a CSS transition", "quote", "templates/quote.html", style(".light{transition:opacity 1s}"), /quote.html: a CSS animation or transition/],
+    ["a CSS animation in the stage", "hook", "stage.css", (css) => `${css}@keyframes x{to{opacity:0}}`, /stage.css: a CSS animation or transition/],
+    ["a script in a template", "hook", "templates/hook.html", (text) => `${text}<script>1</script>`, /hook.html: a script/],
+    ["a clock in the stage", "hook", "stage.js", swap(P, `element.style.setProperty('--now', performance.now() % 7); ${P}`), /stage.js: a clock/],
+    ["a picture that depends on the way to the frame", "hook", "stage.js", (js) => swap(P, `element.style.marginLeft = \`\${(turn++ % 7) * 9}px\`; ${P}`)(swap("function pose(", "let turn = 0;\n  function pose(")(js)), /drawn twice gives two pictures/],
+    ["a colour that is not a token", "idea", "templates/idea.html", style(".holder{background:#c00}"), /idea.html: a colour that is not a token: "background: #c00"/],
+    ["a named colour", "idea", "templates/idea.html", style(".holder{background:teal}"), /idea.html: a colour that is not a token/],
+    ["a colour that is mixed with no token", "hook", "stage.css", swap("var(--tint) 74%", "red 74%"), /stage.css: a colour that is not a token/],
+    ["a colour in the stage", "hook", "stage.js", swap("const rgb = (colour) =>", "const red = 'rgb(200, 0, 0)';\n  const rgb = (colour) =>"), /stage.js: a colour that is not a token/],
+    ["a white ground", "idea", "stage.css", (css) => css.replace(/--(cream|peach|dawn|mist|leaf):[^;}]+/g, "--$1:var(--surface)"), /of the picture is white or nearly white/],
+    ["a ground of one tone", "takeaway", "stage.js", (js) => swap("let share = strength;", "let share = 0;")(swap("[from, to].map((end) => away", "[from, from].map((end) => away")(js)), /takeaway: the ground is nearly one flat colour/],
+    ["a scene that stands still", "takeaway", "stage.js", (js) => swap("const time = frame / fps,", "const time = 0,")(js).replaceAll("--rise", "--none"), /takeaway: the picture nearly stands still/],
+    ["text without contrast to what is behind it", "quote", "templates/quote.html", style(".video-title{color:var(--strong)}"), /quote has a contrast of/],
+    ["a number without contrast to its body", "steps", "templates/steps.html", style(".video-sign{color:var(--strong)!important}"), /number has a contrast of .*; 3 is the least/],
+    ["two scenes of a kind with one layout", "idea", "stage.js", swap(/element\.dataset\.turn = [^;]+;/, "element.dataset.turn = 0;"), /idea 1 and idea 2 can follow each other and have the same layout/],
+    ["the same far body again", "idea", "templates/idea.html", swap(FAR, ".hill{left:600px;top:1410px;width:900px"), /idea 2 and idea 3 have the same far body/],
   ]) {
     test(name, async () => {
-      const kit = brokenKit(name.replace(/\W+/g, "-"), file, change);
-      const { code, out } = await check("--kit", kit, "--format", "upright", "--look", look);
+      const { code, out } = await check("--kit", brokenKit(name.replace(/\W+/g, "-"), file, change), "--format", "upright", "--kind", kind);
       assert.equal(code, 1, out);
       assert.match(out, expected);
     });
   }
 });
 
-describe("the stage", () => {
+// After the encoder: the limits are for a film of 90 seconds, so this one is short but has the same bit rate.
+describe("the film after its encoder", { concurrency: 2 }, () => {
+  const short = ["--look", "slate", "--format", "wide", "--seconds", "4"];
+  test("the film moves and has no bands", async () => {
+    const { code, out } = await film(...short);
+    assert.equal(code, 0, out);
+  });
+  test("lights in five steps are bands", async () => {
+    const { code, out } = await film(...short, "--kit", brokenKit("bands", "stage.js", (js) => js.replace(/const FADE = .+;/, "const FADE = [[0, 1], [20, 1], [20.1, 0.8], [40, 0.8], [40.1, 0.55], [60, 0.55], [60.1, 0.3], [80, 0.3], [80.1, 0.1], [100, 0.1]];")));
+    assert.equal(code, 1, out);
+    assert.match(out, /bands in the ground/);
+  });
+  test("a film that stands still", async () => {
+    const { code, out } = await film(...short, "--kit", brokenKit("still", "stage.js", (js) => js.replace("const time = frame / fps,", "const time = 0,").replaceAll("--rise", "--none").replaceAll("--grow", "--none")));
+    assert.equal(code, 1, out);
+    assert.match(out, /the film stands still/);
+  });
+});
+
+describe("the stage", { concurrency: 1 }, () => {
   const kit = readKit();
   let browser, page;
   before(async () => {
@@ -347,6 +393,8 @@ describe("the stage", () => {
       low.forEach((contrast, i) => assert.ok(contrast >= 4.5, `${look} ${JSON.stringify(colours)} ${show.scenes[i].kind}: ${contrast.toFixed(2)}`));
     }
   });
+});
+
 });
 
 test("each template file exists once in the repository", () => {
