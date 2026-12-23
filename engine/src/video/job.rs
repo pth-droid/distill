@@ -22,7 +22,9 @@ mod files;
 mod steps;
 
 pub(crate) use files::{forget, piece_folder, records, saved_script, videos, Saved};
-pub(crate) use steps::{Step, StepSet, Steps};
+#[cfg(any(test, feature = "test-fixtures"))]
+pub(crate) use steps::Step;
+pub(crate) use steps::{StepSet, Steps};
 
 /// The `kind` in the input of a video job.
 pub(crate) const KIND: &str = "video";
