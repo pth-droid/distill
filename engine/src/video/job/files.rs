@@ -225,6 +225,17 @@ pub(crate) fn forget(work: &Path) {
 
 /// The piece was deleted while its video was made. What the job still wrote goes too.
 pub(super) fn forget_piece(folder: &Path) {
-    let _ = std::fs::remove_dir_all(folder.join("video"));
+    remove_folder(&folder.join("video"));
     let _ = std::fs::remove_dir(folder);
+}
+
+/// Removes a folder with all in it. When a piece is deleted while its video is made, the delete and the job that stops
+/// clean up at the same moment, and a removal ends halfway when a file is gone or held; so it is tried again.
+pub(crate) fn remove_folder(folder: &Path) {
+    for _ in 0..20 {
+        if !folder.exists() || std::fs::remove_dir_all(folder).is_ok() {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

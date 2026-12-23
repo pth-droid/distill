@@ -1244,9 +1244,7 @@ async fn delete_generation(State(state): State<AppState>, RoutePath(id): RoutePa
     };
     for job in std::iter::once(&job_id).chain(edits.iter()) {
         if let Some(folder) = artifact_dir(&state.storage(), job) {
-            if folder.exists() {
-                let _ = std::fs::remove_dir_all(folder);
-            }
+            video::job::remove_folder(&folder);
         }
     }
     Json(json!({"deleted": true})).into_response()

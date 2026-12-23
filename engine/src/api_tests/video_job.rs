@@ -673,17 +673,19 @@ async fn deleting_a_piece_takes_its_videos_and_stops_the_one_that_runs() {
     assert!(studio.left_in(&id).is_empty());
     assert_eq!(job_count(&studio).await, 1, "only the row of the stopped job is left, as with added slides");
 
-    // A piece that goes while its clips are being saved.
+    // A piece that goes while a clip is being saved. The job is held in a step until the late clip is there.
     let studio = Studio::new().await;
     studio.steps.set("ffmpeg", Act::Wait);
     let id = studio.queue(spoken("wide")).await;
     let running = started(&studio, "ffmpeg").await;
+    sqlx::query("DELETE FROM generations WHERE id=?").bind(&studio.id).execute(&studio.pool()).await.unwrap();
+    std::fs::remove_dir_all(&studio.folder).unwrap();
     let voice = studio.folder.join("video").join("voice");
-    delete_generation(State(studio.library.state.clone()), RoutePath(studio.id.clone())).await;
-    std::fs::create_dir_all(&voice).unwrap(); // a clip that was being written
+    std::fs::create_dir_all(&voice).unwrap();
     std::fs::write(voice.join("late.wav"), "late").unwrap();
+    studio.steps.set("ffmpeg", Act::Fail("ffmpeg_missing"));
     assert!(running.await.unwrap());
-    assert_ne!(studio.job(&id).await["state"], "complete");
+    assert_eq!(studio.job(&id).await["state"], "failed");
     assert!(!studio.folder.exists(), "a late clip kept the folder of a deleted piece");
 }
 

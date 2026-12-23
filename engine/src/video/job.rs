@@ -21,7 +21,7 @@ use crate::providers::{Cancelled, Provider, ProviderError};
 mod files;
 mod steps;
 
-pub(crate) use files::{forget, piece_folder, records, saved_script, videos, Saved};
+pub(crate) use files::{forget, piece_folder, records, remove_folder, saved_script, videos, Saved};
 #[cfg(any(test, feature = "test-fixtures"))]
 pub(crate) use steps::Step;
 pub(crate) use steps::{StepSet, Steps};
