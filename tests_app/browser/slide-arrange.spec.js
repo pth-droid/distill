@@ -1,4 +1,7 @@
 const {test, expect} = require('@playwright/test');
+const fs = require('node:fs');
+const {pathToFileURL} = require('node:url');
+const {inflateSync} = require('node:zlib');
 
 // M1 of docs/changes/editor-finishing.md: select a block of a slide, give it a new place in its list, move a part of the
 // slide with guides, and add a block to a list.
@@ -337,5 +340,110 @@ test('a list with room has an Add control at its end; the new block is a placeho
   await deck.locator('.rail-open').nth(1).click();
   await expect(objectives.last()).toHaveText('Tự pha một ly');
   await expect(objectives.last()).not.toHaveClass(/placeholder-text/);
+  expect(errors).toEqual([]);
+});
+
+// ---------- The exported files ----------
+const browsers = [process.env.DISTILL_BROWSER, 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe', 'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'].filter(Boolean);
+// Where a one-page PDF draws each run of text, in points from the bottom left: the page's own drawing commands, read
+// without a PDF library.
+function textRuns(pdf) {
+  const raw = pdf.toString('latin1'), number = raw.match(/\/Type\s*\/Page\b[^]*?\/Contents\s+(\d+) 0 R/)[1];
+  const start = raw.search(new RegExp(`(^|\\n)${number} 0 obj`)), from = raw.indexOf('stream', start) + 6;
+  const body = from + (raw[from] === '\r' ? 2 : 1), code = inflateSync(pdf.subarray(body, raw.indexOf('endstream', body))).toString('latin1');
+  const times = (a, b) => [a[0] * b[0] + a[1] * b[2], a[0] * b[1] + a[1] * b[3], a[2] * b[0] + a[3] * b[2], a[2] * b[1] + a[3] * b[3], a[4] * b[0] + a[5] * b[2] + b[4], a[4] * b[1] + a[5] * b[3] + b[5]];
+  const stack = [], runs = [];
+  let at = [1, 0, 0, 1, 0, 0], text = at, args = [];
+  for (const [token] of code.matchAll(/<[0-9A-Fa-f\s]*>|\((?:\\[^]|[^\\()])*\)|\/[^\s/<>[\]()]+|[-+]?[\d.]+|[A-Za-z'"*]+/g)) {
+    if (!/^[A-Za-z'"*]/.test(token)) { args.push(token); continue; }
+    const last = count => args.slice(-count).map(Number);
+    if (token === 'q') stack.push(at);
+    else if (token === 'Q') at = stack.pop();
+    else if (token === 'cm') at = times(last(6), at);
+    else if (token === 'BT') text = [1, 0, 0, 1, 0, 0];
+    else if (token === 'Tm') text = last(6);
+    else if (token === 'Td') text = times([1, 0, 0, 1, ...last(2)], text);
+    else if (token === 'Tj' || token === 'TJ') { const to = times(text, at); runs.push({glyphs: args.filter(arg => /^[<(]/.test(arg)).join(''), x: to[4], y: to[5]}); }
+    args = [];
+  }
+  return runs;
+}
+
+test('the exported PDF, PNG and HTML show a moved part at its moved place, not at its layout place', async ({page, context}) => {
+  test.skip(!browsers.some(path => fs.existsSync(path)), 'Needs Edge or Chrome on this computer.');
+  test.setTimeout(180000);
+  const {deck, errors, slide} = await openEditor(page, 'Moved export deck');
+  await addSlide(page, deck, 'steps');
+  const id = await page.evaluate('state.readerId'), number = Number((await slide.locator('..').locator('..').getAttribute('id')).match(/\d+$/)[0]);
+  const get = async query => { const response = await page.request.get(`/api/generations/${id}/${query}`, {timeout: 90000}); expect(response.ok(), query).toBe(true); return response.body(); };
+  const files = async () => ({pdf: await get(`slides/export?format=pdf&slide=${number}`), png: await get(`slides/export?format=png&slide=${number}&scale=1`)});
+  // The words of the title, in pixels of the 1280x720 canvas.
+  const words = () => slide.evaluate(node => { const range = document.createRange(); range.selectNodeContents(node.querySelector('h2')); const a = range.getBoundingClientRect(), b = node.getBoundingClientRect(), k = b.width / 1280; return [(a.left - b.left) / k, (a.top - b.top) / k, a.width / k, a.height / k]; });
+  const home = await words(), before = await files();
+
+  const title = slide.locator('h2'), box = await title.boundingBox(), scale = (await slide.boundingBox()).width / 1280, from = [box.x + 40, box.y + box.height / 2];
+  await title.click({position: {x: 40, y: box.height / 2}});
+  await page.keyboard.down('Alt');
+  await drag(page, from, [from[0] + 360 * scale, from[1] + 6 * scale]);
+  await page.keyboard.up('Alt');
+  await expect.poll(() => offsetOf(slide, 'title')).not.toEqual([]);
+  const [x, y] = await offsetOf(slide, 'title');
+  expect(x).toBeGreaterThan(home[2]);  // the two places do not overlap
+  expect(y).toBeGreaterThan(2);
+  const after = await files();
+
+  // PDF: the title's text, and only that, is drawn off its layout place, by the offset (a pixel is 0.75 pt).
+  const was = textRuns(before.pdf), now = textRuns(after.pdf), same = (a, b) => a.glyphs === b.glyphs && Math.hypot(a.x - b.x, a.y - b.y) < .1;
+  const gone = was.filter(run => !now.some(other => same(run, other))), come = now.filter(run => !was.some(other => same(run, other)));
+  expect(now.length).toBe(was.length);
+  expect(gone.length).toBeGreaterThan(0);
+  expect(was.length - gone.length).toBeGreaterThan(3);
+  expect(come.map(run => run.glyphs)).toEqual(gone.map(run => run.glyphs));
+  gone.forEach((run, index) => {
+    expect(run.x).toBeGreaterThan(home[0] * .75 - 2);
+    expect(540 - run.y).toBeGreaterThan(home[1] * .75);
+    expect(540 - run.y).toBeLessThan((home[1] + home[3]) * .75);
+    expect(come[index].x - run.x).toBeCloseTo(x * .75, 1);
+    expect(come[index].y - run.y).toBeCloseTo(-y * .75, 1);
+  });
+
+  // PNG: the pixels of the title's words are at the moved place, and the layout place is empty paper.
+  const blank = await context.newPage();
+  await blank.emulateMedia({reducedMotion: 'reduce'});  // measured at rest, not while the slide arrives
+  const pixels = await blank.evaluate(async ({files, home, by}) => {
+    const [a, b] = await Promise.all(files.map(async file => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(file), c => c.charCodeAt(0))])), canvas = new OffscreenCanvas(image.width, image.height), at = canvas.getContext('2d');
+      at.drawImage(image, 0, 0);
+      return at;
+    }));
+    const [left, top, width, height] = [Math.floor(home[0]), Math.floor(home[1]), Math.ceil(home[2]), Math.ceil(home[3])];
+    const read = (at, x, y) => at.getImageData(left + x, top + y, width, height).data;
+    const off = (p, q) => p.reduce((sum, value, index) => sum + Math.abs(value - q[index]), 0) / p.length;
+    const layout = read(a, 0, 0);
+    // The best place is searched for, not only checked: one pixel away must fit worse.
+    let best = {off: Infinity};
+    for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++) { const value = off(layout, read(b, by[0] + dx, by[1] + dy)); if (value < best.off) best = {off: value, dx, dy}; }
+    return {size: [a.canvas.width, a.canvas.height], best, left: off(layout, read(b, 0, 0)), paper: off(read(a, ...by), read(b, 0, 0))};
+  }, {files: [before.png, after.png].map(file => file.toString('base64')), home, by: [x, y]});
+  expect(pixels.size).toEqual([1280, 720]);
+  expect(pixels.best).toMatchObject({dx: 0, dy: 0});
+  expect(pixels.best.off).toBeLessThan(1);
+  expect(pixels.left).toBeGreaterThan(5);
+  expect(pixels.paper).toBeLessThan(1);
+
+  // HTML: the file holds the marks, and drawn on its own from disk it shows the title there.
+  const html = (await get('export')).toString('utf8'), file = test.info().outputPath('moved.html');
+  expect(html).toMatch(/class="slide [^"]*\bmoved-title\b/);
+  expect(html).toContain(`--title-x:${x}px`);
+  expect(html).toContain(`--title-y:${y}px`);
+  fs.writeFileSync(file, html);
+  await blank.setViewportSize({width: 1280, height: 800});
+  await blank.goto(`${pathToFileURL(file).href}#slide-${number}`);
+  await blank.evaluate(() => document.fonts.ready);
+  const alone = await blank.locator(`#slide-${number} .slide`).evaluate(node => { const range = document.createRange(); range.selectNodeContents(node.querySelector('h2')); const a = range.getBoundingClientRect(), b = node.getBoundingClientRect(), k = b.width / 1280; return [(a.left - b.left) / k, (a.top - b.top) / k]; });
+  expect(Math.abs(alone[0] - home[0] - x)).toBeLessThan(1);
+  expect(Math.abs(alone[1] - home[1] - y)).toBeLessThan(1);
+  await blank.close();
   expect(errors).toEqual([]);
 });

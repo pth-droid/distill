@@ -124,7 +124,11 @@ pub fn export_page(page: &str, theme: &str) -> String {
     let head = format!(
         "<style id=\"export\">{EXPORT_CSS}</style><script>{pick};document.addEventListener(\"DOMContentLoaded\",()=>{{{pick}}})</script>"
     );
-    page.replacen("</head>", &format!("{head}</head>"), 1)
+    // The canvas rules are for screens wider than a phone. Edge measures that width on its own paper size, before it reads
+    // the page's 1280x720, so a PDF took the phone's stacked reading: no layout and no moved part. Here they always apply.
+    let (styles, body) = page.split_at(page.find("</head>").unwrap_or(0));
+    let styles = styles.replace("@media (min-width:761px)", "@media (min-width:0px)");
+    format!("{styles}{}", body.replacen("</head>", &format!("{head}</head>"), 1))
 }
 
 pub fn slide_count(page: &str) -> usize {
@@ -636,6 +640,17 @@ mod tests {
         assert!(prepared.contains("dataset.theme=\"light\""));
         assert!(export_page(page, "dark").contains("dataset.theme=\"dark\""));
         assert!(export_page(page, "sepia").contains("dataset.theme=\"light\""));
+    }
+
+    /// The paper's width must not decide between the canvas and the phone's stacked reading. The slides' own words stay.
+    #[test]
+    fn the_export_page_draws_the_canvas_at_every_paper_width() {
+        let rule = "@media (min-width:761px)";
+        let page = format!("<html><head><style>{rule}{{.a{{top:0}}}}@media screen and (min-width:761px){{.b{{top:0}}}}</style></head><body>{rule}</body></html>");
+        let prepared = export_page(&page, "light");
+        assert!(prepared.contains("<style>@media (min-width:0px){.a{top:0}}@media screen and (min-width:761px){.b{top:0}}</style>"));
+        assert!(prepared.ends_with(&format!("<body>{rule}</body></html>")));
+        assert_eq!(export_page("no head", "light"), "no head");
     }
 
     #[test]
