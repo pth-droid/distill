@@ -112,7 +112,13 @@ async function loadSettings(apply=true){const result=await json('/api/settings')
 function settingsPreferences(){return{language:$('settings-language').value,knowledge_level:$('settings-level').value,provider:$('settings-provider').value,codex_model:$('codex-model').value.trim(),claude_code_model:$('claude-code-model').value.trim(),deepseek_model:$('deepseek-model').value.trim(),output_format:radioValue('settings-output')||'page',slide_theme:radioValue('settings-look')||'forest',voice_service:radioValue('settings-voice-service')||'gemini',transcription_providers:Object.fromEntries([...document.querySelectorAll('[data-workflow]')].map(select=>[select.dataset.workflow,select.value])),groq_model:$('groq-model').value,local_whisper_model:$('local-whisper-model').value,groq_free_only:$('groq-free').checked,allow_paid_llm:$('allow-paid').checked,retain_audio:$('retain-audio').checked,picture_provider:$('settings-picture-provider').value,picture_ask_before_send:$('settings-picture-ask').checked,illustration_provider:$('settings-illustration-provider').value,illustration_style:radioValue('settings-illustration-style')||'illustration'};}
 // The picture choice, its question and the voice service are sent only when they changed, so a library that never used them stores nothing new.
 function savedPreferences(){const body=settingsPreferences();const saved=state.settings.preferences;if(body.picture_provider===(saved.picture_provider||'off'))delete body.picture_provider;if(body.voice_service===(saved.voice_service||'gemini'))delete body.voice_service;if(body.picture_ask_before_send===(saved.picture_ask_before_send!==false))delete body.picture_ask_before_send;if(body.illustration_provider===(saved.illustration_provider||'off'))delete body.illustration_provider;if(body.illustration_style===(saved.illustration_style||'illustration'))delete body.illustration_style;return body;}
-function settingsChanged(){$('settings-form').hidden=!state.savedSettings||JSON.stringify(settingsPreferences())===state.savedSettings;}
+function settingsChanged(){keepEarlyChanges();$('settings-form').hidden=!state.savedSettings||JSON.stringify(settingsPreferences())===state.savedSettings;}
+// The first settings answer fills every control (loadSettings). A change made before it arrives is noted, and put back over
+// that answer, so the save bar shows it. Only the controls that wait for a button: the others act at once.
+const earlyChanges=new Map();
+const changedPart=control=>['checkbox','radio'].includes(control.type)?'checked':'value';
+function noteEarlyChange(event){const control=event.target;if(state.savedSettings||!['settings-form','library-folder-form'].includes(control.form?.id))return;earlyChanges.delete(control);earlyChanges.set(control,control[changedPart(control)]);}
+function keepEarlyChanges(){if(!state.savedSettings||!earlyChanges.size)return;for(const[control,value]of earlyChanges)control[changedPart(control)]=value;earlyChanges.clear();renderModelPicks();paintIllustrationChoice();pictureHint();}
 // The section links follow the section in view; at the end of the page, the last section.
 const settingsSections=[...document.querySelectorAll('.settings-section')];
 // One card at a time; the save bar sits outside the cards, so a change in a hidden card can still be saved or discarded.
@@ -341,6 +347,7 @@ $('backup-button').addEventListener('click',downloadBackup);
 $('settings-illustration-provider').addEventListener('change',paintIllustrationChoice);
 $('view-settings').addEventListener('input',settingsChanged);
 $('view-settings').addEventListener('change',settingsChanged);
+$('view-settings').addEventListener('input',noteEarlyChange);
 $('settings-picture-provider').addEventListener('change',pictureHint);
 $('settings-discard').addEventListener('click',()=>loadSettings(false).catch(error=>notice(error.message,true)));
 // Presented slides: the sandboxed reader frame cannot take full screen itself, so the workspace puts the frame in full screen.

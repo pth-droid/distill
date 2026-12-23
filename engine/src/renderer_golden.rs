@@ -25,12 +25,16 @@ const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "
 /// from the build of `78a55c1` (the last commit before the editing script changed), were `90cf8dca...0c7c`,
 /// `54e9f8a1...3247` and `7fd67286...8c2b`. `overflow` holds no edit page and kept its hash, so no page that is not an
 /// edit page changed.
+///
+/// The change `timing-faults` re-pinned the same three groups, because the editing script opens a slide in another way
+/// (`jump` in `lecture-edit.js`). The old values, from the build of `2c359b9`, were `3862b75f...257d`,
+/// `aed62fb2...d087` and `5011fac4...8e04`. `overflow` kept its hash again, and no other asset of the pages changed.
 const GOLDEN: &[(&str, &str)] = &[
-    ("figures", "3862b75fba7ee52026aa789710aa3f63958a3387f2cfde00e88e8745b89a257d"),
-    ("variants", "aed62fb20fca8b9197edb1ae2b469136ada17d34d6fe6be2e25274b807a4d087"),
+    ("figures", "c7275d9d36abb73ffde7a51af1b6b982a0a93deb35c33386905536091b1227d1"),
+    ("variants", "29a6bfb20d3c7882432e8b0d312f04fbd7df4a52340286becccab91cc08fa378"),
     // From `origin/master` `089b57c` (see the header); the base build `5fdfefe` gave e9a1af38...57bb.
     ("overflow", "fe82c0ad416de071a83c945e7c5a0882bce3baa68a34d22e74899c9694a662db"),
-    ("screen", "5011fac4a3a7843d4b3bc5732740345ab0c778d85f3ad358f47506c4d7ce8e04"),
+    ("screen", "be8fdf486ec8f87f316fc2846f2b8a4c66c7951e713f546a603035f60a51c053"),
 ];
 
 fn digest(pages: &[String]) -> String {

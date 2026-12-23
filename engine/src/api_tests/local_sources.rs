@@ -18,13 +18,15 @@ impl Media {
         Self { folder }
     }
 
-    /// Runs FFmpeg with the given input and output options and returns the made file.
+    /// Runs FFmpeg with the given input and output options and returns the made file. A random comment inside makes
+    /// its bytes different from those of every other made file (see `upload_copies_of`).
     pub fn make(&self, name: &str, args: &[&str]) -> PathBuf {
         let ffmpeg = crate::ffmpeg::find("ffmpeg").expect("FFmpeg is needed to make the test media");
         let path = self.folder.join(name);
         let output = std::process::Command::new(ffmpeg)
             .args(["-nostdin", "-v", "error", "-y"])
             .args(args)
+            .args(["-metadata", &format!("comment={}", random_hex(8))])
             .arg(&path)
             .output()
             .unwrap();
@@ -195,13 +197,15 @@ pub(super) async fn job_count(library: &Library) -> i64 {
     sqlx::query("SELECT count(*) FROM jobs").fetch_one(&pool).await.unwrap().get(0)
 }
 
-/// The upload copies that are still in the temporary folder and have the given size.
-pub(super) fn upload_copies_of_size(size: u64) -> usize {
+/// The upload copies of a made file that are still in the temporary folder. All programs on the computer share that
+/// folder, also a second run of these tests with files of the same sizes, so the bytes are compared.
+pub(super) fn upload_copies_of(bytes: &[u8]) -> usize {
     std::fs::read_dir(std::env::temp_dir())
         .unwrap()
         .flatten()
         .filter(|entry| entry.file_name().to_string_lossy().starts_with("distill-upload-"))
-        .filter(|entry| entry.metadata().map(|meta| meta.len() == size).unwrap_or(false))
+        .filter(|entry| entry.metadata().map(|meta| meta.len() == bytes.len() as u64).unwrap_or(false))
+        .filter(|entry| std::fs::read(entry.path()).map(|copy| copy == bytes).unwrap_or(false))
         .count()
 }
 
@@ -216,7 +220,7 @@ async fn a_video_with_no_audio_track_is_refused_at_import_and_leaves_nothing() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{value}");
     assert_eq!(value["detail"], "This file has no audio track. Choose another file or import a transcript.");
     assert_eq!(job_count(&library).await, 0, "no job is made");
-    assert_eq!(upload_copies_of_size(bytes.len() as u64), 0, "the temporary copy is deleted");
+    assert_eq!(upload_copies_of(&bytes), 0, "the temporary copy is deleted");
 }
 
 /// AC-L9: a file over 6 hours is refused at import. The file is 6 h 1 min 40 s of quiet sound at 1000 samples a
@@ -231,7 +235,7 @@ async fn a_file_over_six_hours_is_refused_at_import() {
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{value}");
     assert_eq!(value["detail"], "Audio is limited to six hours per source. Import shorter sections or a transcript.");
     assert_eq!(job_count(&library).await, 0, "no job is made");
-    assert_eq!(upload_copies_of_size(bytes.len() as u64), 0, "the temporary copy is deleted");
+    assert_eq!(upload_copies_of(&bytes), 0, "the temporary copy is deleted");
 }
 
 impl Media {
@@ -252,15 +256,24 @@ impl Media {
     }
 }
 
-/// The FFmpeg commands (not FFprobe) recorded in this test process that read the given file (compared without
-/// the long-path prefix and in one kind of slash).
+/// The place a path leads to, also when the file is deleted by now: its nearest folder that still exists, resolved,
+/// and the rest of the path.
+fn place(path: &Path) -> PathBuf {
+    path.ancestors()
+        .find_map(|part| Some(part.canonicalize().ok()?.join(path.strip_prefix(part).ok()?)))
+        .unwrap_or_else(|| path.to_path_buf())
+}
+
+/// The FFmpeg commands (not FFprobe) recorded in this test process that read the given file. One file can have two
+/// paths (a link, or a folder that Windows redirects for a packaged app), and the engine gives FFmpeg the resolved
+/// one, so the places that the paths lead to are compared and not their text.
 pub(super) fn conversions_reading(path: &Path) -> Vec<Vec<String>> {
-    let plain = |text: &str| text.trim_start_matches(r"\\?\").replace('/', "\\").to_lowercase();
-    let wanted = plain(&path.to_string_lossy());
+    let wanted = place(path);
+    let same = |arg: &str| Path::new(arg).file_name() == path.file_name() && place(Path::new(arg)) == wanted;
     crate::audio::recorded_commands()
         .into_iter()
         .filter(|command| command.first().map_or(false, |program| Path::new(program).file_stem().map_or(false, |stem| stem.eq_ignore_ascii_case("ffmpeg"))))
-        .filter(|command| command.iter().any(|arg| plain(arg) == wanted))
+        .filter(|command| command.iter().any(|arg| same(arg)))
         .collect()
 }
 
@@ -434,7 +447,7 @@ async fn a_chosen_video_is_read_in_place_and_left_as_it_was() {
         assert_eq!(map_of(&reading[0]).as_deref(), Some("0:a:0"));
         let copies: Vec<_> = files_under(&library.root).into_iter().chain(files_under(&std::env::temp_dir().join("distill-upload-none"))).filter(|(_, length)| *length == size).collect();
         assert!(copies.is_empty(), "a file of the original's size in the library: {copies:?}");
-        assert_eq!(upload_copies_of_size(size), 0, "a copy in the temporary folder");
+        assert_eq!(upload_copies_of(&std::fs::read(&path).unwrap()), 0, "a copy in the temporary folder");
         assert_eq!(sha256_of(&path), hash, "the original's bytes changed");
         assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), modified, "the original's time of last change changed");
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().readonly(), read_only);

@@ -812,6 +812,65 @@ async fn after_a_go_back_the_card_is_checked_for_that_version_and_nothing_is_dow
     assert!(calls.contains("--list-devices") && calls.contains("--backend vulkan --device 0"), "{calls}");
 }
 
+/// Turns the card on while another program, such as a virus scanner, has a file of the new engine folder open: from
+/// the check of the card until `hold` after the last run of the engine in that check.
+#[cfg(windows)]
+async fn card_while_a_file_is_open(rig: &Rig, hold: std::time::Duration) -> Result<Value, SpeechError> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = rig.speech.root.clone();
+    let holder = std::sync::Mutex::new(None);
+    let answer = rig
+        .speech
+        .set_graphics_card(true, &|message| {
+            if message != "Checking the graphics card" {
+                return;
+            }
+            let staging = std::fs::read_dir(&root).unwrap().flatten().find(|entry| entry.file_name().to_string_lossy().contains(".new-")).unwrap();
+            let folder = staging.path().join(Kind::Gpu.folder());
+            // It lets others read the file, and nothing else.
+            let file = std::fs::OpenOptions::new().read(true).share_mode(1).open(folder.join("transcribe.dll")).unwrap();
+            *holder.lock().unwrap() = Some(std::thread::spawn(move || {
+                let ran = || std::fs::read_to_string(folder.join("calls.log")).is_ok_and(|calls| calls.contains("--backend"));
+                for _ in 0..600 {
+                    if ran() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                }
+                std::thread::sleep(hold);
+                drop(file);
+            }));
+        })
+        .await;
+    holder.into_inner().unwrap().expect("the card was checked").join().unwrap();
+    answer
+}
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_engine_folder_that_another_program_reads_for_a_moment_is_still_kept() {
+    let mut rig = Rig::new("");
+    let github = rig.github().await;
+    rig.publish(&github, BUILT_IN, "card");
+    let status = card_while_a_file_is_open(&rig, std::time::Duration::from_millis(1500)).await.unwrap();
+    assert_eq!(status["graphics_card"], json!(true), "{status}");
+    assert!(gpu_folder(&rig, BUILT_IN).join("transcribe.dll").is_file());
+    assert_eq!(github.lock().unwrap().downloads, 1);
+}
+
+/// The wait for the other program has an end.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_engine_folder_that_another_program_does_not_let_go_is_refused_and_nothing_half_made_stays() {
+    let mut rig = Rig::new("");
+    let github = rig.github().await;
+    rig.publish(&github, BUILT_IN, "card");
+    let error = card_while_a_file_is_open(&rig, std::time::Duration::from_secs(12)).await.unwrap_err();
+    assert!(error.message.contains("Another program may be using its folder"), "{}", error.message);
+    assert!(!gpu_folder(&rig, BUILT_IN).exists());
+    assert!(!card_is(&rig).0);
+}
+
 #[tokio::test]
 async fn an_engine_named_by_distill_transcribe_never_uses_the_card() {
     let (mut rig, _github) = with_card().await;

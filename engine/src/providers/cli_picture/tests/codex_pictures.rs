@@ -274,7 +274,7 @@ async fn a_stream_that_shows_a_command_or_more_than_the_image_tool_is_refused_an
         );
         let setup = Setup::new(&body, Some(png(300, 300, 1)));
         let (result, _) = setup.image().await;
-        assert_eq!(code_of(&result), "lockdown_failed", "{name}");
+        assert_eq!(code_of(&result), "lockdown_failed", "{name}: {:?}", result.as_ref().err());
         assert_call_folder_gone(&setup.rig);
     }
     // A line that is not an event is refused too.

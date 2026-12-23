@@ -710,6 +710,9 @@ mod tests {
     /// two apps; the folders and the PATH are changed here, inside the test process.
     #[test]
     fn the_browser_is_found_from_the_environment_then_the_usual_folders_then_the_path() {
+        if !crate::api_tests::alone("slide_export::tests::the_browser_is_found_from_the_environment_then_the_usual_folders_then_the_path") {
+            return;
+        }
         let _lock = crate::api_tests::env_changes();
         let folder = work_folder().unwrap();
         let program = folder.join("msedge.exe");
