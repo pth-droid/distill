@@ -81,7 +81,7 @@ impl Desk {
             tokio::time::sleep(Duration::from_secs(5)).await;
         });
         let mut bytes = Vec::new();
-        reads.read_to_end(&mut bytes).await.unwrap();
+        tokio::time::timeout(Duration::from_secs(10), reads.read_to_end(&mut bytes)).await.expect("the app answers").unwrap();
         let text = String::from_utf8_lossy(&bytes).to_string();
         let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
         let status = head.split(' ').nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
