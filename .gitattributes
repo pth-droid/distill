@@ -1,6 +1,8 @@
 # Rust sources and the assets the engine embeds keep LF, so the embedded bytes do not depend on core.autocrlf.
 engine/** text=auto eol=lf
 src-tauri/** text=auto eol=lf
+tools/transcribe/*.patch text eol=lf
 *.ico binary
 *.woff binary
 *.woff2 binary
+*.wav binary

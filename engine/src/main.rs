@@ -75,6 +75,7 @@ mod skills;
 mod slide_export;
 mod slide_picture;
 mod source_card;
+mod speech;
 mod storyboard;
 // A build with the test-fixtures feature refuses to start without two isolated folders (small-fixes, item D).
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -6907,7 +6908,13 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/tools/yt-dlp", get(ytdlp_status))
         .route("/api/tools/yt-dlp/update", post(ytdlp_update))
         .route("/api/tools/ffmpeg", get(ffmpeg_status))
-        .route("/api/tools/ffmpeg/install", post(ffmpeg_install));
+        .route("/api/tools/ffmpeg/install", post(ffmpeg_install))
+        .route("/api/tools/speech-engine", get(speech::routes::status))
+        .route("/api/tools/speech-engine/update", post(speech::routes::update))
+        .route("/api/tools/speech-engine/previous", post(speech::routes::previous))
+        .route("/api/tools/speech-engine/gpu", post(speech::routes::graphics_card))
+        .route("/api/tools/speech-model", get(speech::routes::model_status).delete(speech::routes::model_remove))
+        .route("/api/tools/speech-model/download", post(speech::routes::model_download));
     // Task F3: the route that starts the test-only picture job exists only in test-fixtures builds.
     #[cfg(feature = "test-fixtures")]
     let router = router
@@ -6982,6 +6989,7 @@ fn take_stdin() -> Box<dyn std::io::Read + Send> {
 async fn main() {
     // The PDF reader child process (change local-sources-r2): it opens no library, so it runs before everything else.
     pdf_text::run_worker_if_requested();
+    speech::print_version_if_requested();
     // First of all, before any folder or database is opened or created: a test build never runs on a real library.
     #[cfg(feature = "test-fixtures")]
     test_guard::enforce();

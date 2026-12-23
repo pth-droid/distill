@@ -26,10 +26,10 @@ const MEDIA_INPUT_LIMITS: [&str; 4] = [
     "wav,mp3,mov,ogg,matroska,webm,flac,aac",
 ];
 const AUDIO_EXTENSIONS: [&str; 6] = ["webm", "m4a", "mp3", "ogg", "opus", "wav"];
-const MODEL_FILE: &str = "Qwen3-ASR-1.7B-Q4_K_M.gguf";
-const MODEL_SIZE: u64 = 1_319_830_496;
-const MODEL_SHA256: &str = "b7afe3674f653fa84f712ed2440353c6e7cf7f93697fef76b05a26538b24844e";
-const MODEL_URL: &str =
+pub(crate) const MODEL_FILE: &str = "Qwen3-ASR-1.7B-Q4_K_M.gguf";
+pub(crate) const MODEL_SIZE: u64 = 1_319_830_496;
+pub(crate) const MODEL_SHA256: &str = "b7afe3674f653fa84f712ed2440353c6e7cf7f93697fef76b05a26538b24844e";
+pub(crate) const MODEL_URL: &str =
     "https://huggingface.co/epapanita/Qwen3-ASR-1.7B-gguf/resolve/main/Qwen3-ASR-1.7B-Q4_K_M.gguf";
 const MIN_CHUNK_SECONDS: f64 = 20.0;
 const MAX_CHUNK_SECONDS: f64 = 40.0;
@@ -78,7 +78,7 @@ impl AudioError {
         }
     }
 
-    fn cancelled() -> Self {
+    pub(crate) fn cancelled() -> Self {
         Self::new("cancelled", "Audio processing was cancelled.")
     }
 }
@@ -809,132 +809,40 @@ fn detected_language(raw: &str) -> Option<String> {
     language_code(name.trim()).map(str::to_string)
 }
 
-/// The model is 1.2 GB, so it arrives on first use rather than in the installer.
+/// The model is 1.2 GB, so it arrives on first use rather than in the installer. Settings shares the same download
+/// (change speech-engine-updates, AC-15).
 async fn ensure_model(ctx: &RunCtx) -> Result<PathBuf, AudioError> {
-    let path = model_path();
-    if model_ready() {
-        return Ok(path);
-    }
-    let Some(folder) = path.parent() else {
-        return Err(AudioError::new(
-            "missing_dependency",
-            "The local speech model folder is unavailable.",
-        ));
-    };
-    std::fs::create_dir_all(folder).map_err(|_| {
-        AudioError::new(
-            "missing_dependency",
-            "The local speech model folder could not be created.",
-        )
-    })?;
-    let temporary = PathBuf::from(format!("{}.partial", path.display()));
-    let _ = std::fs::remove_file(&temporary);
-    ctx.say("Downloading the local speech model (1.2 GB)");
-    let response = reqwest::Client::new()
-        .get(MODEL_URL)
-        .timeout(Duration::from_secs(3600))
-        .send()
+    crate::speech::model::Model::current()
+        .ensure(&|message| ctx.say(message), &|| ctx.cancelled())
         .await
-        .map_err(|_| {
-            AudioError::new(
-                "temporary",
-                "The local speech model could not be downloaded. Check the connection and retry.",
-            )
-        })?;
-    if !response.status().is_success() {
-        return Err(AudioError::new(
-            "temporary",
-            "The local speech model could not be downloaded. Retry later.",
-        ));
-    }
-    let total = response.content_length().unwrap_or(MODEL_SIZE).max(1);
-    let mut response = response;
-    let mut file = tokio::fs::File::create(&temporary).await.map_err(|_| {
-        AudioError::new(
-            "missing_dependency",
-            "The local speech model could not be saved.",
-        )
-    })?;
-    use tokio::io::AsyncWriteExt;
-    let mut written = 0u64;
-    let mut reported = 0u64;
-    while let Some(chunk) = response.chunk().await.map_err(|_| {
-        AudioError::new(
-            "temporary",
-            "The local speech model download was interrupted. Retry the job.",
-        )
-    })? {
-        if ctx.cancelled() {
-            let _ = tokio::fs::remove_file(&temporary).await;
-            return Err(AudioError::cancelled());
-        }
-        file.write_all(&chunk).await.map_err(|_| {
-            AudioError::new(
-                "missing_dependency",
-                "The local speech model could not be saved.",
-            )
-        })?;
-        written += chunk.len() as u64;
-        if written - reported >= total / 10 {
-            reported = written;
-            ctx.say(format!(
-                "Downloading the local speech model: {}%",
-                (written * 100 / total).min(99)
-            ));
-        }
-    }
-    file.flush().await.ok();
-    drop(file);
-    if written != MODEL_SIZE {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(AudioError::new(
-            "temporary",
-            "The local speech model download is incomplete. Retry the job.",
-        ));
-    }
-    let temporary_copy = temporary.clone();
-    let verified = tokio::task::spawn_blocking(move || {
-        let mut file = std::fs::File::open(&temporary_copy)?;
-        let mut hasher = sha2::Sha256::new();
-        let mut buffer = vec![0u8; 1_048_576];
-        loop {
-            let read = file.read(&mut buffer)?;
-            if read == 0 {
-                break;
-            }
-            hasher.update(&buffer[..read]);
-        }
-        Ok::<String, std::io::Error>(format!("{:x}", hasher.finalize()))
-    })
-    .await
-    .map_err(|_| AudioError::new("temporary", "The local speech model could not be checked."))?
-    .map_err(|_| AudioError::new("temporary", "The local speech model could not be checked."))?;
-    if verified != MODEL_SHA256 {
-        let _ = std::fs::remove_file(&temporary);
-        return Err(AudioError::new(
-            "temporary",
-            "The local speech model failed its integrity check. Retry the job.",
-        ));
-    }
-    std::fs::rename(&temporary, &path).map_err(|_| {
-        AudioError::new(
-            "missing_dependency",
-            "The local speech model could not be installed.",
-        )
-    })?;
-    ctx.say("Local speech model ready");
-    Ok(path)
 }
 
-async fn ensure_engine(ctx: &RunCtx) -> Result<(PathBuf, PathBuf), AudioError> {
-    let engine = engine_path().ok_or_else(|| {
-        AudioError::new(
+/// The engine must be there before the model is downloaded. Gives the model file.
+async fn ensure_engine(ctx: &RunCtx) -> Result<PathBuf, AudioError> {
+    if engine_path().is_none() {
+        return Err(AudioError::new(
             "missing_dependency",
             "The local speech engine is not installed. Reinstall the app.",
-        )
-    })?;
-    let model = ensure_model(ctx).await?;
-    Ok((engine, model))
+        ));
+    }
+    ensure_model(ctx).await
+}
+
+/// Held while a local job needs the speech engine and model: a change of those files waits until the job is done,
+/// and a job that starts during a change waits for it to end (change speech-engine-updates, AC-06, AC-15).
+async fn hold_speech_files<'a>(
+    speech: &'a crate::speech::Speech,
+    provider: &str,
+    ctx: &RunCtx,
+) -> Result<Option<tokio::sync::RwLockReadGuard<'a, ()>>, AudioError> {
+    if provider != "local" {
+        return Ok(None);
+    }
+    speech
+        .for_a_job(&|message| ctx.say(message), &|| ctx.cancelled())
+        .await
+        .map(Some)
+        .ok_or_else(AudioError::cancelled)
 }
 
 fn requested_language(approval: &Value) -> Option<String> {
@@ -2340,7 +2248,7 @@ async fn transcribe_audio(
 /// One batch run transcribes every missing section; saved responses let a
 /// retry skip the work that already finished.
 async fn transcribe_sections(
-    engine: &Path,
+    engine: &crate::speech::Engine,
     model: &Path,
     chunks: &[(f64, f64)],
     files: &[PathBuf],
@@ -2378,13 +2286,15 @@ async fn transcribe_sections(
         std::fs::write(&list_path, list).map_err(|_| {
             AudioError::new("audio_failed", "The audio working folder could not be written.")
         })?;
-        let mut command = tokio::process::Command::new(engine);
+        let mut command = tokio::process::Command::new(&engine.program);
         command
             .arg("-m")
             .arg(model)
             .arg("--batch")
             .arg(&list_path)
-            .args(["--batch-jsonl", "-q"]);
+            .args(["--batch-jsonl", "-q"])
+            // Never left to the program: it would take weak built-in graphics when it can (AC-11).
+            .args(engine.device.args());
         let hint = language
             .map(|value| value.split('-').next().unwrap_or_default().to_lowercase())
             .filter(|value| (2..=3).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_lowercase()));
@@ -2417,6 +2327,7 @@ async fn transcribe_sections(
             text
         });
         let mut seen = 0usize;
+        let mut unsupported_language = false;
         let started = Instant::now();
         let duration = chunks
             .last()
@@ -2435,6 +2346,8 @@ async fn transcribe_sections(
                         let Some(index) = missing.iter().copied().find(|index| {
                             files[*index].to_string_lossy().as_ref() == file
                         }) else { continue };
+                        unsupported_language |= value.get("error").and_then(Value::as_str)
+                            == Some(crate::speech::UNSUPPORTED_LANGUAGE);
                         if value.get("text").and_then(Value::as_str).is_some() {
                             responses[index] = Some(json!({
                                 "text": value.get("text").cloned().unwrap_or(Value::Null),
@@ -2481,14 +2394,25 @@ async fn transcribe_sections(
                 .take(3)
                 .map(str::to_string)
                 .collect();
+            // A retry keeps the language, so the message says how to start again (change speech-language-hint).
+            let message = match language {
+                Some(language) if unsupported_language => format!(
+                    "The local speech model does not support the language \"{language}\". Add this source again with \
+                     another language, or with the source caption language left empty. For this language, choose a \
+                     cloud service in Settings first."
+                ),
+                _ => "Local transcription stopped before finishing".to_string(),
+            };
             return Err(AudioError {
                 code: "provider_failed".into(),
-                message: "Local transcription stopped before finishing".to_string(),
+                message,
                 retry_after: None,
                 diagnostics: json!({
                     "tool": "transcribe-cli",
                     "exit_code": status.as_ref().ok().and_then(|value| value.code()),
                     "error_lines": tail,
+                    // Another engine version would not know the language either (AC-05).
+                    "reason": unsupported_language.then_some(crate::speech::UNSUPPORTED_LANGUAGE),
                 }),
             });
         }
@@ -2585,17 +2509,14 @@ async fn transcribe_local(
     let result = if fixture_asr() {
         fixture_sections(&files)
     } else {
-        let (engine, model) = ensure_engine(ctx).await?;
-        transcribe_sections(
-            &engine,
-            &model,
-            &chunks,
-            &files,
-            work_dir,
-            language.as_deref(),
-            ctx,
-        )
-        .await
+        let model = ensure_engine(ctx).await?;
+        // The engine in use, then the ones before it when it fails (change speech-engine-updates, AC-05).
+        let (chunks, files, model, language) = (&chunks, &files, &model, language.as_deref());
+        crate::speech::Speech::current()
+            .transcribe(&|message| ctx.say(message), |engine| async move {
+                transcribe_sections(&engine, model, chunks, files, work_dir, language, ctx).await
+            })
+            .await
     };
     let _ = std::fs::remove_dir_all(&batch_dir);
     let responses = result?;
@@ -2778,6 +2699,8 @@ pub async fn transcribe_file(
         ));
     }
     let approved = validate_approval(approval, source)?;
+    let speech = crate::speech::Speech::current();
+    let _speech_files = hold_speech_files(&speech, &approved.provider, ctx).await?;
     ensure_ffmpeg(ctx).await?;
     transcribe_audio(audio_path, work_dir, approval, source, &approved, ctx).await
 }
@@ -2791,6 +2714,8 @@ pub async fn transcribe_youtube(
     let video_id = video_id_of(video_id)
         .ok_or_else(|| AudioError::new("invalid_url", "Enter a valid YouTube video link."))?;
     let approved = validate_approval(approval, &video_id)?;
+    let speech = crate::speech::Speech::current();
+    let _speech_files = hold_speech_files(&speech, &approved.provider, ctx).await?;
     // Check the key or local engine before any media download.
     if approved.provider == "local" {
         if !fixture_asr() {
@@ -2863,6 +2788,37 @@ pub async fn transcribe_youtube(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Change speech-engine-updates (AC-05, AC-11): the real batch run against the stub engine.
+    #[tokio::test]
+    async fn each_local_run_names_the_processor_and_an_unsupported_language_is_told_apart() {
+        let folder = std::env::temp_dir().join(format!("distill-asr-test-{}", crate::random_hex(8)));
+        let clip = folder.join("chunk-00000.wav");
+        let (progress, _messages) = tokio::sync::mpsc::unbounded_channel();
+        let ctx = RunCtx { cancel: Arc::new(AtomicBool::new(false)), progress };
+        for mode in ["", "unsupported"] {
+            let engine_folder = folder.join(format!("engine-{mode}"));
+            std::fs::create_dir_all(&engine_folder).unwrap();
+            let program = engine_folder.join("transcribe-cli.exe");
+            std::fs::copy(crate::speech::tests::stub_engine(), &program).unwrap();
+            std::fs::write(engine_folder.join("transcribe.dll"), mode).unwrap();
+            std::fs::write(&clip, b"clip").unwrap();
+            let engine = crate::speech::Engine { program, device: crate::speech::Device::Cpu };
+            let work = folder.join(format!("work-{mode}"));
+            let files = [clip.clone()];
+            let result = transcribe_sections(&engine, &clip, &[(0.0, 5.0)], &files, &work, Some("uk"), &ctx).await;
+            let calls = std::fs::read_to_string(engine_folder.join("calls.log")).unwrap();
+            assert!(calls.contains("--batch-jsonl -q --backend cpu -l uk"), "{calls}");
+            if mode.is_empty() {
+                assert!(result.unwrap()[0]["text"].as_str().unwrap().contains("fellow Americans"));
+            } else {
+                let error = result.unwrap_err();
+                assert_eq!(error.code, "provider_failed");
+                assert_eq!(error.diagnostics["reason"], crate::speech::UNSUPPORTED_LANGUAGE);
+            }
+        }
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     #[test]
     fn plans_chunks_at_silence() {
