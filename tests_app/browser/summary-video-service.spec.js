@@ -94,6 +94,22 @@ test('AC-V35: Settings, Voice offers Gemini and Soniox by keyboard, saves the ch
   await expect(service(page, 'Soniox')).toBeChecked();
 });
 
+// PR 32 puts a change back that was made before the first settings answer: the lines must follow it.
+test('AC-V35: a service that is chosen before the saved settings arrive stays, and the lines name it', async ({page}) => {
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  await page.route('**/api/settings', async route => { if (route.request().method() === 'GET') await held; await route.continue(); });
+  await page.goto('/#settings/voice');
+  await service(page, 'Soniox').check({force: true});
+  answer();
+  await expect(page.locator('#voice-soniox-status')).not.toBeEmpty();
+  await expect(service(page, 'Soniox')).toBeChecked();
+  await expect(page.locator('#voice-charge')).toContainText('Soniox');
+  await expect(page.locator('#voice-sent')).toContainText('Soniox');
+  await expect(page.getByRole('button', {name: 'Save preferences', exact: true})).toBeVisible();
+  await page.unroute('**/api/settings');
+});
+
 test('AC-V35: each service shows its key, Soniox has no field of its own, and the lines name the chosen service', async ({page}) => {
   await page.goto('/#library');
   await setKey(page);
