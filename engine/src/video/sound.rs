@@ -51,8 +51,8 @@ async fn track_with(
     if clips.iter().any(|clip| !clip.path.is_file()) {
         return Err(VideoError::new("storage", "A voice clip of the video could not be read."));
     }
-    let part = Part::new(out, ".part")?;
-    let mix = Part::new(out, ".mix.part")?;
+    let part = Part::new(out, UNFINISHED[0])?;
+    let mix = Part::new(out, UNFINISHED[1])?;
     let bad = |message: &str| VideoError::new("sound_bad", message);
     let made = || bad("The sound of the video could not be made from the voice clips.");
 
@@ -202,6 +202,9 @@ fn places(clips: &[Placed], seconds: f64) -> Result<(u64, Vec<u64>), VideoError>
 
 /// A file in work beside the result. It is removed when dropped, unless it was renamed to the result.
 struct Part(PathBuf);
+
+/// The endings of the files in work. The job removes what a killed engine left of them (`job::files::clear`).
+pub(crate) const UNFINISHED: [&str; 2] = [".part", ".mix.part"];
 
 impl Part {
     fn new(out: &Path, ending: &str) -> Result<Self, VideoError> {
