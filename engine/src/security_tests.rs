@@ -113,6 +113,7 @@ impl TestApp {
             ytdlp_updating: Default::default(),
             illustrations: Default::default(),
             local_files: Default::default(),
+            video: Default::default(),
         };
         let (connections, incoming) = mpsc::unbounded_channel();
         let app = build_router(state.clone(), &ui);

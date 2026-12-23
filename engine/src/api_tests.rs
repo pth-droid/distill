@@ -49,6 +49,7 @@ async fn library() -> Library {
         library_gate: Default::default(),
         illustrations: Default::default(),
         local_files: Default::default(),
+        video: Default::default(),
     };
     Library { state, root }
 }
@@ -885,6 +886,8 @@ async fn ai_slides_add_nothing_to_a_changed_deck_and_go_with_a_deleted_one() {
 }
 
 mod picture_card;
+
+mod video_job;
 
 mod picture_deck;
 

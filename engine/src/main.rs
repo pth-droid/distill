@@ -88,6 +88,8 @@ mod test_screen;
 #[cfg(feature = "test-fixtures")]
 mod test_seed;
 #[cfg(any(test, feature = "test-fixtures"))]
+mod test_video;
+#[cfg(any(test, feature = "test-fixtures"))]
 mod test_voice_service;
 mod video;
 mod worker;
@@ -110,6 +112,8 @@ struct AppState {
     illustrations: slide_picture::Runs,
     /// Local files chosen in the Distill window, kept by handle (change `local-sources`).
     local_files: local_files::Store,
+    /// What a summary video is made with: the browser, FFmpeg and the voice service (change `summary-video`).
+    video: video::job::StepSet,
 }
 
 impl AppState {
@@ -940,6 +944,11 @@ async fn retry_job(
         clear_checkpoints(pool, &id, &["source", "screen_step", "screen_reading", pdf_pages::RECORD]).await;
     }
     input.insert("preferences".into(), Value::Object(selected));
+    if job_input["kind"] == video::job::KIND {
+        if let Err(response) = video::routes::retried(&state, &settings, &mut job_input, paid_usage_approved) {
+            return response;
+        }
+    }
     let progress = json!({"stage": "queued", "message": "Queued. Completed work will be reused where compatible."});
     let result = sqlx::query(
         "UPDATE jobs SET input=?, state='queued', approval=?, cancel_requested=0, error=NULL, lease_owner=NULL, lease_until=NULL, next_run_at=0, progress=?, updated_at=? WHERE id=?",
@@ -6253,6 +6262,26 @@ async fn edit_structure(
     }
 }
 
+/// The choices that a finished piece was made with: those of its job, or its provider alone.
+async fn made_with(pool: &SqlitePool, id: &str) -> Result<Map<String, Value>, StatusCode> {
+    let Ok(Some(row)) = sqlx::query("SELECT job_id, provider FROM generations WHERE id=?").bind(id).fetch_optional(pool).await else {
+        return Err(StatusCode::SERVICE_UNAVAILABLE);
+    };
+    let job_id: String = row.try_get("job_id").unwrap_or_default();
+    let provider: String = row.try_get("provider").unwrap_or_else(|_| "codex".into());
+    let original = job_row(pool, &job_id).await.ok().flatten();
+    Ok(original
+        .as_ref()
+        .and_then(|job| job.pointer("/input/preferences"))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_else(|| {
+            let mut values = Map::new();
+            values.insert("provider".into(), json!(provider));
+            values
+        }))
+}
+
 /// Ask the AI for slides at an insert bar's place (AC-S6): a worker job in the queue like any AI
 /// work, with the provider that wrote the deck and the same paid-use approval. The job puts the
 /// slides in itself, as an edit step Undo takes out; it runs later, so it checks the records
@@ -6341,22 +6370,10 @@ async fn add_slides(
         return deck_route_error(deck_edits::DeckFailure::Edit(error), unreadable);
     }
     // The provider that wrote the deck writes its new slides, with the same paid-use gate.
-    let Ok(Some(row)) = sqlx::query("SELECT job_id, provider FROM generations WHERE id=?").bind(&id).fetch_optional(&pool).await else {
-        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    let made_with = match made_with(&pool, &id).await {
+        Ok(preferences) => preferences,
+        Err(status) => return missing(status),
     };
-    let job_id: String = row.try_get("job_id").unwrap_or_default();
-    let provider: String = row.try_get("provider").unwrap_or_else(|_| "codex".into());
-    let original = job_row(&pool, &job_id).await.ok().flatten();
-    let made_with = original
-        .as_ref()
-        .and_then(|job| job.pointer("/input/preferences"))
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_else(|| {
-            let mut values = Map::new();
-            values.insert("provider".into(), json!(provider));
-            values
-        });
     let preferences = match resolve_preferences(&state, made_with, paid).await {
         Ok(preferences) => preferences,
         Err(response) => return response,
@@ -7001,6 +7018,9 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}/slides/layout-options", get(slide_layout_options))
         .route("/api/generations/{id}/slides/layout-preview", get(slide_layout_preview))
         .route("/api/generations/{id}/slides/export", get(export_slides))
+        .route("/api/video", get(video::routes::available))
+        .route("/api/generations/{id}/video", get(video::routes::status).post(video::routes::make))
+        .route("/api/generations/{id}/video/{format}", get(video::routes::file))
         .route("/api/generations/{id}/share", post(share_to_phone))
         .route("/api/generations/{id}/share/download", get(download_phone_copy))
         .route("/share/{id}", get(shared_phone_copy))
@@ -7030,6 +7050,8 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/_test/next-pick", post(test_hooks::next_pick))
         // Change summary-video, T5: what the stand-in for the voice service answers next, and what it received.
         .route("/api/_test/voice", get(test_voice_service::received).post(test_voice_service::steer))
+        // The same change, T3: videos that are made with no browser and no FFmpeg.
+        .route("/api/_test/video", get(test_video::report).post(test_video::steer))
         .route("/api/_test/local-file", post(test_hooks::keep_local_file));
     router
         .route(
@@ -7141,6 +7163,7 @@ async fn main() {
         ytdlp_updating: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         illustrations: Default::default(),
         local_files: Default::default(),
+        video: Default::default(),
     };
     // The worker stays off until the analysis pipeline is ported; the desktop
     // shell turns it on when that ships.
