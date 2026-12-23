@@ -114,3 +114,10 @@ All are builder decisions inside the criteria; the lead or the owner can change 
 - F1 (owner approved): a "release copy" switch at export and share. It leaves out the mark "added by the presenter" and the review notes. It keeps the limits slide and the caveats.
 - F2 (owner approved): a "Reviewed" state in the library, set by the person. It is cleared automatically when the piece is edited afterwards.
 - Criteria for M4 are not written yet. Before that: list the review marks of the interactive page (not checked).
+
+## Owner decisions after the first review of M1 and M2 (2026-12-23)
+- M1: a key-figures slide made from the source shows no Add control (option A, as built).
+- M2: an interactive page gets no phone copy in this milestone.
+- M2: the words of a hidden quote also leave the transcript (strict reading, as built).
+- M2: the library card and the reader's header follow an edited page title. To build before the owner check.
+- Lead default, can be changed at the owner check: an icon-only hide control shows the state (open eye = shown, crossed eye = hidden).
