@@ -1149,6 +1149,9 @@ async fn publish_generation(
     .await;
     match outcome {
         Ok(true) => {
+            // The video that was chosen with the piece waits from this very step on. If its row is refused, the piece
+            // is saved all the same: the video can be asked for from the finished piece.
+            let _ = crate::video::routes::queue_with_piece(&mut connection, &generation_id, &result.title, input).await;
             if sqlx::query("COMMIT")
                 .execute(&mut *connection)
                 .await

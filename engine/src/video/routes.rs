@@ -1,11 +1,12 @@
 //! The API of the summary video (task T3; plan, section 3.7).
 
-use axum::extract::{Path as RoutePath, State};
-use axum::http::StatusCode;
+use axum::extract::{Path as RoutePath, RawQuery, State};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Map, Value};
 use sqlx::SqlitePool;
+use tower_http::services::ServeFile;
 
 use super::job::{self, Saved, FORMATS, KIND};
 use super::VideoError;
@@ -224,6 +225,94 @@ pub(crate) fn retried(state: &AppState, settings: &Map<String, Value>, input: &m
     Ok(())
 }
 
-pub(crate) async fn file(State(_state): State<AppState>, RoutePath((_id, _format)): RoutePath<(String, String)>) -> Response {
-    StatusCode::NOT_IMPLEMENTED.into_response()
+/// The choice of the start row: `{"format", "voice"}`. `name` is the field it came in. None: Off.
+pub(crate) fn read_choice(value: Option<&Value>, name: &str) -> Result<Option<(String, bool)>, Response> {
+    let body = match value {
+        None | Some(Value::Null) => return Ok(None),
+        Some(value) => value.as_object().ok_or_else(|| crate::invalid_body(name))?,
+    };
+    let mut fields: Vec<String> = body.keys().filter(|key| !["format", "voice"].contains(&key.as_str())).map(|key| format!("{name}.{key}")).collect();
+    let choice = format_and_voice(body, name, &mut fields);
+    if fields.is_empty() { Ok(Some(choice)) } else { Err(crate::invalid_fields(&fields)) }
+}
+
+/// Puts the choice in the input of a new job, as `video`, when the video can be made and its voice may be used. With Off
+/// the input stays as it is. The choice never goes to the preferences: the fingerprint of the analysis covers those.
+pub(crate) async fn choose(state: &AppState, input: &mut Map<String, Value>, choice: Option<(String, bool)>, yes: bool) -> Result<(), Response> {
+    if let Some((format, voice)) = choice {
+        check(state, voice, yes).await.map_err(refused)?;
+        input.insert("video".into(), json!({"format": format, "voice": voice, "voice_approved": voice && yes}));
+    }
+    Ok(())
+}
+
+/// The same for the form of an import, where the choice is the text field `video_json` (empty: Off).
+pub(crate) async fn choose_in_form(state: &AppState, input: &mut Map<String, Value>, fields: &Map<String, Value>, yes: bool) -> Result<(), Response> {
+    let text = fields.get("video_json").and_then(Value::as_str).unwrap_or_default();
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+    let value: Value = serde_json::from_str(text).map_err(|_| crate::invalid_body("body.video_json"))?;
+    choose(state, input, read_choice(Some(&value), "body.video_json")?, yes).await
+}
+
+/// Queues the video that was chosen with a piece, in the database step that publishes the piece (AC-V01). The step gives
+/// the piece its row first; nothing of the video can hold the piece back.
+pub(crate) async fn queue_with_piece(connection: &mut sqlx::SqliteConnection, id: &str, title: &str, made_by: &Value) -> Result<(), sqlx::Error> {
+    let video = &made_by["video"];
+    let Some(format) = video["format"].as_str() else { return Ok(()) };
+    let preferences = made_by["preferences"].as_object().cloned().unwrap_or_default();
+    let (voice, yes) = (video["voice"] == true, video["voice_approved"] == true);
+    let stamp = crate::utcnow();
+    sqlx::query("INSERT INTO jobs(id,state,input,progress,created_at,updated_at) VALUES(?,'queued',?,?,?,?)")
+        .bind(crate::random_hex(16))
+        .bind(input(id, title, format, voice, false, voice && yes, preferences).to_string())
+        .bind(json!({"stage": "queued", "message": "Waiting for the work before it."}).to_string())
+        .bind(&stamp)
+        .bind(&stamp)
+        .execute(connection)
+        .await
+        .map(|_| ())
+}
+
+/// `GET /api/generations/{id}/video/{format}`: the MP4, whole or in parts, for the player; with `?download=1` as a file
+/// with the title as its name. The path is made here from the piece and one of two names.
+pub(crate) async fn file(
+    State(state): State<AppState>, RoutePath((id, format)): RoutePath<(String, String)>, RawQuery(query): RawQuery, headers: HeaderMap,
+) -> Response {
+    let Some(pool) = state.pool() else { return crate::missing(StatusCode::SERVICE_UNAVAILABLE) };
+    let generation = match crate::generation_record(&pool, &id).await {
+        Ok(generation) => generation,
+        Err(status) => return crate::missing(status),
+    };
+    let made = job::piece_folder(&state.storage(), &generation).filter(|folder| job::videos(folder).contains_key(&format));
+    let Some(folder) = made else { return crate::missing(StatusCode::NOT_FOUND) };
+    let mut request = axum::http::Request::new(axum::body::Body::empty());
+    *request.headers_mut() = headers;
+    let Ok(answer) = ServeFile::new(folder.join("video").join(format!("{format}.mp4"))).try_call(request).await else {
+        return crate::missing(StatusCode::NOT_FOUND);
+    };
+    let mut answer = answer.map(axum::body::Body::new).into_response();
+    if query.is_some_and(|query| query.split('&').any(|part| part == "download=1")) {
+        let name = file_name(generation["title"].as_str().unwrap_or_default(), &format);
+        if let Ok(value) = HeaderValue::from_str(&format!("attachment; filename=\"video-{format}.mp4\"; filename*=UTF-8''{}", encoded(&name))) {
+            answer.headers_mut().insert(header::CONTENT_DISPOSITION, value);
+        }
+    }
+    answer
+}
+
+/// The title as the name of a file, without what Windows does not take and without signs that hide the end of a name.
+fn file_name(title: &str, format: &str) -> String {
+    let hidden = |c: char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let clean: String = title.chars().map(|c| if c.is_control() || hidden(c) || "<>:\"/\\|?*".contains(c) { ' ' } else { c }).collect();
+    let words = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let short: String = words.trim_matches(['.', ' ']).chars().take(80).collect();
+    let name = short.trim_end_matches(['.', ' ']);
+    format!("{}-{format}.mp4", if name.is_empty() { "video" } else { name })
+}
+
+/// A value of `filename*` (RFC 5987).
+fn encoded(name: &str) -> String {
+    name.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) { (byte as char).to_string() } else { format!("%{byte:02X}") }).collect()
 }

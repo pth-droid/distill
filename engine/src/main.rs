@@ -2124,7 +2124,7 @@ async fn new_job(State(state): State<AppState>, Json(body): Json<Value>) -> Resp
     let Some(object) = body.as_object() else {
         return invalid_body("body");
     };
-    let allowed = ["url", "preferences", "paid_usage_approved", "regenerate"];
+    let allowed = ["url", "preferences", "paid_usage_approved", "regenerate", "video"];
     let mut fields: Vec<String> = Vec::new();
     for key in object.keys() {
         if !allowed.contains(&key.as_str()) {
@@ -2170,6 +2170,10 @@ async fn new_job(State(state): State<AppState>, Json(body): Json<Value>) -> Resp
     if !fields.is_empty() {
         return invalid_fields(&fields);
     }
+    let summary_video = match video::routes::read_choice(object.get("video"), "body.video") {
+        Ok(choice) => choice,
+        Err(response) => return response,
+    };
     let video_id = match parse_youtube_id(&url) {
         Ok(video_id) => video_id,
         Err(message) => {
@@ -2195,13 +2199,15 @@ async fn new_job(State(state): State<AppState>, Json(body): Json<Value>) -> Resp
         Ok(selected) => selected,
         Err(response) => return response,
     };
-    let input = json!({
-        "kind": "youtube",
-        "video_id": video_id,
-        "url": format!("https://www.youtube.com/watch?v={video_id}"),
-        "preferences": Value::Object(selected.clone()),
-    });
-    let job_id = match create_job_row(pool, &input, "awaiting_approval").await {
+    let mut input = Map::new();
+    input.insert("kind".into(), json!("youtube"));
+    input.insert("video_id".into(), json!(video_id));
+    input.insert("url".into(), json!(format!("https://www.youtube.com/watch?v={video_id}")));
+    input.insert("preferences".into(), Value::Object(selected.clone()));
+    if let Err(response) = video::routes::choose(&state, &mut input, summary_video, paid_usage_approved).await {
+        return response;
+    }
+    let job_id = match create_job_row(pool, &Value::Object(input), "awaiting_approval").await {
         Ok(job_id) => job_id,
         Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
     };
@@ -2383,7 +2389,7 @@ async fn pick_local_file(State(state): State<AppState>) -> Response {
     }
 }
 
-const LOCAL_IMPORT_FIELDS: [&str; 7] = ["handle", "title", "recording_type", "preferences", "paid_usage_approved", "url", "language"];
+const LOCAL_IMPORT_FIELDS: [&str; 8] = ["handle", "title", "recording_type", "preferences", "paid_usage_approved", "url", "language", "video"];
 
 /// `POST /api/local-import`: makes the job of a chosen file, by its handle. The body names no path: a field that
 /// is not one of `LOCAL_IMPORT_FIELDS` is refused, and `handle` is only looked up among the kept handles.
@@ -2401,6 +2407,12 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
     let Some(id) = object.get("handle").and_then(Value::as_str) else {
         return invalid_body("body.handle");
     };
+    let summary_video = match video::routes::read_choice(object.get("video"), "body.video") {
+        Ok(choice) => choice,
+        Err(response) => return response,
+    };
+    // The form of an import takes the choice as text; it is what was read above.
+    let video_json = summary_video.as_ref().map(|_| object["video"].to_string()).unwrap_or_default();
     let pool_handle = state.pool();
     let Some(pool) = pool_handle.as_ref() else {
         return missing(StatusCode::SERVICE_UNAVAILABLE);
@@ -2422,7 +2434,7 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
     let preference_json = object.get("preferences").cloned().unwrap_or_else(|| json!({})).to_string();
     let route = chosen.format.map(|format| format.route.as_str());
     let answer = match route {
-        Some(formats::AUDIO) => local_audio_job(&state, pool, &chosen, &text("title"), &text("recording_type"), &preference_json, paid_usage_approved).await,
+        Some(formats::AUDIO) => local_audio_job(&state, pool, &chosen, &text("title"), &text("recording_type"), &preference_json, paid_usage_approved, summary_video).await,
         Some(formats::TRANSCRIPT) => {
             if chosen.size > IMPORT_LIMIT as u64 {
                 return detail_error(StatusCode::PAYLOAD_TOO_LARGE, "This transcript is too large. The limit is 20 MB.");
@@ -2441,6 +2453,7 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
                     }
                     fields.insert("preference_json".into(), json!(preference_json));
                     fields.insert("paid_usage_approved".into(), json!(paid_usage_approved.to_string()));
+                    fields.insert("video_json".into(), json!(video_json));
                     Ok(transcript_job(&state, pool, &fields, &chosen.name, &data).await)
                 }
                 Err(_) => Err(detail_error(StatusCode::CONFLICT, local_files::CHANGED)),
@@ -2459,6 +2472,7 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
                 }
                 fields.insert("preference_json".into(), json!(preference_json));
                 fields.insert("paid_usage_approved".into(), json!(paid_usage_approved.to_string()));
+                fields.insert("video_json".into(), json!(video_json));
                 document_job(&state, pool, &fields, &chosen.name, DocumentInput::Path(chosen.clone())).await
             }
         }
@@ -2492,6 +2506,7 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
 /// An audio or video file read in place: checked by FFprobe where it is, identified by its fingerprint, and
 /// recorded in the job folder (`local-source.json`) for the change check and the one full read. Nothing of the
 /// file is copied. `Err` is a refusal of the file.
+#[allow(clippy::too_many_arguments)]
 async fn local_audio_job(
     state: &AppState,
     pool: &SqlitePool,
@@ -2500,6 +2515,7 @@ async fn local_audio_job(
     recording_type: &str,
     preference_json: &str,
     paid_usage_approved: bool,
+    summary_video: Option<(String, bool)>,
 ) -> Result<Response, Response> {
     let recording_type = if recording_type.is_empty() { "meeting" } else { recording_type };
     if recording_type != "meeting" && recording_type != "lecture" {
@@ -2530,6 +2546,9 @@ async fn local_audio_job(
     input.insert("title".into(), json!(import_title(title, &chosen.name)));
     input.insert("recording_type".into(), json!(recording_type));
     input.insert("preferences".into(), Value::Object(selected.clone()));
+    if let Err(response) = video::routes::choose(state, &mut input, summary_video, paid_usage_approved).await {
+        return Ok(response);
+    }
     input.insert("audio_source".into(), json!(source_id));
     input.insert(
         "local_source".into(),
@@ -3559,6 +3578,9 @@ async fn pdf_pages_job(
     if let DocumentInput::Path(chosen) = origin {
         input.insert("local_source".into(), json!({"name": chosen.name, "size": chosen.size, "kind": "document"}));
     }
+    if let Err(response) = video::routes::choose_in_form(state, &mut input, fields, paid_usage_approved).await {
+        return response;
+    }
     let job_id = match create_job_row(pool, &Value::Object(input), "queued").await {
         Ok(job_id) => job_id,
         Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
@@ -3623,6 +3645,9 @@ async fn import_job(state: &AppState, pool: &SqlitePool, fields: &Map<String, Va
         "title".into(),
         source.get("title").cloned().unwrap_or(Value::Null),
     );
+    if let Err(response) = video::routes::choose_in_form(state, &mut input, fields, paid_usage_approved).await {
+        return response;
+    }
     let job_id = match create_job_row(pool, &Value::Object(input), "awaiting_approval").await {
         Ok(job_id) => job_id,
         Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
@@ -3909,6 +3934,11 @@ async fn audio_import(State(state): State<AppState>, UploadForm(multipart): Uplo
     );
     input.insert("recording_type".into(), json!(recording_type));
     input.insert("preferences".into(), Value::Object(selected.clone()));
+    if let Err(response) = video::routes::choose_in_form(&state, &mut input, &upload.fields, paid_usage_approved).await {
+        cleanup(&upload);
+        return response;
+    }
+    let mut updated_input = input.clone();
     let job_id = match create_job_row(pool, &Value::Object(input), "awaiting_approval").await {
         Ok(job_id) => job_id,
         Err(_) => {
@@ -3961,14 +3991,6 @@ async fn audio_import(State(state): State<AppState>, UploadForm(multipart): Uplo
         .unwrap_or(&audio_path)
         .to_string_lossy()
         .to_string();
-    let mut updated_input = Map::new();
-    updated_input.insert("kind".into(), json!("audio_import"));
-    updated_input.insert(
-        "title".into(),
-        json!(import_title(&form_text(&upload.fields, "title", ""), &upload.filename)),
-    );
-    updated_input.insert("recording_type".into(), json!(recording_type));
-    updated_input.insert("preferences".into(), Value::Object(selected.clone()));
     updated_input.insert("audio_source".into(), json!(source_id));
     updated_input.insert("audio_path".into(), json!(relative));
     finish_audio_job(pool, &job_id, updated_input, &selected, &source_id, &recording_type, media.as_ref(), "Audio is saved locally.").await

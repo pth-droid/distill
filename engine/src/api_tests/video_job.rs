@@ -744,3 +744,6 @@ async fn the_video_has_the_look_of_its_piece() {
     let show = &studio.steps.shows()[0];
     assert_eq!((show["look"].as_str(), &show["colours"]), (Some("maroon"), &json!({})));
 }
+
+mod create;
+mod file;
