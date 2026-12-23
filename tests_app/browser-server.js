@@ -97,6 +97,10 @@ function engineEnvironment(workspace) {
     // The engine takes it in place of the real tool only in this build, and only with DISTILL_TEST_FIXTURES=1.
     DISTILL_TEST_CLAUDE_TOOL: path.join(__dirname, 'fixtures', 'fake-claude.js'),
   };
+  // The keys of the voice services that this computer has: the suite sets up its own, and must give the same result with
+  // and without them (change summary-video, AC-V36). Windows does not tell capital letters apart in these names.
+  const voiceKeys = ['GEMINI_VOICE_API_KEY', 'GEMINI_API_KEY', 'SONIOX_API_KEY'];
+  for (const name of Object.keys(env)) if (voiceKeys.includes(name.toUpperCase())) delete env[name];
   // An engine built with `test-fixtures` refuses to start unless both folders exist (engine/src/test_guard.rs),
   // so that it can never fall back to the owner's library. They are made here, inside the temporary folder.
   fs.mkdirSync(env.DISTILL_DATA_DIR, {recursive: true});

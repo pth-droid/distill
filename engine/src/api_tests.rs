@@ -68,6 +68,25 @@ async fn saved_settings(library: &Library) -> Map<String, Value> {
     load_settings(library.state.pool().as_ref()).await
 }
 
+/// Change summary-video, AC-V36: which key of the Gemini voice is used, with what is there of the three.
+#[test]
+fn the_gemini_voice_takes_its_own_variable_then_the_saved_key_then_the_general_one() {
+    let used = |own: &str, saved: &str, general: &str| {
+        let variable = |name: &str| match name {
+            "GEMINI_VOICE_API_KEY" => Some(own.to_string()),
+            "GEMINI_API_KEY" => Some(general.to_string()),
+            other => panic!("{other} was read"),
+        };
+        gemini_voice_key(variable, || Some(saved.to_string()))
+    };
+    let key = |value: &str, from| Some((value.to_string(), from));
+    assert_eq!(used(" own ", "saved", "general"), key("own", Some("GEMINI_VOICE_API_KEY")));
+    assert_eq!(used(" ", "saved", "general"), key("saved", None));
+    assert_eq!(used("", " ", " general\n"), key("general", Some("GEMINI_API_KEY")));
+    assert_eq!(used("", "", "\t "), None);
+    assert_eq!(gemini_voice_key(|_| None, || None), None);
+}
+
 /// Python: `update_settings(value: Preferences)` validates every field (422 with the field names, nothing saved)
 /// and refuses a default provider that is not a built-in one or a saved connection (409).
 #[tokio::test(flavor = "multi_thread")]

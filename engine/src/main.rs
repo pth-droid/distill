@@ -1433,7 +1433,22 @@ fn credential_env(provider: &str) -> Option<&'static str> {
     })
 }
 
+/// The key of the Gemini voice and the variable that it comes from, or no variable when it is the saved one (AC-V36). The
+/// variable of the voice alone comes first, then the saved key, then the general key of the computer. Only spaces: no value.
+fn gemini_voice_key(variable: impl Fn(&str) -> Option<String>, saved: impl Fn() -> Option<String>) -> Option<(String, Option<&'static str>)> {
+    let filled = |value: Option<String>| value.map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+    let from = |name: &'static str| filled(variable(name)).map(|value| (value, Some(name)));
+    from("GEMINI_VOICE_API_KEY").or_else(|| filled(saved()).map(|value| (value, None))).or_else(|| from("GEMINI_API_KEY"))
+}
+
+fn gemini_voice_key_in_use() -> Option<(String, Option<&'static str>)> {
+    gemini_voice_key(|name| std::env::var(name).ok(), || credentials::get(video::voice::KEY_ID))
+}
+
 fn credential_value(provider: &str) -> Option<String> {
+    if provider == video::voice::KEY_ID {
+        return gemini_voice_key_in_use().map(|(key, _)| key);
+    }
     if let Some(name) = credential_env(provider) {
         if let Ok(value) = std::env::var(name) {
             let value = value.trim();
@@ -1446,6 +1461,12 @@ fn credential_value(provider: &str) -> Option<String> {
 }
 
 fn credential_status(provider: &str) -> Value {
+    if provider == video::voice::KEY_ID {
+        return match gemini_voice_key_in_use() {
+            Some((_, Some(variable))) => json!({"configured": true, "source": "environment", "variable": variable}),
+            key => json!({"configured": key.is_some(), "source": "credential_store"}),
+        };
+    }
     let environment = credential_env(provider)
         .and_then(|name| std::env::var(name).ok())
         .map(|value| !value.is_empty())
