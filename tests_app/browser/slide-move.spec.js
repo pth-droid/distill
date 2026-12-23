@@ -175,3 +175,68 @@ test.describe('a safe result at 1280x720', () => {
     });
   }
 });
+
+// The lines a part's words stand in, from the top of the first to the bottom of the last, in canvas pixels.
+const standsAt = (page, selector) => page.locator(`.slide-frame.is-current ${selector}`).evaluate(node => {
+  const slide = node.closest('.slide'), frame = slide.getBoundingClientRect(), k = frame.width / 1280, tops = [], bottoms = [];
+  const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT, text => text.data.trim() && !text.parentElement.closest('.edit-remove, .sr-only') ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT);
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    const range = document.createRange(), high = parseFloat(getComputedStyle(text.parentElement).lineHeight) / 2;
+    range.selectNodeContents(text);
+    for (const r of range.getClientRects()) { const middle = ((r.top + r.bottom) / 2 - frame.top) / k; tops.push(middle - high); bottoms.push(middle + high); }
+  }
+  // The cover's title has a line drawn under it: the gap begins there.
+  if (parseFloat(getComputedStyle(node).borderBottomWidth)) bottoms.push((node.getBoundingClientRect().bottom - frame.top) / k);
+  return {top: Math.min(...tops), bottom: Math.max(...bottoms), scale: k};
+});
+
+test.describe('equal gaps', () => {
+  test.use({viewport: {width: 1500, height: 900}, reducedMotion: 'reduce'});
+  // The cover has three parts one under the other. The lead goes to the middle of its room; the details go where the gap
+  // above them is the gap between the title and the lead.
+  for (const [name, part, wanted] of [
+    ['between two parts', '.lead', ({title, lead, meta}) => ((title.bottom + meta.top) - (lead.top + lead.bottom)) / 2],
+    ['like the gap before it', '.meta', ({title, lead, meta}) => lead.bottom + (lead.top - title.bottom) - meta.top],
+  ]) {
+    test(`a part dropped near an equal gap lands on it and the two gaps are shown, ${name}; Alt switches it off`, async ({page}) => {
+      await page.addInitScript(() => { addEventListener('message', event => { if (event.data?.type === 'distill-structure') (window.asked ||= []).push(event.data.op); }); });
+      await page.goto(url('edit-1'));
+      await page.evaluate(() => document.fonts.ready);
+      await expect(page.locator('#slide-1')).toHaveClass(/is-current/);
+      const all = async () => ({title: await standsAt(page, 'h1'), lead: await standsAt(page, '.lead'), meta: await standsAt(page, '.meta')});
+      const home = await all(), goal = wanted(home), {scale} = home.title;
+      // Far enough from its own place that only the gap can hold it, and dropped 4 px short of the goal.
+      expect(Math.abs(goal) * scale).toBeGreaterThan(8);
+      const wish = goal - Math.sign(goal) * 4;
+      const go = async alt => {
+        const box = await page.locator(`.slide-frame.is-current ${part}`).boundingBox(), from = [box.x + 30, box.y + 12];
+        await page.mouse.move(...from);
+        await page.mouse.down();
+        if (alt) await page.keyboard.down('Alt');
+        await page.mouse.move(from[0], from[1] + wish * scale, {steps: 5});
+        const shown = await page.locator('.block-gap[data-axis="y"]').evaluateAll(nodes => nodes.map(node => { const r = node.getBoundingClientRect(); return r.height - 2 * node.clientTop; }));  // without the mark's own end lines
+        const lines = await page.locator('.block-guide').count();
+        await page.mouse.up();
+        if (alt) await page.keyboard.up('Alt');
+        await expect.poll(() => page.evaluate(() => window.asked?.length)).toBe(1);
+        const [asked] = await page.evaluate(() => window.asked.splice(0)), now = await all();
+        await page.evaluate(() => window.postMessage({type: 'distill-refused'}, '*'));
+        await expect(page.locator('[data-shifted]')).toHaveCount(0);
+        return {shown, lines, asked, now};
+      };
+      const snapped = await go(false);
+      expect(snapped.asked).toMatchObject({type: 'offset', unit: part.slice(1)});
+      expect(Math.abs(snapped.asked.by[1] - goal)).toBeLessThanOrEqual(.51);  // offsets are whole pixels
+      expect(snapped.shown).toHaveLength(2);
+      const gap = ({title, lead, meta}) => [lead.top - title.bottom, meta.top - lead.bottom], [one, two] = gap(snapped.now);
+      expect(Math.abs(one - two)).toBeLessThanOrEqual(1.1);
+      // The two marks are as long as the gaps and as each other.
+      for (const long of snapped.shown) expect(Math.abs(long / scale - one)).toBeLessThan(1.1);
+      expect(Math.abs(snapped.shown[0] - snapped.shown[1])).toBeLessThan(1);
+      const free = await go(true);
+      expect(free.lines).toBe(0);
+      expect(Math.abs(free.asked.by[1] - wish)).toBeLessThanOrEqual(1);
+      expect(Math.abs(free.asked.by[1] - snapped.asked.by[1])).toBeGreaterThanOrEqual(3);
+    });
+  }
+});
