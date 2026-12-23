@@ -447,3 +447,63 @@ test('the exported PDF, PNG and HTML show a moved part at its moved place, not a
   await blank.close();
   expect(errors).toEqual([]);
 });
+
+test('in the stacked view of a narrow window a block is selected, takes a new place by drag and keys, and a list grows', async ({page}) => {
+  const {deck, errors, slide: wide} = await openEditor(page, 'Narrow deck');
+  await addSlide(page, deck, 'steps');
+  const id = await wide.locator('..').locator('..').getAttribute('id');
+  await page.setViewportSize({width: 700, height: 900});
+  const slide = deck.locator(`#${id} .slide`), at = n => slide.locator(`[data-field$=".points.${n}"]`);
+  await expect.poll(() => slide.evaluate(() => matchMedia('(max-width:760px)').matches)).toBe(true);
+  // The neighbours of the slide are on the page too: this is the stacked reading, not one slide at a time.
+  await expect(deck.locator('.slide-frame').first().locator('.slide')).toBeVisible();
+  const outline = deck.locator('.block-outline'), grip = deck.locator('[data-block="grip"]');
+  const inView = async () => { await slide.evaluate(node => node.closest('.slide-frame').scrollIntoView({block: 'start'})); };
+  const onBlock = async locator => { const [text, line] = [await locator.boundingBox(), await outline.boundingBox()]; expect(line.y).toBeLessThanOrEqual(text.y + 1); expect(line.y + line.height).toBeGreaterThanOrEqual(text.y + text.height - 1); };
+  await inView();
+  await at(0).click();
+  await expect(outline).toBeVisible();
+  await onBlock(at(0));
+  await expect(grip).toHaveAttribute('aria-label', /1 trên 3/);
+  // The outline stays on the block when the page scrolls.
+  await page.mouse.wheel(0, 60);
+  await page.waitForTimeout(200);
+  await onBlock(at(0));
+  // Dragged by the block itself, then by its grip.
+  await drag(page, await centre(at(0)), await centre(at(2)), {before: () => expect(deck.locator('.block-slot')).toBeVisible()});
+  await expect.poll(() => texts(slide, 'points')).toEqual(['Bước 2', 'Bước 3', 'Bước 1']);
+  await expect(outline).toBeVisible();
+  await onBlock(at(2));
+  await expect(grip).toBeFocused();
+  const [from, last, first] = [await centre(grip), await centre(at(2)), await centre(at(0))];
+  await drag(page, from, [from[0], from[1] + first[1] - last[1]]);
+  await expect.poll(() => texts(slide, 'points')).toEqual(['Bước 1', 'Bước 2', 'Bước 3']);
+  await expect(grip).toBeFocused();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect.poll(() => texts(slide, 'points')).toEqual(['Bước 2', 'Bước 1', 'Bước 3']);
+  await expect(grip).toBeFocused();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect.poll(() => texts(slide, 'points')).toEqual(['Bước 1', 'Bước 2', 'Bước 3']);
+  // Add stands beside or under the last block of the list, not on a text of the slide.
+  await inView();
+  const add = deck.locator('.block-add[data-add$=".points"]:visible');
+  await expect(add).toHaveCount(1);
+  const covered = async () => {
+    const [button, end] = [await add.boundingBox(), await at(2).boundingBox()], on = [];
+    if (button.y + button.height < end.y - 30 || button.y > end.y + end.height + 30) on.push('far from the last block');
+    for (const text of await slide.locator('[data-field], .slide-foot > *').all()) { const r = await text.boundingBox(); if (r && button.x < r.x + r.width && button.x + button.width > r.x && button.y < r.y + r.height && button.y + button.height > r.y) on.push(await text.textContent()); }
+    return on;
+  };
+  await expect.poll(covered).toEqual([]);
+  await add.click();
+  await expect.poll(() => texts(slide, 'points')).toEqual(['Bước 1', 'Bước 2', 'Bước 3', 'Bước 4']);
+  await expect(at(3)).toHaveClass(/placeholder-text/);
+  await expect(grip).toBeFocused();
+  await onBlock(at(3));
+  // A part of the slide can be selected, but there is no canvas to move it on.
+  await inView();
+  await slide.locator('h2').click();
+  await expect(outline).toBeVisible();
+  await expect(grip).toBeHidden();
+  expect(errors).toEqual([]);
+});

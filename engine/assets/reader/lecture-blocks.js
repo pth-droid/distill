@@ -563,7 +563,8 @@
   const follow = () => { if (chosen && !showing(chosen)) unselect(); else paint(); };
   new MutationObserver(follow).observe(deck, {subtree: true, attributes: true, attributeFilter: ['class']});
   addEventListener('resize', paint);
-  addEventListener('scroll', paint, {capture: true, passive: true});
+  // In the stacked view lecture-edit.js finds the slide in view one frame after a scroll; the Add controls follow it.
+  addEventListener('scroll', () => { paint(); if (!wide.matches) requestAnimationFrame(paint); }, {capture: true, passive: true});
   document.addEventListener('input', () => { say.textContent = ''; paint(); });
   document.fonts?.ready.then(paint);
   // A part with no text to edit, such as a picture or a figure, is reached with Tab itself.
@@ -575,9 +576,14 @@
     unit.element.setAttribute('aria-label', unit.label);
   }
   // The page is loaded again after an edit; the block that was edited is selected again.
+  // The slide this page opened at: in the stacked view it is not scrolled to yet, so the slide in view is not known.
+  const opened = place => {
+    const at = frames.find(frame => frame.classList.contains('is-current'))?.querySelector('.slide');
+    return wide.matches || !at || elementsOf(place, at).length ? at : frames.map(frame => frame.querySelector('.slide')).find(slide => slide && elementsOf(place, slide).length);
+  };
   const wanted = new URLSearchParams(location.search).get('select');
   if (wanted) {
-    const unit = wanted.match(/^unit:([a-z]+)$/)?.[1], slide = frames[edit.position()]?.querySelector('.slide');
+    const unit = wanted.match(/^unit:([a-z]+)$/)?.[1], slide = opened(wanted);
     const element = slide && (unit ? unitsOf(slide)[unit]?.element : elementsOf(wanted, slide)[0]);
     if (element) {
       const places = unit ? [] : chainAt(element.querySelector('[data-field]') || element);

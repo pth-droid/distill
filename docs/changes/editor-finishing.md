@@ -95,3 +95,5 @@ The app was not run for this plan. Touch drag, offsets in every look, and the fu
 - Moving needs the 1280x720 canvas, so in the stacked view (760 px and narrower) blocks can be selected, reordered and added, but not moved. (Builder decision.)
 - A position is checked when the block is dropped. A longer text or another look later can still make blocks touch.
 - Open for the owner: Add on a key-figures slide made from the source. The rule of today refuses a figure the source does not state, so no placeholder figure can be saved there and the slide shows no Add control.
+- Found in review: the PDF export drew every deck in the phone's stacked reading, so it showed no canvas layout and no moved part. Edge measures the page width before it reads the page size. The export copy now always takes the canvas rules (`slide_export.rs`), so the PDF of every deck changes to the layouts of the screen. The saved page and the HTML file are not changed.
+- Found in review: in the stacked view the moved block was not always selected again after the page loaded, and the Add control could stay at the slide seen before. Both are fixed and tested at 700 px.
