@@ -124,3 +124,8 @@ All are builder decisions inside the criteria; the lead or the owner can change 
 - M2: the words of a hidden quote also leave the transcript (strict reading, as built).
 - M2: the library card and the reader's header follow an edited page title. To build before the owner check.
 - Lead default, can be changed at the owner check: an icon-only hide control shows the state (open eye = shown, crossed eye = hidden).
+
+## Owner check of M1 and M2 (2026-12-23)
+- The owner tried the candidate in a trial run with a sample library and said "OK, sang Đợt 3". M1 and M2 are accepted by the owner at commit 262423a.
+- Found by the owner in the check and fixed (262423a): the edit hint was long, so the edit bar grew by 8 px and moved the page below.
+- Found by the owner, kept for M4: the wordmark and the deck title in the deck's own bar are about 2 px out of line (older than this change). Lead note for M4: the reader's title is cut to one letter in a narrow window while the edit bar shows.
