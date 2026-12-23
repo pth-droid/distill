@@ -397,7 +397,10 @@ test('AC-V18: with Vietnamese explanations the piece, the dialog, a failure and 
   await expect(dialog(page)).toBeHidden();
   await expect(action).toBeFocused();
   await page.keyboard.press('Enter');
+  // The dialog asks the engine before it opens; the keys are for it, not for the page behind it.
+  await expect(dialog(page).getByRole('radio', {name: /^Upright 9:16/})).toBeFocused();
   await page.keyboard.press('ArrowDown');
+  await expect(dialog(page).getByRole('radio', {name: /^Wide 16:9/})).toBeChecked();
   await steer(page, {draw: 'drawing_still'});
   await page.keyboard.press('Enter');
   await expect(panel(page)).toContainText('Video failed', {timeout: 15000});
