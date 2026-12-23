@@ -453,7 +453,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(50));
         }
         assert!(most >= 3, "the shell, its console and its child are not all held: {most}");
-        let (held, root) = (running.processes(), running.profile.root.clone());
+        let (held, root) = (running.processes(), running._profile.root.clone());
         assert!(root.is_dir() && held.iter().all(|pid| lives(*pid)));
         drop(running);
         assert_eq!(held.iter().filter(|pid| lives(**pid)).count(), 0, "a process lives on");
