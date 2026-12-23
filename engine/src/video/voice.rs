@@ -1,10 +1,10 @@
-//! The voice service and the clips of a piece (task T5).
+//! The voice services and the clips of a piece (tasks T5 and T8).
 //!
 //! What it guarantees.
 //! - No request is made without a yes. Only `paid_use` can make a `PaidUse`, and `clips` takes one, so a caller cannot
-//!   leave the question out.
-//! - A request holds the words to say, the name of the voice and the fixed fields of the protocol, and it asks the service
-//!   to keep nothing (`call`). The key goes in one header and nowhere else.
+//!   leave the question out. It names the service that the yes is for, and it pays for no other.
+//! - A request holds the words to say, the name of the voice, the language where the service asks for it, and the fixed
+//!   fields of the protocol (`call`). The key goes in one header and nowhere else.
 //! - One request for each missing clip, one after the other. The first failure ends the run, the finished clips stay, and
 //!   the app never repeats a call that was paid for or may have been (`store` keeps the marks that say so). Only a
 //!   person's "Try again" does.
@@ -26,64 +26,117 @@ mod call;
 mod store;
 mod wav;
 
-/// The key of the voice service in the store of the service keys.
+/// The key of the Gemini voice in the store of the service keys. Soniox uses the key of the transcription.
 pub const KEY_ID: &str = "gemini_voice";
-/// The name of the service, as the app shows it.
-const NAME: &str = "Gemini";
 /// The time limit of one request. A clip has at most 30 words.
 const TIME_LIMIT: Duration = Duration::from_secs(120);
 
-/// The one voice for a language (R1 has the same for Vietnamese and English; plan, section 5).
-fn voice_for(_language: &str) -> &'static str {
-    "Charon"
+/// The voice services. All that differs between them is here and, for the request itself, in `call`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Service {
+    Gemini,
+    Soniox,
 }
 
-/// What the app shows of the voice service.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ServiceInfo {
-    pub name: &'static str,
+impl Service {
+    /// The name in the settings, in the input of a job and in the record of a clip.
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Gemini => "gemini",
+            Self::Soniox => "soniox",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        [Self::Gemini, Self::Soniox].into_iter().find(|service| service.id() == id)
+    }
+
+    /// The name that the app shows.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Gemini => "Gemini",
+            Self::Soniox => "Soniox",
+        }
+    }
+
+    fn key_id(self) -> &'static str {
+        match self {
+            Self::Gemini => KEY_ID,
+            Self::Soniox => "soniox",
+        }
+    }
+
+    /// Where a person saves the key, for the messages.
+    pub fn key_place(self) -> &'static str {
+        match self {
+            Self::Gemini => "Settings, under Voice",
+            Self::Soniox => "Settings, under Transcription",
+        }
+    }
+
+    /// The one voice for a language (each service has the same for Vietnamese and English; plan, section 5).
+    fn voice_for(self, _language: &str) -> &'static str {
+        match self {
+            Self::Gemini => "Charon",
+            Self::Soniox => "Adrian",
+        }
+    }
+
+    /// The service for a new request that names none.
+    pub fn of_settings(settings: &Map<String, Value>) -> Self {
+        settings.get("voice_service").and_then(Value::as_str).and_then(Self::from_id).unwrap_or(Self::Gemini)
+    }
+
+    /// The service that the yes of a job named. A job from before there was a choice has no field: Gemini. A name that is
+    /// not known gives none, so that nobody is paid by mistake.
+    pub fn of_job(input: &Value) -> Option<Self> {
+        match input.get("voice_service") {
+            None => Some(Self::Gemini),
+            Some(id) => id.as_str().and_then(Self::from_id),
+        }
+    }
+
     /// A key is saved, so the voice can be used.
-    pub ready: bool,
-}
-
-/// The voice service that the settings name. R1 has one service and no choice, so the settings change nothing yet.
-pub fn service(_settings: &Map<String, Value>) -> Option<ServiceInfo> {
-    Some(ServiceInfo { name: NAME, ready: saved_key().is_some() })
+    pub fn ready(self) -> bool {
+        saved_key(self).is_some()
+    }
 }
 
 /// A test never reads the credential store: it places a key for its own thread (`tool_seam::place_key`).
 #[cfg(not(test))]
-fn saved_key() -> Option<String> {
-    crate::credential_value(KEY_ID)
+fn saved_key(service: Service) -> Option<String> {
+    crate::credential_value(service.key_id())
 }
 
 #[cfg(test)]
-fn saved_key() -> Option<String> {
-    crate::providers::tool_seam::key(KEY_ID)
+fn saved_key(service: Service) -> Option<String> {
+    crate::providers::tool_seam::key(service.key_id())
 }
 
 /// Where the requests go, and with which key. It has no `Debug`, so the key cannot be printed with it.
 pub struct VoiceService {
+    service: Service,
+    /// Without the path, which belongs to the protocol (`call`).
     address: String,
     key: Option<String>,
     time_limit: Duration,
 }
 
 impl VoiceService {
-    /// The service of the app, with the saved key. A test build knows only the stand-in on this computer, whatever key
-    /// is saved: the real address is not in its reach.
-    pub fn for_app() -> Self {
+    /// The service of the app, with the saved key. A test build knows only the stand-in on this computer, whatever the
+    /// service and the saved key: no real address is in its reach.
+    pub fn for_app(service: Service) -> Self {
         #[cfg(any(test, feature = "test-fixtures"))]
         let address = crate::test_voice_service::of_the_app().address.clone();
         #[cfg(not(any(test, feature = "test-fixtures")))]
-        let address = call::ADDRESS.to_string();
-        Self { address, key: saved_key(), time_limit: TIME_LIMIT }
+        let address = call::home(service).to_string();
+        Self { service, address, key: saved_key(service), time_limit: TIME_LIMIT }
     }
 
     /// A stand-in of a test, with a key of the test.
     #[cfg(test)]
-    pub fn at(address: &str, key: Option<&str>) -> Self {
-        Self { address: address.into(), key: key.map(str::to_string), time_limit: TIME_LIMIT }
+    pub fn at(service: Service, address: &str, key: Option<&str>) -> Self {
+        Self { service, address: address.into(), key: key.map(str::to_string), time_limit: TIME_LIMIT }
     }
 
     #[cfg(test)]
@@ -96,13 +149,14 @@ impl VoiceService {
 /// The answer to "may the app make paid voice calls now?". Only `paid_use` makes one.
 #[derive(Debug)]
 pub struct PaidUse {
+    service: Service,
     allowed: bool,
 }
 
 /// The rule (spec, section 5 point 7): the person said yes on this request, or the setting `allow_paid_llm` is on. That the
-/// text AI is a subscription tool is not a yes: the voice is a paid service of its own.
-pub fn paid_use(yes_on_this_request: bool, standing_setting: bool) -> PaidUse {
-    PaidUse { allowed: yes_on_this_request || standing_setting }
+/// text AI is a subscription tool is not a yes: the voice is a paid service of its own. The yes is for `service` only.
+pub fn paid_use(service: Service, yes_on_this_request: bool, standing_setting: bool) -> PaidUse {
+    PaidUse { service, allowed: yes_on_this_request || standing_setting }
 }
 
 /// Who asks for the clips.
@@ -136,9 +190,10 @@ pub struct Reading<'a> {
 
 /// One clip for each scene that has words, by scene id. It asks the service only for the clips that are missing, and when
 /// none is, it needs no key and no yes.
-pub async fn clips(service: &VoiceService, reading: &Reading<'_>) -> Result<BTreeMap<String, Clip>, VideoError> {
+pub async fn clips(at: &VoiceService, reading: &Reading<'_>) -> Result<BTreeMap<String, Clip>, VideoError> {
+    let service = at.service;
     let language = reading.script["language"].as_str().unwrap_or_default();
-    let voice = voice_for(language);
+    let voice = service.voice_for(language);
     let folder = reading.piece.join("video").join("voice");
     let press = match reading.ask {
         Ask::ByTheApp => None,
@@ -152,7 +207,7 @@ pub async fn clips(service: &VoiceService, reading: &Reading<'_>) -> Result<BTre
     let mut made = BTreeMap::new();
     let mut missing = Vec::new();
     for (number, id, words) in spoken_scenes(reading.script)? {
-        let files = store::Files::new(&folder, words, voice, language);
+        let files = store::Files::new(&folder, service, words, voice, language);
         match saved(&files, words) {
             Some(clip) => {
                 made.insert(id.to_string(), clip);
@@ -163,13 +218,13 @@ pub async fn clips(service: &VoiceService, reading: &Reading<'_>) -> Result<BTre
     if missing.is_empty() {
         return Ok(made);
     }
-    if !reading.paid_use.allowed {
+    if !reading.paid_use.allowed || reading.paid_use.service != service {
         return Err(VideoError::new("paid_approval", "The voice is a paid service, and nobody said yes to its cost. No voice was asked for."));
     }
-    let Some(key) = service.key.as_deref().filter(|key| !key.is_empty()) else {
-        return Err(VideoError::new("voice_not_set_up", "No key for the voice service is saved. Set it up in Settings, under Voice."));
+    let Some(key) = at.key.as_deref().filter(|key| !key.is_empty()) else {
+        return Err(VideoError::new("voice_not_set_up", format!("No key for the voice service is saved. Set it up in {}.", service.key_place())));
     };
-    let key = call::key_header(key).ok_or_else(key_refused)?;
+    let key = call::key_header(service, key).ok_or_else(|| key_refused(service))?;
     // All marks are read before the first request, so that nothing is spent on a run that must stop.
     for (number, _, _, files) in &missing {
         match files.past(press) {
@@ -186,7 +241,8 @@ pub async fn clips(service: &VoiceService, reading: &Reading<'_>) -> Result<BTre
         }
         check_cancelled()?;
         files.mark_sent(press).map_err(|_| storage())?;
-        let answer = call::ask(&service.address, &key, words, voice, service.time_limit, reading.cancelled.as_ref()).await;
+        let request = call::Request { service, words, voice, language };
+        let answer = call::ask(&at.address, &key, &request, at.time_limit, reading.cancelled.as_ref()).await;
         let sound = answer.map_err(|trouble| match trouble {
             call::Trouble::NotSent => {
                 files.not_paid();
@@ -194,7 +250,7 @@ pub async fn clips(service: &VoiceService, reading: &Reading<'_>) -> Result<BTre
             }
             call::Trouble::Refused(status) => {
                 files.not_paid();
-                refused(status, number)
+                refused(service, status, number)
             }
             call::Trouble::Unusable => {
                 files.mark_bad(press);
@@ -215,7 +271,7 @@ pub async fn clips(service: &VoiceService, reading: &Reading<'_>) -> Result<BTre
             )
         })?;
         let record = json!({
-            "model": call::MODEL, "voice": voice, "language": language, "seconds": seconds, "usage": sound.usage, "made_at": crate::utcnow(),
+            "service": service.id(), "model": call::model(service), "voice": voice, "language": language, "seconds": seconds, "usage": sound.usage, "made_at": crate::utcnow(),
         });
         files.save(&sound.wav, &record.to_string()).map_err(|_| storage())?;
         made.insert(id.to_string(), Clip { path: files.wav(), seconds });
@@ -244,15 +300,15 @@ fn saved(files: &store::Files, words: &str) -> Option<Clip> {
     Some(Clip { path, seconds })
 }
 
-fn key_refused() -> VideoError {
-    VideoError::new("voice_key_refused", "The voice service did not accept the key. Replace it in Settings, under Voice, and then choose Try again.")
+fn key_refused(service: Service) -> VideoError {
+    VideoError::new("voice_key_refused", format!("The voice service did not accept the key. Replace it in {}, and then choose Try again.", service.key_place()))
 }
 
-fn refused(status: u16, scene: usize) -> VideoError {
+fn refused(service: Service, status: u16, scene: usize) -> VideoError {
     match status {
-        401 | 403 => key_refused(),
+        401 | 403 => key_refused(service),
         402 | 429 => VideoError::new("voice_limit", "The voice service says that a limit of your account is reached. Wait, or check the account, and then choose Try again."),
-        400 => VideoError::new("voice_failed", format!("The voice service did not take the request for scene {scene}. Check the key in Settings, under Voice, and then choose Try again.")),
+        400 => VideoError::new("voice_failed", format!("The voice service did not take the request for scene {scene}. Check the key in {}, and then choose Try again.", service.key_place())),
         _ => VideoError::new("voice_failed", format!("The voice service has a problem and made no sound for scene {scene}. Choose Try again later.")),
     }
 }

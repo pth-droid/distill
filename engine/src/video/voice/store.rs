@@ -18,6 +18,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
+use super::Service;
+
 /// What the disk says of a clip that is not there or not good.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Past {
@@ -36,12 +38,16 @@ pub struct Files {
 
 impl Files {
     /// The name is the hash of the words, the voice and the language, each with its length before it, so that no two sets
-    /// give the same input.
-    pub fn new(folder: &Path, words: &str, voice: &str, language: &str) -> Self {
+    /// give the same input. The name of a clip of Gemini has no service in it: it is the one from before there was a choice.
+    pub fn new(folder: &Path, service: Service, words: &str, voice: &str, language: &str) -> Self {
         let mut hash = Sha256::new();
         for part in [words, voice, language] {
             hash.update((part.len() as u64).to_le_bytes());
             hash.update(part.as_bytes());
+        }
+        if service != Service::Gemini {
+            hash.update((service.id().len() as u64).to_le_bytes());
+            hash.update(service.id().as_bytes());
         }
         let name = hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect();
         Self { folder: folder.to_path_buf(), name }

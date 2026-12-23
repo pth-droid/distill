@@ -38,6 +38,21 @@ pub fn check(bytes: &[u8], words: &str) -> Result<f64, Fault> {
     Ok((sound.len() / 2) as f64 / f64::from(rate))
 }
 
+/// The WAV file of bare 16 bit samples with one channel.
+pub fn file(rate: u32, sound: &[u8]) -> Vec<u8> {
+    let length = sound.len() as u32;
+    let mut file = Vec::with_capacity(44 + sound.len());
+    file.extend(b"RIFF");
+    file.extend((36 + length).to_le_bytes());
+    file.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+    file.extend(rate.to_le_bytes());
+    file.extend((rate * 2).to_le_bytes());
+    file.extend(b"\x02\0\x10\0data");
+    file.extend(length.to_le_bytes());
+    file.extend(sound);
+    file
+}
+
 /// The level of some 16 bit samples, in dB below full scale.
 fn level(samples: &[u8]) -> f64 {
     let squares: f64 = samples.chunks_exact(2).map(|pair| f64::from(i16::from_le_bytes([pair[0], pair[1]])).powi(2)).sum();

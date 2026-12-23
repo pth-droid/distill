@@ -9,13 +9,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 
 use crate::providers::Cancelled;
 use crate::video::draw::{Browser, DrawReport};
 use crate::video::job::{Step, Steps};
 use crate::video::sound::Placed;
-use crate::video::voice::{self, ServiceInfo, VoiceService};
+use crate::video::voice::{Service, VoiceService};
 use crate::video::VideoError;
 
 /// What a step does.
@@ -47,16 +47,23 @@ struct State {
 #[derive(Default)]
 pub struct VideoStandIn {
     state: Mutex<State>,
-    /// A cargo test: the address and the key of its own voice stand-in.
+    /// A cargo test: the address of its own voice stand-in, the key, and the service that has it (none: both).
     #[cfg(test)]
-    voice: Option<(String, Option<String>)>,
+    voice: Option<(String, Option<String>, Option<Service>)>,
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
 impl VideoStandIn {
     #[cfg(test)]
     pub fn new(voice: &str, key: Option<&str>) -> std::sync::Arc<Self> {
-        std::sync::Arc::new(Self { state: Mutex::default(), voice: Some((voice.into(), key.map(str::to_string))) })
+        std::sync::Arc::new(Self { state: Mutex::default(), voice: Some((voice.into(), key.map(str::to_string), None)) })
+    }
+
+    /// Only this service has a key.
+    #[cfg(test)]
+    pub fn with_key_of(service: &str, voice: &str, key: &str) -> std::sync::Arc<Self> {
+        let service = Service::from_id(service).expect("a voice service");
+        std::sync::Arc::new(Self { state: Mutex::default(), voice: Some((voice.into(), Some(key.into()), Some(service))) })
     }
 
     /// Says what a step does from now on: `browser`, `ffmpeg`, `sound`, `draw` or `mux`.
@@ -142,20 +149,20 @@ impl Steps for VideoStandIn {
         })
     }
 
-    fn voice_info(&self, settings: &Map<String, Value>) -> Option<ServiceInfo> {
+    fn voice_ready(&self, service: Service) -> bool {
         #[cfg(test)]
-        if let Some((_, key)) = &self.voice {
-            return voice::service(settings).map(|info| ServiceInfo { ready: key.is_some(), ..info });
+        if let Some((_, key, only)) = &self.voice {
+            return key.is_some() && only.is_none_or(|only| only == service);
         }
-        voice::service(settings)
+        service.ready()
     }
 
-    fn voice(&self) -> VoiceService {
+    fn voice(&self, service: Service) -> VoiceService {
         #[cfg(test)]
-        if let Some((address, key)) = &self.voice {
-            return VoiceService::at(address, key.as_deref());
+        if let Some((address, key, only)) = &self.voice {
+            return VoiceService::at(service, address, key.as_deref().filter(|_| only.is_none_or(|only| only == service)));
         }
-        VoiceService::for_app()
+        VoiceService::for_app(service)
     }
 
     fn show(&self, script: &Value, timeline: &Value, format: &str, look: &str, colours: &Value) -> Value {

@@ -7,12 +7,12 @@ use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::providers::Cancelled;
 use crate::video::draw::{self, Browser, DrawReport};
 use crate::video::sound::{self, Placed};
-use crate::video::voice::{self, ServiceInfo, VoiceService};
+use crate::video::voice::{Service, VoiceService};
 use crate::video::{map, VideoError};
 
 pub(crate) type Step<'a, T> = Pin<Box<dyn Future<Output = Result<T, VideoError>> + Send + 'a>>;
@@ -22,8 +22,9 @@ pub(crate) trait Steps: Send + Sync {
     fn browser(&self) -> Result<Browser, VideoError>;
     /// FFmpeg is there, or is installed now. `say` gets the words about the download.
     fn ffmpeg<'a>(&'a self, say: &'a (dyn Fn(String) + Send + Sync), cancelled: &'a Cancelled) -> Step<'a, ()>;
-    fn voice_info(&self, settings: &Map<String, Value>) -> Option<ServiceInfo>;
-    fn voice(&self) -> VoiceService;
+    /// A key for this voice service is saved.
+    fn voice_ready(&self, service: Service) -> bool;
+    fn voice(&self, service: Service) -> VoiceService;
     fn show(&self, script: &Value, timeline: &Value, format: &str, look: &str, colours: &Value) -> Value;
     fn sound<'a>(&'a self, clips: &'a [Placed], seconds: f64, out: &'a Path, cancelled: &'a Cancelled) -> Step<'a, ()>;
     fn draw<'a>(
@@ -73,12 +74,12 @@ impl Steps for AppSteps {
         })
     }
 
-    fn voice_info(&self, settings: &Map<String, Value>) -> Option<ServiceInfo> {
-        voice::service(settings)
+    fn voice_ready(&self, service: Service) -> bool {
+        service.ready()
     }
 
-    fn voice(&self) -> VoiceService {
-        VoiceService::for_app()
+    fn voice(&self, service: Service) -> VoiceService {
+        VoiceService::for_app(service)
     }
 
     fn show(&self, script: &Value, timeline: &Value, format: &str, look: &str, colours: &Value) -> Value {

@@ -191,10 +191,10 @@ async fn a_request_that_cannot_be_done_is_refused_and_queues_nothing() {
     let (status, value) = studio.post(silent("upright")).await;
     assert_eq!((status, value["code"].as_str()), (StatusCode::CONFLICT, Some("browser_old")), "{value}");
     let (_, value) = body_of(video::routes::available(State(studio.library.state.clone())).await).await;
-    assert_eq!(value, json!({"available": false, "reason": "browser_old", "browser": null, "voice": {"ready": true, "service": "Gemini"}}));
+    assert_eq!(value, json!({"available": false, "reason": "browser_old", "browser": null, "voice": {"ready": true, "service": "Gemini", "id": "gemini"}}));
     studio.library.state.video = StepSet::of(studio.steps.clone());
     let (_, value) = body_of(video::routes::available(State(studio.library.state.clone())).await).await;
-    assert_eq!(value, json!({"available": true, "reason": null, "browser": "159.0.0.0", "voice": {"ready": true, "service": "Gemini"}}));
+    assert_eq!(value, json!({"available": true, "reason": null, "browser": "159.0.0.0", "voice": {"ready": true, "service": "Gemini", "id": "gemini"}}));
     let of_the_piece = studio.status().await;
     assert_eq!((of_the_piece["available"].as_bool(), of_the_piece["voice"]["service"].as_str()), (Some(true), Some("Gemini")), "{of_the_piece}");
     for (body, field) in [
@@ -753,4 +753,5 @@ async fn the_video_has_the_look_of_its_piece() {
 
 mod create;
 mod file;
+mod service;
 mod whole;

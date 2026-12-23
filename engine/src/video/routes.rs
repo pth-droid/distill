@@ -9,6 +9,7 @@ use sqlx::SqlitePool;
 use tower_http::services::ServeFile;
 
 use super::job::{self, Saved, FORMATS, KIND};
+use super::voice::Service;
 use super::VideoError;
 use crate::AppState;
 
@@ -21,12 +22,12 @@ fn refused(error: VideoError) -> Response {
 fn possible(state: &AppState, settings: &Map<String, Value>) -> Map<String, Value> {
     let steps = state.video.get();
     let browser = steps.browser();
-    let voice = steps.voice_info(settings);
+    let service = Service::of_settings(settings);
     let answer = json!({
         "available": browser.is_ok(),
         "reason": browser.as_ref().err().map(|error| error.code),
         "browser": browser.as_ref().ok().map(|browser| &browser.version),
-        "voice": {"ready": voice.as_ref().is_some_and(|voice| voice.ready), "service": voice.map(|voice| voice.name)},
+        "voice": {"ready": steps.voice_ready(service), "service": service.name(), "id": service.id()},
     });
     answer.as_object().cloned().unwrap_or_default()
 }
@@ -38,16 +39,18 @@ pub(crate) async fn available(State(state): State<AppState>) -> Response {
 }
 
 /// Refuses a video that cannot be made: no browser for it, or a voice without a key or without a yes to its cost. That the
-/// text AI is a subscription tool is not a yes.
-async fn check(state: &AppState, voice: bool, yes: bool) -> Result<(), VideoError> {
+/// text AI is a subscription tool is not a yes. Gives the voice service of the video: the one that the request names, or
+/// else the one of the settings now.
+async fn check(state: &AppState, choice: &Choice, yes: bool) -> Result<Service, VideoError> {
     let steps = state.video.get();
     steps.browser()?;
-    if !voice {
-        return Ok(());
-    }
     let settings = crate::load_settings(state.pool().as_ref()).await;
-    job::voice_ready(steps.as_ref(), &settings)?;
-    job::voice_allowed(steps.as_ref(), &settings, yes)
+    let service = choice.service.unwrap_or_else(|| Service::of_settings(&settings));
+    if choice.voice {
+        job::voice_ready(steps.as_ref(), service)?;
+        job::voice_allowed(service, &settings, yes)?;
+    }
+    Ok(service)
 }
 
 /// `GET /api/generations/{id}/video`: what the piece has and what its newest video job does.
@@ -88,12 +91,14 @@ async fn newest_job(pool: &SqlitePool, id: &str) -> Value {
         json!({
             "id": job["id"], "state": job["state"], "progress": job["progress"], "error": job["error"],
             "format": job["input"]["format"], "voice": job["input"]["voice"],
+            "voice_service": Service::of_job(&job["input"]).map(Service::id),
         })
     })
 }
 
-/// `POST /api/generations/{id}/video {"format", "voice", "paid_usage_approved", "rewrite", "again"}`. `again` says that a
-/// person pressed "Try again": only then may a clip be asked for that was or may have been paid for.
+/// `POST /api/generations/{id}/video {"format", "voice", "voice_service", "paid_usage_approved", "rewrite", "again"}`. The yes
+/// is for the voice service of this request. `again` says that a person pressed "Try again": only then may a clip be asked
+/// for that was or may have been paid for.
 pub(crate) async fn make(State(state): State<AppState>, RoutePath(id): RoutePath<String>, Json(body): Json<Value>) -> Response {
     let Some(pool) = state.pool() else { return crate::missing(StatusCode::SERVICE_UNAVAILABLE) };
     let generation = match crate::generation_record(&pool, &id).await {
@@ -101,9 +106,9 @@ pub(crate) async fn make(State(state): State<AppState>, RoutePath(id): RoutePath
         Err(status) => return crate::missing(status),
     };
     let Some(body) = body.as_object() else { return crate::invalid_body("body") };
-    let known = ["format", "voice", "paid_usage_approved", "rewrite", "again"];
+    let known = ["format", "voice", "voice_service", "paid_usage_approved", "rewrite", "again"];
     let mut fields: Vec<String> = body.keys().filter(|key| !known.contains(&key.as_str())).map(|key| format!("body.{key}")).collect();
-    let (format, voice) = format_and_voice(body, "body", &mut fields);
+    let choice = choice(body, "body", &mut fields);
     let mut flag = |key: &str| match body.get(key) {
         None | Some(Value::Null) => false,
         Some(Value::Bool(value)) => *value,
@@ -116,9 +121,10 @@ pub(crate) async fn make(State(state): State<AppState>, RoutePath(id): RoutePath
     if !fields.is_empty() {
         return crate::invalid_fields(&fields);
     }
-    if let Err(error) = check(&state, voice, yes).await {
-        return refused(error);
-    }
+    let service = match check(&state, &choice, yes).await {
+        Ok(service) => service,
+        Err(error) => return refused(error),
+    };
     let folder = job::piece_folder(&state.storage(), &generation);
     let usable = match folder.as_deref().map(|folder| (folder, job::records(folder))) {
         Some((folder, Ok((_, knowledge)))) => match job::saved_script(folder, &knowledge) {
@@ -139,7 +145,7 @@ pub(crate) async fn make(State(state): State<AppState>, RoutePath(id): RoutePath
         Ok(preferences) => preferences,
         Err(response) => return response,
     };
-    let mut input = input(&id, generation["title"].as_str().unwrap_or_default(), &format, voice, rewrite, voice && yes, preferences);
+    let mut input = input(&id, generation["title"].as_str().unwrap_or_default(), &choice.format, choice.voice, service.id(), rewrite, choice.voice && yes, preferences);
     if again {
         press(&mut input);
     }
@@ -188,15 +194,39 @@ pub(crate) fn running() -> Response {
 }
 
 /// The input of a video job (plan, section 3.7).
-fn input(id: &str, title: &str, format: &str, voice: bool, rewrite: bool, voice_approved: bool, preferences: Map<String, Value>) -> Value {
+#[allow(clippy::too_many_arguments)]
+fn input(
+    id: &str, title: &str, format: &str, voice: bool, voice_service: &str, rewrite: bool, voice_approved: bool, preferences: Map<String, Value>,
+) -> Value {
     json!({
-        "kind": KIND, "generation_id": id, "title": title, "format": format, "voice": voice, "rewrite": rewrite,
-        "voice_approved": voice_approved, "preferences": preferences,
+        "kind": KIND, "generation_id": id, "title": title, "format": format, "voice": voice, "voice_service": voice_service,
+        "rewrite": rewrite, "voice_approved": voice_approved, "preferences": preferences,
     })
 }
 
-/// The format and the voice of a request; what is wrong goes to `fields`, under the name of `parent`.
-fn format_and_voice(body: &Map<String, Value>, parent: &str, fields: &mut Vec<String>) -> (String, bool) {
+/// What a person chose for a video.
+pub(crate) struct Choice {
+    format: String,
+    voice: bool,
+    /// The voice service that the yes on the screen named.
+    service: Option<Service>,
+}
+
+/// The voice service that a request names; nothing or `null`: none. `Err`: an id that is not known.
+fn named_service(body: &Map<String, Value>) -> Result<Option<Service>, ()> {
+    match body.get("voice_service") {
+        None | Some(Value::Null) => Ok(None),
+        Some(id) => id.as_str().and_then(Service::from_id).map(Some).ok_or(()),
+    }
+}
+
+/// The same for "retry", with the answer to a wrong id.
+pub(crate) fn service_of_retry(body: &Map<String, Value>) -> Result<Option<Service>, Response> {
+    named_service(body).map_err(|()| crate::invalid_body("body.voice_service"))
+}
+
+/// The choice in a request; what is wrong goes to `fields`, under the name of `parent`.
+fn choice(body: &Map<String, Value>, parent: &str, fields: &mut Vec<String>) -> Choice {
     let format = body.get("format").and_then(Value::as_str).filter(|format| FORMATS.contains(format));
     let voice = body.get("voice").and_then(Value::as_bool);
     if format.is_none() {
@@ -205,7 +235,11 @@ fn format_and_voice(body: &Map<String, Value>, parent: &str, fields: &mut Vec<St
     if voice.is_none() {
         fields.push(format!("{parent}.voice"));
     }
-    (format.unwrap_or_default().to_string(), voice.unwrap_or(false))
+    let service = named_service(body).unwrap_or_else(|()| {
+        fields.push(format!("{parent}.voice_service"));
+        None
+    });
+    Choice { format: format.unwrap_or_default().to_string(), voice: voice.unwrap_or(false), service }
 }
 
 /// A person pressed "Try again". The id is new for each press and is saved with the job before the job can run, so a job
@@ -214,34 +248,42 @@ fn press(input: &mut Value) {
     input["press"] = json!(crate::random_hex(16));
 }
 
-/// "Retry" of a video job: a press, with the yes to the voice when it needs one and has none.
-pub(crate) fn retried(state: &AppState, settings: &Map<String, Value>, input: &mut Value, yes: bool) -> Result<(), Response> {
-    if input["voice"] == true {
-        let yes = yes || input["voice_approved"] == true;
-        job::voice_allowed(state.video.get().as_ref(), settings, yes).map_err(refused)?;
-        input["voice_approved"] = json!(yes);
+/// "Retry" of a video job: a press, with the yes to the voice when it needs one and has none. Without a name the service
+/// stays the one of the job. The yes that the job has is for that service only.
+pub(crate) fn retried(settings: &Map<String, Value>, input: &mut Value, named: Option<Service>, yes: bool) -> Result<(), Response> {
+    let of_the_job = Service::of_job(input);
+    if let Some(service) = named.or(of_the_job) {
+        if input["voice"] == true {
+            let yes = yes || (of_the_job == Some(service) && input["voice_approved"] == true);
+            job::voice_allowed(service, settings, yes).map_err(refused)?;
+            input["voice_approved"] = json!(yes);
+        }
+        input["voice_service"] = json!(service.id());
     }
     press(input);
     Ok(())
 }
 
-/// The choice of the start row: `{"format", "voice"}`. `name` is the field it came in. None: Off.
-pub(crate) fn read_choice(value: Option<&Value>, name: &str) -> Result<Option<(String, bool)>, Response> {
+/// The choice of the start row: `{"format", "voice", "voice_service"}`. `name` is the field it came in. None: Off.
+pub(crate) fn read_choice(value: Option<&Value>, name: &str) -> Result<Option<Choice>, Response> {
     let body = match value {
         None | Some(Value::Null) => return Ok(None),
         Some(value) => value.as_object().ok_or_else(|| crate::invalid_body(name))?,
     };
-    let mut fields: Vec<String> = body.keys().filter(|key| !["format", "voice"].contains(&key.as_str())).map(|key| format!("{name}.{key}")).collect();
-    let choice = format_and_voice(body, name, &mut fields);
+    let mut fields: Vec<String> = body.keys().filter(|key| !["format", "voice", "voice_service"].contains(&key.as_str())).map(|key| format!("{name}.{key}")).collect();
+    let choice = choice(body, name, &mut fields);
     if fields.is_empty() { Ok(Some(choice)) } else { Err(crate::invalid_fields(&fields)) }
 }
 
 /// Puts the choice in the input of a new job, as `video`, when the video can be made and its voice may be used. With Off
 /// the input stays as it is. The choice never goes to the preferences: the fingerprint of the analysis covers those.
-pub(crate) async fn choose(state: &AppState, input: &mut Map<String, Value>, choice: Option<(String, bool)>, yes: bool) -> Result<(), Response> {
-    if let Some((format, voice)) = choice {
-        check(state, voice, yes).await.map_err(refused)?;
-        input.insert("video".into(), json!({"format": format, "voice": voice, "voice_approved": voice && yes}));
+pub(crate) async fn choose(state: &AppState, input: &mut Map<String, Value>, choice: Option<Choice>, yes: bool) -> Result<(), Response> {
+    if let Some(choice) = choice {
+        let service = check(state, &choice, yes).await.map_err(refused)?;
+        input.insert(
+            "video".into(),
+            json!({"format": choice.format, "voice": choice.voice, "voice_service": service.id(), "voice_approved": choice.voice && yes}),
+        );
     }
     Ok(())
 }
@@ -263,10 +305,12 @@ pub(crate) async fn queue_with_piece(connection: &mut sqlx::SqliteConnection, id
     let Some(format) = video["format"].as_str() else { return Ok(()) };
     let preferences = made_by["preferences"].as_object().cloned().unwrap_or_default();
     let (voice, yes) = (video["voice"] == true, video["voice_approved"] == true);
+    // A choice from before there was a second service has no name in it (`Service::of_job`).
+    let service = video["voice_service"].as_str().unwrap_or(Service::Gemini.id());
     let stamp = crate::utcnow();
     sqlx::query("INSERT INTO jobs(id,state,input,progress,created_at,updated_at) VALUES(?,'queued',?,?,?,?)")
         .bind(crate::random_hex(16))
-        .bind(input(id, title, format, voice, false, voice && yes, preferences).to_string())
+        .bind(input(id, title, format, voice, service, false, voice && yes, preferences).to_string())
         .bind(json!({"stage": "queued", "message": "Waiting for the work before it."}).to_string())
         .bind(&stamp)
         .bind(&stamp)

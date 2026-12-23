@@ -1,9 +1,11 @@
-//! One request to the voice service: the Interactions API of Gemini (its documentation, read 2026-12-23, is summed up in
-//! section 1 of the plan).
+//! One request to a voice service (the documentation of both was read on 2026-12-23): the Interactions API of Gemini,
+//! which is summed up in section 1 of the plan, and the Text-to-Speech REST API of Soniox.
 //!
-//! - The request holds the words, the name of the voice and the fixed fields of the protocol. `store: false` asks the
-//!   service not to keep the text. The service finds the language itself, so no language is sent.
-//! - The key goes in the header `x-goog-api-key` only, and a redirect is not followed, so it reaches no other host.
+//! - The request holds the words, the name of the voice and the fixed fields of the protocol. Gemini finds the language
+//!   itself, so it gets none, and `store: false` asks it not to keep the text. Soniox asks for the language, and its request
+//!   has no field about keeping.
+//! - The key goes in one header only (`x-goog-api-key`, or `Authorization` for Soniox), and a redirect is not followed,
+//!   so it reaches no other host.
 //! - One request, with nothing that repeats it: neither this file nor the client below it.
 //! - Nothing of what the service writes comes out, apart from the sound and two numbers.
 
@@ -12,11 +14,37 @@ use std::time::Duration;
 use reqwest::header::HeaderValue;
 use serde_json::{json, Map, Value};
 
+use super::{wav, Service};
 use crate::providers::Cancelled;
 
+/// The real address of a service, without the path. A test build never asks for it (`VoiceService::for_app`).
 #[cfg_attr(any(test, feature = "test-fixtures"), allow(dead_code))]
-pub const ADDRESS: &str = "https://generativelanguage.googleapis.com/v1beta/interactions";
-pub const MODEL: &str = "gemini-3.8-flash-tts";
+pub fn home(service: Service) -> &'static str {
+    match service {
+        Service::Gemini => "https://generativelanguage.googleapis.com",
+        Service::Soniox => "https://tts-rt.soniox.com",
+    }
+}
+
+fn path(service: Service) -> &'static str {
+    match service {
+        Service::Gemini => "/v1beta/interactions",
+        Service::Soniox => "/tts",
+    }
+}
+
+pub fn model(service: Service) -> &'static str {
+    match service {
+        Service::Gemini => "gemini-3.8-flash-tts",
+        Service::Soniox => "tts-rt-v2",
+    }
+}
+
+/// The samples in a second that Soniox is asked for.
+const SONIOX_RATE: u32 = 24_000;
+/// Soniox makes two minutes of sound at most, and then ends the answer as if it were whole. A sound that comes within a
+/// second of that was probably cut there. A clip of 30 words is far below it.
+const SONIOX_CUT_BYTES: usize = SONIOX_RATE as usize * 2 * 119;
 /// The most bytes of an answer. A clip of 30 words is about 0.8 MB in base64; this is room for about three minutes.
 const MOST_BYTES: usize = 12 * 1024 * 1024;
 
@@ -41,30 +69,50 @@ pub enum Trouble {
     Cancelled,
 }
 
-/// The key as a header, or `None` when it has characters that no header can hold. It is marked, so that no debug print
-/// of a request shows it.
-pub fn key_header(key: &str) -> Option<HeaderValue> {
-    let mut header = HeaderValue::from_str(key).ok()?;
+/// What a request asks for.
+pub struct Request<'a> {
+    pub service: Service,
+    pub words: &'a str,
+    pub voice: &'a str,
+    pub language: &'a str,
+}
+
+/// The key as the value of its header, or `None` when it has characters that no header can hold. It is marked, so that no
+/// debug print of a request shows it.
+pub fn key_header(service: Service, key: &str) -> Option<HeaderValue> {
+    let mut header = match service {
+        Service::Gemini => HeaderValue::from_str(key),
+        Service::Soniox => HeaderValue::from_str(&format!("Bearer {key}")),
+    }
+    .ok()?;
     header.set_sensitive(true);
     Some(header)
 }
 
-fn body(words: &str, voice: &str) -> Value {
-    json!({
-        "model": MODEL,
-        "input": [{"type": "user_input", "content": [{"type": "text", "text": words}]}],
-        "response_format": {"type": "audio"},
-        "generation_config": {"speech_config": [{"voice": voice}]},
-        "store": false,
-    })
+fn body(request: &Request) -> Value {
+    let Request { service, words, voice, language } = request;
+    match service {
+        Service::Gemini => json!({
+            "model": model(*service),
+            "input": [{"type": "user_input", "content": [{"type": "text", "text": words}]}],
+            "response_format": {"type": "audio"},
+            "generation_config": {"speech_config": [{"voice": voice}]},
+            "store": false,
+        }),
+        // Bare samples: a WAV file that is written while it is sent cannot declare its length, and `wav` refuses such a file.
+        Service::Soniox => json!({
+            "model": model(*service), "language": language, "voice": voice, "text": words,
+            "audio_format": "pcm_s16le", "sample_rate": SONIOX_RATE,
+        }),
+    }
 }
 
 /// Sends the request and waits for the answer, for the time limit at most, or until the job is cancelled.
-pub async fn ask(address: &str, key: &HeaderValue, words: &str, voice: &str, limit: Duration, cancelled: Option<&Cancelled>) -> Result<Sound, Trouble> {
+pub async fn ask(address: &str, key: &HeaderValue, request: &Request<'_>, limit: Duration, cancelled: Option<&Cancelled>) -> Result<Sound, Trouble> {
     tokio::select! {
         // An answer that is there already is taken, also when a cancel comes at the same moment: it is paid for.
         biased;
-        answer = exchange(address, key, words, voice, limit) => answer,
+        answer = exchange(address, key, request, limit) => answer,
         () = until(cancelled) => Err(Trouble::Cancelled),
     }
 }
@@ -91,9 +139,14 @@ fn client(address: &str, limit: Duration) -> Result<reqwest::Client, Trouble> {
     client.build().map_err(|_| Trouble::NotSent)
 }
 
-async fn exchange(address: &str, key: &HeaderValue, words: &str, voice: &str, limit: Duration) -> Result<Sound, Trouble> {
-    let request = client(address, limit)?.post(address).header("x-goog-api-key", key.clone()).json(&body(words, voice));
-    let mut response = request.send().await.map_err(|error| {
+async fn exchange(address: &str, key: &HeaderValue, request: &Request<'_>, limit: Duration) -> Result<Sound, Trouble> {
+    let service = request.service;
+    let key_name = match service {
+        Service::Gemini => "x-goog-api-key",
+        Service::Soniox => "authorization",
+    };
+    let post = client(address, limit)?.post(format!("{address}{}", path(service))).header(key_name, key.clone()).json(&body(request));
+    let mut response = post.send().await.map_err(|error| {
         // A connection that could not start carried nothing. A time limit while it starts is of this kind too.
         if error.is_connect() || error.is_builder() { Trouble::NotSent } else { Trouble::Unknown }
     })?;
@@ -102,6 +155,9 @@ async fn exchange(address: &str, key: &HeaderValue, words: &str, voice: &str, li
         // These three come from a server on the way that lost touch with the service, or stopped waiting for it.
         return Err(if matches!(status.as_u16(), 408 | 502 | 504) { Trouble::Unknown } else { Trouble::Refused(status.as_u16()) });
     }
+    if service == Service::Soniox && !(is_bare_sound(&response) && names_its_end(&response)) {
+        return Err(Trouble::Unusable);
+    }
     let mut answer = Vec::new();
     while let Some(part) = response.chunk().await.map_err(|_| Trouble::Unknown)? {
         if answer.len() + part.len() > MOST_BYTES {
@@ -109,10 +165,27 @@ async fn exchange(address: &str, key: &HeaderValue, words: &str, voice: &str, li
         }
         answer.extend_from_slice(&part);
     }
-    sound(&answer).ok_or(Trouble::Unusable)
+    match service {
+        Service::Gemini => sound(&answer),
+        Service::Soniox => (answer.len() < SONIOX_CUT_BYTES).then(|| Sound { wav: wav::file(SONIOX_RATE, &answer), usage: json!({}) }),
+    }
+    .ok_or(Trouble::Unusable)
 }
 
-/// The sound of a finished answer: exactly one piece of audio.
+/// The kind of answer that Soniox documents for bare samples. Any other bytes would become a noise in a good WAV file.
+fn is_bare_sound(response: &reqwest::Response) -> bool {
+    let kind = response.headers().get("content-type").and_then(|kind| kind.to_str().ok()).unwrap_or_default();
+    kind.split(';').next().unwrap_or_default().trim().eq_ignore_ascii_case("audio/pcm")
+}
+
+/// The answer has a length or comes in chunks, so an early end is an error of the connection. Soniox says that it failed
+/// after the sound began only by closing the connection; without this, a part of a sound would look like all of it. (The
+/// client speaks HTTP/1.1 only.)
+fn names_its_end(response: &reqwest::Response) -> bool {
+    response.headers().contains_key("content-length") || response.headers().contains_key("transfer-encoding")
+}
+
+/// The sound of a finished answer of Gemini: exactly one piece of audio.
 fn sound(answer: &[u8]) -> Option<Sound> {
     let answer: Value = serde_json::from_slice(answer).ok()?;
     if answer["status"] != "completed" {

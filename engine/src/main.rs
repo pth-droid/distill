@@ -302,6 +302,8 @@ async fn load_settings(pool: Option<&SqlitePool>) -> Map<String, Value> {
             }
         }
     }
+    // Not one of `default_settings`: those are written to a new library, and its rows stay what they were.
+    settings.entry("voice_service").or_insert_with(|| json!(video::voice::Service::Gemini.id()));
     settings
 }
 
@@ -868,6 +870,10 @@ async fn retry_job(
             return invalid_body("body.source_language");
         }
     };
+    let voice_service = match video::routes::service_of_retry(object) {
+        Ok(service) => service,
+        Err(response) => return response,
+    };
     let settings = load_settings(Some(pool)).await;
     let mut job_input = job.get("input").cloned().unwrap_or_else(|| json!({}));
     let Some(input) = job_input.as_object_mut() else {
@@ -952,7 +958,7 @@ async fn retry_job(
     }
     input.insert("preferences".into(), Value::Object(selected));
     if job_input["kind"] == video::job::KIND {
-        if let Err(response) = video::routes::retried(&state, &settings, &mut job_input, paid_usage_approved) {
+        if let Err(response) = video::routes::retried(&settings, &mut job_input, voice_service, paid_usage_approved) {
             return response;
         }
     }
@@ -1659,13 +1665,13 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
     let mut fields: Vec<String> = Vec::new();
     let mut preferences = Map::new();
     let mut reserved = false;
-    const PREF_KEYS: [&str; 24] = [
+    const PREF_KEYS: [&str; 25] = [
         "provider", "language", "output_language", "source_language", "knowledge_level",
         "learning_goal", "codex_model", "claude_code_model", "deepseek_model", "api_connections",
         "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
         "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
         "picture_provider", "picture_ask_before_send", "picture_price",
-        "illustration_style", "illustration_provider",
+        "illustration_style", "illustration_provider", "voice_service",
     ];
     for (key, item) in object {
         // Pydantic accepts null for every optional field; exclude_none then drops it.
@@ -1836,6 +1842,13 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
                 }
                 _ => fields.push(field),
             },
+            // The voice service of the summary videos (change summary-video, AC-V35).
+            "voice_service" => match item.as_str().and_then(video::voice::Service::from_id) {
+                Some(_) => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                None => fields.push(field),
+            },
             "groq_free_only" | "allow_paid_llm" | "retain_audio" => match as_bool(item) {
                 Some(value) => {
                     preferences.insert(key.clone(), Value::Bool(value));
@@ -1870,6 +1883,8 @@ async fn resolve_preferences(
     for (key, value) in values {
         merged.insert(key, value);
     }
+    // The voice service of a video stands beside the preferences of a job (`video::routes::choose`), never in them.
+    merged.remove("voice_service");
     if !has_language {
         if let Some(language) = output_language {
             merged.insert("language".into(), language);
@@ -2515,7 +2530,7 @@ async fn local_audio_job(
     recording_type: &str,
     preference_json: &str,
     paid_usage_approved: bool,
-    summary_video: Option<(String, bool)>,
+    summary_video: Option<video::routes::Choice>,
 ) -> Result<Response, Response> {
     let recording_type = if recording_type.is_empty() { "meeting" } else { recording_type };
     if recording_type != "meeting" && recording_type != "lecture" {

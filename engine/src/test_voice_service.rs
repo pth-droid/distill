@@ -1,6 +1,7 @@
-//! A local stand-in for the voice service (change summary-video, task T5). It listens on a port of 127.0.0.1, keeps each
-//! request, and answers with a tone whose length follows the number of words, or fails in the way that a test asks for.
-//! No real service, key or network is used. It exists only in test builds, and there the app has no other voice service
+//! A local stand-in for the voice services (change summary-video, tasks T5 and T8). It listens on a port of 127.0.0.1,
+//! keeps each request, and answers with a tone whose length follows the number of words, or fails in the way that a test
+//! asks for. It speaks the protocols of both services: the path of a request says which one was called. Gemini answers with
+//! a WAV file in JSON, Soniox with the bare samples in chunks. No real service, key or network is used. It exists only in test builds, and there the app has no other voice service
 //! (`video::voice::VoiceService::for_app`).
 //!
 //! A cargo test starts its own (`VoiceStandIn::start`). The browser tests use the one of the app (`of_the_app`), and
@@ -37,10 +38,13 @@ pub enum Answer {
     Hang,
     /// Closes the connection with no answer.
     Drop,
-    /// Closes the connection in the middle of a good answer.
+    /// Closes the connection in the middle of a good answer. With Soniox the cut is between two chunks, so every part that
+    /// came is whole and only the end is missing.
     Cut,
     /// A good status with these bytes as the body.
     Body(Vec<u8>),
+    /// These bytes as the whole answer, with its first line and its headers.
+    Raw(Vec<u8>),
 }
 
 /// One request that the stand-in received.
@@ -58,9 +62,24 @@ impl Seen {
         self.headers.iter().find(|(key, _)| key.eq_ignore_ascii_case(name)).map(|(_, value)| value.as_str())
     }
 
+    /// The id of the service whose protocol the request speaks.
+    pub fn service(&self) -> &'static str {
+        match self.line.split(' ').nth(1) {
+            Some("/v1beta/interactions") => "gemini",
+            Some("/tts") => "soniox",
+            _ => "unknown",
+        }
+    }
+
+    /// The header that carries the key of this service.
+    fn key(&self) -> Option<&str> {
+        self.header(if self.service() == "soniox" { "authorization" } else { "x-goog-api-key" })
+    }
+
     /// The words that the request asks to say.
     pub fn words(&self) -> &str {
-        self.body["input"][0]["content"][0]["text"].as_str().unwrap_or_default()
+        let words = if self.service() == "soniox" { &self.body["text"] } else { &self.body["input"][0]["content"][0]["text"] };
+        words.as_str().unwrap_or_default()
     }
 }
 
@@ -72,7 +91,7 @@ struct State {
 
 #[derive(Clone)]
 pub struct VoiceStandIn {
-    /// The whole address for a request.
+    /// The address of both services, without a path.
     pub address: String,
     state: Arc<Mutex<State>>,
 }
@@ -80,7 +99,7 @@ pub struct VoiceStandIn {
 impl VoiceStandIn {
     pub fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("a free port on this computer");
-        let address = format!("http://{}/v1beta/interactions", listener.local_addr().expect("a local address"));
+        let address = format!("http://{}", listener.local_addr().expect("a local address"));
         let state: Arc<Mutex<State>> = Arc::default();
         let shared = state.clone();
         std::thread::spawn(move || {
@@ -112,15 +131,26 @@ fn serve(mut stream: TcpStream, state: &Mutex<State>) -> std::io::Result<()> {
         state.next.pop_front().unwrap_or(Answer::Tone)
     };
     let seconds = request.words().split_whitespace().count() as f64 / WORDS_PER_SECOND;
-    let good = |seconds: f64, level: f64| spoken(&tone(seconds, level)).to_string().into_bytes();
+    let soniox = request.service() == "soniox";
+    let good = |seconds: f64, level: f64| {
+        let wav = tone(seconds, level);
+        if soniox { wav[44..].to_vec() } else { spoken(&wav).to_string().into_bytes() }
+    };
+    let send_good = |stream: &mut TcpStream, body: &[u8]| if soniox { stream_sound(stream, body, true) } else { send(stream, 200, "", body) };
     match answer {
-        Answer::Tone => send(&mut stream, 200, "", &good(seconds, 0.25)),
-        Answer::Silent => send(&mut stream, 200, "", &good(seconds, 0.0)),
-        Answer::Short => send(&mut stream, 200, "", &good(0.1, 0.25)),
-        Answer::Body(body) => send(&mut stream, 200, "", &body),
+        Answer::Tone => send_good(&mut stream, &good(seconds, 0.25)),
+        Answer::Silent => send_good(&mut stream, &good(seconds, 0.0)),
+        Answer::Short => send_good(&mut stream, &good(0.1, 0.25)),
+        Answer::Body(body) => send_good(&mut stream, &body),
+        Answer::Raw(answer) => stream.write_all(&answer),
         Answer::Status(status) => {
-            let words = format!("SERVICE WORDS about {}", request.header("x-goog-api-key").unwrap_or_default());
-            send(&mut stream, status, "Retry-After: 1\r\n", json!({"error": {"code": "said_by_the_service", "message": words}}).to_string().as_bytes())
+            let words = format!("SERVICE WORDS about {}", request.key().unwrap_or_default());
+            let body = if soniox {
+                json!({"error_code": status, "error_type": "said_by_the_service", "error_message": words, "request_id": "SERVICE ID"})
+            } else {
+                json!({"error": {"code": "said_by_the_service", "message": words}})
+            };
+            send(&mut stream, status, "Retry-After: 1\r\n", body.to_string().as_bytes())
         }
         Answer::Redirect(address) => send(&mut stream, 307, &format!("Location: {address}\r\n"), b""),
         Answer::Hang => {
@@ -131,6 +161,9 @@ fn serve(mut stream: TcpStream, state: &Mutex<State>) -> std::io::Result<()> {
         Answer::Drop => Ok(()),
         Answer::Cut => {
             let body = good(seconds, 0.25);
+            if soniox {
+                return stream_sound(&mut stream, &body[..body.len() / 4 * 2], false);
+            }
             write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", body.len())?;
             stream.write_all(&body[..body.len() / 2])
         }
@@ -171,7 +204,18 @@ fn send(stream: &mut TcpStream, status: u16, headers: &str, body: &[u8]) -> std:
     stream.write_all(body)
 }
 
-/// The answer of the service that holds this WAV file.
+/// Bare samples in chunks, as Soniox streams them. Without its `end` the connection closes in the middle of the sound.
+fn stream_sound(stream: &mut TcpStream, sound: &[u8], end: bool) -> std::io::Result<()> {
+    write!(stream, "HTTP/1.1 200 Stand-in\r\nContent-Type: audio/pcm\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n")?;
+    for part in sound.chunks(16 * 1024) {
+        write!(stream, "{:x}\r\n", part.len())?;
+        stream.write_all(part)?;
+        stream.write_all(b"\r\n")?;
+    }
+    if end { stream.write_all(b"0\r\n\r\n") } else { Ok(()) }
+}
+
+/// The answer of Gemini that holds this WAV file.
 pub fn spoken(wav: &[u8]) -> Value {
     json!({
         "status": "completed",
@@ -205,7 +249,7 @@ pub fn of_the_app() -> &'static VoiceStandIn {
 }
 
 /// `POST /api/_test/voice {"answers": ["tone", "silent", "short", "hang", "drop", "cut", 429]}`: what the stand-in of the
-/// app does with the next requests (a number is a status). After them each answer is a tone.
+/// app does with the next requests, whichever service they are for (a number is a status). After them each answer is a tone.
 #[cfg(feature = "test-fixtures")]
 pub async fn steer(axum::Json(body): axum::Json<Value>) -> axum::response::Response {
     use axum::{http::StatusCode, response::IntoResponse};
@@ -234,7 +278,7 @@ fn named(name: &Value) -> Option<Answer> {
     })
 }
 
-/// `GET /api/_test/voice`: the bodies of all requests since the engine started, `{"requests": [{"key": bool, "body"}]}`.
+/// `GET /api/_test/voice`: all requests since the engine started, `{"requests": [{"service": id, "key": bool, "body"}]}`.
 /// Of the key it says only that there was one.
 #[cfg(feature = "test-fixtures")]
 pub async fn received() -> axum::response::Response {
@@ -243,6 +287,6 @@ pub async fn received() -> axum::response::Response {
         return StatusCode::NOT_FOUND.into_response();
     }
     let requests: Vec<Value> =
-        of_the_app().seen().iter().map(|seen| json!({"key": seen.header("x-goog-api-key").is_some(), "body": seen.body})).collect();
+        of_the_app().seen().iter().map(|seen| json!({"service": seen.service(), "key": seen.key().is_some(), "body": seen.body})).collect();
     axum::Json(json!({"requests": requests})).into_response()
 }

@@ -9,7 +9,7 @@ use crate::providers::Cancelled;
 use crate::video::draw::{Browser, DrawReport};
 use crate::video::job::{Step, Steps};
 use crate::video::sound::Placed;
-use crate::video::voice::{ServiceInfo, VoiceService};
+use crate::video::voice::{Service, VoiceService};
 use crate::video::VideoError;
 
 /// The steps of the app, with the voice of the stand-in. It keeps the time of each step.
@@ -50,12 +50,12 @@ impl Steps for RealSteps {
         self.app.ffmpeg(say, cancelled)
     }
 
-    fn voice_info(&self, settings: &Map<String, Value>) -> Option<ServiceInfo> {
-        crate::video::voice::service(settings).map(|info| ServiceInfo { ready: true, ..info })
+    fn voice_ready(&self, _service: Service) -> bool {
+        true
     }
 
-    fn voice(&self) -> VoiceService {
-        VoiceService::at(&self.voice, Some(KEY))
+    fn voice(&self, service: Service) -> VoiceService {
+        VoiceService::at(service, &self.voice, Some(KEY))
     }
 
     fn show(&self, script: &Value, timeline: &Value, format: &str, look: &str, colours: &Value) -> Value {
