@@ -330,6 +330,13 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .look-preview .bars i{position:static;width:7px;border-radius:2px 2px 0 0}
 /* The page's CSP blocks inline style attributes, so each bar picks its series here. */
 .look-preview .bars i:nth-child(1){height:55%;background:var(--look-data-1)}.look-preview .bars i:nth-child(2){height:85%;background:var(--look-data-2)}.look-preview .bars i:nth-child(3){height:40%;background:var(--look-data-3)}.look-preview .bars i:nth-child(4){height:100%;background:var(--look-data-4)}.look-preview .bars i:nth-child(5){height:65%;background:var(--look-data-5)}
+/* The summary video: its shape and its voice stand on one line where they fit, with one line of words below. */
+.video-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;margin:0 0 16px}
+.video-choice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+.video-row>.hint{flex-basis:100%;margin:0}
+.segmented-tabs button:disabled:hover{color:var(--muted)}
+.video-dialog .callout{margin:14px 0 0}
+.video-dialog .export-group>.hint{margin:8px 0 0 30px}
 .source-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 16px}
 .recording-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 4px}
 /* The link field is the most used control: a 64px pill with the create button inside its right end. */
