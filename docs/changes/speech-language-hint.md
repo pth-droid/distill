@@ -16,3 +16,8 @@
 ## Evidence
 - `engine/src/api_tests/speech_language.rs`: a whole job (import, approval, worker) with the stub engine, in a process of its own.
 - Not checked: the message in the app window with the real engine.
+- `cargo test`: all pass. `cargo test --features test-fixtures`: every integration test passes; the main test program passed completely in 4 of 7 repeated runs, and the failures are the unstable tests below. `DISTILL_PDFIUM` must name the pinned `pdfium.dll`.
+
+## Found, not in this change
+- Under load, tests in `engine/src/providers/cli_picture/tests.rs` that measure time ("stopped within 5 seconds") fail now and then. They also fail without the test of this change (2 of 12 runs).
+- `settings_reads_the_speech_engine_without_asking_github` failed once: `changing` was true. Probable cause, not proven: another test of the same file changed the engine choice at that moment.
