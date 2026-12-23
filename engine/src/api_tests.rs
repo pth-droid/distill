@@ -902,3 +902,5 @@ mod documents;
 mod pdf_pages;
 
 mod speech_settings;
+
+mod speech_language;

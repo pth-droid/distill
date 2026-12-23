@@ -6,7 +6,7 @@ Read the [app guide](APP_GUIDE.md) to use it. [PROVIDER_CONNECTIONS.md](PROVIDER
 
 ## Install
 
-Run `Distill-Setup-<version>.exe`. It installs for the current user in `%LOCALAPPDATA%\Programs\Distill` with a Start menu shortcut. Uninstalling removes the program files and keeps your library. WebView2 (part of Windows 11) is required.
+Run `Distill-Setup-<version>.exe`. It installs for the current user in `%LOCALAPPDATA%\Programs\Distill` with a Start menu shortcut. Uninstalling removes the program files and keeps your library. WebView2 (part of Windows 11) is required. The Visual C++ runtime files that the app needs are included.
 
 ## Repository layout
 

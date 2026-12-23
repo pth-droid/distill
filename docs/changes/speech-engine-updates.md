@@ -67,7 +67,7 @@ Automatic updates or checks without a click; CUDA; better time estimates; a remo
 | T4 | Speech model row and the group | AC-14, AC-15 | `cargo test`; Playwright |
 
 ## Found, not in this change
-- A language hint that the speech model does not support (tested: `uk`, `no`) makes the engine fail with "unsupported language" in 0.4.2 and 0.6.0. Not checked in the app.
+- A language hint that the speech model does not support (tested: `uk`, `no`) makes the engine fail with "unsupported language" in 0.4.2 and 0.6.0. Confirmed in the app and handled in `speech-language-hint.md`.
 
 ## Implementation notes
 - Code: `engine/src/speech.rs` and `engine/src/speech/`.
