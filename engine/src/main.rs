@@ -87,6 +87,8 @@ mod test_pictures;
 mod test_screen;
 #[cfg(feature = "test-fixtures")]
 mod test_seed;
+#[cfg(any(test, feature = "test-fixtures"))]
+mod test_voice_service;
 mod video;
 mod worker;
 #[cfg(test)]
@@ -1398,6 +1400,7 @@ fn credential_env(provider: &str) -> Option<&'static str> {
         "muse" => "MUSE_API_KEY",
         "glm" => "GLM_API_KEY",
         "selfhost" => "DISTILL_SELFHOST_API_KEY",
+        video::voice::KEY_ID => "GEMINI_VOICE_API_KEY",
         _ => return None,
     })
 }
@@ -1695,7 +1698,8 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
                             fields.push(format!("{field}.{name}"));
                             continue;
                         }
-                        if ["codex", "claude_code", "deepseek", "groq", "soniox"]
+                        // A connection with the name of the voice key would send that key to its own address.
+                        if ["codex", "claude_code", "deepseek", "groq", "soniox", video::voice::KEY_ID]
                             .contains(&name.as_str())
                         {
                             reserved = true;
@@ -4124,6 +4128,7 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
         "muse",
         "glm",
         "selfhost",
+        video::voice::KEY_ID,
     ] {
         credentials.insert(name.to_string(), credential_status(name));
     }
@@ -7023,6 +7028,8 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/_test/picture-piece", post(test_hooks::create_picture_piece))
         // Change local-sources: the picker's next answer, and a file kept as the shell's pipe keeps a dropped one.
         .route("/api/_test/next-pick", post(test_hooks::next_pick))
+        // Change summary-video, T5: what the stand-in for the voice service answers next, and what it received.
+        .route("/api/_test/voice", get(test_voice_service::received).post(test_voice_service::steer))
         .route("/api/_test/local-file", post(test_hooks::keep_local_file));
     router
         .route(
