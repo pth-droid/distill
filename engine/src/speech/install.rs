@@ -51,6 +51,11 @@ impl Drop for Staging {
     }
 }
 
+/// The Visual C++ runtime that `package.ps1` puts beside the program that came with Distill. Windows looks in the
+/// program's own folder, and the author's package does not hold these files, so each engine folder gets a copy. A
+/// development build has none beside it and uses the ones of Windows.
+const RUNTIME: [&str; 3] = ["msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll"];
+
 /// Unpacks `package.tar.gz` in `staging` and makes one complete engine folder for each kind.
 fn assemble(staging: &Path, version: Version, kinds: &[Kind], program: &Path, name: &OsStr) -> Result<(), String> {
     let disk = |_| "The speech engine could not be saved. Check the free space on the disk.".to_string();
@@ -77,6 +82,13 @@ fn assemble(staging: &Path, version: Version, kinds: &[Kind], program: &Path, na
         }
         let size = std::fs::copy(program, folder.join(name)).map_err(disk)?;
         manifest.insert(name.to_string_lossy().to_string(), json!(size));
+        for file in RUNTIME {
+            let from = program.with_file_name(file);
+            if from.is_file() {
+                let size = std::fs::copy(from, folder.join(file)).map_err(disk)?;
+                manifest.insert(file.to_string(), json!(size));
+            }
+        }
         std::fs::write(folder.join(MANIFEST), json!({ "files": manifest }).to_string()).map_err(disk)?;
     }
     let _ = std::fs::remove_dir_all(&package);
