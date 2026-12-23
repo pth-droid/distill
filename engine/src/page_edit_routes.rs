@@ -1,19 +1,61 @@
 //! The routes of the page editor (change `editor-finishing`, M2). The work itself is in `page_edits`.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use axum::extract::{Path as RoutePath, State};
 use axum::http::{header, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use axum::Json;
 use serde_json::{json, Value};
+use sqlx::SqlitePool;
 
+use crate::deck_edits::DeckFailure;
+use crate::page_edits::{LibraryTitle, Saved};
 use crate::{deck_route_error, detail_error, generation_record, invalid_body, invalid_fields, managed_path, missing, page_edits, renderer, saved_page, valid_version, AppState, READER_POLICY};
 
 const UNREADABLE: &str = "The records of this page cannot be read again, so it cannot be edited.";
 
-/// The saved page file of an interactive page. A lecture deck has its own editor.
-async fn page_file(state: &AppState, id: &str) -> Result<PathBuf, Response> {
+/// One save or step at a time: the records and the library's row are read and written as one piece of work.
+static GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+/// A saved interactive page: its file, and the library it stands in.
+struct SavedPage {
+    pool: SqlitePool,
+    id: String,
+    file: PathBuf,
+}
+
+impl SavedPage {
+    /// Does the work on the files, then gives the library the page's title. When the library cannot take it, the files
+    /// go back, so both always say the same. The work runs to its end also when the window that asked for it is gone.
+    async fn change(self, work: impl FnOnce(&Path) -> Result<Saved, DeckFailure> + Send + 'static) -> Result<usize, DeckFailure> {
+        let task = tokio::spawn(async move {
+            let _one = GATE.lock().await;
+            let saved = work(&self.file)?;
+            if self.name(&saved.title).await.is_err() {
+                saved.put_back();
+                return Err(page_edits::not_saved());
+            }
+            Ok(saved.changed)
+        });
+        task.await.unwrap_or_else(|_| Err(page_edits::not_saved()))
+    }
+
+    /// The title of the generations row is the page's title; the row's metadata keeps the source's own, which comes
+    /// back when the page's title is cleared.
+    async fn name(&self, title: &LibraryTitle) -> Result<(), sqlx::Error> {
+        let query = match title {
+            LibraryTitle::Keep => return Ok(()),
+            LibraryTitle::Page(title) => sqlx::query("UPDATE generations SET title=? WHERE id=?").bind(title),
+            LibraryTitle::Source(own) => sqlx::query("UPDATE generations SET title=COALESCE(json_extract(metadata,'$.title'),?) WHERE id=?").bind(own),
+        };
+        let done = query.bind(&self.id).execute(&self.pool).await?;
+        if done.rows_affected() == 1 { Ok(()) } else { Err(sqlx::Error::RowNotFound) }
+    }
+}
+
+/// The saved interactive page of a request. A lecture deck has its own editor.
+async fn saved_file(state: &AppState, id: &str) -> Result<SavedPage, Response> {
     let Some(pool) = state.pool() else {
         return Err(missing(StatusCode::SERVICE_UNAVAILABLE));
     };
@@ -21,7 +63,8 @@ async fn page_file(state: &AppState, id: &str) -> Result<PathBuf, Response> {
     if generation["metadata"]["output_format"] == "lecture" {
         return Err(detail_error(StatusCode::CONFLICT, "Only an interactive page can be edited here."));
     }
-    managed_path(&state.storage(), generation["page_path"].as_str().unwrap_or_default()).map_err(missing)
+    let file = managed_path(&state.storage(), generation["page_path"].as_str().unwrap_or_default()).map_err(missing)?;
+    Ok(SavedPage { pool, id: id.to_string(), file })
 }
 
 /// The page as the app's reader shows it: the saved page with the script that keeps the reading place.
@@ -36,12 +79,12 @@ pub async fn page_reading(State(state): State<AppState>, RoutePath(id): RoutePat
 }
 
 pub async fn page_edit(State(state): State<AppState>, RoutePath(id): RoutePath<String>) -> Response {
-    let file = match page_file(&state, &id).await {
-        Ok(file) => file,
+    let page = match saved_file(&state, &id).await {
+        Ok(page) => page,
         Err(response) => return response,
     };
-    match page_edits::edit_page(&file) {
-        Ok(page) => ([(header::CONTENT_SECURITY_POLICY, READER_POLICY)], Html(page)).into_response(),
+    match page_edits::edit_page(&page.file) {
+        Ok(html) => ([(header::CONTENT_SECURITY_POLICY, READER_POLICY)], Html(html)).into_response(),
         Err(error) => deck_route_error(error, UNREADABLE),
     }
 }
@@ -79,8 +122,8 @@ fn changes_of(value: Option<&Value>, fields: &mut Vec<String>) -> Vec<(String, S
 }
 
 pub async fn page_save(State(state): State<AppState>, RoutePath(id): RoutePath<String>, Json(body): Json<Value>) -> Response {
-    let file = match page_file(&state, &id).await {
-        Ok(file) => file,
+    let page = match saved_file(&state, &id).await {
+        Ok(page) => page,
         Err(response) => return response,
     };
     if !body.is_object() {
@@ -101,7 +144,8 @@ pub async fn page_save(State(state): State<AppState>, RoutePath(id): RoutePath<S
     if !fields.is_empty() {
         return invalid_fields(&fields);
     }
-    match page_edits::save(&file, &version, &changes, hidden) {
+    let hidden = hidden.cloned();
+    match page.change(move |file| page_edits::save(file, &version, &changes, hidden.as_ref())).await {
         Ok(saved) => Json(json!({"saved": saved})).into_response(),
         Err(error) => deck_route_error(error, UNREADABLE),
     }
@@ -109,8 +153,8 @@ pub async fn page_save(State(state): State<AppState>, RoutePath(id): RoutePath<S
 
 /// `{"version": ..., "step": "undo" | "redo"}`
 pub async fn page_step(State(state): State<AppState>, RoutePath(id): RoutePath<String>, Json(body): Json<Value>) -> Response {
-    let file = match page_file(&state, &id).await {
-        Ok(file) => file,
+    let page = match saved_file(&state, &id).await {
+        Ok(page) => page,
         Err(response) => return response,
     };
     if !body.is_object() {
@@ -126,8 +170,9 @@ pub async fn page_step(State(state): State<AppState>, RoutePath(id): RoutePath<S
     if !fields.is_empty() {
         return invalid_fields(&fields);
     }
-    match page_edits::step(&file, &version, step == "undo") {
-        Ok(()) => Json(json!({"step": step})).into_response(),
+    let back = step == "undo";
+    match page.change(move |file| page_edits::step(file, &version, back)).await {
+        Ok(_) => Json(json!({"step": step})).into_response(),
         Err(error) => deck_route_error(error, UNREADABLE),
     }
 }

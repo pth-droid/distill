@@ -116,6 +116,34 @@ test('edit page: every text changes in place, is checked, saved and drawn again;
   expect(errors).toEqual([]);
 });
 
+test('edit page: the library card, the recent list, the search and the header follow the page title', async ({page}) => {
+  const {id, reader} = await openPiece(page);
+  const header = page.locator('#reader-title'), card = page.locator(`.page-card[data-card="${id}"] h2`);
+  // Opened as a person opens it, so the header has the library's name of the page.
+  await page.locator('.nav-item[data-view="library"]').click();
+  await expect(card).toBeVisible();
+  const title = await card.textContent();
+  await page.locator(`.page-card[data-card="${id}"] [data-open]`).click();
+  await expect(header).toHaveText(title);
+  await startEdit(page, reader);
+  await reader.locator('[data-field="title"]').fill('A title of my own');
+  await save(page).click();
+  await expect(header).toHaveText('A title of my own');
+  for (const [step, name] of [['Undo (1)', title], ['Redo (1)', 'A title of my own']]) {
+    if (step.startsWith('Undo')) await startEdit(page, reader);
+    await reader.getByRole('button', {name: step}).click();
+    await expect(header).toHaveText(name);
+  }
+  await page.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await page.locator('.nav-item[data-view="new"]').click();
+  await expect(page.locator(`#recent-list [data-open="${id}"] .recent-title`)).toHaveText('A title of my own');
+  await page.locator('.nav-item[data-view="library"]').click();
+  await page.locator('#library-search').fill('title of my own');
+  await expect(page.locator('.page-card')).toHaveCount(1);
+  await expect(card).toHaveText('A title of my own');
+  await page.locator('#library-search').fill('');
+});
+
 test('edit page: unsaved changes ask before they go, and a page changed elsewhere saves nothing', async ({page}) => {
   const {id, reader} = await openPiece(page);
   await startEdit(page, reader);
@@ -182,6 +210,22 @@ test('edit page: each part hides and shows with its control, and a hidden part i
   await hide(view.locator('.section-heading'), 'view').click();
   await expect(view).toHaveClass(/part-hidden/);
   await expect(view.locator('.section-heading .hidden-tag')).toHaveText('Hidden');
+  // The icon shows the state, an open eye for a shown part and a crossed one for a hidden part; the name says the action.
+  const crossed = scope => scope.locator('.edit-hide').first().locator('path[d="M4 4l16 16"]');
+  await expect(crossed(view.locator('.section-heading'))).toHaveCount(1);
+  await expect(show(view.locator('.section-heading'), 'view')).toHaveText('Show');
+  const card = view.locator('.idea-card').first();
+  await expect(crossed(card)).toHaveCount(0);
+  await expect(hide(card, 'idea')).toHaveAttribute('title', 'Hide this idea');
+  await hide(card, 'idea').click();
+  await expect(crossed(card)).toHaveCount(1);
+  await expect(show(card, 'idea')).toHaveAttribute('title', 'Show this idea');
+  // A figure that goes with the idea is hidden too: its icon says so, its word is still the action.
+  const figureHeading = figure.locator('.section-heading');
+  if (await figureHeading.locator('.hidden-tag').textContent()) await expect(crossed(figureHeading)).toHaveCount(1);
+  await show(card, 'idea').click();
+  await expect(crossed(card)).toHaveCount(0);
+  await expect(crossed(figureHeading)).toHaveCount(0);
   await expect(view).toBeVisible();
   // The last view stays, with a message.
   await hide(reader.locator('#view-0 .section-heading'), 'view').click();

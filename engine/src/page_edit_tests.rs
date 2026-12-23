@@ -45,7 +45,7 @@ async fn saved(library: &Library, piece: &Piece) -> (String, PathBuf) {
     let id = random_hex(16);
     sqlx::query("INSERT INTO generations VALUES(?,?,?,?,?,?,?,?,?,?,?)")
         .bind(&id).bind(&job).bind("fixture").bind("Rang cà phê").bind("Tóm tắt").bind("vi").bind("codex").bind("")
-        .bind(format!("jobs/{job}/page.html")).bind(json!({"output_format": "page"}).to_string()).bind(utcnow())
+        .bind(format!("jobs/{job}/page.html")).bind(json!({"output_format": "page", "title": "Rang cà phê"}).to_string()).bind(utcnow())
         .execute(&pool).await.unwrap();
     (id, folder)
 }
@@ -128,6 +128,84 @@ async fn every_kind_of_text_is_saved_shown_undone_and_redone() {
     assert_eq!(bytes(&folder), after);
     let (status, value) = take_step(&library, &id, &folder, "redo").await;
     assert_eq!((status, value["detail"].as_str()), (StatusCode::CONFLICT, Some("There is nothing to redo.")));
+}
+
+/// The page's row in the library, whole.
+async fn library_row(library: &Library, id: &str) -> Value {
+    let (_, body) = body_of(crate::library(State(library.state.clone()), Query(BTreeMap::new())).await.into_response()).await;
+    body["generations"].as_array().unwrap().iter().find(|row| row["id"] == id).unwrap().clone()
+}
+
+/// How many pages a search in the library finds.
+async fn found(library: &Library, words: &str) -> usize {
+    let query = Query(BTreeMap::from([("q".to_string(), words.to_string())]));
+    let (_, body) = body_of(crate::library(State(library.state.clone()), query).await.into_response()).await;
+    body["generations"].as_array().unwrap().len()
+}
+
+/// F-M2-2: the library names a page by its own title after a save, undo and redo, and by the source's title again once
+/// the page's title is cleared. Nothing else in the row changes, and an edit of another text leaves it alone.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_library_follows_the_title_of_the_page() {
+    let library = library().await;
+    let (id, folder) = saved(&library, &piece()).await;
+    let before = library_row(&library, &id).await;
+    let named = |title: &str| {
+        let mut row = before.clone();
+        row["title"] = json!(title);
+        row
+    };
+    assert_eq!(edit(&library, &id, &folder, json!({"changes": [text("main_question", "Câu hỏi mới?")]})).await.0, StatusCode::OK);
+    assert_eq!(library_row(&library, &id).await, before);
+
+    assert_eq!(edit(&library, &id, &folder, json!({"changes": [text("title", "Tên trang mới")]})).await.0, StatusCode::OK);
+    assert_eq!(library_row(&library, &id).await, named("Tên trang mới"));
+    assert_eq!((found(&library, "Tên trang").await, found(&library, "Rang cà").await), (1, 0));
+    assert_eq!(take_step(&library, &id, &folder, "undo").await.0, StatusCode::OK);
+    assert_eq!(library_row(&library, &id).await, before);
+    assert_eq!(take_step(&library, &id, &folder, "redo").await.0, StatusCode::OK);
+    assert_eq!(library_row(&library, &id).await, named("Tên trang mới"));
+
+    let own = read(&folder, "source.json")["title"].as_str().unwrap().to_string();
+    assert_eq!(edit(&library, &id, &folder, json!({"changes": [text("title", &own)]})).await.0, StatusCode::OK);
+    assert!(read(&folder, "presentation.json").get("page_edits").is_none());
+    assert_eq!(library_row(&library, &id).await, before);
+
+    // A row whose metadata holds no title gets the one of the source record.
+    sqlx::query("UPDATE generations SET metadata='{}' WHERE id=?").bind(&id).execute(&library.state.pool().unwrap()).await.unwrap();
+    for title in ["Tên trang mới", &own] {
+        assert_eq!(edit(&library, &id, &folder, json!({"changes": [text("title", title)]})).await.0, StatusCode::OK);
+        assert_eq!(library_row(&library, &id).await["title"], title);
+    }
+}
+
+/// F-M2-2: when the library cannot take the title, the files go back to what they were, the history included.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_title_the_library_cannot_take_changes_nothing() {
+    let library = library().await;
+    let (id, folder) = saved(&library, &piece()).await;
+    let files = ["knowledge.json", "presentation.json", "page.html", "edit-history.json"];
+    let state = |folder: &Path| files.map(|name| std::fs::read(folder.join(name)).ok());
+    let change = json!({"changes": [text("title", "Tên trang mới"), text("main_question", "Câu hỏi mới?")]});
+    let pool = library.state.pool().unwrap();
+    let block = "CREATE TRIGGER refuse BEFORE UPDATE ON generations BEGIN SELECT RAISE(ABORT, 'refused'); END";
+    let refusal = Some("The page could not be saved. Nothing was changed.");
+
+    let (row, before) = (library_row(&library, &id).await, state(&folder));
+    sqlx::query(block).execute(&pool).await.unwrap();
+    let (status, value) = edit(&library, &id, &folder, change.clone()).await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::INTERNAL_SERVER_ERROR, refusal));
+    assert_eq!((library_row(&library, &id).await, state(&folder)), (row, before));
+
+    sqlx::query("DROP TRIGGER refuse").execute(&pool).await.unwrap();
+    assert_eq!(edit(&library, &id, &folder, change).await.0, StatusCode::OK);
+    let (row, before) = (library_row(&library, &id).await, state(&folder));
+    sqlx::query(block).execute(&pool).await.unwrap();
+    let (status, value) = take_step(&library, &id, &folder, "undo").await;
+    assert_eq!((status, value["detail"].as_str()), (StatusCode::INTERNAL_SERVER_ERROR, refusal));
+    assert_eq!((library_row(&library, &id).await, state(&folder)), (row, before));
+    sqlx::query("DROP TRIGGER refuse").execute(&pool).await.unwrap();
+    assert_eq!(take_step(&library, &id, &folder, "undo").await.0, StatusCode::OK, "the step is still there");
 }
 
 /// AC-P2: empty and over-long texts, and places that hold the source's own words, are refused and change nothing.

@@ -157,7 +157,7 @@ Open **Generation details** on a completed job to see reported token usage. Thes
 
 Open a saved page and select **Edit page**. The page stays at the place you were reading.
 
-**Change text.** Every text you can change has a dashed outline: the page title, the main question, the main conclusion, a view's title, an idea's title, summary and explanation, a note, and the limitations. Select an idea to change its texts; **All ideas** lists the ideas that no view shows. Quotes, the transcript and times are the source's own and cannot be changed. An empty or too long text cannot be saved. A new page title changes the page and its exported file; the source's own title and the name in the library stay.
+**Change text.** Every text you can change has a dashed outline: the page title, the main question, the main conclusion, a view's title, an idea's title, summary and explanation, a note, and the limitations. Select an idea to change its texts; **All ideas** lists the ideas that no view shows. Quotes, the transcript and times are the source's own and cannot be changed. An empty or too long text cannot be saved. A new page title also changes the page's name in the library, and its exported file. The source keeps its own title: type that title again, or use **Undo**, to go back to it.
 
 **Hide a part.** Use the eye button on a view, a figure, an idea, a quote, a note, the text from the screen, or the original transcript. In edit mode the part stays in view, dimmed, with the tag **Hidden**, and **Show** brings it back. After **Save changes** a hidden part is not in the page or the exported file at all:
 

@@ -8,7 +8,6 @@
 //! records it was made from (`records_version`) and keeps what it replaced in edit-history.json, as a deck does.
 
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -26,8 +25,50 @@ const IDEA_LIMITS: [(&str, usize); 3] = [("title", 180), ("summary", 900), ("exp
 
 const UNSAVEABLE: &str = "These changes cannot be saved. Cancel, then edit it again.";
 
-/// One save or step at a time: the records are read, checked and written as one piece of work.
-static GATE: Mutex<()> = Mutex::new(());
+/// What a save or a step did: the files are written, and the library still has to take the title. The caller holds
+/// one gate over both, so two saves never mix (`page_edit_routes`).
+pub struct Saved {
+    /// How many things changed; 0 when nothing was written.
+    pub changed: usize,
+    pub title: LibraryTitle,
+    replaced: Replaced,
+}
+
+/// The name of the page in the library after this work.
+#[derive(Debug, PartialEq)]
+pub enum LibraryTitle {
+    /// The page has no title of its own and had none: the library's row is not touched.
+    Keep,
+    Page(String),
+    /// The page's own title was cleared: the library names it by its source again.
+    /// Holds the source's title, for a row that does not know it.
+    Source(String),
+}
+
+/// The files of a page as they were before a write; `None` for one that was not there.
+struct Replaced(Vec<(PathBuf, Option<Vec<u8>>)>);
+
+impl Replaced {
+    fn put_back(&self) {
+        for (file, bytes) in &self.0 {
+            let _ = match bytes {
+                Some(bytes) => std::fs::write(file, bytes),
+                None => std::fs::remove_file(file),
+            };
+        }
+    }
+}
+
+impl Saved {
+    /// Takes the whole save back, for a library that cannot take the title.
+    pub fn put_back(&self) {
+        self.replaced.put_back();
+    }
+}
+
+pub fn not_saved() -> DeckFailure {
+    EditError::new("The page could not be saved. Nothing was changed.", 500).into()
+}
 
 fn refused(message: &str) -> EditError {
     EditError::new(message, 422)
@@ -255,9 +296,8 @@ pub fn edit_page(page: &Path) -> Result<String, DeckFailure> {
 }
 
 /// Saves the changes of a person: each text in its place, the parts that are hidden from now on (`None` leaves them as
-/// they are), and the page drawn again. Returns how many things changed.
-pub fn save(page: &Path, version: &str, changes: &[(String, String)], hidden: Option<&Value>) -> Result<usize, DeckFailure> {
-    let _one = GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+/// they are), and the page drawn again.
+pub fn save(page: &Path, version: &str, changes: &[(String, String)], hidden: Option<&Value>) -> Result<Saved, DeckFailure> {
     let (folder, before) = open(page, version)?;
     let mut after = before.clone();
     let mut texts = Map::new();
@@ -299,19 +339,17 @@ pub fn save(page: &Path, version: &str, changes: &[(String, String)], hidden: Op
     after.set_edits(edits);
     let changed = texts.len() + toggled + usize::from(after.edits()["title"] != before.edits()["title"]);
     if changed == 0 {
-        return Ok(0);
+        return Ok(Saved { changed: 0, title: LibraryTitle::Keep, replaced: Replaced(Vec::new()) });
     }
     let mut history = load_history(&folder, version);
     let step = json!({"texts": texts, "edits": before.edits()});
     push(&mut history, "undo", step);
     history["redo"] = json!([]);
-    write(page, &folder, &before, after, history)?;
-    Ok(changed)
+    write(page, &folder, &before, after, history, changed)
 }
 
 /// Goes one saved edit back (`undo`) or forward again (`redo`).
-pub fn step(page: &Path, version: &str, back: bool) -> Result<(), DeckFailure> {
-    let _one = GATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+pub fn step(page: &Path, version: &str, back: bool) -> Result<Saved, DeckFailure> {
     let (folder, before) = open(page, version)?;
     let (from, to) = if back { ("undo", "redo") } else { ("redo", "undo") };
     let mut history = load_history(&folder, version);
@@ -326,7 +364,7 @@ pub fn step(page: &Path, version: &str, back: bool) -> Result<(), DeckFailure> {
     }
     after.set_edits(step["edits"].clone());
     push(&mut history, to, json!({"texts": texts, "edits": before.edits()}));
-    write(page, &folder, &before, after, history)
+    write(page, &folder, &before, after, history, 1)
 }
 
 fn open(page: &Path, version: &str) -> Result<(PathBuf, Records), DeckFailure> {
@@ -348,7 +386,7 @@ fn push(history: &mut Value, way: &str, step: Value) {
 
 /// Checks the changed records, draws the page from them, and only then writes. A write that fails puts back what was
 /// there, so the page on disk and its records always say the same.
-fn write(page: &Path, folder: &Path, before: &Records, mut after: Records, mut history: Value) -> Result<(), DeckFailure> {
+fn write(page: &Path, folder: &Path, before: &Records, mut after: Records, mut history: Value, changed: usize) -> Result<Saved, DeckFailure> {
     let broken = |_: String| DeckFailure::from(refused(UNSAVEABLE));
     models::normalize_knowledge(&mut after.knowledge).map_err(broken)?;
     normalize_saved_presentation(&mut after.presentation).map_err(broken)?;
@@ -357,8 +395,13 @@ fn write(page: &Path, folder: &Path, before: &Records, mut after: Records, mut h
     }
     let html = after.page().map_err(broken)?;
 
-    let files = [folder.join("knowledge.json"), folder.join("presentation.json"), page.to_path_buf()];
-    let old: Vec<Option<Vec<u8>>> = files.iter().map(|file| std::fs::read(file).ok()).collect();
+    let title = match (before.edits()["title"].is_string(), after.edits()["title"].as_str()) {
+        (_, Some(title)) => LibraryTitle::Page(title.to_string()),
+        (true, None) => LibraryTitle::Source(after.source["title"].as_str().unwrap_or_default().to_string()),
+        (false, None) => LibraryTitle::Keep,
+    };
+    let files = [folder.join("knowledge.json"), folder.join("presentation.json"), page.to_path_buf(), folder.join(HISTORY)];
+    let replaced = Replaced(files.iter().map(|file| (file.clone(), std::fs::read(file).ok())).collect());
     let saved = (|| -> Result<(), String> {
         if after.knowledge != before.knowledge {
             pipeline::write_json(&files[0], &after.knowledge).map_err(|error| error.to_string())?;
@@ -366,15 +409,11 @@ fn write(page: &Path, folder: &Path, before: &Records, mut after: Records, mut h
         pipeline::write_json(&files[1], &after.presentation).map_err(|error| error.to_string())?;
         renderer::write_page(page, &html)?;
         history["head"] = json!(records_version(folder)?);
-        pipeline::write_json(&folder.join(HISTORY), &history).map_err(|error| error.to_string())
+        pipeline::write_json(&files[3], &history).map_err(|error| error.to_string())
     })();
     if saved.is_err() {
-        for (file, bytes) in files.iter().zip(&old) {
-            if let Some(bytes) = bytes {
-                let _ = std::fs::write(file, bytes);
-            }
-        }
-        return Err(EditError::new("The page could not be saved. Nothing was changed.", 500).into());
+        replaced.put_back();
+        return Err(not_saved());
     }
-    Ok(())
+    Ok(Saved { changed, title, replaced })
 }

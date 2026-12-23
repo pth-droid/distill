@@ -29,17 +29,23 @@ function leavePageEdit(){
   if(pageChanges()&&!confirm('Discard your changes to this page?')){history.replaceState(null,'','#reader');return false;}
   pageEditMode(false);return true;
 }
+// The library names a page by the page's own title, so a save or a step can change the name in the reader's header.
+async function pageNamed(){
+  const id=state.readerId;await loadRecent();const saved=(state.recent||[]).find(item=>item.id===id);if(!saved)return;
+  state.library.forEach(item=>{if(item.id===id)item.title=saved.title;});
+  if(state.readerId===id)$('reader-title').textContent=saved.title;
+}
 async function savePageEdit(){
   const {edit}=pageEdit;if(!pageEdit.on||!pageChanges()||edit.problem||pageEdit.busy)return;
   pageEdit.busy=true;pageEditStatus();
-  try{await json(pageRoute('edits'),{method:'PUT',body:JSON.stringify({version:edit.version,changes:edit.changes,...(edit.toggled?{hidden:edit.hidden}:{})})});pageEditMode(false);notice('Page saved.');}
+  try{await json(pageRoute('edits'),{method:'PUT',body:JSON.stringify({version:edit.version,changes:edit.changes,...(edit.toggled?{hidden:edit.hidden}:{})})});pageEditMode(false);notice('Page saved.');pageNamed();}
   catch(error){notice(error.message,true);}finally{pageEdit.busy=false;pageEditStatus();}
 }
 async function stepPageEdit(step){
   const {edit}=pageEdit,count=pageChanges();if(pageEdit.busy||!edit.version)return;
   if(count&&!confirm(`${step==='undo'?'Undo':'Redo'} drops the ${count} ${count===1?'change':'changes'} you have not saved. Continue?`))return;
   pageEdit.busy=true;pageEditStatus();
-  try{await json(pageRoute('step'),{method:'POST',body:JSON.stringify({version:edit.version,step})});pageEdit.edit=blankPageEdit();swapFrame(`${pageRoute('edit')}?r=${Date.now()}`);notice(step==='undo'?'Undone.':'Redone.');}
+  try{await json(pageRoute('step'),{method:'POST',body:JSON.stringify({version:edit.version,step})});pageEdit.edit=blankPageEdit();swapFrame(`${pageRoute('edit')}?r=${Date.now()}`);notice(step==='undo'?'Undone.':'Redone.');pageNamed();}
   catch(error){notice(error.message,true);}finally{pageEdit.busy=false;pageEditStatus();}
 }
 addEventListener('message',event=>{
