@@ -193,10 +193,10 @@ All are builder decisions inside the criteria; the lead or the owner can change 
 - Library: no reviewed field. The row has a `metadata` JSON text; the list route returns it whole.
 
 ### Draft criteria
-- AC-R1 Export of a deck (HTML, PDF, PNG), export of a page (HTML) and Share to phone each have a switch "Release copy". It is off by default. Without it every output is byte-equal to today's.
+- AC-R1 Export of a deck (HTML, PDF, PNG) and export of a page (HTML) each have a switch "Release copy". Share to phone is out of M4 (owner, 2026-12-23: the phone form the owner wants is the vertical video, a separate change; the share link stays as it is today, with its marks). It is off by default. Without it every output is byte-equal to today's.
 - AC-R2 A release copy of a deck has no foot mark "Added by the presenter". [H1: the sentence on the limits slide]
 - AC-R3 A release copy has no review notes [H2: which lines]. The limits slide, the status badges, "Source scope and limitations", the caveats that are not review notes and the label "AI-made illustration" stay.
-- AC-R4 The saved piece, its records and the copy in the app do not change when a release copy is made. Editing the piece later does not put the marks back into a phone copy that was shared as a release copy [H3].
+- AC-R4 The saved piece, its records and the copy in the app do not change when a release copy is made.
 - AC-R5 The library card and the reader have a control "Mark as reviewed". A reviewed piece shows "Reviewed" and the date. The person can take the state back.
 - AC-R6 The state is cleared when the content of the piece changes afterwards: a saved edit, undo, redo, an added or removed slide or block, a moved part, a hidden part, an applied AI text [H4: a look change]. An attempt that changes nothing does not clear it.
 - AC-R7 Making a release copy of a piece that is not reviewed [H4: warn or refuse]. An unfilled text of a blank slide is named before a release copy is made.
@@ -206,5 +206,5 @@ All are builder decisions inside the criteria; the lead or the owner can change 
 ### Open decisions
 - H1 The sentence about added slides on the limits slide in a release copy: keep (recommended) or leave out.
 - H2 "Review notes" = the lines "Source review: ..." and "Read by software... check it against the frame" in the presenter notes of a deck, and on a page the label "Overview needs source review" with the "Source review:" caveats. Recommended: yes; the badge Uncertain and the same reasons in "Source scope and limitations" stay.
-- H3 The release choice of Share to phone is remembered for that piece until the person shares again without it. Recommended: yes.
+- H3 (changed) The export dialog remembers the last release choice of each piece (recommended), or the switch is off at every export.
 - H4 A release copy of a piece that is not reviewed: warn and let the person go on (recommended) or refuse. A look change (colours only) does not clear Reviewed (recommended).
