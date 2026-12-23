@@ -115,7 +115,8 @@ test('Share to phone is gone: no control, no dialog and no route', async ({page,
   await page.goto('/#library');
   await page.locator('.page-card').filter({hasText: lecture.title}).getByRole('button', {name: 'Present'}).click();
   await expect(page.getByRole('button', {name: 'Edit slides'})).toBeVisible();
-  await expect(page.getByRole('button', {name: /share|phone/i, includeHidden: true})).toHaveCount(0);
+  // Only the reader: a card of the library carries the title of its piece, which can hold any word.
+  await expect(page.locator('#view-reader').getByRole('button', {name: /share|phone/i, includeHidden: true})).toHaveCount(0);
   await expect(page.locator('#share-dialog, #reader-share')).toHaveCount(0);
   expect(await page.content()).not.toMatch(/share to phone|phone copy|tailscale/i);
   const token = await page.locator('meta[name="distill-token"]').getAttribute('content');
