@@ -37,6 +37,8 @@ async function openEditor(page, name) {
 }
 const theme = async (page, deck, value) => { await page.evaluate(value => { document.documentElement.dataset.theme = value; }, value); await deck.locator('html').evaluate((root, value) => { root.dataset.theme = value; }, value); };
 const exported = async (page, id) => (await page.request.get(`/api/generations/${id}/export`)).text();
+// The app's notice of earlier work, such as the one that tells that a new piece is being made, stays for 12 seconds.
+const earlier = page => page.evaluate(() => notice('Your request is saved. Completed work will be kept if processing stops.'));
 const ask = async (box, request) => { await box.locator('textarea').fill(request); await box.getByRole('button', {name: 'Gửi'}).click(); };
 
 test('a block: the new text shows in place, nothing is saved before Apply, and one Undo takes it back', async ({page}) => {
@@ -44,8 +46,11 @@ test('a block: the new text shows in place, nothing is saved before Apply, and o
   const saved = await exported(page, id), title = slide.locator('h2 [data-field]'), before = await title.textContent();
   await expect(box).toBeHidden();
   await title.click();
+  await earlier(page);
   await tools.getByRole('button', {name: 'Nhờ AI viết lại đoạn chữ này'}).click();
   await expect(box).toBeVisible();
+  // The box says what happens: a notice of earlier work does not lie over the status line and the answer.
+  await expect(notice).toBeHidden({timeout: 2000});
   await expect(tools).toBeHidden();
   await expect(box.locator('[data-quick]')).toHaveText(['Ngắn hơn', 'Đơn giản hơn', 'Trang trọng hơn', 'Sửa câu chữ']);
   await expect(box.locator('[data-quick]').first()).toBeFocused();
@@ -62,6 +67,7 @@ test('a block: the new text shows in place, nothing is saved before Apply, and o
   await ask(box, 'Nói rõ hơn');
   await expect(title).toHaveText(`${before} rõ hơn`);
   await expect(title).toHaveClass(/ask-after/);
+  await expect(notice).toBeHidden({timeout: 1});
   await expect(status).toHaveText('Read the new text, then choose Apply or Discard.');
   await expect(page.locator('#edit-save')).toBeDisabled();
   await expect(title).toHaveAttribute('contenteditable', 'false');
@@ -124,8 +130,11 @@ test('the whole slide with unsaved typing; Try again; the mark goes when a perso
   await expect(title).toHaveText(`${first[0]} của tôi rõ hơn`);
   for (const text of await texts.allTextContents()) expect(text).toMatch(/ rõ hơn$/);
   await picture(page, 'deck-ask-slide-light');
+  await earlier(page);
   await box.getByRole('button', {name: 'Thử lại'}).click();
+  await expect(notice).toBeHidden({timeout: 2000});
   await expect(box.getByRole('button', {name: 'Áp dụng'})).toBeVisible();
+  await expect(notice).toBeHidden({timeout: 1});
   // Discard leaves the typing where it was: still there, still not saved.
   await box.getByRole('button', {name: 'Bỏ', exact: true}).click();
   await expect(title).toHaveText(`${first[0]} của tôi`);
@@ -224,15 +233,17 @@ test('a refused answer, Stop, a text the AI keeps, and a deck that changed meanw
 });
 
 test('a provider that may charge needs a yes for each request, and leaving edit mode stops the job', async ({page}) => {
-  const {deck, errors, slide, box, tools} = await openEditor(page, 'Ask paid');
+  const {deck, errors, slide, box, tools, notice} = await openEditor(page, 'Ask paid');
   const sent = [];
   page.on('request', request => { if (/\/ask$/.test(request.url())) sent.push(request.postDataJSON()); });
   const title = slide.locator('h2 [data-field]'), before = await title.textContent(), dialog = page.locator('#ask-paid-dialog');
   await page.evaluate(() => { for (const item of [...state.library, ...state.recent || []]) if (item.id === state.readerId) { item.provider = 'deepseek'; item.metadata.provider_name = 'DeepSeek'; } });
   await title.click();
   await tools.locator('[data-block="ask"]').click();
+  await earlier(page);
   await ask(box, 'Nói rõ hơn');
   await expect(dialog).toBeVisible();
+  await expect(notice).toBeHidden({timeout: 2000});
   await expect(dialog).toContainText('DeepSeek wrote this piece and will write the new text.');
   await picture(page, 'ask-paid');
   await page.keyboard.press('Escape');
@@ -243,6 +254,7 @@ test('a provider that may charge needs a yes for each request, and leaving edit 
   await page.getByRole('button', {name: 'Approve and ask'}).click();
   await expect(box.locator('.ask-running .ask-note')).toHaveText(/^AI đang viết/);
   expect(sent.map(body => body.paid_usage_approved)).toEqual([true]);
+  await expect(notice).toBeHidden({timeout: 1});
   const job = await page.evaluate(() => asking.job);
   await page.getByRole('button', {name: 'Cancel', exact: true}).click();
   await expect(deck.locator('html')).not.toHaveClass(/editing/);

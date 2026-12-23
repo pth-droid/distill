@@ -25,7 +25,10 @@ function approveAsk(page){
   $('ask-paid-dialog').returnValue='';$('ask-paid-dialog').showModal();
   return new Promise(resolve=>{asking.paid=resolve;});
 }
+// The box says what happens. A notice of earlier work (it stays 12 seconds) would lie over the status line; an error stays.
+const quietNotice=()=>{if(!$('notice').classList.contains('error'))$('notice').hidden=true;};
 async function startAsk(data){
+  quietNotice();
   if(askHolds())asking.phase='';  // Try again: the answer that waited is dropped
   const refused=askRefused();if(refused){tellAsk({state:'refused',message:refused});return;}
   const turn=++asking.turn,mine=()=>turn===asking.turn;
@@ -72,6 +75,7 @@ function leaveAsk(){
 }
 addEventListener('message',event=>{
   const data=event.data||{};if(event.source!==$('reader-frame').contentWindow||data.type!=='distill-ask'||!askEditing())return;
+  if(data.act==='open')quietNotice();
   if(data.act==='ask'&&Array.isArray(data.fields))startAsk(data);
   if(data.act==='stop')stopAsk();
   if(data.act==='apply')applyAsk();

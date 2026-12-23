@@ -41,6 +41,8 @@ async function openEditor(page, language = 'en') {
 }
 const theme = async (page, reader, value) => { await page.evaluate(value => { document.documentElement.dataset.theme = value; }, value); await reader.locator('html').evaluate((root, value) => { root.dataset.theme = value; }, value); };
 const exported = async (page, id) => (await page.request.get(`/api/generations/${id}/export`)).text();
+// The app's notice of earlier work, such as the one that tells that a new piece is being made, stays for 12 seconds.
+const earlier = page => page.evaluate(() => notice('Your request is saved. Completed work will be kept if processing stops.'));
 const ask = async (box, request, button = 'Ask') => { await box.locator('textarea').fill(request); await box.getByRole('button', {name: button, exact: true}).click(); };
 
 test('a text of a page: the answer shows in place, nothing is saved before Apply, and one Undo takes it back', async ({page}) => {
@@ -58,7 +60,9 @@ test('a text of a page: the answer shows in place, nothing is saved before Apply
   // The keyboard reaches it: Tab from the text, Enter, and Esc back to the text.
   await page.keyboard.press('Tab');
   await expect(tools.getByRole('button', {name: 'Ask AI'})).toBeFocused();
+  await earlier(page);
   await page.keyboard.press('Enter');
+  await expect(notice).toBeHidden({timeout: 2000});
   await expect(box.locator('[data-quick]')).toHaveText(['Shorter', 'Simpler', 'More formal', 'Fix the wording']);
   await expect(box.locator('.ask-name')).toContainText('Idea “');
   await expect(tools).toBeHidden();
@@ -74,7 +78,12 @@ test('a text of a page: the answer shows in place, nothing is saved before Apply
   await expect(status).toHaveText('Read the new text, then choose Apply or Discard.');
   await expect(summary).toHaveAttribute('contenteditable', 'false');
   await expect(page.locator('#edit-save')).toBeDisabled();
+  await expect(notice).toBeHidden({timeout: 1});
   await picture(page, 'page-ask-answer-light');
+  await earlier(page);
+  await box.getByRole('button', {name: 'Try again'}).click();
+  await expect(notice).toBeHidden({timeout: 2000});
+  await expect(box.getByRole('button', {name: 'Before'})).toBeVisible();
   // Nothing else on the page can be pressed while the answer waits.
   const hides = await reader.locator('.edit-hide[aria-pressed="true"]').count();
   await reader.locator('.detail-panel .edit-hide').first().click();

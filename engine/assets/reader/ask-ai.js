@@ -105,6 +105,7 @@
       document.documentElement.classList.add('ask-open');
       step('form');
       find('[data-quick]').focus({preventScroll: true});
+      post({act: 'open'});
       if (narrow.matches) nodes()[0]?.scrollIntoView({block: 'start'});
     }
     function close(back = true) {
