@@ -897,3 +897,5 @@ mod local_sources;
 mod documents;
 
 mod pdf_pages;
+
+mod speech_settings;

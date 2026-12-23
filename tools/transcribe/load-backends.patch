@@ -1,0 +1,16 @@
+diff --git a/examples/cli/main.cpp b/examples/cli/main.cpp
+index ef7d4aa..dfdf65e 100644
+--- a/examples/cli/main.cpp
++++ b/examples/cli/main.cpp
+@@ -671,6 +671,11 @@ int main(int argc, char ** argv) {
+         transcribe_log_set(log_cb, nullptr);
+     }
+ 
++    // Dynamic-backend builds: load the CPU modules before any model is opened.
++    if (transcribe_init_backends_default() != TRANSCRIBE_OK) {
++        std::fprintf(stderr, "warning: compute backends did not load\n");
++    }
++
+     std::ofstream   output_file;
+     std::ofstream * output = nullptr;
+     if (!args.output_path.empty()) {
