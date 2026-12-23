@@ -3107,9 +3107,11 @@ mod tests {
     /// A slow answer, an oversized answer and a malformed answer are typed errors of that call.
     #[tokio::test(flavor = "multi_thread")]
     async fn slow_oversized_and_malformed_answers_are_typed_errors() {
-        let limits = PictureLimits { timeout: Duration::from_millis(150), max_answer_bytes: 2048 };
+        // Only the slow answer has a short limit: on a busy computer every other answer can take longer than this too.
+        let limits = PictureLimits { timeout: Duration::from_secs(30), max_answer_bytes: 2048 };
+        let short = PictureLimits { timeout: Duration::from_millis(150), max_answer_bytes: 2048 };
         let (endpoint, _) = picture_mock(200, openai_reply(READING), Duration::from_millis(800)).await;
-        let (_, result, sent) = wire_call("openai", &endpoint, &limits).await;
+        let (_, result, sent) = wire_call("openai", &endpoint, &short).await;
         assert_eq!(result.unwrap_err().code, "timeout");
         assert!(sent, "a picture that was handed over and then timed out counts as sent");
 

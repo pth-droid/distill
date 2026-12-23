@@ -16,7 +16,7 @@ A library move (and a backup) that lost its page in the middle left the library 
 | Move and backup end without their page | `local_guard` (`engine/src/main.rs`) runs the two requests that run alone in a task of their own. The task holds the library gate until the work has ended, so nothing writes to the old library meanwhile. A lost page no longer cuts the work. |
 | Copy folder left by an app closed in a move | The next move removes real folders named `.distill-copy-` + 16 lower-case hex digits in the parent of the chosen folder (`remove_left_copies`). Nothing else is removed. Default of the builder, can be changed. |
 | `workspace.spec.js:20` | Waits 30 seconds for the move (was the default 5). |
-| `cli_picture` tests | Time limits of the stand-in tools 1.5 s and 2.5 s -> 6 s; "stopped at once" bounds 5-6 s -> 30 s; the stand-ins sleep 120 s (was 6-8 s) so the bounds still prove the stop; `gone_within` 5 s -> 20 s. Tests only. Product code of `cli_picture.rs` is not changed: `run_tool` checks a cancel before the time limit on every pass, so a cancel cannot be missed; the recorded failures (`timeout` in place of `cancelled` or `lockdown_failed`, `pid.txt` not written) all mean the Node stand-in needed more than 2.5 s to start on a busy machine. |
+| `cli_picture` tests | Not changed by this branch in the end. Master got its own repair of these tests while this change was built (`docs/changes/flaky-engine-tests.md`, PR 33); at the merge of master into this branch, master's version of `cli_picture/tests.rs` and `tests/illustration_calls.rs` was taken whole. The finding stays: `run_tool` checks a cancel before the time limit on every pass, so the product cannot miss a cancel; the recorded failures meant the Node stand-in needed more than 2.5 s to start on a busy machine. |
 
 ## Tests
 
@@ -35,3 +35,7 @@ A library move (and a backup) that lost its page in the middle left the library 
 - `screen_fetch::tests` (`a_tool_that_runs_too_long…`, `a_cancelled_job…`) keep their 8 s bounds: with a longer sleep of the fake tool these tests waited for the sleep to end, so the PowerShell process behind the `.cmd` stand-in outlives the stop. Whether a real tool's child can outlive a stop there was not examined.
 - With `DISTILL_DATA_DIR` set (tests, `--data-dir`), a restart after a move reports the old folder as storage while the database is the moved one (`main.rs`, start-up: the pointer row is read from the moved database, which has none). The packaged app reads `library-location.json` and is not affected. Not examined further.
 - After a move that was cut by closing the app, the old folder can hold `LIBRARY_MOVED.txt` and a `library-before-move-….sqlite3` although the move did not end. Not changed.
+
+## Merge of master before the release (2026-12-24)
+
+Master had moved by nine commits (PR 32 and PR 33). Two files conflicted, both tests of `cli_picture`; master's version was taken for both, so this branch now differs from master only in `engine/src/main.rs`, `engine/src/security_tests.rs`, `tests_app/browser/workspace.spec.js` and this record. The checks run on the merged candidate are in the pull request.

@@ -77,3 +77,32 @@ test('a model typed in Defaults that the list does not know is still shown', asy
   await page.goto('/#settings/ai');
   await expect(page.locator('#claude-model-pick option:checked')).toHaveText('claude-sonnet-5-5');
 });
+
+test('a change made before the saved settings arrive stays, and can be saved', async ({page, request}) => {
+  const before = (await (await request.get('/api/settings')).json()).preferences;
+  const language = before.language === 'vi' ? 'en' : 'vi';
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  await page.route('**/api/models', route => route.fulfill({json: catalog}));
+  await page.route('**/api/settings', async route => { if (route.request().method() === 'GET') await held; await route.continue(); });
+  await page.goto('/#settings/ai');
+  await page.locator('#claude-model-pick').selectOption('opus');
+  await page.goto('/#settings/defaults');
+  await page.locator('#settings-language').selectOption(language);
+  await page.locator('#allow-paid').setChecked(!before.allow_paid_llm);
+  await expect(page.locator('#claude-status')).toHaveText('Checking');
+  answer();
+
+  // The first answer fills every other control, and the save bar shows that the change is not saved yet.
+  await expect(page.locator('#claude-status')).not.toHaveText('Checking');
+  await expect(page.locator('#claude-code-model')).toHaveValue('opus');
+  await expect(page.locator('#claude-model-pick')).toHaveValue('opus');
+  await expect(page.locator('#settings-language')).toHaveValue(language);
+  await expect(page.locator('#allow-paid')).toBeChecked({checked: !before.allow_paid_llm});
+  await expect(page.locator('#settings-level')).toHaveValue(before.knowledge_level);
+  await expect(page.locator('#settings-form')).toBeVisible();
+  await page.getByRole('button', {name: 'Save preferences', exact: true}).click();
+  await expect(page.locator('#notice')).toContainText('Preferences saved');
+  const saved = (await (await request.get('/api/settings')).json()).preferences;
+  expect(saved).toMatchObject({claude_code_model: 'opus', language, allow_paid_llm: !before.allow_paid_llm, knowledge_level: before.knowledge_level});
+});
