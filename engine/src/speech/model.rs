@@ -53,6 +53,18 @@ impl Drop for Running {
     }
 }
 
+/// Unit tests only: a job test names the size of its small stand-in for the model.
+#[cfg(test)]
+pub(crate) const TEST_SIZE: &str = "DISTILL_TEST_MODEL_SIZE";
+
+fn size() -> u64 {
+    #[cfg(test)]
+    if let Some(size) = std::env::var(TEST_SIZE).ok().and_then(|size| size.parse().ok()) {
+        return size;
+    }
+    crate::audio::MODEL_SIZE
+}
+
 #[derive(Clone)]
 pub struct Model {
     pub(super) path: PathBuf,
@@ -72,7 +84,7 @@ impl Model {
         Self {
             path: crate::audio::model_path(),
             url: (!cfg!(any(test, feature = "test-fixtures"))).then(|| crate::audio::MODEL_URL.to_string()),
-            size: crate::audio::MODEL_SIZE,
+            size: size(),
             sha256: crate::audio::MODEL_SHA256.to_string(),
             own: std::env::var_os("DISTILL_MODEL_DIR").is_none(),
             shared: SHARED.get_or_init(Default::default).clone(),

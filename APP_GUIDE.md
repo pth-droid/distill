@@ -110,6 +110,8 @@ In a process figure, select **Compare a roast log** and choose an Artisan `.alog
 
 The app uses the captions in the language the video is spoken in. Subtitles in other languages are often translations, and an auto-dubbed video lists captions for every dubbed audio track, so they are not used unless you choose that language under **Options for this page → Source caption language**. When a video has captions in several languages, the app asks yt-dlp for the spoken language first. If no captions in that language exist, the page says the captions may be a translation.
 
+The same choice is given to the speech engine when the audio is transcribed on this computer. If the local speech model does not support that language, the job stops and says so. Add the source again with another language or with the field empty, or choose a cloud service in Settings first.
+
 If YouTube blocks the caption request, the app tries a second, free route through yt-dlp before it suggests paid transcription. The source then notes that its captions came through yt-dlp.
 
 ## When captions are not available
