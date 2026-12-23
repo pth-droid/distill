@@ -10,7 +10,7 @@ const VIDEO_TEXT={
     // The start row.
     rowOff:slides=>`A short video of the main ideas, made after the ${slides?'slides':'page'}.`,
     rowVoice:s=>`${s} reads the words aloud and can charge for it. Only the words to say are sent.`,rowSilent:'The video has no sound. You can add the voice later.',
-    rowNoVoice:'No voice service is set up, so the video has no sound.',setUpVoice:'Set up the voice in Settings',
+    rowNoVoice:'No voice service is set up, so the video has no sound.',setUpVoice:'Set up the voice in Settings',setUpSoniox:'Add the Soniox key in Settings',
     estimate:' · summary video included',approveFirst:s=>`Give your approval for ${s} first, or turn the voice off.`,
     rowYesText:'I approve API requests for this page and its summary video. Hosted providers may charge.',
     rowYesVoice:s=>`I approve that ${s} reads the summary video aloud. ${s} can charge for it.`,
@@ -29,28 +29,31 @@ const VIDEO_TEXT={
     yesFirst:'Give your approval first.',yesFirstVoice:s=>`Give your approval for ${s} first, or make the video without voice.`,
     // The panel.
     closePanel:'Close the summary video',player:(title,shape)=>`Summary video: ${title}, ${shape}`,shapes:'Shape of the video',save:'Save video',another:'Make another video',addVoice:'Add voice',
-    facts:(time,voice,size)=>`${time} · ${voice?'with voice':'no voice'} · ${size}`,minutes:(m,s)=>m?`${m} min ${s} s`:`${s} s`,
+    facts:(time,voice,size,service)=>`${time} · ${voice?`with voice${service?` (${service})`:''}`:'no voice'} · ${size}`,readBy:s=>`Voice: ${s}`,minutes:(m,s)=>m?`${m} min ${s} s`:`${s} s`,
     waiting:'Waiting for the work before it',waitingAi:'The AI asked to wait. The video goes on by itself.',stop:'Cancel video',stopping:'Stopping…',
-    count:(done,all)=>`Picture ${done} of ${all}`,closeNote:'You can close this piece. The video goes on.',failed:'Video failed',again:'Try again',silent:'Make without voice',voiceSettings:'Open the voice settings',
+    count:(done,all)=>`Picture ${done} of ${all}`,closeNote:'You can close this piece. The video goes on.',failed:'Video failed',again:'Try again',silent:'Make without voice',useService:s=>`Use ${s} instead`,voiceSettings:'Open the voice settings',transcriptionSettings:'Open the transcription settings',
     ready:'The summary video is ready.',cancelled:'The video was cancelled.',lost:'The video could not be loaded. Open the piece again.',
     steps:{prepare:'Getting ready',ffmpeg:'Installing FFmpeg',script:'Writing and checking the script',voice:'Reading aloud',draw:'Drawing',save:'Saving'},
     // The job in Processing.
     states:{queued:'Waiting',waiting_for_quota:'Waiting to try again',complete:'Video ready',failed:'Video failed',cancelled:'Cancelled'},
     stops:{script:'Script',voice:'Voice',draw:'Drawing',save:'Saving',ready:'Ready'},left:n=>`${n} ${n===1?'stop':'stops'} left`,pill:{queued:'Starting soon',complete:'Arrived · ready to watch',failed:'Stopped',cancelled:'Cancelled',waiting_for_quota:'Paused · goes on later'},
-    jobKind:(shape,voice)=>`Summary video · ${shape} · ${voice?'with voice':'no voice'}`,withVideo:shape=>`with a summary video, ${shape}`,open:'Open the piece with its video',pieceSafe:'The piece itself is complete and did not change.',details:'Technical details',
+    jobKind:(shape,voice,service)=>`Summary video · ${shape} · ${voice?`with voice (${service})`:'no voice'}`,withVideo:shape=>`with a summary video, ${shape}`,open:'Open the piece with its video',pieceSafe:'The piece itself is complete and did not change.',details:'Technical details',
     // Settings.
     settingsLede:'A summary video can be read aloud. Set up the voice service here. You turn the voice on or off for each video.',
+    serviceLegend:'Voice service',geminiHint:'Has a key of its own, entered below.',sonioxHint:'Uses the Soniox key of the transcription.',
     keyLabel:s=>`${s} API key`,keySet:'Key available',keyNone:'No key',keyPlaceholder:'Enter a key to save it',keyReplacePlaceholder:'Enter a new key to replace the saved one',saveKey:'Save key',replaceKey:'Replace key',removeKey:'Remove saved key',
     keyHint:'The key stays in the credential store of this computer. It is never shown again.',
-    sent:s=>`Only the words to say and the name of the voice go to ${s}. The source and the page are not sent.`,
+    keyFromVariable:v=>`The key comes from this computer: the variable ${v}.`,savedGoesFirst:'A key that you save here is used instead.',variableGoesFirst:'While this variable is set, it is used, not a key that you save here.',
+    sonioxKeyHint:'The voice uses the Soniox key that transcription uses. There is no second key to enter.',sonioxKeyOpen:'Open the Soniox key under Transcription',
+    sent:s=>`Only the words to say${s==='Soniox'?', their language':''} and the name of the voice go to ${s}. The source and the page are not sent.`,
     charge:s=>`${s} can charge your account for each video that it reads. Distill asks you before each one.`,
     chargeStanding:s=>`${s} can charge your account for each video that it reads. API requests without approval are allowed under Defaults, so Distill does not ask first.`,
     keySaved:'The key for the voice is saved.',keyRemoved:'The key for the voice is removed.',keyEmpty:'Enter a key first.',keyFailed:'The key could not be saved. Try again.',
     scene:n=>` (Scene ${n})`,
     errors:{cancelled:()=>'The video was cancelled.',too_few_ideas:()=>'This piece has too few ideas for a summary video. A video needs at least four.',
       script_refused:()=>'The script did not match this piece, so no video was made. Try again.',
-      voice_not_set_up:()=>'No key for the voice service is saved. Set up the voice in Settings, or make the video without voice.',
-      voice_key_refused:s=>`${s} did not accept the key. Replace the key in Settings, then try again.`,
+      voice_not_set_up:s=>s==='Soniox'?'No Soniox key is saved. Add it in Settings, under Transcription, or make the video without voice.':'No key for the voice service is saved. Set up the voice in Settings, or make the video without voice.',
+      voice_key_refused:s=>`${s} did not accept the key. Replace the key in Settings${s==='Soniox'?', under Transcription':''}, then try again.`,
       voice_limit:s=>`${s} says that a limit of your account is reached. Wait or check your account, then try again.`,
       voice_failed:s=>`${s} could not make the sound. The finished parts are kept. Check the internet connection, then try again.`,
       voice_unknown:s=>`The app does not know whether ${s} made one part of the sound. If you try again, that part may be charged again.`,
@@ -69,7 +72,7 @@ const VIDEO_TEXT={
   vi:{name:'Video tóm tắt',off:'Tắt',upright:'Dọc 9:16',wide:'Ngang 16:9',voice:'Giọng đọc',on:'Bật',voiceOff:'Tắt',
     rowOff:slides=>`Video ngắn về các ý chính, được làm sau khi tạo xong ${slides?'slide':'bài'}.`,
     rowVoice:s=>`${s} đọc lời trong video và có thể tính phí. Chỉ lời cần đọc được gửi đi.`,rowSilent:'Video không có tiếng. Bạn có thể thêm giọng đọc sau.',
-    rowNoVoice:'Chưa cài dịch vụ giọng đọc nên video không có tiếng.',setUpVoice:'Cài giọng đọc trong Cài đặt',
+    rowNoVoice:'Chưa cài dịch vụ giọng đọc nên video không có tiếng.',setUpVoice:'Cài giọng đọc trong Cài đặt',setUpSoniox:'Nhập khóa Soniox trong Cài đặt',
     estimate:' · có kèm video tóm tắt',approveFirst:s=>`Hãy đánh dấu đồng ý dùng ${s} trước, hoặc tắt giọng đọc.`,
     rowYesText:'Tôi đồng ý gửi yêu cầu tới dịch vụ AI cho bài này và video tóm tắt. Dịch vụ có thể tính phí.',
     rowYesVoice:s=>`Tôi đồng ý để ${s} đọc lời cho video tóm tắt. ${s} có thể tính phí.`,
@@ -86,26 +89,29 @@ const VIDEO_TEXT={
     yesBoth:s=>`Tôi đồng ý gửi yêu cầu tới dịch vụ AI cho video này, và để ${s} đọc lời. Dịch vụ AI và ${s} đều có thể tính phí.`,
     yesFirst:'Hãy đánh dấu đồng ý trước.',yesFirstVoice:s=>`Hãy đánh dấu đồng ý dùng ${s} trước, hoặc tạo video không có giọng đọc.`,
     closePanel:'Đóng video tóm tắt',player:(title,shape)=>`Video tóm tắt: ${title}, ${shape}`,shapes:'Khung hình của video',save:'Lưu video',another:'Tạo video khác',addVoice:'Thêm giọng đọc',
-    facts:(time,voice,size)=>`${time} · ${voice?'có giọng đọc':'không có giọng đọc'} · ${size}`,minutes:(m,s)=>m?`${m} phút ${s} giây`:`${s} giây`,
+    facts:(time,voice,size,service)=>`${time} · ${voice?`có giọng đọc${service?` (${service})`:''}`:'không có giọng đọc'} · ${size}`,readBy:s=>`Giọng đọc: ${s}`,minutes:(m,s)=>m?`${m} phút ${s} giây`:`${s} giây`,
     waiting:'Đang chờ việc trước xong',waitingAi:'Dịch vụ AI yêu cầu chờ. Video sẽ tự chạy tiếp.',stop:'Hủy video',stopping:'Đang dừng…',
-    count:(done,all)=>`Hình ${done} / ${all}`,closeNote:'Bạn có thể đóng bài này. Video vẫn được làm tiếp.',failed:'Chưa làm được video',again:'Thử lại',silent:'Tạo video không giọng đọc',voiceSettings:'Mở cài đặt giọng đọc',
+    count:(done,all)=>`Hình ${done} / ${all}`,closeNote:'Bạn có thể đóng bài này. Video vẫn được làm tiếp.',failed:'Chưa làm được video',again:'Thử lại',silent:'Tạo video không giọng đọc',useService:s=>`Dùng ${s} thay thế`,voiceSettings:'Mở cài đặt giọng đọc',transcriptionSettings:'Mở cài đặt chép lời',
     ready:'Video tóm tắt đã xong.',cancelled:'Đã hủy video.',lost:'Không tải được video. Hãy mở lại bài.',
     steps:{prepare:'Đang chuẩn bị',ffmpeg:'Đang cài FFmpeg',script:'Đang viết và kiểm tra kịch bản',voice:'Đang đọc lời',draw:'Đang vẽ hình',save:'Đang lưu'},
     states:{queued:'Đang chờ',waiting_for_quota:'Chờ để thử lại',complete:'Đã có video',failed:'Chưa làm được video',cancelled:'Đã hủy'},
     stops:{script:'Kịch bản',voice:'Giọng đọc',draw:'Vẽ hình',save:'Lưu',ready:'Xong'},left:n=>`Còn ${n} chặng`,pill:{queued:'Sắp bắt đầu',complete:'Đã xong · có thể xem',failed:'Đã dừng',cancelled:'Đã hủy',waiting_for_quota:'Tạm dừng · sẽ chạy tiếp'},
-    jobKind:(shape,voice)=>`Video tóm tắt · ${shape} · ${voice?'có giọng đọc':'không có giọng đọc'}`,withVideo:shape=>`kèm video tóm tắt, ${shape}`,open:'Mở bài có video',pieceSafe:'Bài của bạn đã hoàn tất và không thay đổi.',details:'Chi tiết kỹ thuật',
+    jobKind:(shape,voice,service)=>`Video tóm tắt · ${shape} · ${voice?`có giọng đọc (${service})`:'không có giọng đọc'}`,withVideo:shape=>`kèm video tóm tắt, ${shape}`,open:'Mở bài có video',pieceSafe:'Bài của bạn đã hoàn tất và không thay đổi.',details:'Chi tiết kỹ thuật',
     settingsLede:'Video tóm tắt có thể có giọng đọc. Hãy cài dịch vụ giọng đọc ở đây. Bạn bật hoặc tắt giọng đọc cho từng video.',
+    serviceLegend:'Dịch vụ giọng đọc',geminiHint:'Có khóa riêng, nhập ở bên dưới.',sonioxHint:'Dùng khóa Soniox của phần chép lời.',
     keyLabel:s=>`Khóa API của ${s}`,keySet:'Đã có khóa',keyNone:'Chưa có khóa',keyPlaceholder:'Nhập khóa để lưu',keyReplacePlaceholder:'Nhập khóa mới để thay khóa đã lưu',saveKey:'Lưu khóa',replaceKey:'Thay khóa',removeKey:'Xóa khóa đã lưu',
     keyHint:'Khóa nằm trong kho mật khẩu của máy tính này và không bao giờ được hiện lại.',
-    sent:s=>`Chỉ lời cần đọc và tên giọng đọc được gửi tới ${s}. Nguồn và bài của bạn không được gửi đi.`,
+    keyFromVariable:v=>`Khóa lấy từ máy tính này: biến ${v}.`,savedGoesFirst:'Khóa bạn lưu ở đây sẽ được dùng thay cho khóa đó.',variableGoesFirst:'Khi biến này còn được đặt, khóa trong biến được dùng, không phải khóa bạn lưu ở đây.',
+    sonioxKeyHint:'Giọng đọc dùng chính khóa Soniox của phần chép lời. Không cần nhập khóa thứ hai.',sonioxKeyOpen:'Mở khóa Soniox ở mục Transcription',
+    sent:s=>`Chỉ lời cần đọc${s==='Soniox'?', ngôn ngữ của lời':''} và tên giọng đọc được gửi tới ${s}. Nguồn và bài của bạn không được gửi đi.`,
     charge:s=>`${s} có thể tính phí vào tài khoản của bạn cho mỗi video có giọng đọc. Distill hỏi bạn trước mỗi lần.`,
     chargeStanding:s=>`${s} có thể tính phí vào tài khoản của bạn cho mỗi video có giọng đọc. Bạn đã cho phép gửi yêu cầu có phí mà không cần hỏi (mục Defaults), nên Distill không hỏi trước.`,
     keySaved:'Đã lưu khóa giọng đọc.',keyRemoved:'Đã xóa khóa giọng đọc.',keyEmpty:'Hãy nhập khóa trước.',keyFailed:'Không lưu được khóa. Hãy thử lại.',
     scene:n=>` (Cảnh ${n})`,
     errors:{cancelled:()=>'Đã hủy video.',too_few_ideas:()=>'Bài này có quá ít ý để làm video tóm tắt. Video cần ít nhất bốn ý.',
       script_refused:()=>'Kịch bản không khớp với bài này nên chưa có video. Hãy thử lại.',
-      voice_not_set_up:()=>'Chưa lưu khóa của dịch vụ giọng đọc. Hãy cài giọng đọc trong Cài đặt, hoặc tạo video không giọng đọc.',
-      voice_key_refused:s=>`${s} không nhận khóa này. Hãy thay khóa trong Cài đặt rồi thử lại.`,
+      voice_not_set_up:s=>s==='Soniox'?'Chưa lưu khóa Soniox. Hãy nhập khóa trong Cài đặt, mục Transcription, hoặc tạo video không giọng đọc.':'Chưa lưu khóa của dịch vụ giọng đọc. Hãy cài giọng đọc trong Cài đặt, hoặc tạo video không giọng đọc.',
+      voice_key_refused:s=>`${s} không nhận khóa này. Hãy thay khóa trong Cài đặt${s==='Soniox'?', mục Transcription':''} rồi thử lại.`,
       voice_limit:s=>`${s} báo tài khoản của bạn đã tới giới hạn. Hãy chờ hoặc kiểm tra tài khoản rồi thử lại.`,
       voice_failed:s=>`${s} chưa tạo được giọng đọc. Các phần đã xong vẫn được giữ. Hãy kiểm tra kết nối mạng rồi thử lại.`,
       voice_unknown:s=>`Ứng dụng không biết ${s} đã tạo xong một phần giọng đọc hay chưa. Nếu thử lại, phần đó có thể bị tính phí thêm một lần nữa.`,
@@ -123,6 +129,14 @@ const VIDEO_TEXT={
       ai_answer:()=>'AI trả lời không dùng được. Hãy thử lại.',ai_problem:()=>'Dịch vụ AI viết kịch bản đang gặp lỗi. Hãy thử lại sau.',ai_unavailable:()=>'Dịch vụ AI đã viết bài này hiện không dùng được. Hãy kiểm tra trong Cài đặt.',other:()=>'Chưa làm được video. Hãy thử lại.'}},
 };
 const VOICE_KEY='gemini_voice';
+// The voice services, by their id in the settings and in a job: the name on the screen, the id of their key, the section of
+// Settings where the key is entered, and the words of the links to it.
+const SERVICES={gemini:{name:'Gemini',key:VOICE_KEY,place:'#settings/voice',setUp:'setUpVoice',open:'voiceSettings'},
+  soniox:{name:'Soniox',key:'soniox',place:'#settings/audio',setUp:'setUpSoniox',open:'transcriptionSettings'}};
+// The key of Soniox is a field of another section, so its link also goes to that field (`data-key-place`, bindVideo).
+function keyLink(link,id,kind){const service=SERVICES[id];link.setAttribute('href',service.place);link.textContent=videoWords()[service[kind]];
+  if(id==='soniox')link.dataset.keyPlace=service.key;else delete link.dataset.keyPlace;}
+const hasKey=id=>Boolean(state.settings?.credentials?.[SERVICES[id].key]?.configured);
 // The yes for a page without a video: the English line that the start page has always had.
 const PAGE_YES='I approve API requests for this page. Hosted providers may charge.';
 const videoLanguage=()=>INTERFACE_LANGUAGE;
@@ -131,6 +145,13 @@ const videoWords=()=>VIDEO_TEXT[videoLanguage()];
 // is null until the person chooses: then the voice is on when a service is ready.
 const video={info:undefined,format:'off',voice:null,rowKey:'',dialog:null,piece:null,status:null,token:0,seen:'',shown:null,open:new Map(),providers:{},provider:'',failedKey:'',stopping:'',lost:false};
 const serviceName=info=>info?.voice?.service||'Gemini';
+// Every id that is not Soniox is Gemini: a job from before there was a choice has none.
+const knownService=id=>id==='soniox'?'soniox':'gemini';
+const serviceId=info=>knownService(info?.voice?.id);
+// A job keeps the service that its yes named; the settings can have changed since.
+const jobService=id=>SERVICES[knownService(id)].name;
+// A request for a voice names the service that the yes on the screen named; without a voice there is no yes to name one.
+const voiceFields=(voice,id)=>voice?{voice,voice_service:id}:{voice};
 const isVideoJob=job=>job.input?.kind==='video';
 const runs=job=>Boolean(job)&&!terminal.has(job.state);
 
@@ -148,18 +169,20 @@ const isVideoCode=code=>Boolean(code)&&Object.hasOwn(VIDEO_TEXT.en.errors,code);
 // standing setting answers both. A yes counts only for what its words named: when more is asked, the tick goes.
 function videoAsks(provider,voice){const standing=Boolean(state.settings?.preferences?.allow_paid_llm);return{text:!standing&&!SUBSCRIPTION_PROVIDERS.includes(provider),voice:!standing&&voice};}
 const asksKey=(asks,provider,service,more='')=>JSON.stringify([asks.text&&provider,asks.voice&&service,more]);
-const pieceYes=asks=>{const words=videoWords(),service=serviceName(video.info);return asks.voice?(asks.text?words.yesBoth:words.yesVoice)(service):words.yesText;};
+const pieceYes=(asks,service=serviceName(video.info))=>{const words=videoWords();return asks.voice?(asks.text?words.yesBoth:words.yesVoice)(service):words.yesText;};
 
 // What this computer can do and whether a voice is set up. Asked again whenever the settings load and the start page opens.
-async function loadVideoInfo(){const before=JSON.stringify(video.info);try{video.info=await json('/api/video');}catch{video.info=null;}
-  if(!video.info?.available)video.format='off';
-  if(JSON.stringify(video.info)!==before||!$('video-row').dataset.ready)paintVideo();$('video-row').dataset.ready='true';}
+// Every answer about the voice goes through `takeVideoInfo`, so that no line on the screen names an earlier service.
+function takeVideoInfo(info){const before=JSON.stringify(video.info);video.info=info;
+  if(!info?.available)video.format='off';
+  if(JSON.stringify(info)!==before||!$('video-row').dataset.ready)paintVideo();$('video-row').dataset.ready='true';}
+async function loadVideoInfo(){let info;try{info=await json('/api/video');}catch{info=null;}takeVideoInfo(info);}
 function paintVideo(){const words=videoWords();document.querySelectorAll('[data-vt]').forEach(item=>{item.textContent=words[item.dataset.vt];});$('video-close').setAttribute('aria-label',words.closePanel);document.querySelectorAll('[data-video-words]').forEach(item=>{item.lang=videoLanguage();});
   paintVideoRow();renderVoiceSettings();paintVideoPanel();if($('video-dialog').open)paintVideoDialog();}
 
 // The start row. The choice is not a preference: it is sent beside them, and with Off nothing is sent at all.
 const rowVoice=()=>video.format!=='off'&&Boolean(video.info?.voice?.ready)&&video.voice!==false;
-const videoChoice=()=>video.format==='off'||!video.info?.available?null:{format:video.format,voice:rowVoice()};
+const videoChoice=()=>video.format==='off'||!video.info?.available?null:{format:video.format,...voiceFields(rowVoice(),serviceId(video.info))};
 function paintVideoRow(){const info=video.info,can=Boolean(info?.available),chosen=video.format!=='off',ready=Boolean(info?.voice?.ready);
   document.querySelectorAll('[data-video-format]').forEach(button=>{button.setAttribute('aria-pressed',String(button.dataset.videoFormat===video.format));button.disabled=!can&&button.dataset.videoFormat!=='off';});
   // With no video there is no voice to choose: the choice keeps its place, not available.
@@ -167,13 +190,14 @@ function paintVideoRow(){const info=video.info,can=Boolean(info?.available),chos
   paintVideoNote();
   const again=$('existing-video');if(again)again.hidden=!chosen;
   paidRow();paintEstimate();}
-// The line under the choices is always there, and it keeps the room of its longest words (data-room), so that no choice
-// moves what is under the row.
+// The line under the choices is always there, and it keeps the room of its longest words with either voice service (data-room
+// for Gemini, data-room-soniox), so that no choice moves what is under the row.
 function paintVideoNote(){const words=videoWords(),info=video.info,chosen=video.format!=='off',ready=Boolean(info?.voice?.ready),service=serviceName(info);
   const why=info===undefined||info?.available?'':info===null?words.unavailable.unknown:words.unavailable[info.reason]||words.unavailable.other;
   $('video-row-hint').textContent=why||(!chosen?words.rowOff(state.output==='lecture'):rowVoice()?words.rowVoice(service):ready?words.rowSilent:words.rowNoVoice);
-  $('video-row-setup').hidden=!chosen||ready;
-  $('video-row-note').dataset.room=ready?words.rowVoice(service):`${words.rowNoVoice} ${words.setUpVoice}`;}
+  $('video-row-setup').hidden=!chosen||ready;keyLink($('video-row-setup'),serviceId(info),'setUp');
+  const room=id=>ready?words.rowVoice(SERVICES[id].name):`${words.rowNoVoice} ${words[SERVICES[id].setUp]}`;
+  $('video-row-note').dataset.room=room('gemini');$('video-row-note').dataset.roomSoniox=room('soniox');}
 function chooseVideo(format){video.format=format;paintVideoRow();}
 // The line of the yes on the start page. Without a video it is the line of today.
 function videoConsent(provider){const words=videoWords(),service=serviceName(video.info),asks=videoAsks(provider,rowVoice()),chosen=video.format!=='off';
@@ -188,38 +212,42 @@ function videoRowDone(){video.format='off';video.voice=null;paintVideoRow();}
 // The dialog for a finished piece. It reads the state of the piece first: a script that no longer fits can only be replaced.
 async function providerOf(id){const page=[...state.library,...(state.recent||[])].find(item=>item.id===id);if(page?.provider)return page.provider;
   if(!video.providers[id])try{video.providers[id]=(await json(`/api/generations/${id}/details`)).provider;}catch{return'';}return video.providers[id];}
-async function openVideoDialog({piece,format='',voice=null,rewrite=false,from='reader'}){
+// `service` is another voice service than the one of the settings (`otherService`); the dialog then names it and sends it.
+async function openVideoDialog({piece,format='',voice=null,rewrite=false,from='reader',service=''}){
   if($('video-dialog').open)return;const words=videoWords();let status;
   try{status=await json(`/api/generations/${piece}/video`);}catch(error){notice(error.message,true);return;}
   const provider=await providerOf(piece);if($('video-dialog').open)return;
-  video.info={available:status.available,reason:status.reason,browser:status.browser,voice:status.voice};
+  takeVideoInfo({available:status.available,reason:status.reason,browser:status.browser,voice:status.voice});
   if(!status.available){notice(words.unavailable[status.reason]||words.unavailable.other,true);return;}
   if(runs(status.job)){notice(words.errors.running(),true);return;}
   const missing=['upright','wide'].find(name=>!status.videos[name]);
-  video.dialog={piece,from,provider,saved:status.videos,outdated:status.script_outdated,rewrite:rewrite||status.script_outdated,key:'',sending:false};
-  checkRadio('video-format',format||missing||'upright');checkRadio('video-voice',status.voice.ready&&voice!==false?'on':'off');
+  video.dialog={piece,from,provider,service,saved:status.videos,outdated:status.script_outdated,rewrite:rewrite||status.script_outdated,key:'',sending:false};
+  checkRadio('video-format',format||missing||'upright');checkRadio('video-voice',dialogVoice().ready&&voice!==false?'on':'off');
   $('video-dialog-paid').checked=false;$('video-dialog-error').hidden=true;paintVideoDialog();$('video-dialog').showModal();document.querySelector('input[name="video-format"]:checked').focus();}
-function paintVideoDialog(){const dialog=video.dialog,words=videoWords(),service=serviceName(video.info),ready=Boolean(video.info?.voice?.ready);if(!dialog)return;
+// The voice service that the dialog speaks of, and whether it has its key.
+function dialogVoice(){const id=video.dialog?.service||serviceId(video.info);return{id,name:SERVICES[id].name,ready:video.dialog?.service?hasKey(id):Boolean(video.info?.voice?.ready)};}
+function paintVideoDialog(){const dialog=video.dialog,words=videoWords();if(!dialog)return;const {id,name:service,ready}=dialogVoice();
   if(!ready)checkRadio('video-voice','off');document.querySelector('input[name="video-voice"][value="on"]').disabled=!ready;
   const voice=radioValue('video-voice')==='on',asks=videoAsks(dialog.provider,voice),key=asksKey(asks,dialog.provider,service);
   $('video-dialog-title').textContent=dialog.rewrite?words.rewrite:words.make;$('video-dialog-lede').textContent=dialog.rewrite?words.rewriteLede:words.makeLede;
   $('video-dialog-warn').hidden=!dialog.rewrite;$('video-dialog-warn').textContent=dialog.rewrite?`${dialog.outdated?`${words.outdatedWarn} `:''}${words.rewriteWarn}`:'';
-  $('video-voice-on-hint').textContent=words.voiceOnHint(service);$('video-dialog-setup').hidden=ready;
+  $('video-voice-on-hint').textContent=words.voiceOnHint(service);$('video-dialog-setup').hidden=ready;keyLink($('video-dialog-setup').querySelector('a'),id,'setUp');
   $('video-dialog-note').hidden=dialog.rewrite||!dialog.saved[radioValue('video-format')];
   if(key!==dialog.key)$('video-dialog-paid').checked=false;dialog.key=key;
-  $('video-dialog-paid-row').hidden=!asks.text&&!asks.voice;$('video-dialog-paid-text').textContent=pieceYes(asks);
+  $('video-dialog-paid-row').hidden=!asks.text&&!asks.voice;$('video-dialog-paid-text').textContent=pieceYes(asks,service);
   $('video-dialog-go').disabled=dialog.sending;$('video-dialog-go-text').textContent=dialog.rewrite?words.rewriteGo:words.create;}
 // One request for a video. The answer is the job, which the lists take at once.
 async function askVideo(piece,body){const {job}=await json(`/api/generations/${piece}/video`,{method:'POST',body:JSON.stringify({rewrite:false,...body})});state.jobs=[job,...state.jobs.filter(item=>item.id!==job.id)];return job;}
-const videoProblem=error=>error.code||error.status===409?videoError(error.code||(videoLanguage()==='vi'?'ai_unavailable':''),error.message):error.message;
+const videoProblem=(error,service)=>error.code||error.status===409?videoError(error.code||(videoLanguage()==='vi'?'ai_unavailable':''),error.message,service):error.message;
 async function submitVideo(){const dialog=video.dialog,words=videoWords(),error=$('video-dialog-error');if(!dialog||dialog.sending)return;
   const voice=radioValue('video-voice')==='on',asks=videoAsks(dialog.provider,voice),yes=(asks.text||asks.voice)&&$('video-dialog-paid').checked;
   const say=text=>{error.textContent=text;error.hidden=false;};
-  if((asks.text||asks.voice)&&!yes){say(asks.voice?words.yesFirstVoice(serviceName(video.info)):words.yesFirst);$('video-dialog-paid').focus();return;}
+  const service=dialogVoice();
+  if((asks.text||asks.voice)&&!yes){say(asks.voice?words.yesFirstVoice(service.name):words.yesFirst);$('video-dialog-paid').focus();return;}
   dialog.sending=true;error.hidden=true;paintVideoDialog();
-  try{const job=await askVideo(dialog.piece,{format:radioValue('video-format'),voice,paid_usage_approved:yes,rewrite:dialog.rewrite});$('video-dialog').close();
+  try{const job=await askVideo(dialog.piece,{format:radioValue('video-format'),...voiceFields(voice,service.id),paid_usage_approved:yes,rewrite:dialog.rewrite});$('video-dialog').close();
     if(dialog.from!=='reader'){state.selectedJob=job.id;if(dialog.from==='start'){videoRowDone();$('existing-result').hidden=true;}await refreshJobs();setView('jobs');}else if(state.readerId===dialog.piece){video.open.set(dialog.piece,true);await loadPieceVideo();$('video-panel').focus();}}
-  catch(problem){say(videoProblem(problem));if(problem.code&&state.readerId===dialog.piece)loadPieceVideo();}
+  catch(problem){say(videoProblem(problem,service.name));if(problem.code&&state.readerId===dialog.piece)loadPieceVideo();}
   finally{dialog.sending=false;if($('video-dialog').open)paintVideoDialog();}}
 
 // The panel beside an open piece. Everything in it comes from GET /api/generations/{id}/video, so it is the same after a
@@ -247,6 +275,9 @@ const videoNote=job=>job.state==='queued'?videoWords().waiting:job.state==='wait
 // Which ways out a failure has besides "Try again".
 const canGoSilent=job=>job.voice&&/^(voice_|paid_approval$|sound_bad$)/.test(job.error?.code||'');
 const needsVoiceSettings=job=>['voice_not_set_up','voice_key_refused'].includes(job.error?.code);
+// The one dead end of a new try: it keeps the service of its job, whose key is gone, while the other service has one. The
+// other service is then offered, in the dialog, with a yes of its own. '' when a new try can still be the way.
+function otherService(voice,id){const made=knownService(id),other=made==='soniox'?'gemini':'soniox';return voice&&!hasKey(made)&&hasKey(other)?other:'';}
 
 function clearPlayer(){const player=$('video-player');if(!player.hasAttribute('src'))return;player.pause();player.removeAttribute('src');player.load();}
 function videoSize(bytes){return`${(bytes/1048576).toLocaleString(videoLanguage(),{maximumFractionDigits:bytes<10485760?1:0})} MB`;}
@@ -258,7 +289,7 @@ function paintVideoPanel(){const words=videoWords(),status=video.status,id=state
   const put=(name,value)=>value===null?action.removeAttribute(name):action.setAttribute(name,value);
   put('aria-expanded',has?String(open):null);put('aria-controls',has?'video-panel':null);put('aria-haspopup',has?null:'dialog');put('aria-disabled',has||can?null:'true');
   $('video-panel').hidden=!open;$('reader-body').classList.toggle('with-video',open);
-  if(!open)$('video-player').pause();if(!status){clearPlayer();return;}
+  if(!open)$('video-player').pause();if(!status){$('video-job-voice').hidden=true;clearPlayer();return;}
   $('video-why').hidden=can;$('video-why').textContent=why;
   // Work under way.
   $('video-progress').hidden=!running;
@@ -267,16 +298,19 @@ function paintVideoPanel(){const words=videoWords(),status=video.status,id=state
     $('video-stop').disabled=video.stopping===job.id;$('video-stop-text').textContent=video.stopping===job.id?words.stopping:words.stop;}
   // A failure. It stands beside a saved video and never takes its place.
   const failed=job?.state==='failed',stopped=job?.state==='cancelled'&&!made.length;$('video-failure').hidden=!failed&&!stopped;
-  if(failed||stopped){const asks=videoAsks(video.provider,job.voice),key=asksKey(asks,video.provider,serviceName(status),job.id);if(key!==video.failedKey)$('video-again-paid').checked=false;video.failedKey=key;
-    $('video-failure-title').textContent=failed?words.failed:words.cancelled;$('video-failure-text').hidden=!failed;$('video-failure-text').textContent=failed?videoError(job.error?.code,job.error?.message,serviceName(status)):'';$('video-failure-safe').hidden=!failed;
-    $('video-again-paid-row').hidden=!asks.text&&!asks.voice;$('video-again-paid-text').textContent=pieceYes(asks);$('video-silent').hidden=!canGoSilent(job);$('video-voice-settings').hidden=!needsVoiceSettings(job);}
+  const reads=job?jobService(job.voice_service):'';
+  $('video-job-voice').hidden=!job?.voice||!(running||failed||stopped);$('video-job-voice').textContent=job?.voice?words.readBy(reads):'';
+  if(failed||stopped){const asks=videoAsks(video.provider,job.voice),key=asksKey(asks,video.provider,reads,job.id);if(key!==video.failedKey)$('video-again-paid').checked=false;video.failedKey=key;
+    $('video-failure-title').textContent=failed?words.failed:words.cancelled;$('video-failure-text').hidden=!failed;$('video-failure-text').textContent=failed?videoError(job.error?.code,job.error?.message,reads):'';$('video-failure-safe').hidden=!failed;
+    $('video-again-paid-row').hidden=!asks.text&&!asks.voice;$('video-again-paid-text').textContent=pieceYes(asks,reads);$('video-silent').hidden=!canGoSilent(job);$('video-voice-settings').hidden=!needsVoiceSettings(job);keyLink($('video-voice-settings'),knownService(job.voice_service),'open');
+    const other=otherService(job.voice,job.voice_service);$('video-other').hidden=!other;$('video-other').textContent=other?words.useService(SERVICES[other].name):'';}
   // The player.
   const shown=made.includes(video.shown)?video.shown:made.slice().sort((a,b)=>String(status.videos[b].made_at).localeCompare(String(status.videos[a].made_at)))[0],player=$('video-player');
   $('video-ready').hidden=!shown;
   if(shown){const item=status.videos[shown],shape=words[shown];video.shown=shown;if(player.getAttribute('src')!==item.url)player.src=item.url;
     player.className=shown;player.setAttribute('aria-label',words.player($('reader-title').textContent,shape));
     $('video-shapes').hidden=made.length<2;$('video-shapes').setAttribute('aria-label',words.shapes);document.querySelectorAll('[data-video-show]').forEach(tab=>tab.setAttribute('aria-pressed',String(tab.dataset.videoShow===shown)));
-    const seconds=Math.round(item.seconds);$('video-facts').textContent=`${made.length<2?`${shape} · `:''}${words.facts(words.minutes(Math.floor(seconds/60),seconds%60),item.voice,videoSize(item.bytes))}`;
+    const seconds=Math.round(item.seconds);$('video-facts').textContent=`${made.length<2?`${shape} · `:''}${words.facts(words.minutes(Math.floor(seconds/60),seconds%60),item.voice,videoSize(item.bytes),job?.state==='complete'&&job.format===shown?reads:'')}`;
     $('video-save').href=`${item.url}${item.url.includes('?')?'&':'?'}download=1`;}
   else clearPlayer();
   // What can be made next. A saved script that no longer fits leaves only the new script.
@@ -288,12 +322,12 @@ function paintVideoPanel(){const words=videoWords(),status=video.status,id=state
 function setText(id,text){if($(id).textContent!==text)$(id).textContent=text;}
 
 // "Try again" and "Make without voice", from the panel and from Processing. The yes is asked again each time.
-async function tryVideoAgain(job,voice,provider,tick,error){const words=videoWords(),asks=videoAsks(provider,voice),needed=asks.text||asks.voice,yes=needed&&tick.checked;error.hidden=true;
-  if(needed&&!yes){error.textContent=asks.voice?words.yesFirstVoice(serviceName(video.info)):words.yesFirst;error.hidden=false;tick.focus();return;}
+async function tryVideoAgain(job,voice,service,provider,tick,error){const words=videoWords(),asks=videoAsks(provider,voice),needed=asks.text||asks.voice,yes=needed&&tick.checked;error.hidden=true;
+  if(needed&&!yes){error.textContent=asks.voice?words.yesFirstVoice(jobService(service)):words.yesFirst;error.hidden=false;tick.focus();return;}
   // One yes is for one request: the tick goes with it, so a try that fails at once is not followed by another on the same yes.
   tick.checked=false;
-  try{const next=await json(`/api/jobs/${job}/retry`,{method:'POST',body:JSON.stringify({paid_usage_approved:yes})});state.jobs=[next,...state.jobs.filter(item=>item.id!==next.id)];await afterVideoRequest(next.id);}
-  catch(problem){error.textContent=videoProblem(problem);error.hidden=false;}}
+  try{const next=await json(`/api/jobs/${job}/retry`,{method:'POST',body:JSON.stringify({paid_usage_approved:yes,...(voice?{voice_service:knownService(service)}:{})})});state.jobs=[next,...state.jobs.filter(item=>item.id!==next.id)];await afterVideoRequest(next.id);}
+  catch(problem){error.textContent=videoProblem(problem,jobService(service));error.hidden=false;}}
 async function makeSilent(piece,format,provider,error,from){error.hidden=true;if(videoAsks(provider,false).text){await openVideoDialog({piece,format,voice:false,from});return;}
   try{const job=await askVideo(piece,{format,voice:false,paid_usage_approved:false});await afterVideoRequest(job.id);}catch(problem){error.textContent=videoProblem(problem);error.hidden=false;}}
 async function afterVideoRequest(job){if(state.view==='jobs'){state.selectedJob=job;await refreshJobs();renderJob();}else await loadPieceVideo();}
@@ -305,26 +339,37 @@ function videoRoute(job){const words=videoWords(),names=['script',...(job.input.
   const stage=done?names.length-1:Math.max(0,names.indexOf(step)),left=names.length-1-stage;
   const [tone,text]=done?['arrived',words.pill.complete]:job.state==='failed'?['stopped',words.pill.failed]:words.pill[job.state]?[job.state==='queued'?'':'idle',words.pill[job.state]]:['',words.left(left)];
   return drawRoute(names.map(name=>words.stops[name]),stage,{done,holding:ended||job.state==='queued',tone,text});}
-function videoJobMarkup(job){const words=videoWords(),input=job.input,piece=job.generation_id||input.generation_id,service=serviceName(video.info),ended=['failed','cancelled'].includes(job.state),view={voice:input.voice,error:job.error};
-  const meter=videoMeter(job),note=videoNote(job),asks=videoAsks(input.preferences?.provider,input.voice);
+function videoJobMarkup(job){const words=videoWords(),input=job.input,piece=job.generation_id||input.generation_id,service=jobService(input.voice_service),ended=['failed','cancelled'].includes(job.state),view={voice:input.voice,error:job.error};
+  const meter=videoMeter(job),note=videoNote(job),asks=videoAsks(input.preferences?.provider,input.voice),other=otherService(input.voice,input.voice_service);
   const openPiece=tone=>`<button type="button" class="button ${tone}" data-open="${escapeHTML(piece)}" data-deck="${input.preferences?.output_format==='lecture'}">${escapeHTML(words.open)}${icon('arrow-right')}</button>`;
-  let content=`<h2>${escapeHTML(jobTitle(job))}</h2><div lang="${videoLanguage()}"><p class="job-source">${escapeHTML(words.jobKind(words[input.format],input.voice))}</p><div class="job-stage">${videoRoute(job)}<strong>${escapeHTML(videoLabel(job))}</strong>${note?`<p>${escapeHTML(note)}</p>`:''}${job.state==='complete'?`<p>${escapeHTML(words.ready)}</p>`:''}${meter?`<progress class="video-meter" max="${meter.max}" value="${meter.value}" aria-label="${escapeHTML(videoLabel(job))}"></progress><p class="progress-units">${escapeHTML(meter.text)}</p>`:''}</div>`;
+  let content=`<h2>${escapeHTML(jobTitle(job))}</h2><div lang="${videoLanguage()}"><p class="job-source">${escapeHTML(words.jobKind(words[input.format],input.voice,service))}</p><div class="job-stage">${videoRoute(job)}<strong>${escapeHTML(videoLabel(job))}</strong>${note?`<p>${escapeHTML(note)}</p>`:''}${job.state==='complete'?`<p>${escapeHTML(words.ready)}</p>`:''}${meter?`<progress class="video-meter" max="${meter.max}" value="${meter.value}" aria-label="${escapeHTML(videoLabel(job))}"></progress><p class="progress-units">${escapeHTML(meter.text)}</p>`:''}</div>`;
   if(job.state==='failed')content+=`<div class="form-error">${escapeHTML(videoError(job.error?.code,job.error?.message,service))}</div><p class="hint">${escapeHTML(words.pieceSafe)}</p>`;
   if(job.state==='cancelled')content+=`<div class="callout"><p>${escapeHTML(words.cancelled)}</p></div>`;
-  if(ended)content+=`${asks.text||asks.voice?`<label class="check"><input id="video-job-paid" type="checkbox"><span>${escapeHTML(pieceYes(asks))}</span></label>`:'<input id="video-job-paid" type="checkbox" hidden>'}<p id="video-job-error" class="form-error" role="alert" hidden></p><div class="button-row section-gap"><button type="button" class="button primary" data-video-again>${icon('refresh')}${escapeHTML(words.again)}</button>${canGoSilent(view)?`<button type="button" class="button secondary" data-video-silent>${escapeHTML(words.silent)}</button>`:''}${needsVoiceSettings(view)?`<a class="button quiet" href="#settings/voice">${escapeHTML(words.voiceSettings)}</a>`:''}</div>`;
+  if(ended)content+=`${asks.text||asks.voice?`<label class="check"><input id="video-job-paid" type="checkbox"><span>${escapeHTML(pieceYes(asks,service))}</span></label>`:'<input id="video-job-paid" type="checkbox" hidden>'}<p id="video-job-error" class="form-error" role="alert" hidden></p><div class="button-row section-gap"><button type="button" class="button primary" data-video-again>${icon('refresh')}${escapeHTML(words.again)}</button>${canGoSilent(view)?`<button type="button" class="button secondary" data-video-silent>${escapeHTML(words.silent)}</button>`:''}${other?`<button type="button" class="button secondary" data-video-other aria-haspopup="dialog">${escapeHTML(words.useService(SERVICES[other].name))}</button>`:''}${needsVoiceSettings(view)?`<a class="button quiet" href="${SERVICES[knownService(input.voice_service)].place}"${knownService(input.voice_service)==='soniox'?' data-key-place="soniox"':''}>${escapeHTML(words[SERVICES[knownService(input.voice_service)].open])}</a>`:''}</div>`;
   if(job.state==='complete')content+=`<div class="button-row">${openPiece('primary')}</div>`;
   if(runs(job))content+=`<div class="button-row section-gap"><button type="button" class="button quiet" data-cancel="${job.id}">${icon('close')}${escapeHTML(words.stop)}</button></div>`;
   if(job.error?.diagnostics)content+=`<details class="advanced"><summary>${escapeHTML(words.details)}</summary><pre class="diagnostic-log">${escapeHTML(JSON.stringify(job.error.diagnostics,null,2))}</pre></details>`;
   return`${content}</div>`;}
 
-// Settings: the Voice section. Its key goes the way of the other service keys (the form with its provider id); the words are
-// set here, and the key is never shown.
-function renderVoiceSettings(){if(!state.settings)return;const words=videoWords(),service=serviceName(video.info),key=state.settings.credentials?.[VOICE_KEY]||{},set=Boolean(key.configured);
-  $('voice-key-label').textContent=words.keyLabel(service);$(`${VOICE_KEY}-status`).textContent=set?words.keySet:words.keyNone;$(`${VOICE_KEY}-status`).classList.toggle('ok',set);
-  $(`${VOICE_KEY}-key`).placeholder=set?words.keyReplacePlaceholder:words.keyPlaceholder;$('voice-key-save').textContent=set?words.replaceKey:words.saveKey;$('voice-key-remove').hidden=!set||key.source==='environment';
+// Settings: the Voice section. The Gemini key goes the way of the other service keys (the form with its provider id); Soniox
+// has no field here, because its key is the one of the transcription. The words are set here, and no key is ever shown. What
+// is sent and what it costs are said of the service that is chosen on the screen, saved or not.
+function keyStatus(badge,set){const words=videoWords();$(badge).textContent=set?words.keySet:words.keyNone;$(badge).classList.toggle('ok',set);}
+function renderVoiceSettings(){if(!state.settings)return;const words=videoWords(),service=SERVICES[radioValue('settings-voice-service')||'gemini'].name,key=state.settings.credentials?.[VOICE_KEY]||{},set=hasKey('gemini');
+  $('voice-key-label').textContent=words.keyLabel(SERVICES.gemini.name);keyStatus(`${VOICE_KEY}-status`,set);
+  $('voice-soniox-label').textContent=words.keyLabel(SERVICES.soniox.name);keyStatus('voice-soniox-status',hasKey('soniox'));
+  // A key from a variable of this computer is named, never shown. GEMINI_API_KEY stands behind a saved key; every other
+  // variable goes before it (AC-V36). With such a key in use there is no saved key to replace or to remove.
+  const variable=set&&key.source==='environment'?key.variable||'GEMINI_VOICE_API_KEY':'',replaces=set&&!variable;
+  $('voice-key-source').hidden=!variable;$('voice-key-source').textContent=variable?`${words.keyFromVariable(variable)} ${variable==='GEMINI_API_KEY'?words.savedGoesFirst:words.variableGoesFirst}`:'';
+  $(`${VOICE_KEY}-key`).placeholder=replaces?words.keyReplacePlaceholder:words.keyPlaceholder;$('voice-key-save').textContent=replaces?words.replaceKey:words.saveKey;$('voice-key-remove').hidden=!replaces;
   $('voice-sent').textContent=words.sent(service);$('voice-charge').textContent=(state.settings.preferences.allow_paid_llm?words.chargeStanding:words.charge)(service);}
 
 function bindVideo(){
+  $('settings-voice').addEventListener('change',renderVoiceSettings);
+  // A link to a key in another section of Settings also goes to the field of that key.
+  document.addEventListener('click',event=>{const link=event.target.closest('a[data-key-place]');if(!link)return;event.preventDefault();if($('video-dialog').open)$('video-dialog').close();
+    history.pushState(null,'',link.getAttribute('href'));setView(link.getAttribute('href').slice(1),false);$(`${link.dataset.keyPlace}-key`).focus();});
   $('video-row').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.videoFormat)chooseVideo(button.dataset.videoFormat);else if(button.dataset.videoVoice){video.voice=button.dataset.videoVoice==='on';paintVideoRow();}});
   $('video-dialog-form').addEventListener('submit',event=>{event.preventDefault();submitVideo();});
   $('video-dialog-form').addEventListener('change',paintVideoDialog);
@@ -336,13 +381,15 @@ function bindVideo(){
   $('video-shapes').addEventListener('click',event=>{const tab=event.target.closest('[data-video-show]');if(tab){video.shown=tab.dataset.videoShow;paintVideoPanel();}});
   $('video-stop').addEventListener('click',async()=>{const job=video.status?.job;if(!job)return;video.stopping=job.id;paintVideoPanel();try{await json(`/api/jobs/${job.id}/cancel`,{method:'POST',body:'{}'});}catch(error){notice(error.message,true);}video.stopping='';await loadPieceVideo();});
   const panelJob=()=>video.status?.job,panelError=$('video-panel-error');
-  $('video-again').addEventListener('click',()=>{const job=panelJob();if(job)tryVideoAgain(job.id,job.voice,video.provider,$('video-again-paid'),panelError);});
+  $('video-again').addEventListener('click',()=>{const job=panelJob();if(job)tryVideoAgain(job.id,job.voice,job.voice_service,video.provider,$('video-again-paid'),panelError);});
   $('video-silent').addEventListener('click',()=>{const job=panelJob();if(job)makeSilent(state.readerId,job.format,video.provider,panelError,'reader');});
   $('video-add-voice').addEventListener('click',()=>openVideoDialog({piece:state.readerId,format:video.shown}));
+  $('video-other').addEventListener('click',()=>{const job=panelJob();if(job)openVideoDialog({piece:state.readerId,format:job.format,voice:true,service:otherService(job.voice,job.voice_service)});});
   $('video-another').addEventListener('click',()=>openVideoDialog({piece:state.readerId}));
   $('video-rewrite').addEventListener('click',()=>openVideoDialog({piece:state.readerId,format:video.shown||'',rewrite:true}));
   $('video-player').addEventListener('error',()=>{if($('video-player').hasAttribute('src')&&!$('view-reader').hidden)notice(videoWords().lost,true);});
-  $('job-detail').addEventListener('click',event=>{const button=event.target.closest('[data-video-again],[data-video-silent]'),job=button&&state.jobs.find(item=>item.id===state.selectedJob);if(!job)return;const provider=job.input.preferences?.provider;
-    if('videoAgain' in button.dataset)tryVideoAgain(job.id,job.input.voice,provider,$('video-job-paid'),$('video-job-error'));else makeSilent(job.input.generation_id,job.input.format,provider,$('video-job-error'),'jobs');});
+  $('job-detail').addEventListener('click',event=>{const button=event.target.closest('[data-video-again],[data-video-silent],[data-video-other]'),job=button&&state.jobs.find(item=>item.id===state.selectedJob);if(!job)return;const provider=job.input.preferences?.provider;
+    if('videoOther' in button.dataset)openVideoDialog({piece:job.input.generation_id,format:job.input.format,voice:true,from:'jobs',service:otherService(job.input.voice,job.input.voice_service)});
+    else if('videoAgain' in button.dataset)tryVideoAgain(job.id,job.input.voice,job.input.voice_service,provider,$('video-job-paid'),$('video-job-error'));else makeSilent(job.input.generation_id,job.input.format,provider,$('video-job-error'),'jobs');});
   $('video-dialog-setup').querySelector('a').addEventListener('click',()=>$('video-dialog').close());
 }

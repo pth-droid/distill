@@ -260,16 +260,16 @@ test('AC-V30: Settings has the Voice section: set, replace and remove the key, w
   await page.goto('/#settings/voice');
   const section = page.locator('#settings-voice');
   const field = section.getByLabel(/Gemini API key/);
-  await expect(section).toContainText('No key');
+  await expect(section.locator('#gemini_voice-status')).toHaveText('No key');
   await expect(section).toContainText('Only the words to say and the name of the voice go to Gemini.');
   await expect(section).toContainText('Gemini can charge your account');
   await expect(section.getByRole('button', {name: 'Remove saved key'})).toBeHidden();
   await field.fill(KEY);
   await field.press('Enter');
   await expect(page.locator('#notice')).toHaveText('The key for the voice is saved.');
-  await expect(section).toContainText('Key available');
+  await expect(section.locator('#gemini_voice-status')).toHaveText('Key available');
   await expect(field).toHaveValue('');
-  expect((await call(page, '/api/video')).body.voice).toEqual({ready: true, service: 'Gemini'});
+  expect((await call(page, '/api/video')).body.voice).toEqual({ready: true, service: 'Gemini', id: 'gemini'});
   expect(await page.content()).not.toContain(KEY);
   await field.fill(`${KEY}-2`);
   const put = page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/api/credentials/gemini_voice'));
@@ -283,7 +283,7 @@ test('AC-V30: Settings has the Voice section: set, replace and remove the key, w
   await page.goto('/#settings/voice');
   await section.getByRole('button', {name: 'Remove saved key'}).click();
   await expect(page.locator('#notice')).toHaveText('The key for the voice is removed.');
-  await expect(section).toContainText('No key');
+  await expect(section.locator('#gemini_voice-status')).toHaveText('No key');
   await page.locator('.nav-item[data-view="new"]').click();
   await expect(voice(page, 'Off')).toHaveAttribute('aria-pressed', 'true');
   await expect(voice(page, 'On')).toBeDisabled();
@@ -313,7 +313,7 @@ test('AC-V18: the row works with the keyboard, and it is in English also when th
   await page.goto('/#settings/voice');
   const section = page.locator('#settings-voice');
   await expect(section.getByRole('heading', {name: 'Voice', exact: true})).toBeVisible();
-  await expect(section).toContainText('Key available');
+  await expect(section.locator('#gemini_voice-status')).toHaveText('Key available');
   await expect(section).toHaveAttribute('lang', 'en');
   expect(await section.innerText()).not.toMatch(VIETNAMESE);
   await section.getByRole('button', {name: 'Remove saved key'}).click();
