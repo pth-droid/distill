@@ -64,13 +64,16 @@ function textsOf(kit, kind, set, written = {}) {
 /** How many compositions the template of a kind has: <style data-turns="4">. */
 export const turnsOf = (kit, kind) => Number(/<style[^>]*data-turns="(\d+)"/.exec(kit.templates[kit.map.kinds[kind].template] || "")?.[1] || 1);
 
-/** The scenes that show a kind, one for each composition. `all` adds what the check needs: the fewest items, an empty
+/** The scenes that show a kind, one for each composition. `all` adds what the check needs: a full box, the fewest items, an empty
     optional text, and capitals. */
 export function scenesOf(kit, kind, { set = "limit", all = false } = {}) {
   const entry = kit.map.kinds[kind];
   const several = [kit.samples[set][kind]].flat();
   const list = Array.from({ length: turnsOf(kit, kind) }, (_, i) => ({ note: i ? `composition ${i + 1}` : "", texts: textsOf(kit, kind, set, several[i % several.length]) }));
   const { texts } = list[0];
+  // A short headline of two lines: it gets so large that it fills its box, with the marks of its capital at the top.
+  const full = kit.samples.full?.[kind];
+  if (all && full) list.push(...Array.from({ length: turnsOf(kit, kind) }, (_, i) => ({ note: `full box, composition ${i + 1}`, texts: textsOf(kit, kind, set, full) })));
   for (const [slot, limit] of Object.entries(entry.slots)) {
     if (all && limit.items) list.push({ note: "fewest items", texts: { ...texts, [slot]: texts[slot].slice(0, limit.items[0]) } });
     if (all && limit.characters) list.push({ note: `${slot} in capitals`, texts: { ...texts, [slot]: texts[slot].toUpperCase() } });

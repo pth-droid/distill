@@ -131,6 +131,8 @@ const LIMITS = {
   change: 0.03,
   // The least distance between two blocks of text, one above the other, in stage pixels between their letters.
   gap: 20,
+  // The least distance between the ring round a body, with its moon at any place on it, and the letters of a text.
+  ring: 12,
   // Two compositions of one kind that can follow each other: the body and the title together move by this many pixels.
   moved: 400,
 };
@@ -158,8 +160,8 @@ const titled = others.filter((kind) => kind === "source").map((kind) => scenesOf
 const cases = [...once, ...(once.length % 2 ? [] : [spare]), ...once, ...titled];
 // Of these the first `source` gives the title, so the one that fits goes in front when there is one at its limit.
 if (kindNames.includes("source") && titled.length) cases.unshift(cases.pop());
-const seen = { scenes: 0, pictures: 0, white: [], text: [], number: [], span: [], change: [], gap: [], fonts: new Map() };
-const worst = { white: Math.max, text: Math.min, number: Math.min, span: Math.min, change: Math.min, gap: Math.min };
+const seen = { scenes: 0, pictures: 0, white: [], text: [], number: [], span: [], change: [], gap: [], ring: [], fonts: new Map() };
+const worst = { white: Math.max, text: Math.min, number: Math.min, span: Math.min, change: Math.min, gap: Math.min, ring: Math.min };
 
 /** What runs in the page. Two stages of one show: one in a canvas, drawn as the drawing page of the app does it, for
     pixels; and a plain one, for places. */
@@ -292,6 +294,37 @@ function lab(show, limits, times, openers) {
     return { faults: [...new Set(faults)], values, pictures };
   }
 
+  /** The least distance between the ring and the letters of a text, over the whole scene. Where the moon is, and how far
+      the body has breathed, follows from the time in the film. So the moon counts at every place of the ring, and the ring
+      with its largest size in this scene. */
+  function ringOf(scene, home, element) {
+    const ring = home.querySelector(".video-ring"), moon = home.querySelector(".video-moon"), seen = [];
+    const words = [...element.querySelectorAll(".video-word > span, .video-chip"), ...home.querySelectorAll("[data-frame=title]")].filter((word) => word.textContent.trim()).map((word) => {
+      const style = getComputedStyle(word), range = document.createRange();
+      pen.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const ink = pen.measureText(word.textContent), chip = word.classList.contains("video-chip");
+      range.selectNodeContents(word);
+      return { word, range, chip, above: ink.fontBoundingBoxAscent - ink.actualBoundingBoxAscent, below: ink.fontBoundingBoxDescent - ink.actualBoundingBoxDescent, over: word.closest(".video-chips, .video-head") || word };
+    });
+    for (let frame = scene.start; frame < scene.start + scene.frames; frame += 3) {
+      plain.seek(frame);
+      if (ring.style.display === "none" || Number(ring.style.opacity) < 0.1) continue;
+      const box = ring.getBoundingClientRect();
+      const near = words.filter(({ over }) => Number(getComputedStyle(over).opacity) >= 0.1).map(({ word, range, chip, above, below }) => {
+        const { left, right, top, bottom } = (chip ? word : range).getBoundingClientRect();
+        return { text: word.textContent, left, right, top: top + (chip ? 0 : above), bottom: bottom - (chip ? 0 : below) };
+      });
+      seen.push({ frame, x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, reach: box.width / 2, full: Number(ring.style.opacity) === 1, near });
+    }
+    const largest = Math.max(...seen.filter(({ full }) => full).map(({ reach }) => reach)), half = moon.offsetWidth / 2;
+    let least = null;
+    for (const { frame, x, y, reach, full, near } of seen) for (const { text, left, right, top, bottom } of near) {
+      const gap = Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom)) - (full ? largest : reach) - half;
+      if (!least || gap < least.gap) least = { gap, text, at: (frame - scene.start) / show.fps };
+    }
+    return least;
+  }
+
   /** No word lies over the edge of a body, from the time when it can be read. And where the things of the scene stand. */
   function placesOf(index) {
     const scene = show.scenes[index], home = document.getElementById("plain"), element = home.querySelectorAll(".video-scene")[index], faults = new Set(), found = new Set();
@@ -308,10 +341,13 @@ function lab(show, limits, times, openers) {
         }
       }
     }
+    const ring = ringOf(scene, home, element);
+    if (ring && ring.gap < limits.ring) faults.add(`only ${Math.round(ring.gap)} px between the ring and "${ring.text}" at ${ring.at.toFixed(1)} s; ${limits.ring} is the least`);
     plain.seek(scene.start + Math.round(scene.frames * 0.6));
     const middle = (part) => { const box = part.getBoundingClientRect(); return { x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, top: box.top, size: box.width }; };
-    const far = middle(home.querySelector(".video-far"));
-    return { faults: [...faults], body: middle(home.querySelector(".video-body.is-first")), title: middle(element.querySelector(".video-title, [data-slot]")), far: far.top < height - 40 ? far : null };
+    // The place that the template gives, without the sway: that follows from the time in the film.
+    const anchor = element.querySelector("[data-far]"), far = anchor?.offsetWidth ? middle(anchor) : null;
+    return { faults: [...faults], ring, body: middle(home.querySelector(".video-body.is-first")), title: middle(element.querySelector(".video-title, [data-slot]")), far: far && far.top < height - 40 ? far : null };
   }
   return {
     pixelsOf, placesOf,
@@ -355,8 +391,9 @@ async function checkShow(browser, look, format) {
   await page.evaluate(() => window.kitLab.toPlaces());
   const forms = new Map();
   for (const [index, scene] of show.scenes.entries()) {
-    const { faults, ...form } = await page.evaluate((index) => window.kitLab.placesOf(index), index);
+    const { faults, ring, ...form } = await page.evaluate((index) => window.kitLab.placesOf(index), index);
     for (const fault of faults) fail(name(scene.id), fault);
+    if (ring) seen.ring.push([ring.gap, `${name(scene.id)} "${ring.text}"`]);
     if (!scene.note || scene.note.startsWith("composition")) forms.set(`${scene.kind} ${show.scenes.slice(0, index).filter(({ kind }) => kind === scene.kind).length % turnsOf(kit, scene.kind) + 1}`, { ...form, kind: scene.kind });
   }
   // Scenes of one kind can follow each other when the map allows two of them. Then they need two layouts.

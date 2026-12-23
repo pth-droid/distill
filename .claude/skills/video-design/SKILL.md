@@ -123,6 +123,7 @@ The same frame number always gives the same picture. No clock, no random number,
 | Contrast of a number in a body (large text) | 3 | `check.mjs` |
 | Span of the tones of a ground (OKLab, x100) | 7 | `check.mjs` |
 | Distance between two texts, one above the other | 20 px | `check.mjs` |
+| Distance between the ring, with its moon at any place on it, and a text | 12 px | `check.mjs` |
 | White or nearly white | 10% of a picture | `check.mjs` |
 | Same layout after each other, same far body twice, word on an edge, cut letters, safe area | none | `check.mjs` |
 | Pictures that nearly stand still, after the encoder | 5% of a film, 10 in a row | `film.mjs` |
@@ -145,7 +146,8 @@ the far body and the light go to the edge. In upright, the low quarter has a bod
    knows at a glance and that no other kind has.
    Make the wide form a composition of its own. Look at it on a dark and on a light ground.
 3. **Samples.** Add its texts to `samples.json`: under `limit` exactly at the limit, with long real Vietnamese words; under
-   `usual` a normal text. Without this step the gallery makes the texts from the `passage`.
+   `usual` a normal text. Under `full` put a short headline of two lines with a high capital: it gets so large that it
+   fills its box, and a longer one does not show what then stands too near. Without this step the gallery makes the texts from the `passage`.
 4. **Check.** Run `check.mjs`, then `film.mjs`, then look at the gallery in every look. The checks do not judge if it is
    beautiful.
 5. **Tests.** Run `cargo test video::` in `engine`. No test and no other code needs the name of the new kind.
