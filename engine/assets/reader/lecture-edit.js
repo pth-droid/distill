@@ -262,7 +262,14 @@
     if (text) node.textContent = text;
     return node;
   };
-  const jump = number => { if (location.hash !== `#slide-${number}`) location.hash = `#slide-${number}`; };
+  // The browser reports a new address later, and the deck can draw its old slide before that: a new page often learns
+  // its real width only then, and the deck shows its current slide again and puts that one's address back. So the deck
+  // hears of the new address here, at once; the browser's own report then finds the slide in view already.
+  const jump = number => {
+    if (location.hash === `#slide-${number}`) return;
+    location.hash = `#slide-${number}`;
+    dispatchEvent(new Event('hashchange'));
+  };
 
   // The workspace loads this page at #at-P.S after an edit. The deck's own script has replaced the hash by now, so the
   // address the page was opened at is read from the navigation entry.
