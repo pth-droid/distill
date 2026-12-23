@@ -32,7 +32,7 @@ Evidence folder: `D:\Working\distill\.git\agent-workflow-state\summary-video\pro
 | T6 sound | `engine\src\video\sound.rs` | `job.rs` only through the lead's merge |
 | T4 screen | `ui\*`, `tests_app\browser\summary-video*.spec.js` | nothing in the engine |
 
-Order: (T0, T1, T5 together) -> owner check of the gallery -> T2 -> (T3, T6 together) -> T4 -> integrated checks -> owner check of the feature. Each task that runs beside another has its own worktree `D:\Working\distill-worktrees\summary-video-<task>` and branch `claude/summary-video-<task>`, cut from the change branch; the lead merges it into the change branch after the review. Build folder: `C:\Users\phant\AppData\Local\distill-build\summary-video\<task>`. Playwright ports: resource ledger.
+Order: (T0, T1, T5 together) -> owner check of the gallery -> T2 -> T4. T3 and T6 start before T2 (changed 2026-12-23, while the owner check ran): the contracts of section 3.8 and the skeletons are enough for them, and the lead joins the parts. T4 needs T3 -> integrated checks -> owner check of the feature. Each task that runs beside another has its own worktree `D:\Working\distill-worktrees\summary-video-<task>` and branch `claude/summary-video-<task>`, cut from the change branch; the lead merges it into the change branch after the review. Build folder: `C:\Users\phant\AppData\Local\distill-build\summary-video\<task>`. Playwright ports: resource ledger.
 
 ## 3. Contracts
 
@@ -80,7 +80,7 @@ At Create, `/api/jobs` and `/api/local-import` take `"video":{"format","voice"}`
 ### 3.8 Drawing route
 `GET /video-draw/{key}` gives the page once; `/video-draw/{key}/kit/{name}` gives the kit files; `POST /video-draw/{key}/part?n=`, `/done` and `/failed` take the result. The key is random (32 hex digits), belongs to one job, and ends with the drawing. `local_check` lets these POST requests through without the app secret, and the route refuses all without a live key, the app secret included. Each part and the whole have a fixed limit. The page has its own policy: `default-src 'none'`, script, font and connect from the app only.
 
-`draw::draw(show, browser, out: &Path, cancelled, progress) -> Result<DrawReport{frames, seconds}, VideoError>` writes the H.264 stream. `draw::mux(h264, sound: Option<&Path>, frames, out)` writes the MP4 and counts its frames. `sound::track(clips: &[(PathBuf, f64)], seconds, out)` writes the AAC track. Bit rate: the smaller of 6 Mbit/s and what keeps the file under 36 MB (the measured 8 Mbit/s would give about 80 MB for 90 seconds, twice the limit of AC-V06).
+The signatures are in the skeletons `draw.rs` and `sound.rs`: `draw::browser`, `draw::show`, `draw::draw` (writes the H.264 stream), `draw::mux` (writes the MP4 and counts its frames) and `sound::track` (writes the AAC track). T3 calls them through one small set of steps, so that its tests bring stand-ins. Bit rate: the smaller of 6 Mbit/s and what keeps the file under 36 MB (the measured 8 Mbit/s would give about 80 MB for 90 seconds, twice the limit of AC-V06).
 
 ## 4. Evidence for each task
 
