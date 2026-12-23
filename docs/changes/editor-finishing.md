@@ -283,3 +283,16 @@ All are builder decisions inside the criteria; the lead or the owner can change 
 - Bytes: `renderer_golden.rs` was pinned on `d89b710` without the phone pages, before the first change of the code. Outside the suite, the old and the new build worked on copies of one library that the old build made and shared: page, edit page, HTML, PNG and PDF, usual and release, also after a duplicated slide, a hidden slide and another look. All were equal (the two dates inside a PDF are left out). The 168 fixture pages are equal too.
 - A phone copy file of an earlier version stays in its folder with its bytes and no route gives it. It is deleted only together with its piece, as every file of the piece.
 - Not covered any more: the tests of text at 375 and 320 px on the scaled canvas went with the phone copy. The canvas at 1280 px and the stacked reading at 375 and 320 px keep their tests.
+
+## Owner check of M4 and state of the change (2026-12-23)
+- The owner approved M4 ("Duyệt Đợt 4") on candidate a61a1cb: the release copy, the Reviewed state, the five repairs, decisions H5 to H8, and the removal of Share to phone.
+- State: READY_FOR_PR for the whole change (M1 to M4) on `claude/brave-dirac-311bbe`. Nothing is pushed. Push, PR, merge and release need the owner's separate word.
+- Checks recorded on a61a1cb: `cargo test` 880 passed, 0 failed, 16 ignored; with `test-fixtures` 911 passed, 0 failed, 20 ignored; full browser suite 453 passed, 1 skipped. The pdfium tests fail because `pdfium.dll` is not on this machine (so before the change too).
+
+### Kept open
+- Not verified: the owner's real library and pieces, a real AI (writing quality of Ask AI and of added slides), the packaged desktop app, touch drag, a screen reader, the PDF of a real deck with figures, a release PDF beyond its name and type.
+- Unused phone rules stay in `lecture.css` and `lecture.js` until the next planned change of these files (removing them changes the bytes of every deck).
+- The checks of the scaled canvas at 375 and 320 px went with the phone copy.
+- Two `cli_picture` time-limit tests failed in 2 of 4 fixture runs and pass alone; `workspace.spec.js:12` (change library folder) failed once and took three tests with it. Builder suspects an older fault: a window closed during a library move can leave the queue stopped. Not examined; not part of this change.
+- Limits from M1 to M3 stay as written in their sections (positions checked on drop only; slides from the same source do not use a page's edits; the grounding rule of Ask AI checks numbers and names, not meaning).
+- Outside the app: a Tailscale rule made earlier for the share stays on the computer.
