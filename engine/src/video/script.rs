@@ -1571,6 +1571,9 @@ mod tests {
         let (provider, asked) = writer(vec![answer]);
         write(&provider, map::catalogue(), &knowledge, &source(), "Roasting", None, &std::env::temp_dir()).await.unwrap();
         let asked = asked.lock().unwrap();
+        // AC-V23: the request holds no HTML tag. The skill file names the angle brackets that it forbids.
+        let tag = asked[0].split('<').skip(1).any(|rest| rest.starts_with(|c: char| c.is_ascii_alphabetic() || "/!".contains(c)));
+        assert!(!tag, "HTML in the request");
         println!(
             "part A (SKILL.md) {part_a} bytes; part B (map for the AI) {part_b} bytes; A+B {} bytes; 10 scene answer at \
              every limit {answer_characters} characters; request with 16 units {} bytes ({} characters); answer schema \
