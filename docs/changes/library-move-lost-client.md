@@ -26,6 +26,8 @@ A library move (and a backup) that lost its page in the middle left the library 
 - Playwright `workspace.spec.js` (PowerShell, headless, port 8792): 6 passed.
 - `cli_picture` tests under 96 CPU-bound processes: on the base 8 and 9 of 55 failed in two runs; after the change 55 passed in two runs.
 
+- Full Playwright suite on the candidate `f012b51` (PowerShell, headless, port 8792): 431 passed, 4 failed, 1 skipped; all six tests of `workspace.spec.js` passed. The four: `chart-review.spec.js:121`, `slide-rail-move.spec.js:373` and `:424`, `model-badge.spec.js:45`. None uses the library move or a backup. A run of these three files alone: 42 passed, 1 failed (`model-badge.spec.js:45`). `model-badge.spec.js` alone: passed on the base engine code (1 run) and on the candidate (2 runs), so that test depends on what ran before it; it also failed in four recorded runs of `editor-finishing`. Not examined further.
+
 ## Not verified, and found on the way
 
 - Whether F5, Ctrl+R or the menu's Reload act in the packaged WebView2 window (no code turns them off). The repair does not depend on it.
