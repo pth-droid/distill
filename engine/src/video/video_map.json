@@ -1,0 +1,67 @@
+{
+  "script": {
+    "scenes": [6, 10], "say_words": 30, "total_say_words": 220, "answer_characters": 8000, "units_sent": 16,
+    "one_scene_per_unit": true
+  },
+  "timing": {"fps": 30, "letters_per_second": 15, "reading_extra_seconds": 1.5, "least_seconds": 3.0, "after_voice_seconds": 0.6},
+  "formats": {
+    "upright": {"width": 1080, "height": 1920, "safe": {"left": 90, "top": 150, "right": 90, "bottom": 484}},
+    "wide": {"width": 1920, "height": 1080, "safe": {"left": 140, "top": 90, "right": 140, "bottom": 110}}
+  },
+  "kinds": {
+    "hook": {
+      "place": "first", "count": [1, 1], "units": [0, 0], "grounds": "main_question",
+      "use_when": "First scene: the question the source answers.",
+      "avoid_when": "The source has no real question: state its sharpest claim.",
+      "use_instead": [],
+      "slots": {"line": {"words": 14}}, "say": true,
+      "template": "hook.html", "motion": "rise",
+      "sizes": {"upright": {"line": [112, 72]}, "wide": {"line": [104, 64]}}
+    },
+    "idea": {
+      "place": "middle", "count": [0, 8], "units": [1, 1], "grounds": "unit",
+      "use_when": "One concept, claim or mechanism from the overview.",
+      "avoid_when": "It needs more than two lines.",
+      "use_instead": ["steps", "two idea scenes on two units"],
+      "slots": {"headline": {"words": 8}, "support": {"words": 16}}, "say": true,
+      "template": "idea.html", "motion": "rise",
+      "sizes": {"upright": {"headline": [96, 60], "support": [54, 40]}, "wide": {"headline": [92, 56], "support": [48, 36]}}
+    },
+    "steps": {
+      "place": "middle", "count": [0, 8], "units": [1, 2], "grounds": "unit",
+      "use_when": "A unit of kind step or mechanism with 2 to 4 ordered parts.",
+      "avoid_when": "More than 4 parts: two scenes. No order: use idea.",
+      "use_instead": ["idea"],
+      "slots": {"title": {"words": 6}, "step": {"words": 7, "items": [2, 4]}}, "say": true,
+      "template": "steps.html", "motion": "stagger",
+      "sizes": {"upright": {"title": [80, 54], "step": [56, 40]}, "wide": {"title": [76, 50], "step": [46, 34]}}
+    },
+    "quote": {
+      "place": "middle", "count": [0, 2], "units": [1, 1], "grounds": "unit",
+      "use_when": "A unit has a short, strong sentence in its evidence.",
+      "avoid_when": "The sentence is over 22 words.",
+      "use_instead": ["idea"],
+      "slots": {"quote": {"words": 22, "exact": "evidence"}}, "say": true,
+      "template": "quote.html", "motion": "fade",
+      "sizes": {"upright": {"quote": [76, 48]}, "wide": {"quote": [72, 44]}}
+    },
+    "takeaway": {
+      "place": "last", "count": [1, 1], "units": [0, 0], "grounds": "main_conclusion",
+      "use_when": "Last scene that you write: what to remember.",
+      "avoid_when": "",
+      "use_instead": [],
+      "slots": {"line": {"words": 16}}, "say": true,
+      "template": "takeaway.html", "motion": "rise",
+      "sizes": {"upright": {"line": [100, 64]}, "wide": {"line": [96, 58]}}
+    },
+    "source": {
+      "place": "end", "count": [1, 1], "units": [0, 0], "grounds": "source_record", "written_by": "app",
+      "use_when": "Always the end card; the app writes it.",
+      "avoid_when": "",
+      "use_instead": [],
+      "slots": {"title": {"characters": 160}, "source": {"characters": 120}}, "say": false,
+      "template": "source.html", "motion": "fade",
+      "sizes": {"upright": {"title": [72, 40], "source": [40, 30]}, "wide": {"title": [68, 38], "source": [36, 28]}}
+    }
+  }
+}

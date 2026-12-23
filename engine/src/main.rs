@@ -87,6 +87,7 @@ mod test_pictures;
 mod test_screen;
 #[cfg(feature = "test-fixtures")]
 mod test_seed;
+mod video;
 mod worker;
 #[cfg(test)]
 mod api_tests;
