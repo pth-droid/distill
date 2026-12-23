@@ -230,7 +230,10 @@ select option{background:var(--sheet);color:var(--ink)}
   /* The chevron stays a background so a long label is clipped before it, not under it. */
   select{display:flex;align-items:center;overflow:clip;overflow-clip-margin:content-box;white-space:nowrap}
   select::picker-icon{display:none}
-  select::picker(select){min-inline-size:anchor-size(inline);max-block-size:min(360px,60vh);margin-block:6px;padding:6px;overflow-y:auto;border:1px solid var(--line-strong);border-radius:18px;background:var(--sheet);color:var(--ink);box-shadow:var(--shadow-sheet);opacity:0;translate:0 -6px;transition:opacity .18s,translate .2s var(--ease),overlay .2s allow-discrete,display .2s allow-discrete}
+  /* The list opens below its field, and above only when it does not fit below. The browser's own rule
+     (position-try-order: most-block-size) opens it on the side with more room, so a field in the lower half of the
+     window opened upward even with room below. */
+  select::picker(select){position-try-order:normal;min-inline-size:anchor-size(inline);max-block-size:min(360px,60vh);margin-block:6px;padding:6px;overflow-y:auto;border:1px solid var(--line-strong);border-radius:18px;background:var(--sheet);color:var(--ink);box-shadow:var(--shadow-sheet);opacity:0;translate:0 -6px;transition:opacity .18s,translate .2s var(--ease),overlay .2s allow-discrete,display .2s allow-discrete}
   select:open::picker(select){opacity:1;translate:0 0}
   @starting-style{select:open::picker(select){opacity:0;translate:0 -6px}}
   select option{display:flex;align-items:center;gap:12px;min-height:40px;padding:9px 12px;border-radius:12px;background:transparent;font-size:.875rem;line-height:1.35;white-space:normal;cursor:pointer;transition:background .14s}
@@ -379,6 +382,10 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .chip-pick:focus-within,.chip-pick:focus-visible{border-color:var(--amber);box-shadow:0 0 0 3px var(--amber-soft);outline:none}
 .chip-pick select{display:block;width:auto;min-height:0;height:auto;padding:0;border:0;border-radius:0;background:none;box-shadow:none;font-weight:600;overflow:visible;field-sizing:content}
 .chip-pick select:focus-visible{outline:none;box-shadow:none}
+/* A chip's list hangs from the whole chip: it starts at the chip's left edge, 6px under its border, and is at least
+   as wide. Without this it hangs from the word inside the chip and covers the chip's edge. */
+.chip-pick:has(select){anchor-name:--chip-pick;anchor-scope:--chip-pick}
+.chip-pick select::picker(select){position-anchor:--chip-pick}
 .chip-pick svg{width:12px;height:12px;flex-shrink:0;color:var(--muted)}
 .start-defaults>.button{flex-shrink:0;margin-bottom:-6px}
 .page-options{margin-top:16px}
