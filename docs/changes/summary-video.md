@@ -210,6 +210,11 @@ Other defaults of the lead (can be changed): 6 to 10 scenes; the timing and word
 - AC-V30 Settings has the Voice section: set, replace and remove the key. Automated tests use a fixture voice service and never read the owner's credential store or call the real service. One live check with the real service runs only with the owner's yes: the owner listens to one Vietnamese and one English video.
 - AC-V31 A clip that is silent or much too short for its words fails the job with a message, and no file is saved.
 - AC-V32 (added 2026-12-23, asked by the owner for this PR: "để gộp chung với PR sắp tới luôn"; not a part of the video) On every customizable select the list opens below its field when it fits there, and above only when it does not. The list of a start-page chip (Language, Level, AI, Look) starts at the left edge of the chip, 6 px from its border, and is at least as wide as the chip. A browser test in `tests_app/browser/` measures both cases. Source: commit `6e1737d`.
+- AC-V33 (added 2026-12-23, owner check) The note line of the summary video keeps its place. Choosing a shape, a voice or Off moves nothing outside the video row, in a window 1000 to 1440 px wide. A browser test measures it.
+- AC-V34 (added 2026-12-23, owner check) The start page asks for the source first: source, page or slides, slide look, summary video, defaults and options, then the yes, the create button and the estimate. The create button stays in view while the sheet is in view. The order of the Tab key is the order on the screen. Enter in the link field still creates.
+- AC-V35 (added 2026-12-23, owner decision) Settings, Voice offers Gemini and Soniox. Soniox uses the Soniox key that transcription uses. The yes names the service, the job keeps the service that the yes named, and a yes for one service never pays for the other. The rules of AC-V27 to AC-V31 hold for both. A second shape with the same service makes no voice request; after a change of service the clips are made again, with a yes.
+
+Owner decisions of 2026-12-23 after the first trial: "Chốt cả hai" (the new order of the start page, and Soniox in this PR). A voice that runs on this computer (VieNeu-TTS is the candidate) is a later change of its own; the owner decided how it comes: "khi nào người đọc cần thì tải về giống các package khác" (downloaded when a person needs it, like the other packages, and not in the installer). These are not a yes to any live paid call.
 
 ## 11. Tasks (R1)
 
@@ -224,6 +229,8 @@ State on 2026-12-23: all tasks T0 to T6 are done, reviewed and merged. The owner
 | T4 | The row on the start page, the dialog, the Voice section, progress, player, "Save video", words | V01 (screen), V12 (screen), V14, V18, V26 (screen) | T3, T5 | Playwright headless; owner check in the real window |
 | T5 | The voice service: connection and key, fixture service, clips for a script, the yes, reuse, failure paths | V26 (engine), V28 to V31 | The script shape of T1 | Rust tests with the fixture voice service; no real call |
 | T6 | The sound track: clips placed on the scene times, loudness, sound checks, the final file | V27, V06 (sound), V14 (sound) | T2, T5 | Live Rust tests on the dev machine with FFmpeg and fixture clips; one live check with the owner's yes (AC-V30) |
+| T7 | Start page: source first, nothing moves; then the choice of the voice service on the screen | V33, V34, V35 (screen) | T4; the screen part of V35 needs T8 | Playwright headless; owner check in the real window |
+| T8 | Soniox as a second voice service in the engine | V35 (engine), V27 to V31 | T5 | Rust tests with the fixture voice service; no real call |
 
 Order that allows parallel work (the build lead decides): fix the map file first; then T0 (templates), T1 and T5 touch different files and can run at the same time; then T2; then T3 and T6; then T4.
 
