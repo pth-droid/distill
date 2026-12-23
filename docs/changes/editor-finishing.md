@@ -260,3 +260,14 @@ What a reader can meet in an output, and what a release copy does with it:
 - H6 The line "read by software ... check it" under the screen additions of a page goes in a release copy, as it does in a deck.
 - H7 The table cell "No condition extracted; inspect source" reads "No condition stated" in a release copy (and its Vietnamese form in the same sense).
 - H8 The sentence about added slides on the limits slide reads, in a release copy: "Some slides were added by the presenter and were not checked against the source." (and its Vietnamese form in the same sense).
+
+## M4 — Share to phone is removed (owner decision 2026-12-23, choice "C")
+The owner does not use the share link and wants the phone form to be a vertical video (a separate change, not planned here). The share link was also the one way out of the app that still carried the foot marks and, hidden in the file, the presenter notes. The owner chose to remove the feature, knowing that links shared before stop working.
+
+### Criteria
+- AC-S1 The workspace has no control "Share to phone" and no share dialog. The guide and DESIGN.md do not describe it.
+- AC-S2 The routes of the share (`POST .../share`, `GET .../share/download`, `GET /share/{id}`) are gone: a request gets the answer of an unknown route. Nothing in the app listens for or serves a phone copy.
+- AC-S3 No write of a deck (save, structure edit, added slides, look change, AI text) makes or changes a phone copy file. The code and the assets that only the phone copy used are removed.
+- AC-S4 Everything else is as before: the presented deck, the stacked reading of a deck in a narrow window, and the exports (HTML, PDF, PNG, usual and release) have the bytes of before this task.
+- AC-S5 A library made by an earlier version opens as before. A phone copy file that such a version left in a piece's folder is not served, and it is not deleted (default of the lead, can be changed: the app does not delete a person's files without a word).
+- AC-S6 Tests of the share are replaced by tests that the routes and the control are gone; both cargo suites and the full browser suite pass except the known pdfium tests.
