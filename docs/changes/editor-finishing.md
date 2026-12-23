@@ -175,3 +175,9 @@ All are builder decisions inside the criteria; the lead or the owner can change 
 - Review finding F-M3-1: the notice over the answer came from the making of the deck a few seconds earlier (a notice stays 12 seconds); an ask itself shows none. Opening the box, and each request (also Try again and a paid one), now takes such a notice away. An error notice stays.
 - Review finding F-M3-2 (a defect of M1): the place of the Add control was checked against the title and the foot line only, not against the Remove buttons. Each deck gets its layout variants from a seed of its own, so a test deck met the bad place only sometimes. Add now takes the nearest free place, and a selected block's Remove button keeps its room while the toolbar stands for it. `slide-add-control.spec.js` measures every list of the fixture decks at four window sizes.
 - Found while F-M3-2 was tested: on a small canvas the lines of a list can stand 14px apart, and a Remove button is 30px, so the button of one line lay over the middle of the button of the line above. Such a button now steps aside by its own width. The same test measures it.
+
+## Owner check of M3 (2026-12-23)
+- The owner approved M3 on candidate 76c4232 ("Duyệt, sang Đợt 4"), after the lead's click path on a sample deck and the builder's screenshots. The trial server ran with a temporary library and the fixture provider.
+- Approved with it: Ask AI does not change presenter notes for now; one paid approval covers at most three requests to the AI.
+- Kept for M4: the mark "AI sửa" of a list line lies partly over the Add control; the notice "AI text applied and saved" lies over the hint line for some seconds.
+- Not verified: a real AI and the quality of its writing; the lead did not walk the page editor path, the paid approval dialog, Try again, a refused answer or the phone width (builder tests and screenshots only).
