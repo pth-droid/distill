@@ -30,6 +30,8 @@ const CHARTS_CSS: &str = include_str!("../assets/reader/charts.css");
 const CHARTS_JS: &str = include_str!("../assets/reader/charts.js");
 const LECTURE_EDIT_CSS: &str = include_str!("../assets/reader/lecture-edit.css");
 const LECTURE_EDIT_JS: &str = include_str!("../assets/reader/lecture-edit.js");
+const LECTURE_BLOCKS_CSS: &str = include_str!("../assets/reader/lecture-blocks.css");
+const LECTURE_BLOCKS_JS: &str = include_str!("../assets/reader/lecture-blocks.js");
 const SOURCE_CARD_CSS: &str = include_str!("../assets/reader/source-card.css");
 const SOURCE_CARD_JS: &str = include_str!("../assets/reader/source-card.js");
 const LECTURE_SOURCE_CSS: &str = include_str!("../assets/reader/lecture-source.css");
@@ -1951,7 +1953,9 @@ pub fn lecture_page(
     if editable {
         css.push('\n');
         css.push_str(LECTURE_EDIT_CSS);
-        scripts.push_str(&format!("<script>{LECTURE_EDIT_JS}</script>"));
+        css.push('\n');
+        css.push_str(LECTURE_BLOCKS_CSS);
+        scripts.push_str(&format!("<script>{LECTURE_EDIT_JS}</script><script>{LECTURE_BLOCKS_JS}</script>"));
     }
     let page = format!(
         r##"<!doctype html>

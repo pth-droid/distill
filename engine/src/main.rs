@@ -18,6 +18,7 @@ mod chapters;
 mod chart_map;
 mod credentials;
 mod deck;
+mod deck_blocks;
 mod deck_convert;
 mod deck_edits;
 mod deck_structure;
@@ -5991,12 +5992,12 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
     };
     let mut fields = Vec::new();
     for key in map.keys() {
-        if !["type", "slide", "slides", "to", "part", "index", "layout", "picture"].contains(&key.as_str()) {
+        if !["type", "slide", "slides", "to", "part", "index", "layout", "picture", "list", "from", "gap"].contains(&key.as_str()) {
             fields.push(format!("body.op.{key}"));
         }
     }
     if map.get("type").and_then(Value::as_str).map_or(true, |kind| {
-        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set", "picture_clear"]
+        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set", "picture_clear", "reorder"]
             .contains(&kind)
     }) {
         fields.push("body.op.type".into());
@@ -6008,6 +6009,7 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
         None if !sets_picture => {}
         _ => fields.push("body.op.picture".into()),
     }
+    deck_blocks::check_op(map, &mut fields);
     for key in ["slide", "to"] {
         if let Some(value) = map.get(key) {
             if !value.is_null() && !pair_of_numbers(value) {

@@ -26,11 +26,13 @@ test('edit slides: change text in place, keep the deck keys out of it, and save 
   await expect(deck.locator('#counter')).toHaveText(/^2 \//);
   await expect(page.locator('#reader-export')).toBeHidden();
   await expect(page.locator('#reader-share')).toBeHidden();
-  await expect(status).toHaveText('Click a text on a slide to change it. Presenter notes are under each slide.');
+  await expect(status).toHaveText('Click a text on a slide to select its block, and click it again to change it. Presenter notes are under each slide.');
   await expect(save).toBeDisabled();
 
   // Typing goes into the text: space and arrows do not move the deck, and a click does not advance it.
   const objective = deck.locator('[data-field="objectives.0"]');
+  // The first click selects the block, the second works on its text.
+  await objective.click();
   await objective.click();
   await page.keyboard.press('End');
   await page.keyboard.type(' Then apply it.');

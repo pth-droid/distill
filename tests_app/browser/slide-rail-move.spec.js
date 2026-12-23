@@ -132,6 +132,7 @@ test('the old page cannot change the edit state while the new page loads, and th
   const old = page.locator('.frame-wrap iframe:not(#reader-frame)').contentFrame();
   // Typing in the old page reports a change; the workspace must not take it.
   const field = old.locator('.slide-frame.is-current [data-field]').first();
+  await field.click();  // selects the block; the next click works on its text
   await field.click();
   await page.keyboard.type(' stale');
   await page.waitForTimeout(400);
@@ -350,6 +351,7 @@ async function fourSlides(page, deck) {
     await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
     await expect(deck.locator('.rail-slide')).toHaveCount(count + 1);
     const heading = deck.locator('.slide-frame.is-current h2 [data-field]').first();
+    await heading.click();  // selects the block; the next click works on its text
     await heading.click();
     await page.keyboard.press('Control+A');
     await page.keyboard.type(name);

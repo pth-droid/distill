@@ -272,6 +272,9 @@
     const start = frames.findIndex(frame => at(frame) === opened[1]);
     if (start >= 0) jump(start + 1);
   } else if (numbered && frames.some(frame => frame.dataset.hidden)) jump(shownIndex(Number(numbered[1])) + 1);
+  // The browser tells the deck about the new address a moment later. When the page gets its size in that moment, the deck
+  // shows its first slide again and writes that address over this one, so the deck is told now.
+  dispatchEvent(new Event('hashchange'));
 
   const tools = element('div', 'edit-tools');
   tools.setAttribute('role', 'toolbar');
@@ -367,8 +370,8 @@
   function draw(index) {
     const copy = frames[index].querySelector('.slide-box').cloneNode(true);
     for (const control of copy.querySelectorAll('.edit-remove, .insert-bar')) control.remove();
-    for (const node of copy.querySelectorAll('[data-field], [id], [contenteditable]')) {
-      for (const name of ['data-field', 'data-span', 'data-limit', 'data-original', 'id', 'contenteditable', 'role', 'spellcheck', 'aria-invalid', 'aria-multiline']) node.removeAttribute(name);
+    for (const node of copy.querySelectorAll('[data-field], [id], [contenteditable], [data-unit]')) {
+      for (const name of ['data-field', 'data-span', 'data-limit', 'data-original', 'id', 'contenteditable', 'role', 'spellcheck', 'aria-invalid', 'aria-multiline', 'data-unit', 'tabindex']) node.removeAttribute(name);
     }
     copy.inert = true;
     copy.setAttribute('aria-hidden', 'true');
@@ -607,4 +610,6 @@
   list.addEventListener('keyup', event => { if (event.shiftKey && event.key === ' ' && event.target.closest?.('.rail-slide')) event.preventDefault(); });
   paint();
   report();
+  // What lecture-blocks.js, loaded next, needs to arrange the blocks inside a slide.
+  window.distillEdit = {frames, deck, blocks, owners, removed, spare, noun, t, tell, position, adding: () => adding};
 })();

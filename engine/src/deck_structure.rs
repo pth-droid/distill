@@ -15,16 +15,17 @@ use crate::deck_edits::{
     self, load_history, records_version, snapshot, write_deck, DeckFailure,
     EditError, HISTORY_STEPS,
 };
+use crate::deck_blocks;
 use crate::deck_convert;
 use crate::share;
 
 /// A saved part holds up to twelve slides once a presenter adds some; the AI's first draft keeps six.
 pub const PART_SLIDES: usize = crate::models::PART_CAP;
-const OPS: [&str; 11] = [
+const OPS: [&str; 12] = [
     "hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set",
-    "picture_clear",
+    "picture_clear", "reorder",
 ];
-const LABELS: [(&str, &str); 9] = [
+const LABELS: [(&str, &str); 10] = [
     ("hide", "Hide slide"),
     ("show", "Show slide"),
     ("delete", "Delete slide"),
@@ -34,6 +35,7 @@ const LABELS: [(&str, &str); 9] = [
     ("layout", "Change layout"),
     ("picture_set", "Add picture"),
     ("picture_clear", "Remove picture"),
+    ("reorder", "Reorder blocks"),
 ];
 
 fn gone() -> EditError {
@@ -257,6 +259,9 @@ fn change(
         return Err(EditError::new("This edit is not known.", 422));
     }
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
+    if kind == "reorder" {
+        return Ok((deck_blocks::reorder(lecture, op)?, Vec::new()));
+    }
     if kind == "add" && op.get("layout").is_some() {
         // A blank slide from a template, at the place an insert bar offered (AC-S5). The place is
         // checked against the plan after the pending changes went in; removals never take a whole
@@ -465,6 +470,7 @@ pub async fn structure(
     let mut redo = list(&history, "redo");
     let mut where_at = None;
     let mut warnings = Vec::new();
+    let mut select = None;
     let kind = op.get("type").and_then(Value::as_str).unwrap_or_default();
     let (model, edited, titles) = if kind == "undo" || kind == "redo" {
         let (stack, other) = if kind == "undo" {
@@ -505,7 +511,9 @@ pub async fn structure(
                 )));
             }
         }
+        let op = &deck_blocks::after_removals(op, &pending.removals).map_err(DeckFailure::Edit)?;
         let (at, found) = change(&mut records["lecture"], &knowledge, op).map_err(DeckFailure::Edit)?;
+        select = deck_blocks::selection(op);
         where_at = at;
         warnings = found;
         let mut edited = records["lecture"].clone();
@@ -555,6 +563,7 @@ pub async fn structure(
     Ok(json!({
         "version": records_version(folder).map_err(DeckFailure::Read)?,
         "at": where_at,
+        "select": select,
         "warnings": warnings,
         "history": {"undo": undo_count, "redo": redo_count},
     }))
@@ -901,5 +910,64 @@ mod tests {
         let slide = &lecture["parts"][1]["slides"][0];
         assert_eq!(slide["title"], "Slide mới");
         assert_eq!(slide["unit_ids"], json!(["u"]));
+    }
+
+    /// AC-M2, AC-M4: a block takes a new place in its list, named by the gap it lands in as the slide shows it. The
+    /// records hold the new order, and a blank slide's placeholders follow their texts.
+    #[test]
+    fn a_block_takes_a_new_place_in_its_list() {
+        let mut lecture = plan();
+        lecture["objectives"] = json!(["a", "b", "c"]);
+        lecture["parts"][0]["slides"][0]["points"] = json!(["A", "B", "C", "D"]);
+        lecture["parts"][0]["slides"][0]["placeholders"] = json!(["title", "points.0", "points.3"]);
+        let (at, warnings) = change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": "parts.0.slides.0.points", "from": 0, "gap": 3})).unwrap();
+        assert_eq!((at.as_deref(), warnings.len()), (Some("0.0"), 0));
+        assert_eq!(lecture["parts"][0]["slides"][0]["points"], json!(["B", "C", "A", "D"]));
+        assert_eq!(lecture["parts"][0]["slides"][0]["placeholders"], json!(["title", "points.2", "points.3"]));
+        change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": "parts.0.slides.0.points", "from": 3, "gap": 0})).unwrap();
+        assert_eq!(lecture["parts"][0]["slides"][0]["points"], json!(["D", "B", "C", "A"]));
+        assert_eq!(lecture["parts"][0]["slides"][0]["placeholders"], json!(["title", "points.3", "points.0"]));
+        // A list outside the slides: no slide place.
+        let (at, _) = change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": "objectives", "from": 2, "gap": 0})).unwrap();
+        assert_eq!((at, lecture["objectives"].clone()), (None, json!(["c", "a", "b"])));
+
+        // A table row moves in every column; a column moves with its cells; a point moves inside its column.
+        let mut lecture = plan();
+        let column = |name: &str| json!({"heading": name, "points": [format!("{name}0"), format!("{name}1"), format!("{name}2")]});
+        lecture["parts"][0]["slides"][0] = json!({"layout": "table", "title": "T", "points": [], "columns": [column("a"), column("b")], "entries": [],
+            "unit_ids": ["u"], "notes": "", "hidden": false, "placeholders": ["columns.0.heading", "columns.1.points.2"]});
+        change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": "parts.0.slides.0.rows", "from": 2, "gap": 0})).unwrap();
+        let slide = &lecture["parts"][0]["slides"][0];
+        assert_eq!((slide["columns"][0]["points"].clone(), slide["columns"][1]["points"].clone()), (json!(["a2", "a0", "a1"]), json!(["b2", "b0", "b1"])));
+        assert_eq!(slide["placeholders"], json!(["columns.0.heading", "columns.1.points.0"]));
+        change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": "parts.0.slides.0.columns", "from": 1, "gap": 0})).unwrap();
+        let slide = &lecture["parts"][0]["slides"][0];
+        assert_eq!((slide["columns"][0]["heading"].as_str(), slide["columns"][0]["points"][0].as_str()), (Some("b"), Some("b2")));
+        assert_eq!(slide["placeholders"], json!(["columns.1.heading", "columns.0.points.0"]));
+        lecture["parts"][0]["slides"][0]["layout"] = json!("columns");
+        change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": "parts.0.slides.0.columns.1.points", "from": 0, "gap": 2})).unwrap();
+        assert_eq!(lecture["parts"][0]["slides"][0]["columns"][1]["points"], json!(["a0", "a2", "a1"]));
+    }
+
+    /// A reorder that names no list of the slide, no block of it, or the place the block has now changes nothing.
+    #[test]
+    fn a_reorder_that_changes_nothing_or_names_nothing_is_refused() {
+        let mut lecture = plan();
+        lecture["parts"][0]["slides"][0]["points"] = json!(["A", "B"]);
+        let before = lecture.clone();
+        for (list, from, gap, status) in [
+            ("parts.0.slides.0.points", 0, 0, 422),
+            ("parts.0.slides.0.points", 0, 1, 422),
+            ("parts.0.slides.0.points", 2, 0, 409),
+            ("parts.0.slides.0.points", 0, 3, 409),
+            ("parts.0.slides.0.entries", 0, 1, 409),
+            ("parts.0.slides.9.points", 0, 2, 409),
+            ("parts.0.slides.0.unit_ids", 0, 1, 409),
+            ("title", 0, 1, 409),
+        ] {
+            let error = change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": list, "from": from, "gap": gap})).unwrap_err();
+            assert_eq!(error.status, status, "{list} {from} {gap}: {}", error.message);
+            assert_eq!(lecture, before);
+        }
     }
 }

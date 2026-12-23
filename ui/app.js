@@ -339,7 +339,7 @@ addEventListener('message',event=>{if(event.source!==$('reader-frame').contentWi
   if(data.type==='distill-fullscreen')toggleReaderFullscreen();
   if(data.type==='distill-slide'&&Number.isInteger(data.slide)&&!state.editing)state.readerSlide=data.slide;
   if(data.type==='distill-edit'&&state.editing&&Array.isArray(data.changes)&&Array.isArray(data.problems)){state.edit={version:String(data.version||''),changes:data.changes,removals:Array.isArray(data.removals)?data.removals:[],titles:data.titles&&typeof data.titles==='object'?data.titles:{},problems:data.problems,slide:Number(data.slide)||1,placeholders:Number(data.placeholders)||0};state.readerSlide=state.edit.slide;editStatus();}
-  if(data.type==='distill-structure'&&state.editing&&data.op)structureOp(data.op);
+  if(data.type==='distill-structure'&&state.editing&&data.op)structureOp(data.op).then(done=>{if(!done)tellFrame({type:'distill-refused'});});
   if(data.type==='distill-layout'&&state.editing&&Array.isArray(data.slide))openLayoutDialog(data.slide);
   if(data.type==='distill-picture'&&state.editing&&Array.isArray(data.slide)&&data.slide.length===2)openPicture(data);
   if(data.type==='distill-insert'&&state.editing&&Number.isInteger(data.part)&&Number.isInteger(data.at))openInsert(data);});
@@ -362,7 +362,7 @@ const pendingCount=edit=>edit.changes.length+(edit.removals?.length||0)+Object.k
 function setEditing(on,slide=state.readerSlide||1){state.editing=on;state.edit=blankEdit(slide);state.addError='';state.illustrationTick=null;if(on)resumeAdding();$('edit-bar').hidden=!on;['reader-look','reader-edit','reader-share'].forEach(id=>$(id).hidden=on||!state.readerDeck);$('reader-export').hidden=on;$('reader-frame').src=`/api/generations/${state.readerId}/${on?'slides/edit':'page'}#slide-${slide}`;editStatus();}
 function editStatus(){const edit=state.edit||blankEdit(1);const problem=edit.problems[0];const count=pendingCount(edit);const adding=state.adding&&state.adding.deck===state.readerId;const left=edit.placeholders?`${edit.placeholders} placeholder ${edit.placeholders===1?'text':'texts'} left on added slides.`:'';
   $('edit-add-stop').hidden=!adding;
-  $('edit-status').textContent=adding?`Adding slides… ${state.adding.message||'Waiting for the worker.'}`:state.addError&&!count?state.addError:problem?`Slide ${problem.slide}: ${problem.problem==='removal'?problem.message.charAt(0).toLowerCase()+problem.message.slice(1):problem.problem==='empty'?'a text is empty. Type it, or press Esc in it to put it back.':`a text is too long, ${problem.length} of ${problem.limit} characters.`}`:count?[`${count} ${count===1?'change':'changes'} not saved yet.`,left].filter(Boolean).join(' '):left||'Click a text on a slide to change it. Presenter notes are under each slide.';
+  $('edit-status').textContent=adding?`Adding slides… ${state.adding.message||'Waiting for the worker.'}`:state.addError&&!count?state.addError:problem?`Slide ${problem.slide}: ${problem.problem==='removal'?problem.message.charAt(0).toLowerCase()+problem.message.slice(1):problem.problem==='empty'?'a text is empty. Type it, or press Esc in it to put it back.':`a text is too long, ${problem.length} of ${problem.limit} characters.`}`:count?[`${count} ${count===1?'change':'changes'} not saved yet.`,left].filter(Boolean).join(' '):left||'Click a text on a slide to select its block, and click it again to change it. Presenter notes are under each slide.';
   $('edit-status').classList.toggle('error',!adding&&(Boolean(problem)||Boolean(state.addError&&!count)));$('edit-save').disabled=!count||Boolean(problem)||Boolean(state.saving)||Boolean(adding);}
 function leaveEdit(){if(!state.editing)return true;if(pendingCount(state.edit)&&!confirm('Discard your changes to these slides?')){history.replaceState(null,'','#reader');return false;}setEditing(false,state.edit.slide);return true;}
 async function saveEdits(){const edit=state.edit;if(!pendingCount(edit)||edit.problems.length||pic.phase==='running')return;state.saving=true;editStatus();
@@ -417,11 +417,11 @@ $('library-browse-button').addEventListener('click',async()=>{const button=$('li
 // Structure edits (hide, show, delete, duplicate, move, add, layout, undo, redo). One request carries the edit with the text
 // changes not saved yet, so a step is never half made; the deck then loads again in edit mode at the slide the server names
 // (#at-P.S), or at the same slide after undo and redo. The frame is sandboxed, so it only asks; this page makes the request.
-const structureNotes={hide:'Slide hidden. Show brings it back.',show:'Slide shown again.',delete:'Slide deleted. Undo brings it back.',duplicate:'Slide duplicated.',move:'Slide moved.',add:'Blank slide added. Type over its marked placeholder texts.',layout:'Layout changed.',picture_set:'Picture added.',picture_clear:'Picture removed. Undo brings it back.',undo:'Undone.',redo:'Redone.'};
+const structureNotes={hide:'Slide hidden. Show brings it back.',show:'Slide shown again.',delete:'Slide deleted. Undo brings it back.',duplicate:'Slide duplicated.',move:'Slide moved.',add:'Blank slide added. Type over its marked placeholder texts.',layout:'Layout changed.',picture_set:'Picture added.',picture_clear:'Picture removed. Undo brings it back.',reorder:'Block moved in its list.',undo:'Undone.',redo:'Redone.'};
 // The new frame takes the reader-frame id at once: messages are taken only from that frame, so the old page, still on
 // screen while the new one loads, can no longer change the edit state. A second edit before the swap reloads the new frame.
 function swapFrame(src){const old=$('reader-frame');if(document.querySelector('.frame-leaving')){old.src=src;return;}const next=old.cloneNode(false);next.addEventListener('load',frameLoaded);next.src=src;old.removeAttribute('id');old.classList.add('frame-leaving');old.after(next);}
-function editReload(at){const slide=state.edit.slide;state.edit=blankEdit(slide);swapFrame(`/api/generations/${state.readerId}/slides/edit?r=${Date.now()}#${at?`at-${at}`:`slide-${slide}`}`);editStatus();}
+function editReload(at,select){const slide=state.edit.slide;state.edit=blankEdit(slide);swapFrame(`/api/generations/${state.readerId}/slides/edit?r=${Date.now()}${select?`&select=${encodeURIComponent(select)}`:''}#${at?`at-${at}`:`slide-${slide}`}`);editStatus();}
 async function structureOp(op){
   const edit=state.edit;if(state.structuring)return;
   if(state.adding){notice('Slides are being added. Wait for them, or stop adding.',true);return;}
@@ -431,7 +431,7 @@ async function structureOp(op){
   if(dropped&&!confirm(`${op.type==='undo'?'Undo':'Redo'} drops the ${dropped} ${dropped===1?'change':'changes'} you have not saved. Continue?`))return;
   state.structuring=true;
   try{const result=await json(`/api/generations/${state.readerId}/slides/structure`,{method:'POST',body:JSON.stringify(undoing?{version:edit.version,changes:[],op}:{version:edit.version,changes:edit.changes,removals:edit.removals||[],titles:edit.titles||{},op})});
-    editReload(result.at);notice([op.type==='add'&&!op.layout?'Blank slide added. Click its text to write it.':op.type==='move'&&op.slides?.length>1?`${op.slides.length} slides moved.`:structureNotes[op.type],...result.warnings].join(' '));}
+    editReload(result.at,result.select);notice([op.type==='add'&&!op.layout?'Blank slide added. Click its text to write it.':op.type==='move'&&op.slides?.length>1?`${op.slides.length} slides moved.`:structureNotes[op.type],...result.warnings].join(' '));return true;}
   catch(error){notice(error.message,true);}finally{state.structuring=false;}
 }
 // Adding slides: an insert bar's + (or Add slide in the tools) names a place the server offered. A blank slide from a

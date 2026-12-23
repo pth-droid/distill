@@ -113,6 +113,7 @@ test('write with AI: a queued job adds the slides as one step, Undo takes them o
   const status = page.locator('#edit-status');
   // A text change not saved yet goes in with the request.
   const heading = deck.locator('.slide-frame.is-current h2 [data-field]').first();
+  await heading.click();  // selects the block; the next click works on its text
   await heading.click();
   await page.keyboard.press('End');
   await page.keyboard.type(' (sửa)');

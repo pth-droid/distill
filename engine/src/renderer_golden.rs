@@ -25,12 +25,17 @@ const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "
 /// from the build of `78a55c1` (the last commit before the editing script changed), were `90cf8dca...0c7c`,
 /// `54e9f8a1...3247` and `7fd67286...8c2b`. `overflow` holds no edit page and kept its hash, so no page that is not an
 /// edit page changed.
+///
+/// Task T1 of `editor-finishing` re-pinned the same three groups for the same reason (the edit pages gained
+/// `lecture-blocks.js` and `lecture-blocks.css`) and added the group `presented`: every page of the other groups that is
+/// not an edit page. Its hash is from the build of `dbb925c`, the commit before that task, by running this file there.
 const GOLDEN: &[(&str, &str)] = &[
-    ("figures", "3862b75fba7ee52026aa789710aa3f63958a3387f2cfde00e88e8745b89a257d"),
-    ("variants", "aed62fb20fca8b9197edb1ae2b469136ada17d34d6fe6be2e25274b807a4d087"),
+    ("figures", "ea9ce4e988daa99ca505fafa93bc0bbc58e77a9676c9b4582bcacd1c7ea9a3c8"),
+    ("variants", "dc06144e535f5e57a989fc969e522f196945805a8acdd20c1fdca996025aa801"),
     // From `origin/master` `089b57c` (see the header); the base build `5fdfefe` gave e9a1af38...57bb.
     ("overflow", "fe82c0ad416de071a83c945e7c5a0882bce3baa68a34d22e74899c9694a662db"),
-    ("screen", "5011fac4a3a7843d4b3bc5732740345ab0c778d85f3ad358f47506c4d7ce8e04"),
+    ("screen", "2d6e73f8d1a39769a917cb1aedc0183fdbead48122490548b66cbd33f4f1c8ff"),
+    ("presented", "946bf6634ed31fc4b58ba4aa3cfda0380248d39c55eacb68848a86f3339af879"),
 ];
 
 fn digest(pages: &[String]) -> String {
@@ -47,6 +52,7 @@ fn groups() -> Vec<(&'static str, String, usize)> {
     use crate::test_screen::{Piece, Variant};
     let spec: Value = serde_json::from_str(FIXTURE).unwrap();
     let mut out = Vec::new();
+    let mut presented = Vec::new();
 
     let figures = &spec["figures"];
     let mut pages = Vec::new();
@@ -57,6 +63,9 @@ fn groups() -> Vec<(&'static str, String, usize)> {
                     lecture_page(&figures["source"], &figures["knowledge"], &figures["lecture"], Some(&figures["plans"][plan]), look, phone, editable)
                         .unwrap(),
                 );
+                if !editable {
+                    presented.push(pages.last().cloned().unwrap());
+                }
             }
         }
     }
@@ -67,10 +76,14 @@ fn groups() -> Vec<(&'static str, String, usize)> {
     for (index, deck) in variants["decks"].as_array().unwrap().iter().enumerate() {
         for look in LOOKS {
             pages.push(lecture_page(&variants["source"], &variants["knowledge"], &deck["lecture"], None, look, false, false).unwrap());
+            presented.push(pages.last().cloned().unwrap());
         }
         if index == 0 {
             for (phone, editable) in [(true, false), (false, true)] {
                 pages.push(lecture_page(&variants["source"], &variants["knowledge"], &deck["lecture"], None, "navy", phone, editable).unwrap());
+                if !editable {
+                    presented.push(pages.last().cloned().unwrap());
+                }
             }
         }
     }
@@ -96,9 +109,13 @@ fn groups() -> Vec<(&'static str, String, usize)> {
         let piece = Piece::from_spec(&spec, variant, language).unwrap();
         for (phone, editable, look) in [(false, false, "forest"), (true, false, "forest"), (false, true, "forest"), (false, false, "navy")] {
             pages.push(piece.deck(phone, editable, look).unwrap());
+            if !editable {
+                presented.push(pages.last().cloned().unwrap());
+            }
         }
     }
     out.push(("screen", digest(&pages), pages.len()));
+    out.push(("presented", digest(&presented), presented.len()));
     out
 }
 

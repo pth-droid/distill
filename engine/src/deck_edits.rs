@@ -280,7 +280,7 @@ fn valid_field(field: &str) -> bool {
     false
 }
 
-fn value_at<'a>(mut node: &'a mut Value, keys: &[String]) -> Result<&'a mut Value, EditError> {
+pub(crate) fn value_at<'a>(mut node: &'a mut Value, keys: &[String]) -> Result<&'a mut Value, EditError> {
     for key in keys {
         node = match node {
             Value::Object(map) => map.get_mut(key).ok_or_else(gone)?,
@@ -940,7 +940,7 @@ pub fn typed_over(records: &mut Value, changes: &[Value]) {
 }
 
 /// `parts.P.slides.S.rest` as ((P, S), rest).
-fn split_slide(field: &str) -> Option<((usize, usize), &str)> {
+pub(crate) fn split_slide(field: &str) -> Option<((usize, usize), &str)> {
     let rest = field.strip_prefix("parts.")?;
     let (part, rest) = rest.split_once('.')?;
     let rest = rest.strip_prefix("slides.")?;
@@ -958,6 +958,16 @@ fn slide_mut(lecture: &mut Value, (part, slide): (usize, usize)) -> Option<&mut 
 /// Keep a slide's placeholder places true as a block leaves one of its lists: the block's own go
 /// with it, and the ones after it move up one. A table row leaves every column.
 fn shift_placeholders(lecture: &mut Value, within: &str, index: usize) {
+    renumber_placeholders(lecture, within, |number| match number {
+        _ if number == index => None,
+        _ if number > index => Some(number - 1),
+        _ => Some(number),
+    });
+}
+
+/// Give a slide's placeholders the places their blocks have now: `to` names the new index of each block of the list
+/// `within`, or none for a block that left. A table row is in every column.
+pub(crate) fn renumber_placeholders(lecture: &mut Value, within: &str, to: impl Fn(usize) -> Option<usize>) {
     let Some((at, list)) = split_slide(within) else { return };
     let Some(slide) = slide_mut(lecture, at) else { return };
     let lists: Vec<String> = if list == "rows" {
@@ -976,10 +986,9 @@ fn shift_placeholders(lecture: &mut Value, within: &str, index: usize) {
             let Some(tail) = field.strip_prefix(&format!("{key}.")) else { continue };
             let (number, after) = tail.split_once('.').map_or((tail, ""), |(n, a)| (n, a));
             let Ok(number) = number.parse::<usize>() else { break };
-            if number == index {
-                gone = true;
-            } else if number > index {
-                field = format!("{key}.{}{}", number - 1, if after.is_empty() { String::new() } else { format!(".{after}") });
+            match to(number) {
+                None => gone = true,
+                Some(number) => field = format!("{key}.{number}{}", if after.is_empty() { String::new() } else { format!(".{after}") }),
             }
             break;
         }

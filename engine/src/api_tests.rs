@@ -713,6 +713,46 @@ async fn a_blank_slide_goes_in_at_a_bar_and_its_placeholders_go_as_they_are_type
     assert_eq!(saved_plan(&folder)["parts"][0]["slides"].as_array().unwrap().len(), 2);
 }
 
+/// AC-M2, AC-M4: a block takes a new place with the unsaved work, as one edit step. The answer names the block's new
+/// place, so the editor selects it again; Undo gives back the saved bytes, and a request that is not well formed is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_block_moves_in_its_list_with_the_unsaved_work_and_undo_puts_it_back() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    // Saved once by the app, so the bytes are the app's own form.
+    let version = deck_edits::records_version(&folder).unwrap();
+    let (status, value) = structure_op(&library, &id, json!({"version": version, "op": {"type": "show", "slide": [0, 0]}})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let start = std::fs::read(folder.join("lecture.json")).unwrap();
+    let version = deck_edits::records_version(&folder).unwrap();
+    let list = "parts.0.slides.0.points";
+    for op in [
+        json!({"type": "reorder", "list": "a list!", "from": 0, "gap": 2}),
+        json!({"type": "reorder", "list": list, "from": -1, "gap": 2}),
+        json!({"type": "reorder", "list": list, "from": 0, "gap": 100}),
+        json!({"type": "reorder", "from": 0, "gap": 2}),
+        json!({"type": "hide", "slide": [0, 0], "list": list}),
+    ] {
+        let (status, value) = structure_op(&library, &id, json!({"version": version, "op": op})).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{op} {value}");
+    }
+    // The page showed Một, Hai, Ba: the first is removed, the third is typed over and moves to the top.
+    let body = json!({"version": version, "changes": [{"field": format!("{list}.2"), "span": "", "text": "Ba mới"}],
+                      "removals": [format!("{list}.0")], "op": {"type": "reorder", "list": list, "from": 2, "gap": 0}});
+    let (status, value) = structure_op(&library, &id, body).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!((value["at"].as_str(), value["select"].as_str()), (Some("0.0"), Some("parts.0.slides.0.points.0")));
+    assert_eq!(saved_plan(&folder)["parts"][0]["slides"][0]["points"], json!(["Ba mới", "Hai"]));
+    assert_eq!(deck_edits::load_history(&folder)["undo"].as_array().unwrap().last().unwrap()["label"], "Reorder blocks");
+    let page = std::fs::read_to_string(folder.join("page.html")).unwrap();
+    assert!(page.find("Ba mới").unwrap() < page.find("Hai</").unwrap(), "the saved deck shows the new order");
+    let version = deck_edits::records_version(&folder).unwrap();
+    let (status, value) = structure_op(&library, &id, json!({"version": version, "op": {"type": "undo"}})).await;
+    assert_eq!((status, value["select"].clone()), (StatusCode::OK, Value::Null), "{value}");
+    assert_eq!(std::fs::read(folder.join("lecture.json")).unwrap(), start);
+}
+
 /// RM-D10, AC-R9: several slides move in one request as one edit step, with the unsaved text; one Undo
 /// puts them all back and Redo moves them again; a stale version or a refused move changes nothing.
 #[tokio::test(flavor = "multi_thread")]

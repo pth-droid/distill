@@ -607,6 +607,7 @@ test('editing the slides of a deck with screen slides keeps them, in place, with
   await expect(deck.locator('.slide.kind-screen [data-field]')).toHaveCount(0);
   await expect(deck.locator('.slide.kind-screen [contenteditable]')).toHaveCount(0);
   const field = deck.locator('.slide-frame.is-current [data-field]').first();
+  await field.click();  // selects the block; the next click works on its text
   await field.click();
   await page.keyboard.press('End');
   await page.keyboard.type(' (đã sửa)');
