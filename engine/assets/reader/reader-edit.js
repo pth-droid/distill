@@ -100,6 +100,7 @@
     if((m.part==='quote'||m.part==='caveat')&&m.of==='idea'&&ideaHidden(m.id))return t('Hidden with its idea','Ẩn cùng ý tưởng');
     return '';
   }
+  // The icon shows the state of the part: an open eye while it is shown, a crossed eye while it is hidden.
   const eye=open=>`<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>${open?'':'<path d="M4 4l16 16"/>'}</svg>`;
   // Puts the control on a part. `holder` is what is dimmed; the control goes into `place`.
   function hideControl(mark,holder,place,short=false){
@@ -124,7 +125,7 @@
       const mark=JSON.parse(holder.dataset.part),marked=isHidden(mark),implied=impliedBy(mark),tag=marked?t('Hidden','Đang ẩn'):implied;
       holder.classList.toggle('part-hidden',Boolean(tag));
       const bar=holder.hideBar;bar.querySelector('.hidden-tag').textContent=tag;const b=bar.querySelector('.edit-hide'),name=t(...partNames[mark.part]),action=marked?t('Show','Hiện'):t('Hide','Ẩn');
-      b.innerHTML=eye(marked);if(!bar.classList.contains('is-short'))b.append(el('span','',action));
+      b.innerHTML=eye(!tag);if(!bar.classList.contains('is-short'))b.append(el('span','',action));
       b.title=marked?t(`Show this ${name}`,`Hiện ${name} này`):t(`Hide this ${name}`,`Ẩn ${name} này`);b.setAttribute('aria-label',b.title);b.setAttribute('aria-pressed',String(marked));
     });
     // The other places of a hidden idea: its cards, its links and its connections.
