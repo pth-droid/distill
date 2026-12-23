@@ -16,7 +16,7 @@ use super::*;
 /// block that moves. `window.MODE` is how a test makes the page fail.
 const STAGE: &str = r#"
 window.VideoStage = (() => {
-  let show, root, squares, block, line, faults = [], dots = [];
+  let show, root, squares, block, line, pixel, faults = [], dots = [];
   const mode = window.MODE, seen = new Set(mode.split(' '));
   if (seen.has('lacks')) delete CanvasRenderingContext2D.prototype.drawElementImage;
   if (seen.has('no-encoder')) delete window.VideoEncoder;
@@ -43,6 +43,7 @@ window.VideoStage = (() => {
       squares = Array.from({ length: 12 }, (_, i) => box(`left:${i * 60}px;top:0;width:60px;height:60px`));
       box('left:100px;top:200px;width:300px;height:300px;background:var(--accent)');
       line = box('left:100px;top:600px;width:800px');
+      pixel = box('left:1000px;top:900px;width:1px;height:1px;background:#fff');
       block = box('left:0;top:800px;width:200px;height:200px;border-radius:40px;background:var(--feature);box-shadow:0 20px 50px #0006');
       // Far more work than a scene of the app: large see-through circles and hundreds of small squares that never rest.
       if (seen.has('busy')) for (let i = 0; i < 640; i++) {
@@ -83,8 +84,8 @@ window.VideoStage = (() => {
         dot.style.transform = `translate(${show.width * (.5 + .48 * Math.cos(a))}px,${300 + (show.height - 300) * (.5 + .48 * Math.sin(a * 1.3))}px)`;
       });
       block.style.transform = `translateX(${(shown * 7) % (show.width - 200)}px)`;
-      // One pixel of the text changes its shade a little, in the last picture of the scene only.
-      root.style.borderLeft = faint && frame === scene.start + scene.frames - 1 ? '1px solid #fefefe' : '0 solid #fff';
+      // One pixel changes by one shade, in the last picture of the scene only.
+      pixel.style.background = faint && frame === scene.start + scene.frames - 1 ? '#fefefe' : '#fff';
     },
     problems: () => faults,
   };
