@@ -838,7 +838,7 @@ pub async fn write_deck(
     titles: bool,
 ) -> Result<(), DeckFailure> {
     let deck = share::deck_path(root, generation).map_err(DeckFailure::Read)?;
-    let (mut source, _, _, figures) = share::deck_records(folder).map_err(DeckFailure::Read)?;
+    let (mut source, old_knowledge, old_lecture, figures) = share::deck_records(folder).map_err(DeckFailure::Read)?;
     // The records read from the folder carry the pictures of the plan saved so far; this drawing is of the edited
     // plan, whose slides may name other pictures.
     if let Some(map) = source.as_object_mut() {
@@ -861,6 +861,13 @@ pub async fn write_deck(
         false,
     )
     .map_err(DeckFailure::Read)?;
+    // A person reviewed the words that stood here. The state goes first, so a write that fails half way never leaves
+    // new content under an old review.
+    let content = (knowledge.clone(), lecture.clone());
+    if let Some(pool) = pool.filter(|_| crate::reviewed::deck_changed((old_knowledge, old_lecture), content, titles)) {
+        let id = generation.get("id").and_then(Value::as_str).unwrap_or_default();
+        crate::reviewed::clear(pool, id).await.map_err(|error| DeckFailure::Read(error.to_string()))?;
+    }
     if titles {
         pipeline::write_json(&folder.join("knowledge.json"), knowledge)
             .map_err(|error| DeckFailure::Read(error.to_string()))?;
@@ -913,15 +920,13 @@ pub async fn change_look(
     let page = renderer::lecture_page(&source, &knowledge, &lecture, figures.as_ref(), look, false, false)
         .map_err(DeckFailure::Read)?;
     let mut changed = generation.clone();
-    let mut metadata = generation
-        .get("metadata")
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_default();
-    metadata.insert("slide_theme".into(), json!(look));
-    changed["metadata"] = Value::Object(metadata);
-    sqlx::query("UPDATE generations SET metadata=? WHERE id=?")
-        .bind(crate::pyjson::dumps_compact(&changed["metadata"]))
+    if !changed["metadata"].is_object() {
+        changed["metadata"] = json!({});
+    }
+    changed["metadata"]["slide_theme"] = json!(look);
+    // Only the look is written: the row can have changed since `generation` was read (the Reviewed state).
+    sqlx::query("UPDATE generations SET metadata=json_set(CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END,'$.slide_theme',?) WHERE id=?")
+        .bind(look)
         .bind(generation.get("id").and_then(Value::as_str).unwrap_or_default())
         .execute(pool)
         .await

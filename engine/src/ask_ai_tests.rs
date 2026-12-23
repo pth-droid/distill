@@ -23,7 +23,7 @@ fn read(folder: &Path, name: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(folder.join(name)).unwrap()).unwrap()
 }
 
-fn version(folder: &Path) -> String {
+pub(super) fn version(folder: &Path) -> String {
     if folder.join("lecture.json").is_file() { deck_edits::records_version(folder).unwrap() } else { page_edits::records_version(folder).unwrap() }
 }
 
@@ -31,16 +31,16 @@ async fn ask(library: &Library, id: &str, body: Value) -> (StatusCode, Value) {
     body_of(ask_routes::ask(State(library.state.clone()), RoutePath(id.into()), Json(body)).await).await
 }
 
-async fn apply(library: &Library, id: &str, body: Value) -> (StatusCode, Value) {
+pub(super) async fn apply(library: &Library, id: &str, body: Value) -> (StatusCode, Value) {
     body_of(ask_routes::apply(State(library.state.clone()), RoutePath(id.into()), Json(body)).await).await
 }
 
-async fn accept(library: &Library, id: &str, body: Value) -> (StatusCode, Value) {
+pub(super) async fn accept(library: &Library, id: &str, body: Value) -> (StatusCode, Value) {
     body_of(ask_routes::accept(State(library.state.clone()), RoutePath(id.into()), Json(body)).await).await
 }
 
 /// Asks, runs the job and gives it back as it ended.
-async fn answered(library: &Library, id: &str, folder: &Path, body: Value) -> Value {
+pub(super) async fn answered(library: &Library, id: &str, folder: &Path, body: Value) -> Value {
     let mut body = body;
     body["version"] = json!(version(folder));
     let (status, value) = ask(library, id, body).await;

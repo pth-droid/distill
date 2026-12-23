@@ -32,7 +32,7 @@ impl SavedPage {
         let task = tokio::spawn(async move {
             let _one = GATE.lock().await;
             let saved = work(&self.file)?;
-            if self.name(&saved.title).await.is_err() {
+            if self.take(&saved).await.is_err() {
                 saved.put_back();
                 return Err(page_edits::not_saved());
             }
@@ -47,15 +47,26 @@ impl SavedPage {
         work(&self.file)
     }
 
+    /// What the library's row takes from a save, as one piece of work: the page's title, and the end of a review when
+    /// the content changed.
+    async fn take(&self, saved: &Saved) -> Result<(), sqlx::Error> {
+        let mut work = self.pool.begin().await?;
+        self.name(&saved.title, &mut work).await?;
+        if saved.changed > 0 {
+            crate::reviewed::clear(&mut *work, &self.id).await?;
+        }
+        work.commit().await
+    }
+
     /// The title of the generations row is the page's title; the row's metadata keeps the source's own, which comes
     /// back when the page's title is cleared.
-    async fn name(&self, title: &LibraryTitle) -> Result<(), sqlx::Error> {
+    async fn name(&self, title: &LibraryTitle, work: &mut sqlx::SqliteConnection) -> Result<(), sqlx::Error> {
         let query = match title {
             LibraryTitle::Keep => return Ok(()),
             LibraryTitle::Page(title) => sqlx::query("UPDATE generations SET title=? WHERE id=?").bind(title),
             LibraryTitle::Source(own) => sqlx::query("UPDATE generations SET title=COALESCE(json_extract(metadata,'$.title'),?) WHERE id=?").bind(own),
         };
-        let done = query.bind(&self.id).execute(&self.pool).await?;
+        let done = query.bind(&self.id).execute(work).await?;
         if done.rows_affected() == 1 { Ok(()) } else { Err(sqlx::Error::RowNotFound) }
     }
 }

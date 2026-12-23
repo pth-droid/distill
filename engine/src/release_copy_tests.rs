@@ -203,3 +203,257 @@ fn the_sentence_about_added_slides_goes_when_every_added_slide_is_hidden() {
         assert!(deck_page(&piece).contains(sentence) && release_deck(&piece).contains(sentence), "{language}: one is shown");
     }
 }
+
+fn library_metadata(library: &Library, id: &str) -> Value {
+    let pool = library.state.pool().unwrap();
+    tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(generation_record(&pool, id))).unwrap()["metadata"].clone()
+}
+
+fn reviewed(library: &Library, id: &str) -> bool {
+    library_metadata(library, id)["reviewed"]["at"].is_string()
+}
+
+async fn mark(library: &Library, id: &str, on: bool) {
+    let (status, value) = body_of(reviewed::set(State(library.state.clone()), RoutePath(id.into()), Json(json!({"reviewed": on}))).await).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert_eq!(value["reviewed"]["at"].is_string(), on);
+}
+
+async fn get_export(library: &Library, id: &str, release: &str) -> (StatusCode, String, String) {
+    let params = BTreeMap::from([("release".to_string(), release.to_string())]);
+    let response = release_copy::export(State(library.state.clone()), RoutePath(id.into()), Query(params)).await;
+    let name = response.headers().get(header::CONTENT_DISPOSITION).map(|value| value.to_str().unwrap().to_string()).unwrap_or_default();
+    let (status, body) = body_of(response).await;
+    (status, name, body.as_str().map(str::to_string).unwrap_or_else(|| body.to_string()))
+}
+
+async fn preflight(library: &Library, id: &str) -> Value {
+    let (status, value) = body_of(release_copy::state_get(State(library.state.clone()), RoutePath(id.into())).await).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    value
+}
+
+/// Every file of the piece with its bytes, and its row in the library.
+fn everything(library: &Library, id: &str, folder: &Path) -> (Vec<(String, Vec<u8>)>, Value) {
+    let mut files: Vec<_> = std::fs::read_dir(folder).unwrap().flatten().filter(|entry| entry.path().is_file())
+        .map(|entry| (entry.file_name().to_string_lossy().to_string(), std::fs::read(entry.path()).unwrap())).collect();
+    files.sort();
+    (files, library_metadata(library, id))
+}
+
+async fn add_blank(library: &Library, id: &str, folder: &Path, layout: &str) {
+    let version = deck_edits::records_version(folder).unwrap();
+    let (status, value) = structure_op(library, id, json!({"version": version, "op": {"type": "add", "layout": layout, "part": 0, "index": 1}})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+}
+
+/// AC-R1, AC-R4 on the routes: the switch off gives the saved bytes, the switch on gives the release copy under another
+/// name, and neither changes a file or the row of the piece.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_export_with_the_switch_changes_nothing_in_the_library() {
+    let library = library().await;
+    let id = deck(&library, Some("navy"), "lecture").await;
+    let folder = deck_folder(&library, &id);
+    add_blank(&library, &id, &folder, "points").await;
+    let (page_id, page_folder) = page_edit_tests::saved(&library, &page_edit_tests::piece()).await;
+    for (id, folder, mark) in [(&id, &folder, MARK), (&page_id, &page_folder, "Overview needs source review")] {
+        let before = everything(&library, id, folder);
+        let (_, usual) = body_of(generation_export(State(library.state.clone()), RoutePath(id.clone())).await.into_response()).await;
+        for off in ["false"] {
+            let (status, name, body) = get_export(&library, id, off).await;
+            assert_eq!((status, Some(body.as_str())), (StatusCode::OK, usual.as_str()));
+            assert!(!name.contains("release"));
+        }
+        let (status, name, body) = get_export(&library, id, "true").await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert!(name.ends_with("-release.html\""), "{name}");
+        assert!(usual.as_str().unwrap().contains(mark) && !body.contains(mark));
+        assert_eq!(everything(&library, id, folder), before);
+        assert_eq!(get_export(&library, id, "yes").await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert!(get_export(&library, &id, "true").await.2.contains(r#"data-look="navy""#), "the look of the deck stays");
+    std::fs::remove_file(folder.join("lecture.json")).unwrap();
+    std::fs::remove_file(page_folder.join("presentation.json")).unwrap();
+    for id in [&id, &page_id] {
+        let (status, _, body) = get_export(&library, id, "true").await;
+        assert_eq!(status, StatusCode::GONE);
+        assert!(body.contains("so a release copy cannot be made"), "a piece that cannot be drawn is refused, never given with its marks: {body}");
+        assert_eq!(get_export(&library, id, "false").await.0, StatusCode::OK);
+    }
+}
+
+/// H3: the last choice is kept for each piece, apart from its records.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_last_choice_is_kept_for_each_piece() {
+    let library = library().await;
+    let (one, two) = (deck(&library, None, "lecture").await, deck(&library, None, "page").await);
+    let put = |id: String, body: Value| release_copy::state_put(State(library.state.clone()), RoutePath(id), Json(body));
+    assert_eq!(preflight(&library, &one).await["release"], false);
+    let before = library_metadata(&library, &one);
+    // A library made before this milestone has no table for the choice.
+    sqlx::query("DROP TABLE IF EXISTS release_choices").execute(&library.state.pool().unwrap()).await.unwrap();
+    assert_eq!(preflight(&library, &one).await["release"], false);
+    assert_eq!(body_of(put(one.clone(), json!({"release": true})).await).await.0, StatusCode::OK);
+    assert_eq!((preflight(&library, &one).await["release"].clone(), preflight(&library, &two).await["release"].clone()), (json!(true), json!(false)));
+    assert_eq!(library_metadata(&library, &one), before);
+    assert_eq!(body_of(put(one.clone(), json!({"release": false})).await).await.0, StatusCode::OK);
+    assert_eq!(preflight(&library, &one).await["release"], false);
+    for body in [json!({"release": 1}), json!({}), json!({"release": true, "extra": 1})] {
+        assert_eq!(body_of(put(one.clone(), body).await).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    assert_eq!(body_of(put("missing".into(), json!({"release": true})).await).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(body_of(put(one.clone(), json!({"release": true})).await).await.0, StatusCode::OK);
+    assert_eq!(delete_generation(State(library.state.clone()), RoutePath(one)).await.status(), StatusCode::OK, "a piece with a choice can be deleted");
+}
+
+/// AC-R7: the unfilled texts are named by the slide a reader sees and by their place; a filled or a hidden one is not.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_unfilled_texts_are_named_before_a_release_copy() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    assert_eq!(preflight(&library, &id).await["unfilled"], json!([]));
+    add_blank(&library, &id, &folder, "points").await;
+    let release = get_export(&library, &id, "true").await.2;
+    let number: usize = {
+        let at = release.find(r#"data-slide="0.1""#).unwrap();
+        let start = release[..at].rfind("id=\"slide-").unwrap() + 10;
+        release[start..].split('"').next().unwrap().parse().unwrap()
+    };
+    let plan = saved_plan(&folder);
+    let slide = &plan["parts"][0]["slides"][1];
+    let named = |what: &str, text: &Value| json!({"slide": number, "what": what, "text": text});
+    assert_eq!(preflight(&library, &id).await["unfilled"], json!([
+        named("title", &slide["title"]), named("point 1", &slide["points"][0]), named("point 2", &slide["points"][1]), named("point 3", &slide["points"][2]),
+    ]));
+    let version = deck_edits::records_version(&folder).unwrap();
+    let (status, value) = structure_op(&library, &id, json!({"version": version, "changes": [{"field": "parts.0.slides.1.title", "text": "Đã điền"}], "op": {"type": "hide", "slide": [0, 0]}})).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    let left = preflight(&library, &id).await["unfilled"].clone();
+    assert_eq!(left.as_array().unwrap().iter().map(|item| (item["slide"].as_u64().unwrap() as usize, item["what"].as_str().unwrap())).collect::<Vec<_>>(),
+        vec![(number - 1, "point 1"), (number - 1, "point 2"), (number - 1, "point 3")], "a hidden slide before it is not counted");
+    let version = deck_edits::records_version(&folder).unwrap();
+    structure_op(&library, &id, json!({"version": version, "op": {"type": "hide", "slide": [0, 1]}})).await;
+    assert_eq!(preflight(&library, &id).await["unfilled"], json!([]), "a hidden slide is not in the copy");
+}
+
+/// AC-R5, AC-R6, H4 for a deck.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_deck_stays_reviewed_until_its_content_changes() {
+    let library = library().await;
+    let id = deck(&library, Some("forest"), "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let pool = library.state.pool().unwrap();
+    let before = library_metadata(&library, &id);
+    mark(&library, &id, true).await;
+    assert!(reviewed(&library, &id) && preflight(&library, &id).await["reviewed"]["at"].is_string());
+    mark(&library, &id, false).await;
+    assert_eq!(library_metadata(&library, &id), before, "taken back leaves nothing");
+
+    // A look, also one chosen on a record that was read before the mark was set.
+    let stale = generation_record(&pool, &id).await.unwrap();
+    mark(&library, &id, true).await;
+    deck_edits::change_look(&pool, &library.root, &stale, "navy").await.map_err(|_| ()).unwrap();
+    assert!(reviewed(&library, &id), "a look change keeps the state");
+    assert_eq!(library_metadata(&library, &id)["slide_theme"], "navy");
+
+    // Attempts that change nothing: refused, and saved with the same words.
+    let op = |body: Value| structure_op(&library, &id, body);
+    assert_ne!(op(json!({"version": "0".repeat(64), "op": {"type": "hide", "slide": [0, 0]}})).await.0, StatusCode::OK);
+    let same = json!({"version": deck_edits::records_version(&folder).unwrap(), "changes": [{"field": "parts.0.slides.0.points.0", "text": "Một"}]});
+    let _ = save_slides(State(library.state.clone()), RoutePath(id.clone()), Json(same)).await;
+    assert!(reviewed(&library, &id), "nothing changed");
+
+    let edit = json!({"version": deck_edits::records_version(&folder).unwrap(), "changes": [{"field": "parts.0.slides.0.points.0", "text": "Một câu mới"}]});
+    let (status, value) = body_of(save_slides(State(library.state.clone()), RoutePath(id.clone()), Json(edit)).await).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert!(!reviewed(&library, &id), "a saved edit");
+    assert_eq!(library_metadata(&library, &id)["title"], "Rang cà phê", "other metadata stays");
+    for change in [
+        json!({"type": "undo"}),
+        json!({"type": "redo"}),
+        json!({"type": "add", "layout": "points", "part": 0, "index": 1}),
+        json!({"type": "move", "slides": [[0, 1]], "to": [0, 0]}),
+        json!({"type": "hide", "slide": [0, 0]}),
+        json!({"type": "delete", "slide": [0, 0]}),
+    ] {
+        mark(&library, &id, true).await;
+        let version = deck_edits::records_version(&folder).unwrap();
+        let (status, value) = op(json!({"version": version, "op": change.clone()})).await;
+        assert_eq!(status, StatusCode::OK, "{change}: {value}");
+        assert!(!reviewed(&library, &id), "{change}");
+    }
+}
+
+/// AC-R5, AC-R6 for a page.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_stays_reviewed_until_its_content_changes() {
+    use page_edit_tests::{edit, piece, saved, take_step};
+    let library = library().await;
+    let (id, folder) = saved(&library, &piece()).await;
+    let title = |text: &str| json!({"changes": [{"field": "title", "text": text}]});
+    mark(&library, &id, true).await;
+    assert_ne!(edit(&library, &id, &folder, json!({"changes": [{"field": "nope", "text": "x"}]})).await.0, StatusCode::OK);
+    assert!(reviewed(&library, &id), "a refused save");
+    let (status, value) = edit(&library, &id, &folder, title("Một tên mới")).await;
+    assert_eq!(status, StatusCode::OK, "{value}");
+    assert!(!reviewed(&library, &id), "a saved edit");
+    mark(&library, &id, true).await;
+    assert_eq!(edit(&library, &id, &folder, title("Một tên mới")).await.0, StatusCode::OK);
+    assert!(reviewed(&library, &id), "the same words change nothing");
+    for step in ["undo", "redo"] {
+        mark(&library, &id, true).await;
+        assert_eq!(take_step(&library, &id, &folder, step).await.0, StatusCode::OK);
+        assert!(!reviewed(&library, &id), "{step}");
+    }
+    for body in [json!({"reviewed": "yes"}), json!({}), json!({"reviewed": true, "at": "x"})] {
+        let (status, _) = body_of(reviewed::set(State(library.state.clone()), RoutePath(id.clone()), Json(body)).await).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+}
+
+/// AC-R6: an AI text clears the state when it is applied, not when it waits, is refused or is accepted as it stands.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_applied_ai_text_a_moved_part_a_removed_block_and_a_hidden_part_clear_the_state() {
+    use ask_ai_tests::{accept, answered, apply, version};
+    let library = library().await;
+    let deck_id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &deck_id);
+    let (page_id, page_folder) = page_edit_tests::saved(&library, &page_edit_tests::piece()).await;
+    for (id, folder, field) in [(&deck_id, &folder, "parts.0.slides.0.points.1"), (&page_id, &page_folder, "idea.heat.summary")] {
+        mark(&library, id, true).await;
+        answered(&library, id, folder, json!({"fields": [field], "request": "NUMBER"})).await;
+        let job = answered(&library, id, folder, json!({"fields": [field], "request": "Nói rõ hơn"})).await;
+        assert!(reviewed(&library, id), "{field}: an answer that waits has changed nothing");
+        let (status, value) = apply(&library, id, json!({"version": version(folder), "job": job["id"]})).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+        assert!(!reviewed(&library, id), "{field}: applied");
+        mark(&library, id, true).await;
+        let (status, value) = accept(&library, id, json!({"version": version(folder), "fields": [field]})).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+        assert!(reviewed(&library, id), "{field}: accepting takes away a mark of the editor and changes no text");
+    }
+    let page = std::fs::read_to_string(folder.join("page.html")).unwrap();
+    let class = page.split(r#"data-slide="0.0""#).nth(1).unwrap().split(r#"<section class="slide "#).nth(1).unwrap().split('"').next().unwrap();
+    let word = |name: &str| class.split(' ').find_map(|word| word.strip_prefix(name)).unwrap().to_string();
+    let on = format!("{}-{}", word("layout-"), word("variant-"));
+    for body in [
+        json!({"op": {"type": "offset", "frame": "0.0", "unit": "title", "by": [24, -8], "on": on}}),
+        json!({"removals": ["parts.0.slides.0.points.0"], "op": {"type": "duplicate", "slide": [0, 1]}}),
+    ] {
+        mark(&library, &deck_id, true).await;
+        let mut body = body;
+        body["version"] = json!(version(&folder));
+        let (status, value) = structure_op(&library, &deck_id, body.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{body}: {value}");
+        assert!(!reviewed(&library, &deck_id), "{body}");
+    }
+    for hidden in [json!([{"part": "idea", "id": "charge"}]), json!([])] {
+        mark(&library, &page_id, true).await;
+        assert_eq!(page_edit_tests::edit(&library, &page_id, &page_folder, json!({"hidden": hidden})).await.0, StatusCode::OK);
+        assert!(!reviewed(&library, &page_id), "{hidden}");
+        mark(&library, &page_id, true).await;
+        assert_eq!(page_edit_tests::edit(&library, &page_id, &page_folder, json!({"hidden": hidden})).await.0, StatusCode::OK);
+        assert!(reviewed(&library, &page_id), "the same parts again change nothing");
+    }
+}

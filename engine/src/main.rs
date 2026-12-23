@@ -60,6 +60,7 @@ mod provider_config;
 mod providers;
 mod pyjson;
 mod release_copy;
+mod reviewed;
 mod renderer;
 mod schemas;
 mod screen;
@@ -6565,6 +6566,10 @@ async fn export_slides(
     if theme != "light" && theme != "dark" {
         return invalid_fields(&["query.theme".into()]);
     }
+    let release = match release_copy::wanted(&params) {
+        Ok(release) => release,
+        Err(response) => return response,
+    };
     let relative = generation
         .get("page_path")
         .and_then(Value::as_str)
@@ -6594,7 +6599,14 @@ async fn export_slides(
     };
     // The same words as the page on screen (see `saved_page`).
     let metadata = generation.get("metadata").cloned().unwrap_or(Value::Null);
-    let page = note_labels::redrawn(&path, &metadata, page);
+    let page = if release {
+        match release_copy::of_piece(&state.storage(), &generation) {
+            Ok(page) => page,
+            Err(_) => return detail_error(StatusCode::GONE, release_copy::UNREADABLE),
+        }
+    } else {
+        note_labels::redrawn(&path, &metadata, page)
+    };
     let page = with_custom_look(Some(&pool), page).await;
     let count = slide_export::slide_count(&page);
     let wanted: Vec<usize> = if slide == "all" {
@@ -6608,12 +6620,15 @@ async fn export_slides(
             &format!("This deck has {count} slides shown; slide {slide} is not one of them."),
         );
     }
-    let name = slide_export::file_name(
+    let mut name = slide_export::file_name(
         generation
             .get("title")
             .and_then(Value::as_str)
             .unwrap_or_default(),
     );
+    if release {
+        name.push_str("-release");
+    }
     let rendered = if format == "pdf" {
         let one = if slide == "all" { None } else { wanted.first().copied() };
         match slide_export::render_pdf(&page, one, theme, None).await {
@@ -7017,7 +7032,9 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}/ask", post(ask_routes::ask))
         .route("/api/generations/{id}/ask/apply", post(ask_routes::apply))
         .route("/api/generations/{id}/ask/accept", post(ask_routes::accept))
-        .route("/api/generations/{id}/export", get(generation_export))
+        .route("/api/generations/{id}/export", get(release_copy::export))
+        .route("/api/generations/{id}/release", get(release_copy::state_get).put(release_copy::state_put))
+        .route("/api/generations/{id}/reviewed", put(reviewed::set))
         .route("/api/generations/{id}/details", get(generation_details))
         .route("/api/generations/{id}/slides/edit", get(slides_edit))
         .route("/api/generations/{id}/slides", put(save_slides))
