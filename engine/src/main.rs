@@ -458,8 +458,16 @@ async fn local_guard(State(state): State<AppState>, request: Request, next: Next
                 || (request.method() == Method::POST && path == "/api/backup");
             // Drawing slides for export takes seconds and changes nothing, so it does not wait.
             if exclusive {
-                let _alone = state.library_gate.write().await;
-                next.run(request).await
+                // A page that is reloaded or closed drops its request, and the server then drops this future at its
+                // next wait. A move or a backup cut there left its transaction open on the only connection of the
+                // library: the queue stopped, and what was saved afterwards was lost at the next start. So the
+                // work runs in a task of its own, which holds the gate and ends whether or not anyone still waits.
+                let gate = state.library_gate.clone();
+                let work = tokio::spawn(async move {
+                    let _alone = gate.write_owned().await;
+                    next.run(request).await
+                });
+                work.await.unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
             } else if path.starts_with("/api/") && !path.ends_with("/slides/export") {
                 let _shared = state.library_gate.read().await;
                 next.run(request).await
@@ -5158,6 +5166,26 @@ async fn relocate_locked(
     Ok(())
 }
 
+/// The folder a library move copies into, next to the folder it will become: this prefix and random bytes as
+/// lower-case hex digits (two digits each).
+const COPY_PREFIX: &str = ".distill-copy-";
+const COPY_ID_BYTES: usize = 8;
+
+/// Removes the copy folders that an app left in `parent` when it was closed in the middle of a library move. Only a
+/// real folder (not a file, not a link) of the exact name a move makes is removed.
+fn remove_left_copies(parent: &Path) {
+    let Ok(entries) = std::fs::read_dir(parent) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let ours = name
+            .strip_prefix(COPY_PREFIX)
+            .is_some_and(|rest| rest.len() == COPY_ID_BYTES * 2 && rest.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')));
+        if ours && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 async fn change_library_location(
     State(state): State<AppState>,
     Json(body): Json<Value>,
@@ -5278,7 +5306,9 @@ async fn change_library_location(
     if std::fs::create_dir_all(parent).is_err() {
         return conflict("Choose a valid local Windows folder path.".into());
     }
-    let temporary = parent.join(format!(".distill-copy-{}", random_hex(8)));
+    // A move runs alone, so a copy folder found here belongs to no running move.
+    remove_left_copies(parent);
+    let temporary = parent.join(format!("{COPY_PREFIX}{}", random_hex(COPY_ID_BYTES)));
     if std::fs::create_dir(&temporary).is_err() {
         return conflict("Choose a new or empty folder. Existing files will not be replaced.".into());
     }
