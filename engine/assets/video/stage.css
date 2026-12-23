@@ -1,0 +1,49 @@
+/* The stage of the summary video. Colour and type come only from the look tokens (looks.css); nothing moves by
+   itself: stage.js sets --p (how far the scene is, 0 to 1) and --in (how far a part has come in, 0 to 1). */
+@font-face{font-family:"Bricolage Grotesque";src:url("bricolage-grotesque.woff2") format("woff2");font-weight:200 800;font-style:normal;font-display:block}
+
+/* The character of a look that is not a colour or a typeface: the shape that its figures are built from, and how
+   heavy and how tight its titles are. A look with no line here gets the first one. */
+.video-stage{--shape:50%;--turn:0deg;--weight:700;--tight:-.015em;--lead:1.22;--rule:6px}
+.video-stage[data-look=forest]{--weight:600;--tight:-.012em;--lead:1.26}
+.video-stage[data-look=maroon]{--shape:50% 50% 0 0;--weight:800;--tight:-.022em;--lead:1.2;--rule:10px}
+.video-stage[data-look=navy]{--shape:0 100% 0 0;--mark-shape:0 45% 0 0;--weight:600;--tight:-.02em;--rule:4px}
+.video-stage[data-look=contrast]{--shape:0;--weight:700;--tight:-.022em;--rule:14px}
+.video-stage[data-look=editorial]{--shape:50%/100% 100% 0 0;--weight:700;--tight:-.012em;--lead:1.25;--rule:3px}
+.video-stage[data-look=slate]{--side:.03em;--fit:.76;--shape:0;--turn:45deg;--weight:600;--tight:-.01em;--rule:4px}
+.video-stage[data-look=workshop]{--shape:34%;--turn:12deg;--weight:700;--tight:-.01em;--rule:12px}
+
+.video-stage,.video-stage *,.video-stage *::before,.video-stage *::after{box-sizing:border-box;margin:0;padding:0}
+.video-stage{position:relative;overflow:hidden;background:var(--paper);color:var(--ink);font-family:var(--sans);
+  font-kerning:normal;text-rendering:geometricPrecision;font-optical-sizing:auto}
+.video-scene{position:absolute;inset:0;overflow:hidden;background:var(--surface);--foot:0px}
+.video-scene.has-chips{--foot:132px}
+
+/* The place for text. It ends above the chips, when the scene has any. */
+.video-safe{position:absolute;left:var(--safe-left);top:var(--safe-top);right:var(--safe-right);bottom:calc(var(--safe-bottom) + var(--foot));
+  display:flex;flex-direction:column}
+/* The padding is room for the marks above a capital, for the tails below, and for a letter that starts left of its place (--side). */
+.video-title{font-family:var(--display);font-weight:var(--weight);letter-spacing:var(--tight);line-height:var(--lead);text-wrap:balance;
+  padding:.2em 0 .08em var(--side,0)}
+.video-text{font-family:var(--sans);font-weight:400;line-height:1.42;text-wrap:pretty}
+
+/* The figure: one shape of the look inside the next. Give it a width; it takes --grow (how much it grows in the
+   scene, may be below 0). Its colour is the text colour of the place. */
+.video-figure{position:absolute;aspect-ratio:1}
+.video-figure i{position:absolute;inset:0;border-radius:var(--shape);background:currentColor;opacity:.09;
+  transform:rotate(var(--turn)) scale(calc(var(--size) * var(--fit,1) * (1 + var(--p) * var(--grow,.2) * var(--k))));transform-origin:var(--from,50% 50%)}
+.video-figure i:nth-child(1){--size:1;--k:1}
+.video-figure i:nth-child(2){--size:.78;--k:.85}
+.video-figure i:nth-child(3){--size:.56;--k:.7}
+.video-figure i:nth-child(4){--size:.34;--k:.5;opacity:1}
+/* These shapes stand on a floor, so they grow from it. */
+.video-stage:is([data-look=maroon],[data-look=editorial]) .video-figure{--from:50% 100%}
+.video-stage[data-look=navy] .video-figure{--from:0 100%}
+
+/* What the app says about a scene: how sure it is, and where it is in the source. */
+.video-chips{position:absolute;left:var(--safe-left);right:var(--safe-right);bottom:var(--safe-bottom);display:flex;gap:16px;align-items:center}
+.video-chip{flex:none;padding:10px 24px;border:3px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);
+  font:600 32px/1.4 var(--sans);font-variant-numeric:tabular-nums;white-space:nowrap}
+.video-chip.is-label{border-color:var(--inference);color:var(--inference)}
+.video-stage[data-look=workshop] .video-chip{border-radius:34px}
+.video-stage:is([data-look=contrast],[data-look=slate],[data-look=editorial]) .video-chip{border-radius:0}

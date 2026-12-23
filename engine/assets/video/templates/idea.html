@@ -1,0 +1,21 @@
+<style>
+/* Two fields: the idea, and what it means. The line between them grows until the scene ends. */
+.first,.second{position:absolute;display:flex;flex-direction:column}
+.first{left:var(--safe-left);right:var(--safe-right);top:var(--safe-top);height:640px;justify-content:flex-end}
+.second{left:var(--safe-left);right:var(--safe-right);top:900px;bottom:calc(var(--safe-bottom) + var(--foot))}
+.field{position:absolute;inset:842px 0 0 0;background:var(--tint)}
+.edge{position:absolute;left:0;top:calc(842px - var(--rule));width:100%;height:var(--rule);background:var(--accent);
+  transform:scaleX(calc(.1 + .9 * var(--p)));transform-origin:0 50%}
+:scope[data-turn="1"]{background:var(--feature)}
+:scope[data-turn="1"] .first{color:var(--on-feature)}
+:scope[data-turn="1"] .field{background:var(--surface)}
+:scope[data-turn="1"] .edge{background:var(--on-feature)}
+:scope[data-format=wide] .first{right:auto;width:860px;height:auto;bottom:calc(var(--safe-bottom) + var(--foot));justify-content:center}
+:scope[data-format=wide] .second{left:1160px;top:var(--safe-top);justify-content:center}
+:scope[data-format=wide] .field{inset:0 0 0 1080px}
+:scope[data-format=wide] .edge{left:calc(1080px - var(--rule));top:0;width:var(--rule);height:100%;
+  transform:scaleY(calc(.1 + .9 * var(--p)));transform-origin:50% 0}
+</style>
+<div class="field"></div><div class="edge"></div>
+<div class="first" data-box><h2 class="video-title" data-slot="headline" data-part></h2></div>
+<div class="second" data-box><p class="video-text" data-slot="support" data-part></p></div>

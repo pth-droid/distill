@@ -1,0 +1,36 @@
+<style>
+/* A way with one mark for each step. It fills from mark to mark while the scene runs, and goes on past the last one. */
+.video-title{padding-bottom:64px}
+ol{position:relative;flex:1;list-style:none;display:flex;flex-direction:column;counter-reset:step}
+ol::before{content:"";position:absolute;left:calc(0px - var(--safe-left));top:-40px;width:calc(var(--safe-left) + 144px);height:2000px;background:var(--tint)}
+li{position:relative;flex:1 0 auto;display:grid;grid-template-columns:104px 1fr;gap:80px;padding-bottom:36px;counter-increment:step;
+  --reached:calc(var(--p) * 1.15 * var(--items) - var(--i))}
+li:last-child{flex-grow:0;padding-bottom:0}
+li::before,li::after{content:"";position:absolute;left:49px;top:52px;width:6px;height:100%;background:var(--line)}
+li::after{background:var(--accent);transform-origin:50% 0;transform:scaleY(clamp(0,var(--reached),1))}
+li:last-child::before,li:last-child::after{height:calc(100% - 52px + var(--foot) + var(--safe-bottom))}
+li:last-child::after{transform:scaleY(clamp(0,calc(var(--reached) / 1.7),1))}
+.mark{position:relative;z-index:1;width:104px;height:104px;font:700 52px/104px var(--display);font-variant-numeric:lining-nums;text-align:center;color:var(--accent)}
+.mark::before,.mark b::before{content:"";position:absolute;inset:0;border-radius:var(--mark-shape,var(--shape));transform:rotate(var(--turn));
+  background:var(--surface);border:6px solid var(--line)}
+.mark b{position:absolute;inset:0;font-weight:inherit;color:var(--on-accent);opacity:clamp(0,calc(var(--reached) * 5 + .2),1)}
+.mark b::before{background:var(--accent);border-color:var(--accent)}
+.mark span::before{content:counter(step);position:relative}
+.video-text{font-weight:500;line-height:1.36;align-self:start;padding-top:10px}
+.video-chips{left:calc(var(--safe-left) + 184px)}
+:scope[data-format=wide] .video-safe{justify-content:center}
+:scope[data-format=wide] .video-title{padding-bottom:110px}
+:scope[data-format=wide] ol{flex-direction:row;flex:none;gap:56px}
+:scope[data-format=wide] ol::before{top:-36px;width:2400px;height:176px}
+:scope[data-format=wide] li{flex:1 1 0;grid-template-columns:1fr;gap:72px;align-content:start;padding:0}
+:scope[data-format=wide] li::before,:scope[data-format=wide] li::after{left:52px;top:49px;width:calc(100% + 56px);height:6px}
+:scope[data-format=wide] li:last-child::before,:scope[data-format=wide] li:last-child::after{width:calc(100% - 52px + var(--safe-right));height:6px}
+:scope[data-format=wide] li::after{transform-origin:0 50%;transform:scaleX(clamp(0,var(--reached),1))}
+:scope[data-format=wide] li:last-child::after{transform:scaleX(clamp(0,calc(var(--reached) / 1.7),1))}
+:scope[data-format=wide] .video-text{padding:0}
+:scope[data-format=wide] .video-chips{left:var(--safe-left)}
+</style>
+<div class="video-safe">
+  <h2 class="video-title" data-slot="title" data-part></h2>
+  <ol><li data-repeat="step" data-part><div class="mark" aria-hidden="true"><span></span><b><span></span></b></div><p class="video-text" data-slot="step"></p></li></ol>
+</div>

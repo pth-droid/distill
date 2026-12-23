@@ -61,3 +61,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Securit
 [dev-dependencies]
 # Test PDFs are made at test time (change local-sources-r2). Test-only: it is not part of the app.
 lopdf = { version = "0.48", default-features = false }
+
+[build-dependencies]
+# Change summary-video: build.rs reads the selection map. The crate and its version are the ones of the app.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

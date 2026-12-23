@@ -1,0 +1,17 @@
+<style>
+/* The words of the source, with a marker that runs along the lines as a reader would. */
+.sign{position:absolute;font:700 460px/1 var(--display);color:var(--accent)}
+.sign::before{content:"\201C"}
+.open{left:calc(var(--safe-left) - 24px);top:130px;height:260px}
+.close{font-size:1500px;right:-60px;top:1400px;color:var(--tint);transform:translateY(calc(var(--p) * -70px))}
+.close::before{content:"\201D"}
+.video-safe{padding-top:270px}
+.video-title{font-weight:min(var(--weight),700);line-height:1.46;text-wrap:pretty}
+.video-title span{background:linear-gradient(var(--tint),var(--tint)) no-repeat 0 50%/calc(var(--p) * 112%) 100%}
+:scope[data-format=wide] .video-safe{padding-top:0;left:480px;justify-content:center}
+:scope[data-format=wide] .open{top:150px}
+:scope[data-format=wide] .close{font-size:1300px;right:-40px;top:660px}
+</style>
+<div class="sign close" aria-hidden="true"></div>
+<div class="sign open" aria-hidden="true"></div>
+<div class="video-safe"><blockquote class="video-title" data-part><span data-slot="quote"></span></blockquote></div>
