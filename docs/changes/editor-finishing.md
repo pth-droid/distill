@@ -110,7 +110,7 @@ All are builder decisions inside the criteria; the lead or the owner can change 
 - Visible text that repeats a hidden part in its own words is not found or removed; the guide says so.
 - Phone copy: an interactive page has none today (sharing is for lecture slides only, and the server refuses a page). A test pins that refusal. If pages get a phone copy later, it must be made from the page file or from `page_edits::shown`.
 - Page title in the library (F-M2-2): the `title` of the page's row in `generations` is the page's title, so the card, the recent list and the search need no new code. The row's metadata and `source.json` keep the source's own title, and clearing the page's title copies it back. A row is written only for a page that has, or just lost, a title of its own.
-- The files are written first, then the row. If the row cannot be written, the files and the edit history go back and the save is refused. The work runs to its end when the window closes in the middle. Only a crash or power loss between the two writes can leave an old name in the library; the next save of that page corrects it.
+- The files are written first, then the row. If the row cannot be written, the files and the edit history go back and the save is refused. The work runs to its end when the window closes in the middle. Only a crash or power loss between the two writes can leave an old name in the library. A page with its own title is corrected by its next saved edit; a page whose title was just cleared keeps the old name until a title is set or cleared again.
 - Hide control (F-M2-1): the icon is the state, the word and the label are the action.
 
 ## M4 — Owner decisions (2026-12-23)
