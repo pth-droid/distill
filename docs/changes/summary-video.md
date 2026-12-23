@@ -86,7 +86,7 @@ A person can ask for a short summary video (about 45 to 90 seconds) with a readi
    - a number on screen or in the words to say is not in the text of the named unit (or in the main question or conclusion for the opening and closing scenes);
    - a text is longer than its limit in the selection map, a text holds markup, or the script has fewer than 6 or more than 10 scenes.
    After a rejection the AI gets the list of faults and one more attempt. A second rejection fails the video job with a message that names the scene. No video is saved and no voice call is made.
-9. **Labels.** A scene from a unit whose status is "inference" or "uncertain" shows that label. A content scene shows "Source mm:ss" (vi: "Nguồn mm:ss"), the start of its first evidence snippet, only when the source has times.
+9. **Labels.** A scene from a unit whose status is "inference" or "uncertain" shows that label. A content scene shows "Source mm:ss" (vi: "Nguồn mm:ss"), the start of its first evidence snippet, only when the source has times. The time is written as in the rest of the app: 0:07, 12:34, 1:02:05.
 10. **Timing.** The app computes every time. A scene stays long enough to read: letters / 15 + 1.5 seconds, at least 3 seconds (the owner's own rule, `D:\Working\MeVideo Kit\skills\which-way-short\SKILL.md:102`). With Voice on, a scene also lasts at least as long as its clip plus 0.6 seconds. The words to say are at most 30 for a scene and 220 for a script (about 80 seconds at 2.7 words per second). 30 frames per second. (Default, can be changed.)
 11. **Last card.** The app writes the last scene itself: the title of the piece and the name of the source. It has no words to say.
 12. **Look.** The video uses the deck look tokens. A deck's video uses that deck's look; a page's video uses the default look from Settings. Light version. (Default, can be changed.)
@@ -213,7 +213,7 @@ Other defaults of the lead (can be changed): 6 to 10 scenes; the timing and word
 
 ## 11. Tasks (R1)
 
-State on 2026-12-23: T0, T1, T3, T4, T5, T6 and part A of T2 are done, reviewed and merged. The owner accepted the scenes of T0 (fifth version, direction A) from three films and the sheets of all seven looks: AC-V22 is passed. Part B of T2, which joins these scenes to the drawing, is in work.
+State on 2026-12-23: all tasks T0 to T6 are done, reviewed and merged. The owner accepted the scenes (AC-V22). On the owner's PC a video of 89 seconds with sound is made in 35.0 to 38.7 seconds (three runs in each format, AC-V16). Open: the whole set of checks on one candidate, the owner check of the finished feature (AC-V14, AC-V32), and the live check of the voice with the owner's yes (AC-V30).
 
 | ID | Outcome | AC | Needs | Evidence runs |
 | --- | --- | --- | --- | --- |
