@@ -660,3 +660,15 @@ async fn the_job_of_a_pdf_read_as_pictures_is_a_pdf_document() {
     let (_, answer) = pages.upload("scan.pdf").await;
     assert_eq!((answer["job"]["input"]["kind"].as_str(), answer["job"]["input"]["document_kind"].as_str()), (Some("pdf_pages"), Some("pdf")));
 }
+
+/// Change summary-video (AC-V01): the video chosen on the start row stays with the job of such a PDF.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_video_chosen_with_such_a_pdf_stays_with_its_job() {
+    let mut pages = Pages::new().await;
+    pages.library.state.video = crate::video::job::StepSet::of(crate::test_video::VideoStandIn::new("http://127.0.0.1:9", None));
+    pages.reader_gives(&six_pages());
+    let (content_type, body) = multipart("scan.pdf", b"%PDF-1.4 the bytes of the test PDF", &[("video_json", r#"{"format":"wide","voice":false}"#)]);
+    let (status, answer) = Http::start(&pages.library).send("POST", "/api/import", &[("Content-Type", &content_type)], &body).await;
+    assert_eq!((status, answer["job"]["input"]["kind"].as_str()), (201, Some("pdf_pages")), "{answer}");
+    assert_eq!(answer["job"]["input"]["video"], json!({"format": "wide", "voice": false, "voice_approved": false}));
+}
