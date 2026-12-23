@@ -219,7 +219,7 @@ Owner decisions of 2026-12-23 after the first trial: "Chốt cả hai" (the new 
 
 ## 11. Tasks (R1)
 
-State on 2026-12-23: all tasks T0 to T8 are done, reviewed and merged. The owner accepted the scenes (AC-V22). On the owner's PC a video of 89 seconds with sound is made in 38.4 to 42.7 seconds (three runs in each format, candidate `bcaaaf5`, AC-V16). Open: the whole set of checks on one candidate, the owner check of the finished feature (AC-V14, AC-V32 to AC-V36), and the live check of the voice with the owner's yes (AC-V30).
+State on 2026-12-23: all tasks T0 to T8 are done, reviewed and merged. The branch holds master `5ea44ac` with the repairs of old unstable tests (PR 32 and PR 33, merged on 2026-12-24 on the owner's yes). The owner accepted the scenes (AC-V22). On the owner's PC a video of 89 seconds with sound is made in 40.9 to 49.8 seconds (three runs in each format on `058e060`, with other programs open; 38.4 to 42.7 seconds on `bcaaaf5`; AC-V16). Open: the whole set of checks on one candidate, the owner check of the finished feature (AC-V14, AC-V32 to AC-V36), and the live check of the voice with the owner's yes (AC-V30).
 
 | ID | Outcome | AC | Needs | Evidence runs |
 | --- | --- | --- | --- | --- |
