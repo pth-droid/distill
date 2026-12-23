@@ -4,7 +4,9 @@
 - Lane: LARGE (four milestones). Each milestone runs as STANDARD. Risk MEDIUM: rewrites saved records of a deck or a page; every change must pass the contracts the AI's output meets.
 - Worktree: `D:\Working\distill\.claude\worktrees\brave-dirac-311bbe`, branch `claude/brave-dirac-311bbe`, base `3b20ee1` (master at the start).
 - Evidence root: `D:\Working\distill\.git\agent-workflow-state\editor-finishing\`.
-- Approval: the owner replied "Đồng ý chốt" on 2026-12-23 to decisions D1 to D4 as recommended. The acceptance criteria of milestone M1 below are a draft until the owner confirms them.
+- Approval: the owner replied "Đồng ý chốt" on 2026-12-23 to decisions D1 to D4 as recommended, and on the same day gave the build order through /dev: "thực hiện xây D1-D4, có thể làm song song được thì làm song song". The criteria of M1 were shown to the owner before that order; the criteria of M2 were written by the lead from D3 and are shown at the owner check.
+- Parallel plan (lead, daily-workflow section 1): M1 and M2 run at the same time, each with its own worktree, branch, builder, build folder and test port. They are different modules (deck editor / page reader). Shared touch points are `ui/app.js`, `ui/index.html`, `engine/src/main.rs`, DESIGN.md and APP_GUIDE.md: M2 keeps its logic in new files and only adds lines there; the lead merges and verifies the combined candidate. M3 needs the selection of M1 and of M2, so it starts after both. M4 waits for owner decisions.
+- M2 workspace: worktree `D:\Working\distill-worktrees\page-edit`, branch `claude/page-edit`, build folder `%LOCALAPPDATA%\distill-build\page-edit`, test port 8782. M1: this worktree, build folder `%LOCALAPPDATA%\distill-build\editor-m1`, test port 8781. M2 is stacked on this branch at the commit that adds this paragraph (it holds only this record on top of master 3b20ee1).
 
 ## What master has today (read at 3b20ee1; the app was not run)
 - Deck edit mode (`engine/assets/reader/lecture-edit.js`): text in place, remove a block, hide a title, slide tools (move, hide, duplicate, layout, delete, picture, add slide by template or by AI), undo and redo, drag of slides in the rail.
@@ -28,8 +30,8 @@
 ## Milestones
 | ID | Outcome | Status |
 | --- | --- | --- |
-| M1 | Arrange inside a slide: select, reorder, guided move, add a block, reset | ACs drafted, waiting for the owner's confirmation |
-| M2 | Edit mode for the interactive page: change text, hide and show parts, clean export | not started |
+| M1 | Arrange inside a slide: select, reorder, guided move, add a block, reset | BUILDING |
+| M2 | Edit mode for the interactive page: change text, hide and show parts, clean export | BUILDING (parallel with M1) |
 | M3 | Ask AI on a selection, deck and page | not started |
 | M4 | Finishing for distribution (reviewed state, clean copy); decisions to be asked then | not started |
 
@@ -42,7 +44,7 @@ Approval of this map is not approval to build M2 to M4; each gets its own criter
 - Any AI call. Any change to the interactive page.
 - A moved position on the phone copy: the phone copy keeps the layout's order and ignores offsets.
 
-### Acceptance criteria (draft)
+### Acceptance criteria
 - AC-M1 Select: in edit mode a click on a block (title, point, entry, column, row, picture, figure) selects it: a clear outline and a small toolbar on the block (Move grip, Remove where removal is allowed today, Reset position when it was moved). A second click in a text places the caret as today. Esc or a click on the slide's background clears the selection. Keyboard reachable; light and dark; every look.
 - AC-M2 Reorder: a block of a list (points, entries, columns, rows, objectives, takeaways) dragged along its list takes a new place; the other blocks make room while it moves, and a drop line or gap shows where it lands. The new order is saved in the records, so the phone copy, the export and the outline show it. Alt+Up and Alt+Down do the same from the keyboard.
 - AC-M3 Guided move: a free-standing block (title, a text block, a picture, a figure, or a whole list as one unit) dragged off its place snaps to: the slide's margins and centre lines, the edges and centres of other blocks, an equal gap to its neighbour, and otherwise a grid. A guide line shows what it snapped to. Alt moves without snap; Shift keeps the move on one axis; arrow keys move one grid step. The position is saved as an offset from the block's layout place (edit-only, absent from the AI schema, written only on slides that carry one) and is undoable.
@@ -52,7 +54,7 @@ Approval of this map is not approval to build M2 to M4; each gets its own criter
 - AC-M7 Add a block: a list that is under its contract's maximum shows an Add control at its end (a point, an entry, a column, a row, an objective, a takeaway). The new block holds placeholder text in the deck's language, tracked like a blank slide's placeholders, and is undoable. A list at its maximum shows no control.
 - AC-M8 Existing behaviour stays: text edit, block removal, title toggle, structure edits, layout change, look change, picture, add slide, undo and redo, export (HTML, PDF, PNG) and share keep working. A deck that nobody rearranged saves byte for byte as before. `cargo test` and `cargo test --features test-fixtures` in `engine/` pass; the Playwright suite fails only on the known loopback errors (E-01) of the base. DESIGN.md and APP_GUIDE.md describe the new controls.
 
-### Tasks (draft)
+### Tasks
 | Task | Outcome | ACs | Evidence runs |
 | --- | --- | --- | --- |
 | T1 | Select a block, reorder inside a list (joined layouts included) | AC-M1, AC-M2, AC-M4 (reorder) | Rust tests; Playwright on the fixture decks |
@@ -62,3 +64,24 @@ Approval of this map is not approval to build M2 to M4; each gets its own criter
 
 ### Not verified at planning time
 The app was not run for this plan. Touch drag, offsets in every look, and the full list of connected layouts (the builder lists them from the CSS in T1) are open.
+
+## M2 — edit mode for the interactive page
+
+### Non-goals
+- Any AI call. Adding or reordering ideas. Changing what a figure or a chart draws. Any change to decks.
+- Rewriting the source: quotes, the transcript and source times are the source's words and numbers.
+
+### Acceptance criteria
+- AC-P1 Enter and leave: a saved interactive page shows Edit page in the reader bar. Edit mode has the same bar as a deck (status line, Save, Cancel), asks before it drops unsaved changes, and reopens the page at the place the person was reading.
+- AC-P2 Text: the page title, the main question, the main conclusion, an idea's title, summary and explanation, a caveat, a view's title and the page's limitations can be changed in place. Empty text and text over the schema's limit are refused with the message a deck gives. Evidence quotes, the transcript and times cannot be changed. The page title is a presentation override: the source record keeps the source's own title.
+- AC-P3 Hide and show: an idea, a view, a figure, one evidence quote, one caveat, the screen additions of an idea and the original transcript can each be hidden with a control on the part, and shown again. In edit mode a hidden part stays visible, dimmed and tagged Hidden. Hiding an idea also leaves out its connections and its node in every view; a view with nothing left to show is left out. The last visible idea and the last visible view cannot be hidden (plain message). Keyboard reachable; light and dark; 390 px.
+- AC-P4 Nothing hidden leaves the app (D3): the page as read, the exported HTML file and the copy shared to a phone hold no text of a hidden part anywhere in the file: not in the page data, not in the no-script fallback, not in a figure. With the transcript hidden, the file keeps only the passages that a visible quote cites. A test hides a part that holds a unique string and proves the string is absent from each of the three outputs and present again after Show.
+- AC-P5 Records: an edit is saved through a version-guarded request (a page changed elsewhere saves nothing and says so), the saved records still pass `models::validate_bundle`, and the page is drawn again from them. Hidden marks and overrides are edit-only: absent from the AI schemas (a test proves it) and written only where a person set one, so a page nobody edited is served byte for byte as before. Undo and Redo step through up to 20 saved edits, as for a deck.
+- AC-P6 Existing behaviour stays: reading, the views, figures, charts, search in the transcript, print, export, share, the library and every deck feature keep working. `cargo test` and `cargo test --features test-fixtures` in `engine/` pass; the Playwright suite fails only on the known loopback errors (E-01) of the base. DESIGN.md and APP_GUIDE.md describe the page editor.
+
+### Tasks
+| Task | Outcome | ACs | Evidence runs |
+| --- | --- | --- | --- |
+| P1 | Edit mode with text changes, version guard, undo and redo | AC-P1, AC-P2, AC-P5 | Rust tests; Playwright on the fixture pages |
+| P2 | Hide and show parts; nothing hidden in the page, the export or the phone copy | AC-P3, AC-P4 | Rust tests; Playwright |
+| P3 | Lead review, owner check | AC-P6 | lead; the owner |
