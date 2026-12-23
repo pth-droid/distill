@@ -502,8 +502,9 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .leg.live{stroke:var(--amber);stroke-width:3;stroke-dasharray:7 7;animation:flow 1s linear infinite}
 @keyframes flow{to{stroke-dashoffset:-14}}
 .stops{position:absolute;inset:0;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));margin:0;padding:0;list-style:none}
+.stops.four{grid-template-columns:repeat(4,minmax(0,1fr))}
 .stop{position:relative}
-.stop:nth-child(1){--y:44px}.stop:nth-child(2){--y:20px}.stop:nth-child(3){--y:44px}.stop:nth-child(4){--y:20px}.stop:nth-child(5){--y:32px}
+.stop:nth-child(1){--y:44px}.stop:nth-child(2){--y:20px}.stop:nth-child(3){--y:44px}.stop:nth-child(4){--y:20px}.stop:nth-child(5){--y:32px}.stops.four .stop:nth-child(4){--y:32px}
 .stop-dot{position:absolute;left:50%;top:var(--y);translate:-50% -50%;display:grid;place-items:center;width:14px;height:14px;border-radius:50%;background:var(--sheet);border:2px solid var(--line-strong)}
 .stop-dot svg{width:12px;height:12px;stroke-width:2.6}
 .stop.done .stop-dot{width:22px;height:22px;background:var(--pin);border:0;color:var(--pin-ink)}
@@ -543,6 +544,32 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .edit-status.error{color:var(--bad);font-weight:600}
 .frame-wrap{position:relative;height:calc(100dvh - 132px);min-height:520px;border-radius:24px;overflow:hidden;background:var(--sheet);box-shadow:var(--shadow-sheet)}
 .frame-wrap iframe{display:block;width:100%;height:100%;border:0;background:var(--sheet)}
+/* The summary video of the open piece stands beside the page, and above it where the window is narrow. */
+.reader-body{display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.reader-body.with-video{grid-template-columns:minmax(0,1fr) 344px}
+.reader-body.with-video .frame-wrap{grid-column:1;grid-row:1}
+.video-panel{grid-column:2;grid-row:1;height:calc(100dvh - 132px);min-height:520px;padding:18px 20px 22px;overflow-y:auto;border-radius:24px}
+.video-panel:focus{outline:none}
+.video-panel>header{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.video-panel h2{margin:0;font-size:1.0625rem}
+#video-close{width:40px;min-height:40px;padding:0;margin-right:-8px}
+.video-panel>.callout{margin-top:12px}
+.video-panel .callout p{margin:6px 0 0}
+.video-panel .callout .form-error{margin-top:12px}
+.video-panel .callout .check{margin:14px 0 0}
+.video-failure>strong{color:var(--bad)}
+.video-ready{display:grid;justify-items:center;gap:12px;margin-top:14px}
+.video-ready>.hint{margin:0;text-align:center}
+.video-ready .button-row{margin:0}
+/* The box has the shape of the video before the video is there, so nothing jumps. */
+#video-player{display:block;max-width:100%;border-radius:16px;background:#0d1214;object-fit:contain}
+#video-player.upright{aspect-ratio:9/16;height:min(56dvh,480px)}
+#video-player.wide{aspect-ratio:16/9;width:min(100%,560px)}
+.video-more{justify-content:center;margin-top:16px}
+.video-meter{-webkit-appearance:none;appearance:none;display:block;width:100%;height:8px;margin:12px 0 8px;border:0;border-radius:999px;overflow:hidden;background:var(--line)}
+.video-meter::-webkit-progress-bar{background:var(--line)}
+.video-meter::-webkit-progress-value{border-radius:999px;background:var(--amber);transition:inline-size .6s linear}
+.button[aria-disabled=true]{opacity:.55;cursor:not-allowed}
 /* The page on screen while its replacement loads underneath (app.js swapFrame). */
 .frame-wrap .frame-leaving{position:absolute;inset:0;z-index:1}
 
@@ -831,6 +858,9 @@ input[type=color]::-moz-color-swatch{border:0;border-radius:50%}
   .look-checks{order:1}
 }
 @media(max-width:1100px){
+  .reader-body.with-video{grid-template-columns:minmax(0,1fr)}
+  .reader-body.with-video .frame-wrap{grid-row:2}
+  .video-panel{grid-column:1;height:auto;min-height:0}
   .settings-layout{grid-template-columns:minmax(0,1fr);gap:16px}
   .settings-nav{position:static;flex-direction:row;flex-wrap:nowrap;gap:4px;overflow-x:auto;padding:6px;border-radius:999px;scrollbar-width:none}
   .settings-nav::-webkit-scrollbar{display:none}

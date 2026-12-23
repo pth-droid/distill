@@ -26,10 +26,10 @@ const VIDEO_TEXT={
     yesBoth:s=>`I approve API requests for this video, and that ${s} reads it aloud. Hosted providers and ${s} can charge.`,
     yesFirst:'Give your approval first.',yesFirstVoice:s=>`Give your approval for ${s} first, or make the video without voice.`,
     // The panel.
-    player:(title,shape)=>`Summary video: ${title}, ${shape}`,shapes:'Shape of the video',save:'Save video',another:'Make another video',addVoice:'Add voice',
+    closePanel:'Close the summary video',player:(title,shape)=>`Summary video: ${title}, ${shape}`,shapes:'Shape of the video',save:'Save video',another:'Make another video',addVoice:'Add voice',
     facts:(time,voice,size)=>`${time} · ${voice?'with voice':'no voice'} · ${size}`,minutes:(m,s)=>m?`${m} min ${s} s`:`${s} s`,
     waiting:'Waiting for the work before it',waitingAi:'The AI asked to wait. The video goes on by itself.',stop:'Cancel video',stopping:'Stopping…',
-    closeNote:'You can close this piece. The video goes on.',failed:'Video failed',again:'Try again',silent:'Make without voice',voiceSettings:'Open the voice settings',
+    count:(done,all)=>`Picture ${done} of ${all}`,closeNote:'You can close this piece. The video goes on.',failed:'Video failed',again:'Try again',silent:'Make without voice',voiceSettings:'Open the voice settings',
     ready:'The summary video is ready.',cancelled:'The video was cancelled.',lost:'The video could not be loaded. Open the piece again.',
     steps:{prepare:'Getting ready',ffmpeg:'Installing FFmpeg',script:'Writing and checking the script',voice:'Reading aloud',draw:'Drawing',save:'Saving'},
     // The job in Processing.
@@ -46,7 +46,7 @@ const VIDEO_TEXT={
     keySaved:'The key for the voice is saved.',keyRemoved:'The key for the voice is removed.',keyEmpty:'Enter a key first.',keyFailed:'The key could not be saved. Try again.',
     scene:n=>` (Scene ${n})`,
     errors:{cancelled:()=>'The video was cancelled.',too_few_ideas:()=>'This piece has too few ideas for a summary video. A video needs at least four.',
-      script_refused:()=>'The script did not match this piece, so no video was made. Try again, or write a new script.',
+      script_refused:()=>'The script did not match this piece, so no video was made. Try again.',
       voice_not_set_up:()=>'No key for the voice service is saved. Set up the voice in Settings, or make the video without voice.',
       voice_key_refused:s=>`${s} did not accept the key. Replace the key in Settings, then try again.`,
       voice_limit:s=>`${s} says that a limit of your account is reached. Wait or check your account, then try again.`,
@@ -61,7 +61,7 @@ const VIDEO_TEXT={
       drawing_wrong_length:()=>'The video came out with the wrong length, so it was not saved. Try again.',too_large:()=>'The video file became too large, so it was not saved. Write a new script to get a shorter one.',
       ffmpeg_missing:()=>'FFmpeg, the tool that puts the video together, could not be installed. Check the internet connection, then try again.',
       sound_bad:()=>'The sound of the video did not pass its check, so no video was saved. Try again, or make the video without voice.',
-      storage:()=>'The video could not be saved. Check the free space on the disk, then try again.',running:()=>'A video of this piece is already being made. Wait for it, or cancel it first.',
+      storage:()=>'The files of this piece or its video could not be read or saved. Check the disk and its free space, then try again.',running:()=>'A video of this piece is already being made. Wait for it, or cancel it first.',
       ai_sign_in:()=>'The AI that writes the script did not accept the sign-in or the key. Check it in Settings, then try again.',ai_missing:()=>'The AI that writes the script is not ready on this computer. Check it in Settings, then try again.',
       ai_answer:()=>'The AI gave an answer that the app cannot use. Try again.',ai_problem:()=>'The AI that writes the script had a problem. Try again later.',ai_unavailable:()=>'The AI that wrote this piece cannot be used now. Check it in Settings.',other:()=>'The video could not be made. Try again.'}},
   vi:{name:'Video tóm tắt',off:'Tắt',upright:'Dọc 9:16',wide:'Ngang 16:9',voice:'Giọng đọc',on:'Bật',voiceOff:'Tắt',
@@ -82,10 +82,10 @@ const VIDEO_TEXT={
     yesVoice:s=>`Tôi đồng ý để ${s} đọc lời cho video này. ${s} có thể tính phí.`,
     yesBoth:s=>`Tôi đồng ý gửi yêu cầu tới dịch vụ AI cho video này, và để ${s} đọc lời. Dịch vụ AI và ${s} đều có thể tính phí.`,
     yesFirst:'Hãy đánh dấu đồng ý trước.',yesFirstVoice:s=>`Hãy đánh dấu đồng ý dùng ${s} trước, hoặc tạo video không có giọng đọc.`,
-    player:(title,shape)=>`Video tóm tắt: ${title}, ${shape}`,shapes:'Khung hình của video',save:'Lưu video',another:'Tạo video khác',addVoice:'Thêm giọng đọc',
+    closePanel:'Đóng video tóm tắt',player:(title,shape)=>`Video tóm tắt: ${title}, ${shape}`,shapes:'Khung hình của video',save:'Lưu video',another:'Tạo video khác',addVoice:'Thêm giọng đọc',
     facts:(time,voice,size)=>`${time} · ${voice?'có giọng đọc':'không có giọng đọc'} · ${size}`,minutes:(m,s)=>m?`${m} phút ${s} giây`:`${s} giây`,
     waiting:'Đang chờ việc trước xong',waitingAi:'Dịch vụ AI yêu cầu chờ. Video sẽ tự chạy tiếp.',stop:'Hủy video',stopping:'Đang dừng…',
-    closeNote:'Bạn có thể đóng bài này. Video vẫn được làm tiếp.',failed:'Chưa làm được video',again:'Thử lại',silent:'Tạo video không giọng đọc',voiceSettings:'Mở cài đặt giọng đọc',
+    count:(done,all)=>`Hình ${done} / ${all}`,closeNote:'Bạn có thể đóng bài này. Video vẫn được làm tiếp.',failed:'Chưa làm được video',again:'Thử lại',silent:'Tạo video không giọng đọc',voiceSettings:'Mở cài đặt giọng đọc',
     ready:'Video tóm tắt đã xong.',cancelled:'Đã hủy video.',lost:'Không tải được video. Hãy mở lại bài.',
     steps:{prepare:'Đang chuẩn bị',ffmpeg:'Đang cài FFmpeg',script:'Đang viết và kiểm tra kịch bản',voice:'Đang đọc lời',draw:'Đang vẽ hình',save:'Đang lưu'},
     states:{queued:'Đang chờ',waiting_for_quota:'Chờ để thử lại',complete:'Đã có video',failed:'Chưa làm được video',cancelled:'Đã hủy'},
@@ -100,7 +100,7 @@ const VIDEO_TEXT={
     keySaved:'Đã lưu khóa giọng đọc.',keyRemoved:'Đã xóa khóa giọng đọc.',keyEmpty:'Hãy nhập khóa trước.',keyFailed:'Không lưu được khóa. Hãy thử lại.',
     scene:n=>` (Cảnh ${n})`,
     errors:{cancelled:()=>'Đã hủy video.',too_few_ideas:()=>'Bài này có quá ít ý để làm video tóm tắt. Video cần ít nhất bốn ý.',
-      script_refused:()=>'Kịch bản không khớp với bài này nên chưa có video. Hãy thử lại, hoặc viết kịch bản mới.',
+      script_refused:()=>'Kịch bản không khớp với bài này nên chưa có video. Hãy thử lại.',
       voice_not_set_up:()=>'Chưa lưu khóa của dịch vụ giọng đọc. Hãy cài giọng đọc trong Cài đặt, hoặc tạo video không giọng đọc.',
       voice_key_refused:s=>`${s} không nhận khóa này. Hãy thay khóa trong Cài đặt rồi thử lại.`,
       voice_limit:s=>`${s} báo tài khoản của bạn đã tới giới hạn. Hãy chờ hoặc kiểm tra tài khoản rồi thử lại.`,
@@ -115,7 +115,7 @@ const VIDEO_TEXT={
       drawing_wrong_length:()=>'Video có độ dài không đúng nên chưa được lưu. Hãy thử lại.',too_large:()=>'Tệp video quá lớn nên chưa được lưu. Hãy viết kịch bản mới để có video ngắn hơn.',
       ffmpeg_missing:()=>'Không cài được FFmpeg, công cụ ghép video. Hãy kiểm tra kết nối mạng rồi thử lại.',
       sound_bad:()=>'Phần tiếng của video chưa đạt nên video chưa được lưu. Hãy thử lại, hoặc tạo video không giọng đọc.',
-      storage:()=>'Không lưu được video. Hãy kiểm tra chỗ trống trên ổ đĩa rồi thử lại.',running:()=>'Video của bài này đang được làm. Hãy chờ xong, hoặc hủy nó trước.',
+      storage:()=>'Không đọc hoặc lưu được tệp của bài này hay của video. Hãy kiểm tra ổ đĩa và chỗ trống rồi thử lại.',running:()=>'Video của bài này đang được làm. Hãy chờ xong, hoặc hủy nó trước.',
       ai_sign_in:()=>'Dịch vụ AI viết kịch bản không nhận đăng nhập hoặc khóa. Hãy kiểm tra trong Cài đặt rồi thử lại.',ai_missing:()=>'Dịch vụ AI viết kịch bản chưa sẵn sàng trên máy này. Hãy kiểm tra trong Cài đặt rồi thử lại.',
       ai_answer:()=>'AI trả lời không dùng được. Hãy thử lại.',ai_problem:()=>'Dịch vụ AI viết kịch bản đang gặp lỗi. Hãy thử lại sau.',ai_unavailable:()=>'Dịch vụ AI đã viết bài này hiện không dùng được. Hãy kiểm tra trong Cài đặt.',other:()=>'Chưa làm được video. Hãy thử lại.'}},
 };
@@ -126,7 +126,7 @@ const videoLanguage=()=>state.settings?.preferences?.language==='en'?'en':'vi';
 const videoWords=()=>VIDEO_TEXT[videoLanguage()];
 // `info` is what this computer can do (GET /api/video): undefined before the answer, null when it could not be asked. `voice`
 // is null until the person chooses: then the voice is on when a service is ready.
-const video={info:undefined,format:'off',voice:null,rowKey:'',dialog:null,piece:null,status:null,token:0,loading:'',seen:'',shown:null,open:new Map(),providers:{},failedKey:'',stopping:''};
+const video={info:undefined,format:'off',voice:null,rowKey:'',dialog:null,piece:null,status:null,token:0,seen:'',shown:null,open:new Map(),providers:{},provider:'',failedKey:'',stopping:'',lost:false};
 const serviceName=info=>info?.voice?.service||'Gemini';
 const isVideoJob=job=>job.input?.kind==='video';
 const runs=job=>Boolean(job)&&!terminal.has(job.state);
@@ -151,7 +151,7 @@ const pieceYes=asks=>{const words=videoWords(),service=serviceName(video.info);r
 async function loadVideoInfo(){const before=JSON.stringify(video.info);try{video.info=await json('/api/video');}catch{video.info=null;}
   if(!video.info?.available)video.format='off';
   if(JSON.stringify(video.info)!==before||!$('video-row').dataset.ready)paintVideo();$('video-row').dataset.ready='true';}
-function paintVideo(){const words=videoWords();document.querySelectorAll('[data-vt]').forEach(item=>{item.textContent=words[item.dataset.vt];});document.querySelectorAll('[data-video-words]').forEach(item=>{item.lang=videoLanguage();});
+function paintVideo(){const words=videoWords();document.querySelectorAll('[data-vt]').forEach(item=>{item.textContent=words[item.dataset.vt];});$('video-close').setAttribute('aria-label',words.closePanel);document.querySelectorAll('[data-video-words]').forEach(item=>{item.lang=videoLanguage();});
   paintVideoRow();renderVoiceSettings();paintVideoPanel();if($('video-dialog').open)paintVideoDialog();}
 
 // The start row. The choice is not a preference: it is sent beside them, and with Off nothing is sent at all.
@@ -210,11 +210,100 @@ async function submitVideo(){const dialog=video.dialog,words=videoWords(),error=
   if((asks.text||asks.voice)&&!yes){say(asks.voice?words.yesFirstVoice(serviceName(video.info)):words.yesFirst);$('video-dialog-paid').focus();return;}
   dialog.sending=true;error.hidden=true;paintVideoDialog();
   try{const job=await askVideo(dialog.piece,{format:radioValue('video-format'),voice,paid_usage_approved:yes,rewrite:dialog.rewrite});$('video-dialog').close();
-    if(dialog.from==='start'){state.selectedJob=job.id;videoRowDone();$('existing-result').hidden=true;await refreshJobs();setView('jobs');}else if(state.readerId===dialog.piece){video.open.set(dialog.piece,true);await loadPieceVideo();$('video-panel').focus();}}
+    if(dialog.from!=='reader'){state.selectedJob=job.id;if(dialog.from==='start'){videoRowDone();$('existing-result').hidden=true;}await refreshJobs();setView('jobs');}else if(state.readerId===dialog.piece){video.open.set(dialog.piece,true);await loadPieceVideo();$('video-panel').focus();}}
   catch(problem){say(videoProblem(problem));if(problem.code&&state.readerId===dialog.piece)loadPieceVideo();}
   finally{dialog.sending=false;if($('video-dialog').open)paintVideoDialog();}}
 
-function paintVideoPanel(){}
+// The panel beside an open piece. Everything in it comes from GET /api/generations/{id}/video, so it is the same after a
+// reload. `token` counts the questions: a late answer about an earlier piece is dropped.
+const videoRank=['upright','wide'];
+function openPieceVideo(){video.token+=1;Object.assign(video,{status:null,provider:'',shown:null,seen:'',failedKey:'',stopping:'',lost:false});$('video-panel-error').hidden=true;paintVideoPanel();loadPieceVideo();}
+async function loadPieceVideo(){const id=state.readerId;if(!id)return;const token=++video.token,current=()=>token===video.token&&id===state.readerId;let status,provider='';
+  try{status=await json(`/api/generations/${id}/video`);provider=await providerOf(id);}catch{if(current()&&!video.status){video.lost=true;paintVideoPanel();}return;}
+  if(!current())return;const before=video.status?.job,job=status.job;
+  video.status=status;video.provider=provider;video.lost=false;if(!runs(job))video.stopping='';else video.failedKey='';
+  if(job?.state==='complete'&&runs(before)&&before.id===job.id){video.shown=job.format;notice(videoWords().ready);}
+  paintVideoPanel();}
+// The jobs come every few seconds (app.js poll). When the video job of the open piece changed, the panel asks again.
+function followVideo(){if(!state.readerId||state.view!=='reader')return;const job=state.jobs.find(item=>isVideoJob(item)&&item.input.generation_id===state.readerId);
+  const seen=job?JSON.stringify([job.id,job.state,job.progress,job.error]):'';if(seen===video.seen)return;video.seen=seen;loadPieceVideo();}
+
+// What a video job does now, in words, and its bar when there is something to count.
+function videoStep(job){const {step,message=''}=job.progress||{};if(step&&step!=='script')return Object.hasOwn(VIDEO_TEXT.en.steps,step)?step:'prepare';
+  return /FFmpeg/.test(message)?'ffmpeg':!step||/^Getting ready/.test(message)?'prepare':'script';}
+function videoLabel(job){const words=videoWords();return words.states[job.state]||(runs(job)?words.steps[videoStep(job)]:job.state);}
+function videoMeter(job){if(job.state==='queued'||!runs(job))return null;const {frames,of,message=''}=job.progress||{},step=videoStep(job);
+  if(step==='draw'&&of>0&&Number.isFinite(frames)){const value=Math.min(frames,of);return{value,max:of,text:videoWords().count(value.toLocaleString(videoLanguage()),of.toLocaleString(videoLanguage()))};}
+  const share=step==='ffmpeg'&&message.match(/(\d+)\s*%/);return share?{value:Number(share[1]),max:100,text:`${share[1]} %`}:null;}
+const videoNote=job=>job.state==='queued'?videoWords().waiting:job.state==='waiting_for_quota'?videoWords().waitingAi:'';
+// Which ways out a failure has besides "Try again".
+const canGoSilent=job=>job.voice&&/^(voice_|paid_approval$|sound_bad$)/.test(job.error?.code||'');
+const needsVoiceSettings=job=>['voice_not_set_up','voice_key_refused'].includes(job.error?.code);
+
+function clearPlayer(){const player=$('video-player');if(!player.hasAttribute('src'))return;player.pause();player.removeAttribute('src');player.load();}
+function videoSize(bytes){return`${(bytes/1048576).toLocaleString(videoLanguage(),{maximumFractionDigits:bytes<10485760?1:0})} MB`;}
+function paintVideoPanel(){const words=videoWords(),status=video.status,id=state.readerId,job=status?.job,running=runs(job),made=videoRank.filter(name=>status?.videos[name]);
+  const has=made.length>0||Boolean(job),can=Boolean(status?.available),open=has&&(video.open.get(id)??true)&&!state.editing;
+  const why=video.lost?words.lost:status&&!can?words.unavailable[status.reason]||words.unavailable.other:'';
+  // The action in the bar: it makes the first video, and then it opens and closes the panel.
+  const action=$('reader-video');action.hidden=Boolean(state.editing);action.lang=videoLanguage();$('reader-video-text').textContent=has?words.name:words.make;$('reader-video-why').textContent=has?'':why;
+  const put=(name,value)=>value===null?action.removeAttribute(name):action.setAttribute(name,value);
+  put('aria-expanded',has?String(open):null);put('aria-controls',has?'video-panel':null);put('aria-haspopup',has?null:'dialog');put('aria-disabled',has||can?null:'true');
+  $('video-panel').hidden=!open;$('reader-body').classList.toggle('with-video',open);
+  if(!open)$('video-player').pause();if(!status){clearPlayer();return;}
+  $('video-why').hidden=can;$('video-why').textContent=why;
+  // Work under way.
+  $('video-progress').hidden=!running;
+  if(running){const meter=videoMeter(job),bar=$('video-meter');setText('video-step',videoLabel(job));$('video-step-note').textContent=videoNote(job);$('video-step-note').hidden=!videoNote(job);
+    bar.hidden=$('video-count').hidden=!meter;if(meter){bar.max=meter.max;bar.value=meter.value;bar.setAttribute('aria-label',videoLabel(job));$('video-count').textContent=meter.text;}
+    $('video-stop').disabled=video.stopping===job.id;$('video-stop-text').textContent=video.stopping===job.id?words.stopping:words.stop;}
+  // A failure. It stands beside a saved video and never takes its place.
+  const failed=job?.state==='failed',stopped=job?.state==='cancelled'&&!made.length;$('video-failure').hidden=!failed&&!stopped;
+  if(failed||stopped){const asks=videoAsks(video.provider,job.voice),key=asksKey(asks,video.provider,serviceName(status),job.id);if(key!==video.failedKey)$('video-again-paid').checked=false;video.failedKey=key;
+    $('video-failure-title').textContent=failed?words.failed:words.cancelled;$('video-failure-text').hidden=!failed;$('video-failure-text').textContent=failed?videoError(job.error?.code,job.error?.message,serviceName(status)):'';$('video-failure-safe').hidden=!failed;
+    $('video-again-paid-row').hidden=!asks.text&&!asks.voice;$('video-again-paid-text').textContent=pieceYes(asks);$('video-silent').hidden=!canGoSilent(job);$('video-voice-settings').hidden=!needsVoiceSettings(job);}
+  // The player.
+  const shown=made.includes(video.shown)?video.shown:made.slice().sort((a,b)=>String(status.videos[b].made_at).localeCompare(String(status.videos[a].made_at)))[0],player=$('video-player');
+  $('video-ready').hidden=!shown;
+  if(shown){const item=status.videos[shown],shape=words[shown];video.shown=shown;if(player.getAttribute('src')!==item.url)player.src=item.url;
+    player.className=shown;player.setAttribute('aria-label',words.player($('reader-title').textContent,shape));
+    $('video-shapes').hidden=made.length<2;$('video-shapes').setAttribute('aria-label',words.shapes);document.querySelectorAll('[data-video-show]').forEach(tab=>tab.setAttribute('aria-pressed',String(tab.dataset.videoShow===shown)));
+    const seconds=Math.round(item.seconds);$('video-facts').textContent=`${made.length<2?`${shape} · `:''}${words.facts(words.minutes(Math.floor(seconds/60),seconds%60),item.voice,videoSize(item.bytes))}`;
+    $('video-save').href=`${item.url}${item.url.includes('?')?'&':'?'}download=1`;}
+  else clearPlayer();
+  // What can be made next. A saved script that no longer fits leaves only the new script.
+  const old=status.script_outdated,silentOnly=made.length>0&&made.every(name=>!status.videos[name].voice);
+  $('video-outdated').hidden=!old||running;$('video-more').hidden=running;
+  $('video-add-voice').hidden=!silentOnly||old;$('video-another').hidden=old||failed&&!made.length;$('video-another').textContent=made.length?words.another:words.make;$('video-rewrite').hidden=!status.script&&!old;
+  ['video-add-voice','video-another','video-rewrite'].forEach(name=>{$(name).disabled=!can;});}
+// A live region is written only when its words change, so that a screen reader does not repeat them.
+function setText(id,text){if($(id).textContent!==text)$(id).textContent=text;}
+
+// "Try again" and "Make without voice", from the panel and from Processing. The yes is asked again each time.
+async function tryVideoAgain(job,voice,provider,tick,error){const words=videoWords(),asks=videoAsks(provider,voice),needed=asks.text||asks.voice,yes=needed&&tick.checked;error.hidden=true;
+  if(needed&&!yes){error.textContent=asks.voice?words.yesFirstVoice(serviceName(video.info)):words.yesFirst;error.hidden=false;tick.focus();return;}
+  try{const next=await json(`/api/jobs/${job}/retry`,{method:'POST',body:JSON.stringify({paid_usage_approved:yes})});state.jobs=[next,...state.jobs.filter(item=>item.id!==next.id)];await afterVideoRequest(next.id);}
+  catch(problem){error.textContent=videoProblem(problem);error.hidden=false;}}
+async function makeSilent(piece,format,provider,error,from){error.hidden=true;if(videoAsks(provider,false).text){await openVideoDialog({piece,format,voice:false,from});return;}
+  try{const job=await askVideo(piece,{format,voice:false,paid_usage_approved:false});await afterVideoRequest(job.id);}catch(problem){error.textContent=videoProblem(problem);error.hidden=false;}}
+async function afterVideoRequest(job){if(state.view==='jobs'){state.selectedJob=job;await refreshJobs();renderJob();}else await loadPieceVideo();}
+
+// The video job in Processing: its own words and its own stops. There is no transcript to recover and no AI to choose.
+function videoRoute(job){const words=videoWords(),names=['script',...(job.input.voice?['voice']:[]),'draw','save','ready'],done=job.state==='complete',step=job.progress?.step;
+  const stage=done?names.length-1:Math.max(0,names.indexOf(step)),left=names.length-1-stage;
+  const [tone,text]=done?['arrived',words.pill.complete]:job.state==='failed'?['stopped',words.pill.failed]:words.pill[job.state]?[job.state==='queued'?'':'idle',words.pill[job.state]]:['',words.left(left)];
+  return drawRoute(names.map(name=>words.stops[name]),stage,{done,holding:job.state==='queued',tone,text});}
+function videoJobMarkup(job){const words=videoWords(),input=job.input,piece=job.generation_id||input.generation_id,service=serviceName(video.info),ended=['failed','cancelled'].includes(job.state),view={voice:input.voice,error:job.error};
+  const meter=videoMeter(job),note=videoNote(job),asks=videoAsks(input.preferences?.provider,input.voice);
+  const openPiece=tone=>`<button type="button" class="button ${tone}" data-open="${escapeHTML(piece)}" data-deck="${input.preferences?.output_format==='lecture'}">${escapeHTML(words.open)}${icon('arrow-right')}</button>`;
+  let content=`<h2>${escapeHTML(jobTitle(job))}</h2><div lang="${videoLanguage()}"><p class="job-source">${escapeHTML(words.jobKind(words[input.format],input.voice))}</p><div class="job-stage">${videoRoute(job)}<strong>${escapeHTML(videoLabel(job))}</strong>${note?`<p>${escapeHTML(note)}</p>`:''}${job.state==='complete'?`<p>${escapeHTML(words.ready)}</p>`:''}${meter?`<progress class="video-meter" max="${meter.max}" value="${meter.value}" aria-label="${escapeHTML(videoLabel(job))}"></progress><p class="progress-units">${escapeHTML(meter.text)}</p>`:''}</div>`;
+  if(job.state==='failed')content+=`<div class="form-error">${escapeHTML(videoError(job.error?.code,job.error?.message,service))}</div><p class="hint">${escapeHTML(words.pieceSafe)}</p>`;
+  if(job.state==='cancelled')content+=`<div class="callout"><p>${escapeHTML(words.cancelled)}</p></div>`;
+  if(ended)content+=`${asks.text||asks.voice?`<label class="check"><input id="video-job-paid" type="checkbox"><span>${escapeHTML(pieceYes(asks))}</span></label>`:'<input id="video-job-paid" type="checkbox" hidden>'}<p id="video-job-error" class="form-error" role="alert" hidden></p><div class="button-row section-gap"><button type="button" class="button primary" data-video-again>${icon('refresh')}${escapeHTML(words.again)}</button>${canGoSilent(view)?`<button type="button" class="button secondary" data-video-silent>${escapeHTML(words.silent)}</button>`:''}${needsVoiceSettings(view)?`<a class="button quiet" href="#settings/voice">${escapeHTML(words.voiceSettings)}</a>`:''}</div>`;
+  if(job.state==='complete')content+=`<div class="button-row">${openPiece('primary')}</div>`;
+  if(runs(job))content+=`<div class="button-row section-gap"><button type="button" class="button quiet" data-cancel="${job.id}">${icon('close')}${escapeHTML(words.stop)}</button></div>`;
+  if(job.error?.diagnostics)content+=`<details class="advanced"><summary>${escapeHTML(words.details)}</summary><pre class="diagnostic-log">${escapeHTML(JSON.stringify(job.error.diagnostics,null,2))}</pre></details>`;
+  return`${content}</div>`;}
 
 // Settings: the Voice section. Its key goes the way of the other service keys (the form with its provider id); the words are
 // set here, and the key is never shown.
@@ -228,5 +317,20 @@ function bindVideo(){
   $('video-dialog-form').addEventListener('submit',event=>{event.preventDefault();submitVideo();});
   $('video-dialog-form').addEventListener('change',paintVideoDialog);
   $('video-dialog-cancel').addEventListener('click',()=>$('video-dialog').close());
+  $('reader-video').addEventListener('click',async()=>{const id=state.readerId,has=$('reader-video').hasAttribute('aria-expanded');
+    if(has){video.open.set(id,$('video-panel').hidden);paintVideoPanel();return;}if(!video.status){if(video.lost){notice(videoWords().lost,true);await loadPieceVideo();}return;}
+    if(!video.status.available){notice($('reader-video-why').textContent,true);return;}await openVideoDialog({piece:id});});
+  $('video-close').addEventListener('click',()=>{video.open.set(state.readerId,false);paintVideoPanel();$('reader-video').focus();});
+  $('video-shapes').addEventListener('click',event=>{const tab=event.target.closest('[data-video-show]');if(tab){video.shown=tab.dataset.videoShow;paintVideoPanel();}});
+  $('video-stop').addEventListener('click',async()=>{const job=video.status?.job;if(!job)return;video.stopping=job.id;paintVideoPanel();try{await json(`/api/jobs/${job.id}/cancel`,{method:'POST',body:'{}'});}catch(error){notice(error.message,true);}video.stopping='';await loadPieceVideo();});
+  const panelJob=()=>video.status?.job,panelError=$('video-panel-error');
+  $('video-again').addEventListener('click',()=>{const job=panelJob();if(job)tryVideoAgain(job.id,job.voice,video.provider,$('video-again-paid'),panelError);});
+  $('video-silent').addEventListener('click',()=>{const job=panelJob();if(job)makeSilent(state.readerId,job.format,video.provider,panelError,'reader');});
+  $('video-add-voice').addEventListener('click',()=>openVideoDialog({piece:state.readerId,format:video.shown}));
+  $('video-another').addEventListener('click',()=>openVideoDialog({piece:state.readerId}));
+  $('video-rewrite').addEventListener('click',()=>openVideoDialog({piece:state.readerId,format:video.shown||'',rewrite:true}));
+  $('video-player').addEventListener('error',()=>{if($('video-player').hasAttribute('src')&&!$('view-reader').hidden)notice(videoWords().lost,true);});
+  $('job-detail').addEventListener('click',event=>{const button=event.target.closest('[data-video-again],[data-video-silent]'),job=button&&state.jobs.find(item=>item.id===state.selectedJob);if(!job)return;const provider=job.input.preferences?.provider;
+    if('videoAgain' in button.dataset)tryVideoAgain(job.id,job.input.voice,provider,$('video-job-paid'),$('video-job-error'));else makeSilent(job.input.generation_id,job.input.format,provider,$('video-job-error'),'jobs');});
   $('video-dialog-setup').querySelector('a').addEventListener('click',()=>$('video-dialog').close());
 }
