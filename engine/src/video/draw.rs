@@ -83,6 +83,12 @@ pub(crate) fn served_at(port: u16) {
     PORT.store(port, Ordering::SeqCst);
 }
 
+/// Removes the browser profiles that a killed engine left in the temporary folder. Called when the engine starts and
+/// before each drawing.
+pub(crate) fn sweep_left_over_profiles() {
+    browser::sweep(&std::env::temp_dir());
+}
+
 /// The worker starts a moment before the server, so a job that goes on after a restart can be here first.
 async fn port_of_the_app() -> Result<u16, VideoError> {
     for _ in 0..200 {
@@ -246,3 +252,21 @@ impl Drop for Part {
 
 #[cfg(test)]
 mod live;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // AC-V06, AC-V11: the limits of the app, and a target that leaves room for the sound.
+    #[test]
+    fn the_target_of_the_encoder_keeps_the_video_under_the_limit() {
+        let limits = Limits::default();
+        assert_eq!((limits.quiet, limits.bytes), (Duration::from_secs(30), 40_000_000));
+        assert!(limits.start > limits.quiet, "the first start of a browser takes longer");
+        assert_eq!(bitrate(10.0), 6_000_000.0);
+        for seconds in [30.0, 47.0, 90.0, 180.0] {
+            let bytes = (bitrate(seconds) / 8.0 + SOUND_BYTES_PER_SECOND) * seconds;
+            assert!(bytes <= AIM_BYTES && bitrate(seconds) >= LEAST_BITRATE, "{seconds}: {bytes}");
+        }
+    }
+}

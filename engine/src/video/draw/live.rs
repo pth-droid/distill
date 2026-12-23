@@ -69,7 +69,10 @@ window.VideoStage = (() => {
     seek(frame) {
       const index = show.scenes.findLastIndex((scene) => scene.start <= frame), scene = show.scenes[index];
       const still = seen.has('still') && index === 1, faint = seen.has('faint') && index === 1;
-      if (seen.has('stalls') && frame === 45) HTMLCanvasElement.prototype.requestPaint = () => {};
+      if (seen.has('stalls') && frame === 45) {
+        const canvas = document.getElementById('picture');
+        canvas.onpaint = null; // The page lives on and its timers run, but no picture comes any more.
+      }
       if (seen.has('dies') && frame === 45) throw new Error('C:\\secret path');
       if (seen.has('slow')) { const until = performance.now() + 700; while (performance.now() < until); }
       const shown = still || faint ? scene.start : frame;
@@ -207,6 +210,14 @@ fn processes() -> Vec<Process> {
         .collect()
 }
 
+/// The addresses outside this computer that these processes are connected to.
+fn connections(of: &[Process]) -> String {
+    let pids = of.iter().map(|process| process.pid.to_string()).collect::<Vec<_>>().join(",");
+    let script = format!("Get-NetTCPConnection -OwningProcess {pids} -ErrorAction SilentlyContinue | Where-Object {{ $_.RemoteAddress -notin '127.0.0.1','0.0.0.0','::' }} | ForEach-Object RemoteAddress");
+    let output = std::process::Command::new("powershell").args(["-NoProfile", "-NonInteractive", "-Command", &script]).output().unwrap();
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
 /// A show of scenes with these lengths, in pictures.
 fn a_show(format: &str, look: &str, colours: Value, frames: &[u64]) -> Value {
     let scenes: Vec<Value> = frames.iter().enumerate()
@@ -319,7 +330,9 @@ async fn the_browser_is_in_its_sandbox_and_gone_after_a_cancel_live() {
         }
         let had = studio.browsers();
         assert_eq!(names(&studio.folder.join("temp")).len(), 1);
+        let strange = connections(&had);
         stop.store(true, Ordering::SeqCst);
+        assert_eq!(strange, "", "the browser talks to somebody else");
         (had, Instant::now())
     };
     let count = |frames| drawn.store(frames, Ordering::SeqCst);

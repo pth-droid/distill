@@ -63,7 +63,23 @@ fn tokens(look: &str, colours: &Value) -> Map<String, Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::video::map;
+
+    /// A map of its own: the sizes of the real one follow the design of the templates.
+    fn map() -> Value {
+        let kind = |motion: &str, upright: Value, wide: Value| json!({"use_when": "x", "motion": motion, "sizes": {"upright": upright, "wide": wide}});
+        json!({
+            "formats": {
+                "upright": {"width": 1080, "height": 1920, "safe": {"left": 90, "top": 150, "right": 90, "bottom": 484}},
+                "wide": {"width": 1920, "height": 1080, "safe": {"left": 140, "top": 90, "right": 140, "bottom": 110}},
+            },
+            "kinds": {
+                "hook": kind("rise", json!({"line": [112, 72]}), json!({"line": [104, 64]})),
+                "idea": kind("rise", json!({"headline": [96, 60], "support": [54, 40]}), json!({"headline": [92, 56], "support": [48, 36]})),
+                "steps": kind("stagger", json!({}), json!({})),
+                "source": kind("fade", json!({"title": [72, 40], "source": [40, 30]}), json!({"title": [68, 38], "source": [36, 28]})),
+            },
+        })
+    }
 
     fn script(language: &str) -> Value {
         json!({"version": 1, "language": language, "scenes": [
@@ -82,7 +98,7 @@ mod tests {
     }
 
     fn made(language: &str, format: &str, look: &str, colours: Value) -> Value {
-        show(map::catalogue(), &script(language), &timeline(), format, look, &colours)
+        show(&map(), &script(language), &timeline(), format, look, &colours)
     }
 
     // Plan, section 3.4: the whole form, for one scene of each sort.
@@ -121,7 +137,7 @@ mod tests {
         assert_eq!(words(2, "label"), "Uncertain");
         let mut late = script("en");
         late["scenes"][1]["second"] = json!(3725.0);
-        let show = super::show(map::catalogue(), &late, &timeline(), "wide", "navy", &json!({}));
+        let show = super::show(&map(), &late, &timeline(), "wide", "navy", &json!({}));
         assert_eq!(show["scenes"][1]["source"], "Source 1:02:05");
     }
 

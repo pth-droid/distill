@@ -192,7 +192,7 @@ pub(super) struct Running {
     child: Child,
     job: job::Job,
     /// The last field: it is dropped after the processes are gone.
-    profile: Profile,
+    _profile: Profile,
 }
 
 impl Running {
@@ -205,7 +205,7 @@ impl Running {
         std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
         let mut child = command.spawn()?;
         match job::Job::holding(&child) {
-            Ok(job) => Ok(Self { child, job, profile }),
+            Ok(job) => Ok(Self { child, job, _profile: profile }),
             // Without the job nothing would end what the browser starts, so it does not run at all.
             Err(error) => {
                 let _ = child.kill();

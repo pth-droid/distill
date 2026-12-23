@@ -7169,6 +7169,7 @@ async fn main() {
     }    // A picture call that was cut short by a killed engine leaves its folder, with a frame in it, in the temporary
     // folder: remove such folders now (only those of the exact name of a call, and older than any live call).
     providers::sweep_left_over_calls();
+    video::draw::sweep_left_over_profiles();
     // Before any tool starts: tools must not share the stdin we watch (T5).
     let stop_signal = exit_on_stdin_close.then(take_stdin);
 

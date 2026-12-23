@@ -1,7 +1,7 @@
 //! The finished file: FFmpeg copies the pictures and the sound into an MP4, and FFprobe says what came out.
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Stdio;
 use std::time::{Duration, Instant};
 
@@ -141,6 +141,7 @@ async fn run(program: &Path, arguments: Vec<OsString>, cancelled: Option<&Cancel
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::path::PathBuf;
     use std::sync::Arc;
 
     fn good(sound: bool) -> Value {
