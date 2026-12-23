@@ -1,13 +1,31 @@
 //! The drawing: a headless browser draws the show and encodes it, and FFmpeg puts it into an MP4 (task T2). The
-//! signatures are the contract with the video job (T3); the bodies are not built yet.
-#![allow(dead_code, unused_variables)]
+//! signatures of the public functions are the contract with the video job (T3).
+//!
+//! The way of a drawing: `route` opens it under a key of its own, `browser` starts the headless browser at its page (`page`,
+//! `assets/video/draw.js`), the page sends the H.264 stream back in parts, and `watch` waits for the end. `mp4` then puts the
+//! stream and the sound into the file.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU16, Ordering};
+use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::VideoError;
 use crate::providers::Cancelled;
+
+mod browser;
+mod mp4;
+pub(crate) mod page;
+pub(crate) mod route;
+mod show;
+
+use browser::Running;
+use page::Kit;
+use route::{Opened, Opening};
+
+pub use mp4::mux;
+pub use show::show;
 
 /// A browser of this computer that can draw a video, as far as its version says.
 #[derive(Debug, Clone, PartialEq)]
@@ -22,28 +40,233 @@ pub struct DrawReport {
     pub seconds: f64,
 }
 
-fn not_built() -> VideoError {
-    VideoError::new("drawing_stopped", "The drawing is not built yet.")
+fn stopped() -> VideoError {
+    VideoError::new("drawing_stopped", "The drawing stopped before the video was complete. Try again.")
 }
 
-/// The first browser that is new enough; otherwise `browser_missing` or `browser_old`.
+fn wrong_length() -> VideoError {
+    VideoError::new("drawing_wrong_length", "The drawing has the wrong number of pictures, so no video was saved. Try again.")
+}
+
+fn storage() -> VideoError {
+    VideoError::new("storage", "The video could not be saved. Check the free space on the disk.")
+}
+
+/// Technical details go to standard error, as for the reading of pictures: codes and numbers, no path and no text.
+fn log(line: &str) {
+    eprintln!("video-draw: {line}");
+}
+
+/// The first browser that is new enough; otherwise `browser_missing` or `browser_old`. It starts none.
 pub fn browser() -> Result<Browser, VideoError> {
-    Err(not_built())
-}
-
-/// What the stage draws (plan, section 3.4). `colours` are the colours of the piece's own look, or an empty object.
-pub fn show(map: &Value, script: &Value, timeline: &Value, format: &str, look: &str, colours: &Value) -> Value {
-    Value::Null
+    browser::find()
 }
 
 /// Draws the show into a raw H.264 file. `progress` gets the number of frames that are done.
 pub async fn draw(
     show: &Value, browser: &Browser, out: &Path, cancelled: Option<&Cancelled>, progress: &(dyn Fn(u64) + Send + Sync),
 ) -> Result<DrawReport, VideoError> {
-    Err(not_built())
+    let kit = kit_of_the_app().ok_or_else(stopped)?;
+    let setup = Setup { port: port_of_the_app().await?, kit, temp: std::env::temp_dir(), limits: Limits::default() };
+    draw_with(&setup, show, browser, out, cancelled, progress).await
 }
 
-/// Puts the pictures and the sound track, if any, into an MP4, and checks its frames, length and size.
-pub async fn mux(h264: &Path, sound: Option<&Path>, frames: u64, out: &Path, cancelled: Option<&Cancelled>) -> Result<(), VideoError> {
-    Err(not_built())
+/// The templates and the stage. They are joined here when the owner has accepted them (task T2, part B).
+fn kit_of_the_app() -> Option<Kit> {
+    None
+}
+
+static PORT: AtomicU16 = AtomicU16::new(0);
+
+/// The app serves its routes at this port of 127.0.0.1 from now on.
+pub(crate) fn served_at(port: u16) {
+    PORT.store(port, Ordering::SeqCst);
+}
+
+/// Removes the browser profiles that a killed engine left in the temporary folder. Called when the engine starts and
+/// before each drawing.
+pub(crate) fn sweep_left_over_profiles() {
+    browser::sweep(&std::env::temp_dir());
+}
+
+/// The worker starts a moment before the server, so a job that goes on after a restart can be here first.
+async fn port_of_the_app() -> Result<u16, VideoError> {
+    for _ in 0..200 {
+        match PORT.load(Ordering::SeqCst) {
+            0 => tokio::time::sleep(Duration::from_millis(50)).await,
+            port => return Ok(port),
+        }
+    }
+    Err(stopped())
+}
+
+/// What a drawing works with. The app has one set; a test brings its own.
+struct Setup {
+    port: u16,
+    kit: Kit,
+    /// Where the profile of the browser stands while it runs.
+    temp: PathBuf,
+    limits: Limits,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Limits {
+    /// Until the first sign of the page: the browser starts, and the page loads its fonts and fits its texts.
+    pub start: Duration,
+    /// Between two signs after that (spec, section 5 point 15).
+    pub quiet: Duration,
+    /// The largest finished file.
+    pub bytes: u64,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self { start: Duration::from_secs(120), quiet: Duration::from_secs(30), bytes: MOST_BYTES }
+    }
+}
+
+/// A finished video is at most this large (AC-V06), and the encoder aims lower, because it can miss its target.
+const MOST_BYTES: u64 = 40_000_000;
+const AIM_BYTES: f64 = 36_000_000.0;
+const MOST_BITRATE: f64 = 6_000_000.0;
+const LEAST_BITRATE: f64 = 400_000.0;
+/// Room for the sound track (128 kbit/s, measured with task T6) and for the tables of the MP4.
+const SOUND_BYTES_PER_SECOND: f64 = 20_000.0;
+
+fn bitrate(seconds: f64) -> f64 {
+    ((AIM_BYTES / seconds - SOUND_BYTES_PER_SECOND) * 8.0).clamp(LEAST_BITRATE, MOST_BITRATE).floor()
+}
+
+async fn draw_with(
+    setup: &Setup, show: &Value, browser: &Browser, out: &Path, cancelled: Option<&Cancelled>, progress: &(dyn Fn(u64) + Send + Sync),
+) -> Result<DrawReport, VideoError> {
+    check_cancelled(cancelled)?;
+    let started = Instant::now();
+    let seconds = show["frames"].as_f64().unwrap_or(0.0) / show["fps"].as_f64().unwrap_or(30.0);
+    if !(seconds > 0.0) {
+        return Err(wrong_length());
+    }
+    let part = Part::new(out)?;
+    let first = bitrate(seconds);
+    let mut drawn = draw_once(setup, show, browser, &part.0, first, seconds, cancelled, progress).await;
+    if drawn.as_ref().is_err_and(|error| error.code == "too_large") {
+        // The encoder went far over its target. The person can do nothing about that, so it gets one more try.
+        log("the stream is over the limit; one more try at half the bit rate");
+        drawn = draw_once(setup, show, browser, &part.0, first / 2.0, seconds, cancelled, progress).await;
+    }
+    let frames = drawn?;
+    check_cancelled(cancelled)?;
+    std::fs::rename(&part.0, out).map_err(|_| storage())?;
+    let report = DrawReport { frames, seconds: started.elapsed().as_secs_f64() };
+    log(&format!("{frames} pictures in {:.1} s, {} bytes", report.seconds, out.metadata().map_or(0, |file| file.len())));
+    Ok(report)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn draw_once(
+    setup: &Setup, show: &Value, browser: &Browser, file: &Path, bitrate: f64, seconds: f64, cancelled: Option<&Cancelled>,
+    progress: &(dyn Fn(u64) + Send + Sync),
+) -> Result<u64, VideoError> {
+    let room = (seconds * SOUND_BYTES_PER_SECOND) as u64;
+    let opening = Opening {
+        kit: setup.kit.clone(), show, order: json!({"bitrate": bitrate}), file, most_bytes: setup.limits.bytes.saturating_sub(room),
+    };
+    let opened = Opened::new(opening).map_err(|_| storage())?;
+    let address = format!("http://127.0.0.1:{}{}", setup.port, opened.path());
+    let (program, temp) = (browser.path.clone(), setup.temp.clone());
+    let (width, height) = (show["width"].as_u64().unwrap_or(0), show["height"].as_u64().unwrap_or(0));
+    log(&format!("start, browser {}", browser.version));
+    let running = tokio::task::spawn_blocking(move || {
+        browser::sweep(&temp);
+        Running::start(&program, |profile| browser::arguments(profile, &address, width, height), &temp)
+    });
+    let mut running = running.await.ok().and_then(Result::ok).ok_or_else(|| {
+        VideoError::new("drawing_stopped", "The browser for the drawing could not be started. Try again.")
+    })?;
+    let ended = watch(&opened, setup.limits, cancelled, progress, || running.has_ended()).await;
+    // The browser goes first: a part that it still sends breaks off, and the file can be closed.
+    let _ = tokio::task::spawn_blocking(move || drop(running)).await;
+    opened.close().await;
+    ended
+}
+
+/// Waits for the end of a drawing. `gone` says whether the browser has ended by itself.
+pub(crate) async fn watch(
+    opened: &Opened, limits: Limits, cancelled: Option<&Cancelled>, progress: &(dyn Fn(u64) + Send + Sync), mut gone: impl FnMut() -> bool,
+) -> Result<u64, VideoError> {
+    let (mut signs, mut frames, mut quiet, mut last) = (0, 0, Duration::ZERO, Instant::now());
+    loop {
+        check_cancelled(cancelled)?;
+        let was_gone = gone();
+        let seen = opened.seen();
+        if seen.frames > frames {
+            frames = seen.frames;
+            progress(frames);
+        }
+        if let Some(end) = seen.end {
+            return end.map(|()| seen.frames);
+        }
+        // Long steps of this loop do not count whole: a computer that slept, or this engine under load, is no page that hangs.
+        quiet += last.elapsed().min(Duration::from_secs(1));
+        last = Instant::now();
+        if seen.signs > signs {
+            (signs, quiet) = (seen.signs, Duration::ZERO);
+        }
+        if quiet > if signs == 0 { limits.start } else { limits.quiet } {
+            log(&format!("no sign of the page for {} s after {frames} pictures", quiet.as_secs()));
+            return Err(stopped());
+        }
+        if was_gone {
+            log(&format!("the browser ended by itself after {frames} pictures"));
+            return Err(stopped());
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+fn check_cancelled(cancelled: Option<&Cancelled>) -> Result<(), VideoError> {
+    match cancelled {
+        Some(cancelled) if cancelled() => Err(VideoError::cancelled()),
+        _ => Ok(()),
+    }
+}
+
+/// A file in work beside the result. It is removed when dropped, unless it was renamed to the result.
+struct Part(PathBuf);
+
+impl Part {
+    fn new(out: &Path) -> Result<Self, VideoError> {
+        let mut path = out.as_os_str().to_owned();
+        path.push(".part");
+        let path = PathBuf::from(path);
+        std::fs::File::create(&path).map_err(|_| storage())?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for Part {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
+#[cfg(test)]
+mod live;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // AC-V06, AC-V11: the limits of the app, and a target that leaves room for the sound.
+    #[test]
+    fn the_target_of_the_encoder_keeps_the_video_under_the_limit() {
+        let limits = Limits::default();
+        assert_eq!((limits.quiet, limits.bytes), (Duration::from_secs(30), 40_000_000));
+        assert!(limits.start > limits.quiet, "the first start of a browser takes longer");
+        assert_eq!(bitrate(10.0), 6_000_000.0);
+        for seconds in [30.0, 47.0, 90.0, 180.0] {
+            let bytes = (bitrate(seconds) / 8.0 + SOUND_BYTES_PER_SECOND) * seconds;
+            assert!(bytes <= AIM_BYTES && bitrate(seconds) >= LEAST_BITRATE, "{seconds}: {bytes}");
+        }
+    }
 }

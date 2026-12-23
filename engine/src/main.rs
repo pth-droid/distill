@@ -435,7 +435,9 @@ fn local_check(state: &AppState, request: &Request) -> Result<(), Response> {
             return Err(detail_error(StatusCode::FORBIDDEN, "This request came from a different site."));
         }
     }
-    if request.method() != Method::GET && request.method() != Method::HEAD && request.method() != Method::OPTIONS {
+    // The drawing browser never gets the app secret: its route takes a result only with the key of a live drawing.
+    let drawn = request.method() == Method::POST && video::draw::route::takes_results(path);
+    if !drawn && request.method() != Method::GET && request.method() != Method::HEAD && request.method() != Method::OPTIONS {
         let supplied = request.headers().get("x-distill").and_then(|value| value.to_str().ok()).unwrap_or_default();
         if !token_matches(supplied, &state.token) {
             return Err(detail_error(StatusCode::FORBIDDEN, "Refresh the app and try again."));
@@ -7090,6 +7092,8 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/_test/video", get(test_video::report).post(test_video::steer))
         .route("/api/_test/local-file", post(test_hooks::keep_local_file));
     router
+        // The headless browser that draws a summary video. Its key stands in the address (`video::draw::route`).
+        .merge(video::draw::route::router())
         .route(
             "/",
             get(move || {
@@ -7165,6 +7169,7 @@ async fn main() {
     }    // A picture call that was cut short by a killed engine leaves its folder, with a frame in it, in the temporary
     // folder: remove such folders now (only those of the exact name of a call, and older than any live call).
     providers::sweep_left_over_calls();
+    video::draw::sweep_left_over_profiles();
     // Before any tool starts: tools must not share the stdin we watch (T5).
     let stop_signal = exit_on_stdin_close.then(take_stdin);
 
@@ -7217,6 +7222,7 @@ async fn main() {
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.expect("bind");
     let port = listener.local_addr().unwrap().port();
+    video::draw::served_at(port);
     println!("READY {port}");
     use std::io::Write;
     std::io::stdout().flush().ok();
