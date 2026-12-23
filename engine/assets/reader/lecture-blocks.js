@@ -188,10 +188,14 @@
     node.style.height = `${rect.bottom - rect.top}px`;
   }
   const rectOf = selection => selection.unit ? drawnIn(selection.elements[0]) : hull(selection.elements.map(element => element.getBoundingClientRect()));
-  // Under the last block of a list that runs down the slide, beside the last one of a list that runs across it.
+  // Under the last block of a list that runs down the slide, beside the last one of a list that runs across it. Where a
+  // Remove button, the title, the foot line or another Add control is there, it takes the nearest free place on the slide:
+  // it never lies over one of them, and lies on a text only where the slide has no other room.
   function paintAdds() {
     const slide = frames[edit.position()]?.querySelector('.slide'), area = slide?.getBoundingClientRect();
-    const set = slide ? [...slide.querySelectorAll(':scope > h1, :scope > h2, .slide-foot > *')].map(node => node.getBoundingClientRect()) : [];
+    const rectsOf = selector => slide ? [...slide.querySelectorAll(selector)].flatMap(node => [...node.getClientRects()]) : [];
+    const taken = rectsOf(':scope > h1, :scope > h2, .slide-foot > *, .edit-remove');
+    let words = null;
     for (const {list, button} of adds) {
       const all = slide && !drag ? siblings(`${list}.0`, slide) : [];
       button.hidden = !all.length;
@@ -200,11 +204,27 @@
       const last = rects[rects.length - 1], before = rects[rects.length - 2], size = button.offsetWidth;
       const across = before ? last.left >= before.right - 2 && last.top < before.bottom : /columns$/.test(list);
       const beside = [last.right + 4, (last.top + last.bottom - size) / 2], under = [(last.left + last.right - size) / 2, last.bottom + 2];
-      const spots = (across ? [beside, under] : [under, beside]).map(([x, y]) => [Math.max(area.left + 2, Math.min(x, area.right - size - 2)), Math.max(area.top + 2, Math.min(y, area.bottom - size - 2))]);
-      // Not on the title or on a text of the foot line.
-      const free = spots.find(([x, y]) => !set.some(r => x < r.right && x + size > r.left && y < r.bottom && y + size > r.top)) || spots[0];
-      button.style.left = `${free[0]}px`;
-      button.style.top = `${free[1]}px`;
+      const most = [area.right - size - 2, area.bottom - size - 2];
+      const inside = ([x, y]) => [Math.max(area.left + 2, Math.min(x, most[0])), Math.max(area.top + 2, Math.min(y, most[1]))];
+      const off = found => ([x, y]) => !found.some(r => x < r.right + 1 && x + size > r.left - 1 && y < r.bottom + 1 && y + size > r.top - 1);
+      // Along the side of the last block first, so the Add of a column and the Add of its points stay apart.
+      const side = [];
+      for (let y = last.top; y <= last.bottom - size; y += 3) side.push([beside[0], y]);
+      side.sort((a, b) => Math.abs(a[1] - beside[1]) - Math.abs(b[1] - beside[1]));
+      let spot = (across ? [beside, ...side, under] : [under, beside]).map(inside).find(off(taken));
+      if (!spot) {
+        words ||= rectsOf('[data-field]');
+        const near = inside(across ? beside : under), places = [];
+        for (let x = area.left + 2; x <= most[0]; x += 6) for (let y = area.top + 2; y <= most[1]; y += 6) places.push([x, y]);
+        const far = ([x, y]) => Math.hypot(x - near[0], y - near[1]);
+        const free = places.filter(off(taken)).sort((a, b) => far(a) - far(b));
+        spot = free.find(off(words)) || free[0];
+      }
+      button.hidden = !spot;
+      if (!spot) continue;
+      button.style.left = `${spot[0]}px`;
+      button.style.top = `${spot[1]}px`;
+      taken.push({left: spot[0], top: spot[1], right: spot[0] + size, bottom: spot[1] + size});
     }
   }
   // ---------- Ask AI ----------

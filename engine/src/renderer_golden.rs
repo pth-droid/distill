@@ -32,12 +32,14 @@ const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "
 /// The review of that change re-pinned the three once more (`lecture-blocks.js` only); `presented` kept its hash.
 /// M3 of `editor-finishing` re-pinned the three again: the edit pages gained Ask AI (`ask-ai.js`, `ask-ai.css` and its
 /// controls in the editors). `overflow` and `presented` kept their hashes.
+/// The review of M3 re-pinned the three once more (`ask-ai.js`, `lecture-blocks.js`, `lecture-blocks.css`); the other two
+/// kept theirs.
 const GOLDEN: &[(&str, &str)] = &[
-    ("figures", "578f9860cd2ea00258d01622051942a0923464f0013796b4739a60c717c24fc1"),
-    ("variants", "3a9c3f6bbb3156801703daba7e529a27ea75c4f0cad50e7b3cb81bd5f445f4bc"),
+    ("figures", "884f147d07e65cbb43502333723cbddca591ffc779838e51ca3aa41b37f90aa8"),
+    ("variants", "134e2aec2f18d5f6e7dcfa28f70a75dfa7f4a09e6a555b823945352ef9015da4"),
     // From `origin/master` `089b57c` (see the header); the base build `5fdfefe` gave e9a1af38...57bb.
     ("overflow", "fe82c0ad416de071a83c945e7c5a0882bce3baa68a34d22e74899c9694a662db"),
-    ("screen", "0191b4c83890745ccac9b739ffb684132e63a1695f1311af8cc01055ea95d189"),
+    ("screen", "2bb2536808ce9e9cc99235f10db01b0eeacd0aa5302cce6d6d67f95641fa81d4"),
     ("presented", "946bf6634ed31fc4b58ba4aa3cfda0380248d39c55eacb68848a86f3339af879"),
 ];
 
