@@ -26,7 +26,7 @@ test('AC-V01: the row has Off, Upright and Wide and starts at Off, for a page an
     await expect(format(page, 'Off')).toHaveAttribute('aria-pressed', 'true');
     await expect(format(page, 'Upright 9:16')).toHaveAttribute('aria-pressed', 'false');
     await expect(format(page, 'Wide 16:9')).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByRole('group', {name: 'Voice', exact: true})).toBeHidden();
+    for (const name of ['On', 'Off']) await expect(voice(page, name)).toBeDisabled();
   }
   for (const source of ['youtube', 'file']) {
     await page.locator(`[data-input="${source}"]`).click();
@@ -318,4 +318,164 @@ test('AC-V18: the row works with the keyboard, and it is in English also when th
   expect(await section.innerText()).not.toMatch(VIETNAMESE);
   await section.getByRole('button', {name: 'Remove saved key'}).click();
   await expect(page.locator('#notice')).toHaveText('The key for the voice is removed.');
+});
+
+/* AC-V34: the parts of the start sheet from top to bottom. The source is first, the create button is near the end. */
+const SHEET = ['.source-row', '#youtube-fields', '.make-choice', '#look-row', '#video-row', '.start-defaults', '#page-options', '#new-paid-row', '#new-error', '#create-button', '#estimate'];
+/* Every part of the sheet shown at once: slides, a link with its estimate, a video with a voice, and the line that asks for the yes. */
+async function fullSheet(page) {
+  await page.goto('/#library');
+  await setKey(page);
+  await page.route('**/api/estimate', route => route.fulfill({json: {seconds: 1500, source_seconds: 600, basis: 'default'}}));
+  await openStart(page);
+  await page.getByRole('button', {name: 'Lecture slides', exact: true}).click();
+  await page.locator('#video-url').fill(link);
+  await expect(page.locator('#estimate')).toContainText('until your slides are ready');
+  await format(page, 'Upright 9:16').click();
+  await create(page).click();
+  await expect(page.locator('#new-error')).toBeVisible();
+}
+
+test('AC-V34: the source comes first and the create button and its estimate last, in the page as on the screen', async ({page}) => {
+  await page.setViewportSize({width: 1200, height: 2000});
+  await fullSheet(page);
+  const parts = await page.evaluate(selectors => selectors.map((selector, index) => {
+    const node = document.querySelector(selector), box = node.getBoundingClientRect(), before = index ? document.querySelector(selectors[index - 1]) : null;
+    return {selector, top: box.top, bottom: box.bottom, height: box.height, follows: !before || Boolean(before.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)};
+  }), SHEET);
+  for (const [index, part] of parts.entries()) {
+    expect(part.height, `${part.selector} is shown`).toBeGreaterThan(0);
+    expect(part.follows, `${part.selector} follows ${SHEET[index - 1]} in the page`).toBe(true);
+    if (index) expect(part.top, `${part.selector} stands under ${SHEET[index - 1]}`).toBeGreaterThanOrEqual(parts[index - 1].bottom - 1);
+  }
+  await expect(page.locator('#new-lede')).toContainText('Add a source, then choose what to make from it.');
+});
+
+test('AC-V34: the Tab key walks the sheet in the order on the screen, and Enter in the link field creates', async ({page}) => {
+  await page.setViewportSize({width: 1200, height: 2000});
+  await fullSheet(page);
+  expect(await page.locator('#new-form [tabindex]').evaluateAll(items => items.filter(item => item.tabIndex > 0).length)).toBe(0);
+  await page.locator('#new-form [data-input="youtube"]').focus();
+  const walk = [];
+  for (let step = 0; step < 60 && walk.at(-1)?.id !== 'create-button'; step++) {
+    walk.push(await page.evaluate(() => { const node = document.activeElement, box = node.getBoundingClientRect();
+      return {id: node.id, name: node.id || node.getAttribute('data-output') || node.getAttribute('data-look') || node.getAttribute('data-video-format') || node.getAttribute('data-video-voice') || node.getAttribute('data-pick') || node.textContent.trim(), top: box.top, bottom: box.bottom, left: box.left}; }));
+    await page.keyboard.press('Tab');
+  }
+  const names = walk.map(item => item.name);
+  for (const name of ['video-url', 'page', 'lecture', 'forest', 'off', 'upright', 'wide', 'on', 'language', 'Edit defaults', 'new-paid', 'create-button']) expect(names, name).toContain(name);
+  expect(names.indexOf('video-url')).toBeLessThan(names.indexOf('page'));
+  for (const [index, item] of walk.entries()) {
+    if (!index) continue;
+    const before = walk[index - 1], sameLine = item.top < before.bottom - 1 && item.bottom > before.top + 1;
+    expect(sameLine ? item.left > before.left : item.top >= before.bottom - 1, `${item.name} comes after ${before.name} on the screen`).toBe(true);
+  }
+  const sent = await catchJobs(page);
+  await yes(page).check();
+  await page.locator('#video-url').press('Enter');
+  await expect.poll(() => sent.length).toBe(1);
+});
+
+for (const [width, height] of [[1440, 920], [1000, 700], [390, 844]]) test(`AC-V34: at ${width}x${height} the create button stays in view while the sheet is in view, and covers no focused control`, async ({page}) => {
+  await page.setViewportSize({width, height});
+  await fullSheet(page);
+  await page.getByText('Options for this page', {exact: true}).click();
+  // Above the dock of a narrow window, too: the button is what a click at its middle hits.
+  const reachable = () => page.evaluate(() => { const button = document.getElementById('create-button'), box = button.getBoundingClientRect();
+    return box.top >= 0 && box.bottom <= innerHeight && [box.top + 2, box.bottom - 2].every(y => button.contains(document.elementFromPoint(box.left + box.width / 2, y))); });
+  const sheet = await page.locator('.start-sheet').evaluate(node => ({top: node.getBoundingClientRect().top + scrollY, height: node.offsetHeight}));
+  for (const at of [0, sheet.top, sheet.top + (sheet.height - height) / 2, sheet.top + sheet.height - height]) {
+    await page.evaluate(y => scrollTo(0, y), Math.max(0, at));
+    await expect.poll(reachable, `create button at scroll ${Math.round(at)}`).toBe(true);
+  }
+  // Forward from the top and back from the bottom: no control with the focus is under the bar.
+  for (const [key, first, last] of [['Tab', '[data-input="youtube"]', 'reset-page-options'], ['Shift+Tab', '#reset-page-options', 'video-url']]) {
+    await page.evaluate(y => scrollTo(0, y), key === 'Tab' ? 0 : sheet.top + sheet.height);
+    await page.locator(`#new-form ${first}`).focus();
+    let reached = '';
+    for (let step = 0; step < 60 && reached !== last; step++) {
+      await page.keyboard.press(key);
+      const focus = await page.evaluate(() => { const node = document.activeElement, box = node.getBoundingClientRect(), bar = document.getElementById('create-bar');
+        return {id: node.id, name: node.id || node.textContent.trim().slice(0, 30), inBar: bar.contains(node), top: box.top, bottom: box.bottom, bar: bar.getBoundingClientRect().top}; });
+      reached = focus.id;
+      if (focus.inBar) continue;
+      expect(focus.bottom, `${key}: ${focus.name} is above the bar`).toBeLessThanOrEqual(focus.bar + 1);
+      expect(focus.top, `${key}: ${focus.name} is in the window`).toBeGreaterThanOrEqual(-1);
+    }
+    expect(reached, `${key} reaches ${last}`).toBe(last);
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('AC-V34: the answer about a saved source stands under the source and comes into view, above the bar', async ({page}) => {
+  const title = `Seen answer ${Date.now()}`;
+  const id = await makePiece(page, title);
+  const piece = (await call(page, '/api/library')).body.generations.find(item => item.id === id);
+  await page.setViewportSize({width: 1000, height: 700});
+  await openStart(page);
+  await catchJobs(page, {status: 200, json: {existing: [piece], job: null}});
+  await page.getByRole('button', {name: 'Lecture slides', exact: true}).click();
+  await page.locator('#video-url').fill(link);
+  // The person has looked at the choices down the sheet and presses Create there.
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+  await create(page).click();
+  const box = page.locator('#existing-result');
+  await expect(box).toContainText(title);
+  await expect(box).toBeInViewport({ratio: 1});
+  const places = await page.evaluate(() => Object.fromEntries(['youtube-fields', 'existing-result', 'look-row', 'create-bar'].map(id => { const rect = document.getElementById(id).getBoundingClientRect(); return [id, {top: rect.top, bottom: rect.bottom}]; })));
+  expect(places['existing-result'].top).toBeGreaterThanOrEqual(places['youtube-fields'].bottom - 1);
+  expect(places['existing-result'].bottom).toBeLessThanOrEqual(places['look-row'].top);
+  expect(places['existing-result'].bottom).toBeLessThanOrEqual(places['create-bar'].top + 1);
+});
+
+test('AC-V33: with Off the video row still says what the video is, and shows the voice as not available', async ({page}) => {
+  await page.goto('/#library');
+  await setKey(page);
+  await openStart(page);
+  const group = page.getByRole('group', {name: 'Voice', exact: true});
+  for (const [output, made] of [['Interactive page', 'page'], ['Lecture slides', 'slides']]) {
+    await page.getByRole('button', {name: output, exact: true}).click();
+    await expect(page.locator('#video-row-note')).toHaveText(`A short video of the main ideas, made after the ${made}.`, {useInnerText: true});
+    await expect(group).toBeVisible();
+    for (const name of ['On', 'Off']) {
+      await expect(voice(page, name)).toBeDisabled();
+      await expect(voice(page, name)).toHaveAttribute('aria-pressed', 'false');
+    }
+  }
+});
+
+/* The top, the left side and the height of each part of the sheet, in the page. */
+const places = (page, selectors) => page.evaluate(list => Object.fromEntries(list.map(selector => { const box = document.querySelector(selector).getBoundingClientRect();
+  return [selector, [box.left + scrollX, box.top + scrollY, box.height]]; })), selectors);
+
+for (const width of [1000, 1200, 1440]) for (const key of [false, true]) test(`AC-V33: in a window ${width} px wide, ${key ? 'with' : 'without'} a voice key, no choice of the video row moves anything outside it`, async ({page}) => {
+  // Tall, so that the whole sheet lies in the page and the bar does not float.
+  await page.setViewportSize({width, height: 2200});
+  await page.goto('/#library');
+  if (key) await setKey(page);
+  await page.route('**/api/estimate', route => route.fulfill({json: {seconds: 1500, source_seconds: 600, basis: 'history'}}));
+  await openStart(page);
+  for (const output of ['Interactive page', 'Lecture slides']) {
+    await page.getByRole('button', {name: output, exact: true}).click();
+    await format(page, 'Off').click();
+    await page.locator('#video-url').fill(link);
+    await expect(page.locator('#estimate')).toContainText('based on your earlier pages');
+    await page.evaluate(() => document.fonts.ready);
+    const above = ['.source-row', '#youtube-fields', '.make-choice', ...(output === 'Lecture slides' ? ['#look-row'] : []), '.start-defaults', '#page-options', '#create-bar'];
+    const below = ['#create-button', '#estimate', '#lobe'];
+    const before = await places(page, [...above, ...below]), row = await places(page, ['#video-row']);
+    const steps = [['Upright 9:16', format], ['Wide 16:9', format], ...(key ? [['Off', voice], ['On', voice]] : [['Off', voice]]), ['Off', format]];
+    for (const [name, group] of steps) {
+      await group(page, name).click();
+      // The yes for the voice comes into the bar: the bar and what is under it may move then, nothing above it.
+      const asks = await page.locator('#new-paid-row').isVisible();
+      const now = await places(page, [...above, ...below]);
+      const at = `${output}, ${group === voice ? 'Voice ' : ''}${name}`;
+      for (const selector of [...above, ...(asks ? [] : below)]) for (const [index, side] of [[0, 'left'], [1, 'top'], [2, 'height']]) {
+        if (selector === '#create-bar' && side === 'height' && asks) continue;
+        expect(Math.abs(now[selector][index] - before[selector][index]), `${at}: the ${side} of ${selector}`).toBeLessThanOrEqual(1);
+      }
+      expect(Math.abs((await places(page, ['#video-row']))['#video-row'][2] - row['#video-row'][2]), `${at}: the height of the row`).toBeLessThanOrEqual(1);
+    }
+  }
 });

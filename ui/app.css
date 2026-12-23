@@ -298,7 +298,7 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 /* Create: the hero sheet and its route tab, with the recent trail beside it. */
 .start-view{max-width:1200px}
 .start-layout{display:grid;grid-template-columns:minmax(0,780px) minmax(240px,300px);gap:44px;align-items:start}
-.start-sheet{padding:26px 28px 24px}
+.start-sheet{--sheet-x:28px;padding:26px var(--sheet-x) 0}
 .make-choice{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:0 0 20px}
 .make-option{position:relative;display:grid;grid-template-columns:46px minmax(0,1fr);gap:3px 14px;align-content:start;padding:16px 46px 16px 16px;border:1px solid var(--line);border-radius:var(--r-tile);background:var(--sheet-2);color:var(--ink);text-align:left;transition:border-color .18s,background .18s,box-shadow .18s}
 .make-option:hover{border-color:var(--line-strong)}
@@ -334,14 +334,19 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .video-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 22px;margin:0 0 16px}
 .video-choice{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
 .video-row>.hint{flex-basis:100%;margin:0}
+/* The note has the room of its longest words, unseen behind the words shown. */
+.video-note{display:grid}
+.video-note>span,.video-note::after{grid-area:1/1}
+.video-note::after{content:attr(data-room);visibility:hidden}
 .segmented-tabs button:disabled:hover{color:var(--muted)}
 .video-dialog .callout{margin:14px 0 0}
 .video-dialog .export-group>.hint{margin:8px 0 0 30px}
 .source-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;margin:0 0 16px}
 .recording-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;margin:0 0 4px}
-/* The link field is the most used control: a 64px pill with the create button inside its right end. */
-.quick-start{position:relative}
-.link-field{display:flex;align-items:center;gap:12px;height:64px;padding:0 260px 0 10px;border-radius:999px;border:1px solid var(--line-strong);background:var(--sheet-2);transition:border-color .18s,box-shadow .18s}
+/* The link field is the most used control: a 64px pill at the top of the sheet. */
+.quick-start{margin-bottom:20px}
+#existing-result{margin:-4px 0 20px;scroll-margin-block:16px calc(var(--create-bar,0px) + var(--bar-foot,0px) + 12px)}
+.link-field{display:flex;align-items:center;gap:12px;height:64px;padding:0 18px 0 10px;border-radius:999px;border:1px solid var(--line-strong);background:var(--sheet-2);transition:border-color .18s,box-shadow .18s}
 .link-field:hover{border-color:color-mix(in srgb,var(--ink) 30%,transparent)}
 .link-field:focus-within{border-color:var(--amber);box-shadow:0 0 0 4px var(--amber-soft)}
 .link-field:has([aria-invalid=true]){border-color:var(--bad);box-shadow:0 0 0 4px var(--bad-soft)}
@@ -373,11 +378,15 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .chosen-facts{color:var(--muted);font-size:.8125rem}
 @media (max-width:640px){.drop-columns{grid-template-columns:minmax(0,1fr)}}
 #youtube-help{margin:10px 0 0 22px}
-.create-button{position:absolute;top:8px;right:8px;height:48px;min-height:48px;padding:0 22px}
-.is-import .create-button{position:static;width:100%;height:52px;margin-top:22px}
+/* The yes, the error, Create and the estimate: the foot of the sheet. It reaches the sheet's edges and sticks to the foot of
+   the window while the sheet is in view. A control that takes the focus is scrolled clear of it (app.js sets --create-bar). */
+.create-bar{position:sticky;bottom:var(--bar-foot,0px);z-index:3;margin:16px calc(-1 * var(--sheet-x)) 0;padding:14px var(--sheet-x) 20px;background:var(--sheet);border-top:1px solid var(--line);border-bottom-left-radius:var(--r-sheet)}
+.create-bar .check,.create-bar .form-error{margin:0 0 12px}
+.create-button{width:100%;height:52px}
+#new-form :is(button,input,select,textarea,summary,a[href]):not(.create-bar *){scroll-margin-bottom:calc(var(--create-bar,0px) + var(--bar-foot,0px) + 12px)}
 #import-fields>label:first-of-type,#import-fields>.recording-row+label{margin-top:4px}
 .start-defaults{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;margin-top:22px;padding-top:18px;border-top:1px solid var(--line)}
-.estimate{display:flex;align-items:center;gap:8px;margin:12px 0 0 6px;font-size:.8125rem;font-weight:500;color:var(--ink)}
+.estimate{display:flex;align-items:center;gap:8px;margin:10px 0 0 6px;font-size:.8125rem;font-weight:500;color:var(--ink)}
 .estimate::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--amber);flex-shrink:0}
 .defaults-label{margin:0 0 8px;font-size:.75rem;color:var(--muted)}
 .defaults-summary{display:flex;flex-wrap:wrap;gap:8px}
@@ -887,6 +896,7 @@ input[type=color]::-moz-color-swatch{border:0;border-radius:50%}
   .jobs-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
   .frame-wrap{height:calc(100dvh - 210px)}
   .notice{top:12px}
+  .start-sheet{--bar-foot:calc(96px + env(safe-area-inset-bottom))}
 }
 @media(max-width:640px){
   .view-head{margin-bottom:20px}
@@ -895,7 +905,8 @@ input[type=color]::-moz-color-swatch{border:0;border-radius:50%}
   .view-head.with-action{display:block}
   .view-head.with-action .button{margin-top:16px}
   .sheet{padding:20px 18px;border-radius:24px}
-  .start-sheet{padding:18px 16px 18px}
+  .start-sheet{--sheet-x:16px;padding:18px var(--sheet-x) 0}
+  .create-bar{padding-top:12px;padding-bottom:16px;border-bottom-left-radius:24px}
   .sheet.lobed{margin-bottom:84px}
   .lobe,.lobe[data-stops]{width:min(330px,calc(100% - 64px));padding:8px 16px 14px 18px;gap:2px 10px;border-radius:0 0 24px 24px}
   .lobe::before{width:24px;height:24px;background:radial-gradient(circle at 0 100%,transparent 23.5px,var(--sheet) 24px)}
@@ -921,7 +932,6 @@ input[type=color]::-moz-color-swatch{border:0;border-radius:50%}
   .source-tabs button svg{display:none}
   .link-field{height:56px;padding:0 16px}
   #youtube-help{margin-left:16px}
-  .create-button{position:static;width:100%;height:52px;margin-top:14px}
   .start-defaults{align-items:flex-start;flex-direction:column;gap:12px}
   .start-defaults>.button{margin:0 0 0 -12px}
   .field-pair,.field-grid,.segmented,.provider-cards,.key-grid{grid-template-columns:minmax(0,1fr)}

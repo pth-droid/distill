@@ -22,8 +22,8 @@ test('lecture slides: choose the output, present and take notes', async ({page, 
   await expect(page.locator('#create-button')).toBeEnabled();
   await page.getByRole('button', {name: 'Lecture slides', exact: true}).click();
   await expect(page.getByRole('button', {name: 'Lecture slides', exact: true})).toHaveAttribute('aria-pressed', 'true');
-  // The format is the first choice, above the source; the saved default carries a tag.
-  expect(await page.locator('.make-choice').evaluate(choice => choice.compareDocumentPosition(document.getElementById('new-form')) & Node.DOCUMENT_POSITION_FOLLOWING)).toBeTruthy();
+  // The source comes first and the format follows it (AC-V34); the saved default carries a tag.
+  expect(await page.locator('.make-choice').evaluate(choice => choice.compareDocumentPosition(document.querySelector('.source-row')) & Node.DOCUMENT_POSITION_PRECEDING)).toBeTruthy();
   await expect(page.locator('#make-page-default')).toBeVisible();
   await expect(page.locator('#make-lecture-default')).toBeHidden();
   await expect(page.locator('#defaults-label')).toHaveText('Using options for this page');
