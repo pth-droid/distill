@@ -47,7 +47,7 @@ Open **Settings → Slide looks** and select **Customize** on a look. The editor
 
 The preview shows the look on four sample slides, or on one of your saved decks, and changes as you edit. **Readable on a projector** checks every text pair a deck draws against the slide-design library's contrast targets, in words as well as colour: **Good**, **Close up only** (it may fade on a projector in a lit room) or **Too faint**. ↺ puts one colour back; **Reset to original** puts the whole look back.
 
-**Save look** keeps only what differs from the look as designed. Every deck in that look shows the change when you present, export or share it, including decks made before the change, and nothing is made again. Leaving the editor with unsaved changes asks first.
+**Save look** keeps only what differs from the look as designed. Every deck in that look shows the change when you present or export it, including decks made before the change, and nothing is made again. Leaving the editor with unsaved changes asks first.
 
 When a YouTube video already has an interactive page, choosing lecture slides offers **Make lecture slides from it**. The saved analysis is reused when the language, level, goal, provider and model match, so only the lecture stage runs. The same applies in the other direction. **Create a new version** in a format the source already has always analyses again. **Export HTML** saves a deck as one offline file, like a page.
 
@@ -55,14 +55,14 @@ When a YouTube video already has an interactive page, choosing lecture slides of
 
 Open the slides and select **Edit slides**. The deck stays as it is, at the slide in view. Every text you can change has a dashed outline. That covers the lecture title, objectives, slide titles, bullets, column headings, timeline and stats entries, part titles, takeaways and presenter notes, which show below each slide. Click a text to select its block, click it again and type. Enter ends a one-line text, and Esc puts a text back. While you type, arrows, space and clicks stay in the text instead of moving the deck. The bar above the slides counts the changes not saved yet. It also names the slide of a text that is empty or longer than its place holds; such text cannot be saved.
 
-**Save changes** writes the text into the deck's saved slides and draws the deck again, with no AI requests. Export, the phone copy and any later look change all use the edited text. A slide may move to a layout that fits its new text, but renaming the deck keeps every slide's layout. The source's own words stay as they are: the central question, the conclusion, quotations and the limits slide. A figure on a stats slide must still be a number the source states. **Cancel**, or leaving the deck, asks before dropping unsaved changes. Making the slides again from the source starts from the AI's text, not the edited one.
+**Save changes** writes the text into the deck's saved slides and draws the deck again, with no AI requests. Export and any later look change use the edited text. A slide may move to a layout that fits its new text, but renaming the deck keeps every slide's layout. The source's own words stay as they are: the central question, the conclusion, quotations and the limits slide. A figure on a stats slide must still be a number the source states. **Cancel**, or leaving the deck, asks before dropping unsaved changes. Making the slides again from the source starts from the AI's text, not the edited one.
 
 ### Edit the slides themselves
 
 In **Edit slides**, a rail of thumbnails runs down the left, one for every slide, with each part's title slide heading its group. The bar above the slides works on the slide in view:
 
 - **Move up** and **Move down** move it earlier or later, and across a part's edge into the next or the previous part. You can also drag a thumbnail in the rail: drop it on the upper or lower half of another slide, or on a part's title slide to make it that part's first slide. Only your own content slides move; the title, objectives, agenda, part, summary and limits slides are made from the deck.
-- **Hide** leaves the slide out when you present, print, share and export. It stays in the editor, dimmed and tagged **Hidden**; the button then reads **Show**. Hiding a slide never changes the layout of any other slide.
+- **Hide** leaves the slide out when you present, print and export. It stays in the editor, dimmed and tagged **Hidden**; the button then reads **Show**. Hiding a slide never changes the layout of any other slide.
 - **Duplicate** copies the slide just after itself. **Add slide** adds a blank bullet slide after it (after a part's title slide, at the start of the part). The new slide teaches the same ideas as its neighbour, so it stays tied to the source; click its text to write it.
 - **Delete** removes the slide.
 - **Layout…** shows every layout (bullet points, steps, compare two, columns, table, timeline, pyramid, funnel, key figures, quote) with what each one does. Choose one to preview your slide in it. A layout the slide cannot take says why: a pyramid needs three items, key figures must be numbers the source states, a quote needs the source's original words. When a change would cut or merge text, such as a fourth point that a two-column slide cannot hold, a warning lists it before you apply. Points and entries convert by their `Label: text` form where they have one; otherwise the app numbers them or adds placeholder headings for you to edit.
@@ -80,7 +80,7 @@ In **Edit slides**, click a title, a point, a column, a row, a picture or a figu
 - **Reset position** on the toolbar puts one block back. **Reset positions** in the bar above the slides puts every block of the slide back. A new layout does this too, and tells you.
 - **Add a block.** The round **+** at the end of a list adds a point, a step, a column, a row, an objective or a takeaway with placeholder text to type over. A full list has no **+**. A key-figures slide made from the source has none either, because each of its figures must be a number the source states.
 
-Each of these is one edit that **Undo** takes back. The new order shows in every copy of the deck. Moved positions show in the deck, the HTML file, the PDF and the pictures; the phone copy keeps the layout's own places. The app checks a position when you drop the block, so look at the slide again after you make its text much longer or change its look.
+Each of these is one edit that **Undo** takes back. The new order shows in every copy of the deck. Moved positions show in the deck, the HTML file, the PDF and the pictures. The app checks a position when you drop the block, so look at the slide again after you make its text much longer or change its look.
 
 ### Ask AI to write a text again
 
@@ -97,7 +97,7 @@ What the AI can change, and what it cannot:
 - It gets the selected text and the source's own words about that slide or idea. The app refuses an answer with a number or a name that is in neither, also when you asked for it. Type such a number yourself.
 - This check cannot find every mistake. It does not see a wrong statement without a new number or name, a source number in the wrong place, a small number written as a word, a new name that is only the first word of a sentence, or a name without a capital letter. Read the new text before you apply it.
 
-A text from the AI shows the mark **AI edit** in edit mode until you type in it or choose **Accept**. The mark is never in the presented slides, the page, an export or the phone copy.
+A text from the AI shows the mark **AI edit** in edit mode until you type in it or choose **Accept**. The mark is never in the presented slides, the page or an export.
 
 The provider that made the piece does the work, in the same queue as your other jobs. One request can take up to three tries. If that provider may charge, the app asks for your approval each time, unless you approved API use in Settings. If the piece changed after you asked, nothing is saved and the app says so.
 
@@ -122,7 +122,7 @@ Two texts have other words. In a comparison, an idea without a condition reads "
 
 These stay, because they tell the reader how far to trust the piece: the slide with the limits, the reasons why the overview is uncertain, the status badges such as **Uncertain**, **Source scope and limitations**, every other note, and the label **AI-made illustration**.
 
-The app draws the release copy from the saved piece. The piece in your library does not change. The name of the file ends in `-release`. The dialog remembers your last choice for each piece and always shows it before the download. The phone copy has no release switch.
+The app draws the release copy from the saved piece. The piece in your library does not change. The name of the file ends in `-release`. The dialog remembers your last choice for each piece and always shows it before the download.
 
 Before the download the dialog tells you two things. You can go on in both cases:
 
@@ -134,18 +134,6 @@ Before the download the dialog tells you two things. You can go on in both cases
 When you have checked a piece, choose **Mark as reviewed** above it, or the check button on its card in the Library. The card and the reader then show **Reviewed** and the date. Choose it again to take the state back.
 
 The state ends when the content changes: a saved edit, Undo, Redo, a slide or a block added or removed, a moved or hidden part, or a text from the AI that you apply. Another look does not end it. **Accept** on a text from the AI does not end it, because no text changes.
-
-### Present from a phone
-
-To present from a phone and mirror its screen to a TV, open the slides and select **Share to phone**. Distill makes a phone copy of the deck from its saved slides, with no AI requests. Because mirroring shows everything on the phone, the copy shows only the slide, full height on black, and never shows presenter notes. Turn the phone sideways. Tap to go on, tap the left edge to go back, or swipe. **⋯** in the corner brings back the controls (slide list, light or dark, full screen where the phone allows it). Upright, the copy asks you to turn the phone. On an iPhone, **Share → Add to Home Screen** opens it without Safari's bars, so the slide is larger.
-
-The dialog shows a QR code and a link when [Tailscale](https://tailscale.com) on this computer serves Distill's share path to your tailnet. Scan it with a phone signed in to the same tailnet. Run this once on the computer, using the port Distill runs on (the dialog shows the exact command):
-
-```
-tailscale serve --bg --set-path /distill/share http://127.0.0.1:8767/share
-```
-
-Only shared phone copies are reachable this way, at `https://<computer>.<tailnet>.ts.net/distill/share/<id>`. The rest of Distill, including settings and API keys, still answers only on this computer, and other paths on the same Tailscale name keep serving whatever they served before. **Download phone HTML** saves the same phone copy as one file to send another way.
 
 ## Figures for processes and machines
 

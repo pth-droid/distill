@@ -458,7 +458,7 @@ fn redraw(page_file: &Path, metadata: &Value) -> Result<Option<String>, String> 
     if text_of(metadata, "output_format") == Some("lecture") {
         let (source, knowledge, lecture, figures) = crate::share::deck_records(folder)?;
         let look = crate::share::deck_look(&json!({"metadata": metadata}), page_file);
-        crate::renderer::lecture_page(&source, &knowledge, &lecture, figures.as_ref(), &look, false, false).map(Some)
+        crate::renderer::lecture_page(&source, &knowledge, &lecture, figures.as_ref(), &look, false).map(Some)
     } else {
         let (source, knowledge, presentation, figures) = page_records(folder)?;
         crate::renderer::study_page(&source, &knowledge, &presentation, figures.as_ref()).map(Some)
@@ -814,20 +814,20 @@ mod tests {
     #[test]
     fn a_deck_shows_no_internal_id_in_its_notes_summary_and_limits() {
         let piece = noted();
-        for (phone, editable) in [(false, false), (true, false), (false, true)] {
-            let page = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", phone, editable).unwrap();
+        for editable in [false, true] {
+            let page = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", editable).unwrap();
             let text = visible_text(&page);
-            assert!(leftover_ids(&text).is_empty(), "phone {phone} edit {editable}: {:?}", leftover_ids(&text));
+            assert!(leftover_ids(&text).is_empty(), "edit {editable}: {:?}", leftover_ids(&text));
             let text = flat(&text);
             let wanted = [test_notes::UNIT_NOTE_SHOWN, test_notes::CONCLUSION_NOTES_SHOWN[0], test_notes::CONCLUSION_NOTES_SHOWN[1]];
             for note in wanted.iter().chain(test_notes::LIMITATIONS_SHOWN.iter()) {
-                assert!(text.contains(note), "phone {phone} edit {editable}: {note}");
+                assert!(text.contains(note), "edit {editable}: {note}");
             }
         }
         // A deck drawn from the other id shape of the synthesis, and a note that is only an id, loses nothing readable.
         let mut other = noted();
         other.knowledge["limitations"] = json!(["s000099", "(s000098)", "Còn lại một giới hạn."]);
-        let page = crate::renderer::lecture_page(&other.source, &other.knowledge, &other.lecture, None, "forest", false, false).unwrap();
+        let page = crate::renderer::lecture_page(&other.source, &other.knowledge, &other.lecture, None, "forest", false).unwrap();
         assert!(flat(&visible_text(&page)).contains("Còn lại một giới hạn."));
         assert!(leftover_ids(&visible_text(&page)).is_empty());
     }
@@ -845,7 +845,7 @@ mod tests {
         for key in ["main_conclusion_caveats", "limitations", "units", "relationships"] {
             assert_eq!(shown[key], knowledge[key], "{key}");
         }
-        let deck = crate::renderer::lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        let deck = crate::renderer::lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
         assert!(flat(&visible_text(&deck)).contains(knowledge["limitations"][0].as_str().unwrap()));
     }
 
@@ -882,7 +882,7 @@ mod tests {
         assert!(shown["limitations"][0].as_str().unwrap().contains(relationship));
         // The words are the piece's own: the page and the deck of the whole piece show none of the ids.
         let page = crate::renderer::study_page(&piece.source, &piece.knowledge, &piece.presentation, None).unwrap();
-        let deck = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", false, false).unwrap();
+        let deck = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", false).unwrap();
         for html in [page, deck] {
             assert!(leftover_ids(&visible_text(&html)).is_empty());
         }
@@ -896,7 +896,7 @@ mod tests {
         let unit = piece.knowledge["units"].as_array_mut().unwrap().iter_mut().find(|unit| unit["id"] == "extraction_0000_u3").unwrap();
         unit["title"] = json!(hostile);
         let page = crate::renderer::study_page(&piece.source, &piece.knowledge, &piece.presentation, None).unwrap();
-        let deck = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", false, false).unwrap();
+        let deck = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", false).unwrap();
         for html in [&page, &deck] {
             assert!(!html.contains("<img src=x onerror"), "markup came through");
         }

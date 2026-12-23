@@ -236,8 +236,8 @@ impl Piece {
     }
 
     /// The lecture deck, drawn the way the pipeline draws it (the frames are attached, as in every drawing).
-    pub fn deck(&self, phone: bool, editable: bool, theme: &str) -> Result<String, String> {
-        crate::renderer::lecture_page(&self.source_with_frames(), &self.knowledge, &self.lecture, None, theme, phone, editable)
+    pub fn deck(&self, editable: bool, theme: &str) -> Result<String, String> {
+        crate::renderer::lecture_page(&self.source_with_frames(), &self.knowledge, &self.lecture, None, theme, editable)
     }
 
     /// The study page, drawn the way the pipeline draws it, written to `output`.
@@ -265,7 +265,7 @@ pub async fn publish_piece(pool: &sqlx::SqlitePool, storage: &Path, variant: Var
     let publish = json!({"source_id": "screen-additions-fixture", "title": title, "summary": "Invented text and drawn frames, for the display tests."});
     if deck {
         // A lecture deck: the saved deck page, and a generation that says so, as the pipeline publishes it.
-        let page = piece.deck(false, false, "forest")?;
+        let page = piece.deck(false, "forest")?;
         crate::renderer::write_page(&folder.join("lecture.html"), &page)?;
         let metadata = json!({"source_id": "screen-additions-fixture", "title": title, "summary": publish["summary"], "output_format": "lecture", "slide_theme": "forest", "provider_name": "Test fixture"});
         let generation_id = crate::random_hex(16);
@@ -341,9 +341,9 @@ mod tests {
         let html = page(&piece);
         assert!(!html.contains("Bù lỗ") && !html.contains("Nhiệt độ sấy"), "the page has neither");
         let source = piece.source_with_frames();
-        for (phone, editable) in [(false, false), (true, false), (false, true)] {
-            let deck = crate::renderer::lecture_page(&source, &piece.knowledge, &piece.lecture, None, "forest", phone, editable).unwrap();
-            assert!(!deck.contains("Bù lỗ") && !deck.contains("Nhiệt độ sấy"), "the deck has neither (phone={phone} editable={editable})");
+        for editable in [false, true] {
+            let deck = crate::renderer::lecture_page(&source, &piece.knowledge, &piece.lecture, None, "forest", editable).unwrap();
+            assert!(!deck.contains("Bù lỗ") && !deck.contains("Nhiệt độ sấy"), "the deck has neither (editable={editable})");
         }
         // Citing the line is refused by name, not by chance.
         let outcome = additions::build(&piece.source, &Piece::new(Variant::Plain, "vi").unwrap().knowledge, &[json!({"additions": [add("detail", "drying", "screen-000001", &[2])]})]);
@@ -510,7 +510,7 @@ mod tests {
         piece.save().unwrap();
         let (source, knowledge, lecture, figures) = crate::share::deck_records(&folder).unwrap();
         let deck = folder.join("lecture.html");
-        let page = crate::renderer::lecture_page(&source, &knowledge, &lecture, figures.as_ref(), "forest", false, false).unwrap();
+        let page = crate::renderer::lecture_page(&source, &knowledge, &lecture, figures.as_ref(), "forest", false).unwrap();
         crate::renderer::write_page(&deck, &page).unwrap();
         let generation = json!({"id": "g1", "page_path": format!("jobs/{id}/lecture.html"), "metadata": {"slide_theme": "forest"}});
         SavedDeck { root, folder, generation, _piece: piece }
@@ -529,7 +529,7 @@ mod tests {
         serde_json::to_string(&knowledge["screen_additions"]).unwrap()
     }
 
-    /// A slide text edit, a chapter title edit, an undo, a look change of the drawing and the phone copy: every one of
+    /// A slide text edit, a chapter title edit, an undo, a look change of the drawing: every one of
     /// them reads the piece from its folder and draws it again, so none of them may drop, reorder or change an
     /// addition, and none of them may lose or touch a frame.
     #[tokio::test]
@@ -558,12 +558,8 @@ mod tests {
         let version = crate::deck_edits::records_version(&deck.folder).unwrap();
         crate::deck_structure::structure(None, &deck.root, &deck.generation, &version, &[], &pending, &json!({"type": "duplicate", "slide": [0, 0]})).await.unwrap();
         assert_eq!(stored_additions(&deck.folder), before, "after a slide is duplicated");
-        // 4. The phone copy, drawn from the records.
-        let phone = crate::share::render_phone(None, &deck.root, &deck.generation).await.unwrap();
-        assert!(phone.is_file());
-        assert_eq!(stored_additions(&deck.folder), before, "after the phone copy");
         assert!(frame_files(&deck.folder) == frames, "the frames are the same files, byte for byte");
-        // 5. What the editor reads: the records of the piece carry the frames in memory only.
+        // 4. What the editor reads: the records of the piece carry the frames in memory only.
         let (source, knowledge, _, _) = crate::share::deck_records(&deck.folder).unwrap();
         assert_eq!(source[crate::screen_frames::FRAMES_KEY].as_object().unwrap().len(), 6);
         assert_eq!(knowledge["screen_additions"].as_array().unwrap().len(), 6);
@@ -585,8 +581,8 @@ mod tests {
 
     // ---- the lecture deck: a screen slide after the slide of its idea (task F5, behaviour 5) ----
 
-    fn deck_of(piece: &Piece, phone: bool, editable: bool) -> String {
-        crate::renderer::lecture_page(&piece.source_with_frames(), &piece.knowledge, &piece.lecture, None, "forest", phone, editable).unwrap()
+    fn deck_of(piece: &Piece, editable: bool) -> String {
+        crate::renderer::lecture_page(&piece.source_with_frames(), &piece.knowledge, &piece.lecture, None, "forest", editable).unwrap()
     }
 
     /// The slides of a drawn deck as `(kind, title)`, in order.
@@ -609,8 +605,8 @@ mod tests {
     #[test]
     fn a_qualifying_addition_gets_a_slide_right_after_the_slide_of_its_idea_and_evidence_changes_nothing() {
         let full = Piece::new(Variant::Full, "vi").unwrap();
-        let plain_deck = slides_of(&deck_of(&Piece::new(Variant::Plain, "vi").unwrap(), false, false));
-        let deck = slides_of(&deck_of(&full, false, false));
+        let plain_deck = slides_of(&deck_of(&Piece::new(Variant::Plain, "vi").unwrap(), false));
+        let deck = slides_of(&deck_of(&full, false));
         let screens: Vec<&(String, String)> = deck.iter().filter(|(kind, _)| kind == "screen").collect();
         // Five of the six additions are details or new ideas from a table or a big number; the sixth is evidence.
         assert_eq!(screens.len(), 5, "{deck:?}");
@@ -628,7 +624,7 @@ mod tests {
     #[test]
     fn the_screen_slide_has_the_label_the_frame_and_the_printed_figures_as_text() {
         let piece = Piece::new(Variant::Full, "en").unwrap();
-        let deck = deck_of(&piece, false, false);
+        let deck = deck_of(&piece, false);
         let drying = screen_slide(&deck, 0);
         assert!(drying.contains("From the screen, 1:02"), "the label with its time");
         assert!(drying.contains("data:image/jpeg;base64,"), "the whole frame");
@@ -639,7 +635,7 @@ mod tests {
             assert!(drying.contains(printed), "{printed}");
         }
         // The slide of the vi piece says it in Vietnamese.
-        let vi = deck_of(&Piece::new(Variant::Full, "vi").unwrap(), false, false);
+        let vi = deck_of(&Piece::new(Variant::Full, "vi").unwrap(), false);
         assert!(screen_slide(&vi, 0).contains("Từ màn hình, 1:02") && screen_slide(&vi, 0).contains("Khung hình gốc tại 1:02"));
         // The presenter is told that the text can hold mistakes, and where to check it.
         assert!(drying.contains("can hold mistakes") && drying.contains("Check it against the frame"));
@@ -649,7 +645,7 @@ mod tests {
     /// drawn from read values; a big number is its printed text.
     #[test]
     fn a_table_is_redrawn_only_when_every_cell_is_stored_and_a_chart_never() {
-        let deck = deck_of(&Piece::new(Variant::Full, "vi").unwrap(), false, false);
+        let deck = deck_of(&Piece::new(Variant::Full, "vi").unwrap(), false);
         let drying = screen_slide(&deck, 0);
         assert!(drying.contains("screen-slide-list") && !drying.contains("<table"), "the frame is the table: the cited lines are a list");
         let big = screen_slide(&deck, 1);
@@ -664,13 +660,13 @@ mod tests {
         // A chart snippet is a list beside its frame, never a drawn chart.
         let mut piece = Piece::new(Variant::Full, "vi").unwrap();
         piece.source["screen_snippets"][1]["kind"] = json!("chart");
-        let chart = screen_slide(&deck_of(&piece, false, false), 3);
+        let chart = screen_slide(&deck_of(&piece, false), 3);
         assert!(chart.contains("screen-slide-list") && !chart.contains("<table") && !chart.contains("<svg"));
     }
 
     #[test]
     fn a_difference_is_on_the_slide_in_neutral_words_with_both_times() {
-        let deck = deck_of(&Piece::new(Variant::Full, "en").unwrap(), false, false);
+        let deck = deck_of(&Piece::new(Variant::Full, "en").unwrap(), false);
         let shot = screen_slide(&deck, 3);
         assert!(shot.contains("Lượng nước: The speaker says 36 g at 7:00; the slide prints 37 g at 7:04."), "{shot}");
         let note = shot.split("<p class=\"screen-slide-note\">").nth(1).unwrap().split("</p>").next().unwrap();
@@ -683,9 +679,9 @@ mod tests {
     fn a_snippet_of_another_kind_and_an_addition_without_a_frame_get_no_slide() {
         let mut piece = Piece::new(Variant::Full, "vi").unwrap();
         piece.source["screen_snippets"][4]["kind"] = json!("text");
-        assert_eq!(slides_of(&deck_of(&piece, false, false)).iter().filter(|(kind, _)| kind == "screen").count(), 4, "a text snippet is not a slide");
+        assert_eq!(slides_of(&deck_of(&piece, false)).iter().filter(|(kind, _)| kind == "screen").count(), 4, "a text snippet is not a slide");
         let no_pictures = Piece::new(Variant::NoPictures, "vi").unwrap();
-        assert_eq!(slides_of(&deck_of(&no_pictures, false, false)).iter().filter(|(kind, _)| kind == "screen").count(), 0, "text without its frame stays on the page");
+        assert_eq!(slides_of(&deck_of(&no_pictures, false)).iter().filter(|(kind, _)| kind == "screen").count(), 0, "text without its frame stays on the page");
         // The page still shows it, with the note.
         assert_eq!(page(&no_pictures).matches("\"frames\": {}").count(), 1);
     }
@@ -695,7 +691,7 @@ mod tests {
         let mut piece = Piece::new(Variant::Full, "vi").unwrap();
         // One addition with a very long printed line: off the deck (the page still has it).
         piece.knowledge["screen_additions"][0]["items"][0]["text"] = json!("rất dài ".repeat(60));
-        let deck = deck_of(&piece, false, false);
+        let deck = deck_of(&piece, false);
         assert_eq!(slides_of(&deck).iter().filter(|(kind, _)| kind == "screen").count(), 4);
         assert!(!deck.contains("rất dài rất dài"));
         // Many additions: at most MAX_SLIDES screen slides.
@@ -705,18 +701,18 @@ mod tests {
         for _ in 0..20 {
             list.push(one.clone());
         }
-        let count = slides_of(&deck_of(&piece, false, false)).iter().filter(|(kind, _)| kind == "screen").count();
+        let count = slides_of(&deck_of(&piece, false)).iter().filter(|(kind, _)| kind == "screen").count();
         assert_eq!(count, crate::screen_slides::MAX_SLIDES);
     }
 
     #[test]
     fn hostile_text_stays_inert_on_the_deck() {
         let piece = Piece::new(Variant::Hostile, "vi").unwrap();
-        for (phone, editable) in [(false, false), (true, false), (false, true)] {
-            let deck = deck_of(&piece, phone, editable);
+        for editable in [false, true] {
+            let deck = deck_of(&piece, editable);
             let screens = deck.matches("class=\"slide kind-screen").count();
-            assert_eq!(screens, 1, "the hostile table is too long for a slide, the big number fits (phone={phone} editable={editable})");
-            let plain = deck_of(&Piece::new(Variant::Plain, "vi").unwrap(), phone, editable);
+            assert_eq!(screens, 1, "the hostile table is too long for a slide, the big number fits (editable={editable})");
+            let plain = deck_of(&Piece::new(Variant::Plain, "vi").unwrap(), editable);
             assert_eq!(deck.matches("<script").count(), plain.matches("<script").count(), "no stored text adds a script");
             for raw in ["<img src=x", "<svg onload", "<h1>", "<b>đậm", "</style><style>body", "<script>window.__pwned", "onerror=\"window"] {
                 assert!(!deck.contains(raw), "{raw} is in the deck as markup");
@@ -736,7 +732,7 @@ mod tests {
         let items = piece.knowledge["screen_additions"][0]["items"].as_array().unwrap().clone();
         piece.knowledge["screen_additions"][0]["items"] = json!([items[0].clone(), items[2].clone()]);
         piece.knowledge["screen_additions"][0]["items"][1]["text"] = json!("</td></tr></table><img src=y onerror=alert(1)>");
-        let deck = deck_of(&piece, false, false);
+        let deck = deck_of(&piece, false);
         assert_eq!(deck.matches("class=\"slide kind-screen").count(), 2);
         let slide = screen_slide(&deck, 1);
         assert!(slide.contains("&lt;/td&gt;&lt;/tr&gt;&lt;/table&gt;&lt;img src=y onerror=alert(1)&gt;"), "{}", &slide[..slide.len().min(3000)]);
@@ -747,19 +743,19 @@ mod tests {
     }
 
     #[test]
-    fn the_editor_and_the_phone_copy_keep_their_places_and_carry_the_frames() {
+    fn the_editor_keeps_the_places_of_the_deck_and_carries_the_frames() {
         let piece = Piece::new(Variant::Full, "vi").unwrap();
         let plain = Piece::new(Variant::Plain, "vi").unwrap();
         let places = |deck: &str| -> Vec<String> { deck.match_indices(" data-slide=\"").map(|(at, found)| deck[at + found.len()..].split('"').next().unwrap().to_string()).collect() };
-        for (phone, editable) in [(false, false), (true, false), (false, true)] {
-            let (with, without) = (deck_of(&piece, phone, editable), deck_of(&plain, phone, editable));
-            assert_eq!(places(&with), places(&without), "every authored slide keeps its place (phone={phone} editable={editable})");
+        for editable in [false, true] {
+            let (with, without) = (deck_of(&piece, editable), deck_of(&plain, editable));
+            assert_eq!(places(&with), places(&without), "every authored slide keeps its place (editable={editable})");
             assert_eq!(with.matches("data:image/jpeg;base64,").count(), 5, "five frames, one on each screen slide");
         }
         // The editor offers its insert points on the same places, and none on a screen slide.
-        let edit = deck_of(&piece, false, true);
+        let edit = deck_of(&piece, true);
         let points = crate::deck_edits::insert_points(&edit, &piece.lecture);
-        let plain_points = crate::deck_edits::insert_points(&deck_of(&plain, false, true), &plain.lecture);
+        let plain_points = crate::deck_edits::insert_points(&deck_of(&plain, true), &plain.lecture);
         let places_of = |points: &serde_json::Map<String, Value>| -> Vec<Value> { points.values().cloned().collect() };
         assert_eq!(places_of(&points), places_of(&plain_points));
         assert!(!screen_slide(&edit, 0).contains(" data-slide="), "a screen slide is not an editable slide");
@@ -768,10 +764,10 @@ mod tests {
 
     #[test]
     fn a_deck_with_screen_slides_is_still_one_page_with_no_external_request() {
-        let deck = deck_of(&Piece::new(Variant::Full, "vi").unwrap(), false, false);
+        let deck = deck_of(&Piece::new(Variant::Full, "vi").unwrap(), false);
         assert!(!deck.contains("src=\"http") && !deck.contains("url(http") && !deck.contains("@import"));
         assert!(deck.contains(".screen-slide{"), "the style comes with the slides");
-        let plain = deck_of(&Piece::new(Variant::Plain, "vi").unwrap(), false, false);
+        let plain = deck_of(&Piece::new(Variant::Plain, "vi").unwrap(), false);
         assert!(!plain.contains("screen-slide") && !plain.contains("kind-screen"), "a deck without them has no trace of them");
         // The PDF and PNG export read the saved page: each screen slide is one more page of it, with its frame.
         assert_eq!(crate::slide_export::slide_count(&deck), crate::slide_export::slide_count(&plain) + 5);

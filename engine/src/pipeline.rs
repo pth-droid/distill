@@ -3567,7 +3567,7 @@ mod tests {
                     std::fs::read(target).unwrap()
                 } else {
                     crate::renderer::lecture_page(&saved_source, &knowledge, &output.read("lecture.json"),
-                        Some(candidate), "forest", false, false).unwrap().into_bytes()
+                        Some(candidate), "forest", false).unwrap().into_bytes()
                 };
                 assert_eq!(rendered, saved, "{output_format}");
             }
@@ -3756,7 +3756,7 @@ mod tests {
         let saved = std::fs::read(&result.page_path).unwrap();
         let (source, knowledge, lecture, plan) = crate::share::deck_records(&output.0).unwrap();
         assert_eq!(plan.as_ref().unwrap()["figures"][0]["type"], "process");
-        let rendered = crate::renderer::lecture_page(&source, &knowledge, &lecture, plan.as_ref(), "forest", false, false).unwrap();
+        let rendered = crate::renderer::lecture_page(&source, &knowledge, &lecture, plan.as_ref(), "forest", false).unwrap();
         assert_eq!(saved, rendered.as_bytes());
         assert!(!rendered.contains("distill-chart-library"));
         println!("legacy process deck: {} bytes, SHA256 {:x}", saved.len(), Sha256::digest(&saved));
@@ -3922,7 +3922,7 @@ mod tests {
                 crate::renderer::render_page(&source, &knowledge, &output.read("presentation.json"), &target, None).unwrap();
                 std::fs::read(target).unwrap()
             } else {
-                crate::renderer::lecture_page(&source, &knowledge, &output.read("lecture.json"), None, "forest", false, false)
+                crate::renderer::lecture_page(&source, &knowledge, &output.read("lecture.json"), None, "forest", false)
                     .unwrap()
                     .into_bytes()
             };
@@ -4548,7 +4548,7 @@ mod tests {
             } else {
                 let (source, knowledge, lecture, _) = crate::share::deck_records(&tracked.output.0).unwrap_or_else(|error| panic!("{error}"));
                 assert_eq!(knowledge, after);
-                let deck = crate::renderer::lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+                let deck = crate::renderer::lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
                 assert!(deck.as_bytes() == tracked.bytes("lecture.html"));
             }
         }

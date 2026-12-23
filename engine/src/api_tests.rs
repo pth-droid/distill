@@ -362,7 +362,7 @@ async fn deck(library: &Library, look: Option<&str>, format: &str) -> String {
     for (name, value) in [("source.json", source), ("knowledge.json", knowledge), ("lecture.json", &lecture)] {
         pipeline::write_json(&folder.join(name), value).unwrap();
     }
-    let page = renderer::lecture_page(source, knowledge, &lecture, None, look.unwrap_or("forest"), false, false).unwrap();
+    let page = renderer::lecture_page(source, knowledge, &lecture, None, look.unwrap_or("forest"), false).unwrap();
     renderer::write_page(&folder.join("page.html"), &page).unwrap();
     let mut metadata = json!({"output_format": format, "title": "Rang cà phê"});
     if let Some(look) = look {
@@ -528,29 +528,55 @@ async fn a_structure_edit_carries_unsaved_removals_and_the_page_carries_the_rule
     assert_eq!(plan["parts"][0]["slides"][2]["title_hidden"], true);
 }
 
-/// AC-S3: a deck takes another look: its metadata names it, the deck and its phone copy are drawn
+/// AC-S3: a deck takes another look: its metadata names it, the deck is drawn
 /// in it, and a deck whose metadata names no look reads as the look the engine already falls back to.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_deck_takes_another_look_with_its_phone_copy() {
+async fn a_deck_takes_another_look() {
     let library = library().await;
     let id = deck(&library, None, "lecture").await;
     let folder = deck_folder(&library, &id);
     let (status, value) = body_of(deck_look_get(State(library.state.clone()), RoutePath(id.clone())).await).await;
     assert_eq!((status, value), (StatusCode::OK, json!({"look": "forest"})));
     let pool = library.state.pool().unwrap();
-    let generation = generation_record(&pool, &id).await.unwrap();
-    share::render_phone(Some(&pool), &library.root, &generation).await.unwrap();
-
     let (status, value) = body_of(deck_look_put(State(library.state.clone()), RoutePath(id.clone()), Json(json!({"look": "navy"}))).await).await;
     assert_eq!((status, value), (StatusCode::OK, json!({"look": "navy"})));
     let generation = generation_record(&pool, &id).await.unwrap();
     assert_eq!(generation["metadata"]["slide_theme"], "navy");
     assert_eq!(generation["metadata"]["title"], "Rang cà phê", "other metadata stays");
-    for name in ["page.html", share::PHONE_PAGE] {
-        assert!(std::fs::read_to_string(folder.join(name)).unwrap().contains(r#"data-look="navy""#), "{name}");
-    }
+    assert!(std::fs::read_to_string(folder.join("page.html")).unwrap().contains(r#"data-look="navy""#));
     let (_, value) = body_of(deck_look_get(State(library.state.clone()), RoutePath(id.clone())).await).await;
     assert_eq!(value, json!({"look": "navy"}));
+}
+
+/// `editor-finishing` M4-S, AC-S3 and AC-S5: a text edit, a structure edit, an undo and a look change draw the deck alone.
+/// A phone copy that an earlier version left keeps its bytes, and a folder without one gets none.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_write_of_a_deck_makes_or_changes_a_phone_copy() {
+    let library = library().await;
+    for old in [Some("<!doctype html><p>Old phone copy</p>"), None] {
+        let id = deck(&library, None, "lecture").await;
+        let folder = deck_folder(&library, &id);
+        let file = folder.join("lecture-phone.html");
+        if let Some(old) = old {
+            std::fs::write(&file, old).unwrap();
+        }
+        let untouched = |after: &str| assert!(std::fs::read_to_string(&file).ok().as_deref() == old, "the phone copy after {after}");
+        let version = || deck_edits::records_version(&folder).unwrap();
+        let body = json!({"version": version(), "changes": [{"field": "parts.0.slides.0.points.0", "span": "", "text": "Một khác"}]});
+        let (status, value) = body_of(save_slides(State(library.state.clone()), RoutePath(id.clone()), Json(body)).await).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+        untouched("a text edit");
+        for op in [json!({"type": "add", "layout": "points", "part": 0, "index": 1}), json!({"type": "undo"})] {
+            let (status, value) = structure_op(&library, &id, json!({"version": version(), "op": op})).await;
+            assert_eq!(status, StatusCode::OK, "{value}");
+            untouched(&op.to_string());
+        }
+        let (status, value) = body_of(deck_look_put(State(library.state.clone()), RoutePath(id.clone()), Json(json!({"look": "navy"}))).await).await;
+        assert_eq!(status, StatusCode::OK, "{value}");
+        untouched("a look change");
+        let page = std::fs::read_to_string(folder.join("page.html")).unwrap();
+        assert!(page.contains("Một khác") && page.contains(r#"data-look="navy""#), "the deck itself is drawn again");
+    }
 }
 
 /// AC-S3: an unknown look, a page that is not a deck and records that cannot be read give plain errors.
@@ -615,25 +641,6 @@ impl Drop for EnvChange {
             }
         }
     }
-}
-
-/// test_share.py::test_tailscale_link_finds_the_serve_path_that_reaches_this_port, last case
-/// (characterization, T3): with no tailscale command on PATH or in Program Files, sharing still answers,
-/// with the command that would serve this app. The api_parity harness cannot hide the installed
-/// Tailscale from a child process, because Windows sets ProgramFiles again for each new process.
-#[tokio::test(flavor = "multi_thread")]
-async fn without_tailscale_the_share_offers_the_serve_command() {
-    let _lock = env_changes();
-    let empty = std::env::temp_dir().join(format!("distill-no-tailscale-{}", random_hex(6)));
-    std::fs::create_dir_all(&empty).unwrap();
-    let mut env = EnvChange::new();
-    env.set("PATH", Some(empty.as_os_str()));
-    env.set("ProgramFiles", Some(empty.as_os_str()));
-    let link = share::tailscale_link(8767).await;
-    drop(env);
-    let _ = std::fs::remove_dir_all(&empty);
-    assert_eq!(link, json!({"installed": false, "connected": false, "url": null,
-                            "command": "tailscale serve --bg --set-path /distill/share http://127.0.0.1:8767/share"}));
 }
 
 /// AC-G2: the connection route and saved settings accept the native Gemini format (Rust only, delta G-P1);
@@ -760,8 +767,8 @@ async fn a_block_moves_in_its_list_with_the_unsaved_work_and_undo_puts_it_back()
     assert_eq!(std::fs::read(folder.join("lecture.json")).unwrap(), start);
 }
 
-/// AC-M3, AC-M6, AC-M8 (`editor-finishing`): a moved title is saved as an offset, the deck page shows it there and the
-/// phone copy does not, and a reset leaves the records as they were, byte for byte.
+/// AC-M3, AC-M6, AC-M8 (`editor-finishing`): a moved title is saved as an offset, the deck page shows it there,
+/// and a reset leaves the records as they were, byte for byte.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_moved_title_is_an_offset_that_a_reset_takes_away_without_a_trace() {
     let library = library().await;
@@ -798,11 +805,6 @@ async fn a_moved_title_is_an_offset_that_a_reset_takes_away_without_a_trace() {
     assert_eq!(saved_plan(&folder)["parts"][0]["slides"][0]["offsets"], json!({"on": on, "title": [24, -8]}));
     let moved = std::fs::read_to_string(folder.join("page.html")).unwrap();
     assert!(moved.contains(&format!(r#"{class} moved-title" style="--title-x:24px;--title-y:-8px">"#)));
-    let pool = library.state.pool().unwrap();
-    let generation = generation_record(&pool, &id).await.unwrap();
-    share::render_phone(Some(&pool), &library.root, &generation).await.unwrap();
-    let phone = std::fs::read_to_string(folder.join(share::PHONE_PAGE)).unwrap();
-    assert!(!phone.contains("moved-") && !phone.contains("--title-x"));
     let (status, value) = send(json!({"type": "reset", "frame": "0.0"})).await;
     assert_eq!(status, StatusCode::OK, "{value}");
     assert_eq!(std::fs::read(folder.join("lecture.json")).unwrap(), records);

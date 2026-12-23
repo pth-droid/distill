@@ -11,16 +11,12 @@ const DECKS = ['recap-run3', 'recap-run5', 'recap-run6'];
 // The run 6 deck drawn with other layout seeds: with the three decks they reach every layout and variant that forty
 // seeds draw this text in (52).
 const ROTATIONS = ['recap-run6-r0', 'recap-run6-r10', 'recap-run6-r14'];
-// A wide screen presents the 1280x720 canvas. A phone reads the deck as stacked cards; its phone copy presents the
-// canvas at every width.
+// A wide screen presents the 1280x720 canvas. A phone reads the deck as stacked cards.
 const VIEWS = [
-  {name: 'deck 1280x720', suffix: '', width: 1280, height: 720},
-  {name: 'deck 375', suffix: '', width: 375, height: 667},
-  {name: 'deck 320', suffix: '', width: 320, height: 568},
-  {name: 'phone copy 375', suffix: '-phone', width: 375, height: 667},
-  {name: 'phone copy 320', suffix: '-phone', width: 320, height: 568},
+  {name: 'deck 1280x720', width: 1280, height: 720},
+  {name: 'deck 375', width: 375, height: 667},
+  {name: 'deck 320', width: 320, height: 568},
 ];
-const CANVAS = ['deck 1280x720', 'phone copy 375', 'phone copy 320'];
 
 // Known cases: slides whose content is still higher than their area. They no longer start above it or cover the
 // title, but they run down over the foot line until a later task of the change makes them fit. Only the kinds of
@@ -41,7 +37,7 @@ for (const {view, deck} of RUNS) {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.setViewportSize({width: view.width, height: view.height});
-    await page.goto(page_(deck + view.suffix));
+    await page.goto(page_(deck));
     await page.evaluate(() => document.fonts.ready);
     // Every build step shown and every entrance finished: the slide as the room sees it at its last step.
     // Slides that are not current are hidden while presenting, but laid out in place; they are measured as shown.
@@ -67,17 +63,17 @@ for (const {view, deck} of RUNS) {
 
 // AC-S2 (spec point 3): the real recaps are over the size budget, so each is two slides of kind recap. Slide A holds
 // the conclusion and its caveats under the usual title, slide B the takeaways under a title that says it goes on.
-// The counter, the slide heads, the outline list and the address agree with the frames, in the deck and in the phone
-// copy; going to slide B from the outline tells the workspace its number.
-for (const deck of DECKS) for (const suffix of ['', '-phone']) {
-  test(`slide overflow: ${deck}${suffix}: the long recap is two slides and every count agrees`, async ({page}) => {
+// The counter, the slide heads, the outline list and the address agree with the frames; going to slide B from the
+// outline tells the workspace its number.
+for (const deck of DECKS) {
+  test(`slide overflow: ${deck}: the long recap is two slides and every count agrees`, async ({page}) => {
     await page.setViewportSize({width: 1280, height: 720});
     await page.addInitScript(() => {
       window.__sent = [];
       // The deck tells its parent frame the slide it shows; here the page stands in for the workspace.
       Object.defineProperty(window, 'parent', {value: {postMessage: data => window.__sent.push(data)}});
     });
-    await page.goto(page_(deck + suffix));
+    await page.goto(page_(deck));
     const facts = await page.evaluate(() => {
       const frames = [...document.querySelectorAll('.slide-frame')];
       const recaps = frames.filter(frame => frame.querySelector('.kind-recap'));
@@ -114,7 +110,6 @@ for (const deck of DECKS) for (const suffix of ['', '-phone']) {
     expect(facts.outline.slice(-3)).toEqual(['Điều cần nhớ', 'Điều cần nhớ (tiếp)', 'Giới hạn và nguồn']);
     expect(facts.next).toBe(true);
     // The outline takes the presenter to slide B; the address and the workspace get its number.
-    if (suffix) await page.locator('#controls-toggle').click();
     await page.locator('#outline-button').click();
     await page.locator('#outline [data-go]').nth(b.number - 1).click();
     await expect(page.locator('#counter')).toHaveText(`${b.number} / ${facts.total}`);
@@ -128,14 +123,12 @@ for (const deck of DECKS) for (const suffix of ['', '-phone']) {
 // at the foot of its content area, with a mark at the cut; nothing is drawn over the foot line or out of the slide.
 // The deck "recap-cut" has a conclusion near the schema's limit, so slide A of its summary cannot fit. Its full text
 // stays in the stacked reading of the deck (narrow screens), which is never cut.
-const CUT_VIEWS = [VIEWS[0], VIEWS[3], VIEWS[4]];
-for (const view of CUT_VIEWS) for (const media of ['screen', 'print']) {
-  if (media === 'print' && view !== VIEWS[0]) continue;
-  test(`slide overflow: recap-cut, ${view.name}, ${media}: the slide that cannot fit is cut at its area with a mark`, async ({page}) => {
+for (const media of ['screen', 'print']) {
+  test(`slide overflow: recap-cut, ${VIEWS[0].name}, ${media}: the slide that cannot fit is cut at its area with a mark`, async ({page}) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.setViewportSize({width: view.width, height: view.height});
-    await page.goto(page_('recap-cut' + view.suffix));
+    await page.setViewportSize({width: VIEWS[0].width, height: VIEWS[0].height});
+    await page.goto(page_('recap-cut'));
     await page.evaluate(() => document.fonts.ready);
     const number = await page.evaluate(() => [...document.querySelectorAll('.slide')].findIndex(slide => slide.querySelector('.conclusion')) + 1);
     await page.evaluate(n => { location.hash = `#slide-${n}`; }, number);

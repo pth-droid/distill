@@ -90,13 +90,6 @@ test.describe('joined layouts', () => {
     expect(after.length).toBe(JOINED.length);
     after.forEach((at, index) => expect(near(at, [before[index][0] + 24, before[index][1] - 8]), JOINED[index]).toBe(true));
   });
-
-  test('the phone copy keeps the layout order and ignores the offsets', async ({page}) => {
-    await page.setViewportSize({width: 812, height: 375});
-    const plain = await open(page, 'joined-phone'), moved = await open(page, 'joined-moved-phone');
-    expect(moved).toEqual(plain);
-    expect(await page.locator('[class*="moved-"]').count()).toBe(0);
-  });
 });
 
 // Drags one part of the slide in view from its middle and returns what the editor did: the edit it asked for, or its

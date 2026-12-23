@@ -385,14 +385,9 @@ fn marked_piece() -> Piece {
     piece
 }
 
-/// The three outputs of a page that leave the app. A page has no phone copy today: the share routes refuse it, and
-/// the phone address answers that there is none, so no copy can hold anything.
-async fn outputs(library: &Library, id: &str) -> [(&'static str, String); 3] {
-    let (status, _) = body_of(share_to_phone(State(library.state.clone()), RoutePath(id.into()), HeaderMap::new()).await.into_response()).await;
-    assert_eq!(status, StatusCode::CONFLICT);
-    let (status, phone) = body_of(shared_phone_copy(State(library.state.clone()), RoutePath(id.into())).await.into_response()).await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
-    [("page", page(library, id).await), ("export", export(library, id).await), ("phone copy", phone.to_string())]
+/// The page in the app and the export: the outputs of a page.
+async fn outputs(library: &Library, id: &str) -> [(&'static str, String); 2] {
+    [("page", page(library, id).await), ("export", export(library, id).await)]
 }
 
 /// AC-P4: each kind of part, hidden, leaves none of its words in any output; Show brings the same bytes back.
@@ -421,7 +416,7 @@ async fn a_hidden_part_is_absent_from_every_output_and_back_after_show() {
                 assert!(!html.contains(word), "{word} is still in the {name} with {mark}");
             }
             assert!(!html.contains("page_edits"), "the marks stay out of the {name}");
-            assert!(name == "phone copy" || !data_of(&html).to_string().contains(r#""hidden""#), "the marks stay out of the {name}");
+            assert!(!data_of(&html).to_string().contains(r#""hidden""#), "the marks stay out of the {name}");
         }
         assert_valid(&folder);
         assert_eq!(edit(&library, &id, &folder, json!({"hidden": []})).await.0, StatusCode::OK);

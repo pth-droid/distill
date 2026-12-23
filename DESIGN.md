@@ -277,7 +277,7 @@ A two-theme palette of map ground, graphite or white sheets, frosted glass and o
 
 **Display Font:** none; the workspace has no display face.
 **Body Font:** Be Vietnam Pro (with ui-sans-serif, system-ui, Segoe UI, sans-serif), self-hosted WOFF at 400, 500, 600 and 700, subset to Latin and Vietnamese.
-**Label/Mono Font:** the system monospace stack, only for URLs, logs, hex inputs, storage paths and the share command.
+**Label/Mono Font:** the system monospace stack, only for URLs, logs, hex inputs and storage paths.
 
 **Character:** one humanist grotesque with full Vietnamese diacritics, carrying hierarchy through weight and a tight ramp rather than a second face. Headings tighten their tracking slightly; nothing is set in capitals.
 
@@ -393,7 +393,7 @@ At 1280px and wider, the last pages stand in a column of glass rows, each with a
 ### Look swatches
 Each slide look is shown as a miniature slide: its surface, a title "Aa" in its display face, an accent bar, a statement panel on the right third, and five data bars, always in the look's light colours whatever the app theme. These belong to the slide looks, not the workspace palette. A chosen look, on the start sheet and in Settings, takes the chosen-tile treatment (amber border, amber-soft wash) and carries a 22px amber tick disc in the statement panel's empty lower corner, clear of the accent bar.
 
-The reader's **Look** button (glass, palette icon, decks only, hidden while editing) opens the same swatches, with saved look changes, in a share-style dialog sheet widened to 640px. The deck's current look is pressed and takes focus; Use this look draws this deck alone, and its phone copy, again in the chosen one and reopens it at the same slide. Settings → Slide looks still changes a look for every deck.
+The reader's **Look** button (glass, palette icon, decks only, hidden while editing) opens the same swatches, with saved look changes, in a dialog sheet widened to 640px. The deck's current look is pressed and takes focus; Use this look draws this deck alone again in the chosen one and reopens it at the same slide. Settings → Slide looks still changes a look for every deck.
 
 ### Deck edit controls
 Edit slides keeps the deck's own look inside the frame; these controls use the deck's tokens, not the workspace palette (lecture-edit.css).
@@ -415,7 +415,7 @@ Edit slides keeps the deck's own look inside the frame; these controls use the d
 - **Ask AI:** a tool with a spark icon and the words "Ask AI" / "Hỏi AI" on the toolbar of a selected block that holds text, and the same command in the slide tools for the whole slide. See "Ask AI box" below.
 - **Phones:** the slide tools are one sticky row that scrolls sideways, so they cover as little of the slide as they can.
 
-The workspace side of adding uses share-style dialog sheets. **Add a slide here** (640px) says where the slide goes, then nine template tiles in an auto-fill grid (132px minimum): each a 10px-padded sheet-2 tile with a 64px schematic of its layout drawn in CSS (an ink title bar and muted blocks: lines, columns, a table, a timeline of dots, a pyramid, a funnel, figure cards), amber border on hover and an amber focus ring; then Write with AI (secondary button, spark icon) and Cancel. **Add slides with AI** (560px) holds the content textarea (4000 characters, a live count), the place, the provider that wrote the deck, the paid-use checkbox when that provider may charge, a form error, and Cancel / Add slides (primary, spark icon). In the Jobs view the job reads "Adding slides to <deck>", its stops are Queued, Reading, Checks, Writing, Added, and a finished one offers only **Open the slides**.
+The workspace side of adding uses dialog sheets. **Add a slide here** (640px) says where the slide goes, then nine template tiles in an auto-fill grid (132px minimum): each a 10px-padded sheet-2 tile with a 64px schematic of its layout drawn in CSS (an ink title bar and muted blocks: lines, columns, a table, a timeline of dots, a pyramid, a funnel, figure cards), amber border on hover and an amber focus ring; then Write with AI (secondary button, spark icon) and Cancel. **Add slides with AI** (560px) holds the content textarea (4000 characters, a live count), the place, the provider that wrote the deck, the paid-use checkbox when that provider may charge, a form error, and Cancel / Add slides (primary, spark icon). In the Jobs view the job reads "Adding slides to <deck>", its stops are Queued, Reading, Checks, Writing, Added, and a finished one offers only **Open the slides**.
 
 ### Page edit controls
 Edit page keeps the page's own style inside the frame (reader-edit.css, the reader's tokens). The app's edit bar above it (status pill, Cancel, Save changes) is the one a deck has.
@@ -433,7 +433,7 @@ Both editors share one box inside the frame (ask-ai.js, ask-ai.css). It uses onl
 - **Request:** the name of the selection, four pill chips (Shorter, Simpler, More formal, Fix the wording), which ask at once, a text field (600 characters; Enter sends, Shift+Enter makes a line) and **Ask** (accent fill). A refused or failed request shows its reason in a warning card over the same form, with the request still in the field.
 - **Working:** one status line, a thin moving accent bar (still with reduced motion) and **Stop**. The status pill of the edit bar says the same, and Save is off.
 - **Answer:** the new text stands in its own place with a 2px accent outline on a 14% accent wash. The box holds a Before / After switch, **Apply** (accent fill), **Try again** and **Discard**. From the request to the choice the piece can be read and scrolled, not changed, and the deck does not turn. Esc closes the form, stops the work, or discards the answer.
-- **Approval:** a provider that may charge is approved for each request in a share-style dialog of the workspace, never in the frame: who gets the text, at most three requests, and Cancel / **Approve and ask**.
+- **Approval:** a provider that may charge is approved for each request in a dialog of the workspace, never in the frame: who gets the text, at most three requests, and Cancel / **Approve and ask**.
 - **Mark "AI edit" / "AI sửa":** an 11px accent pill with a surface fill at the end of each text the AI wrote. On a slide it lies over the page, so it takes no room on the slide; on a page it stands after the text. It goes when a person types in the text or presses **Accept** (check icon). It is in edit mode only.
 - In the Jobs view a request reads "Ask AI: <piece>". It is listed while it waits or runs, and when it failed; a finished or stopped one is not.
 

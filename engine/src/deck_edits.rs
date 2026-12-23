@@ -4,7 +4,7 @@
 //! The edit page is the deck rendered from its saved records with each text a
 //! person may change marked by its place in them. A save puts the changes into
 //! lecture.json, part titles into knowledge.json, checks them with the contracts
-//! the AI's slides meet, and renders the deck, and its phone copy if shared.
+//! the AI's slides meet, and renders the deck.
 //! Every save keeps the records it replaced in edit-history.json.
 
 use std::path::Path;
@@ -143,7 +143,6 @@ pub async fn edit_page(
         &lecture,
         figures.as_ref(),
         &share::deck_look(generation, &deck),
-        false,
         true,
     )
     .map_err(DeckFailure::Read)?;
@@ -825,7 +824,7 @@ pub(crate) fn normalize_knowledge(knowledge: &mut Value) -> Result<(), EditError
 }
 
 /// Check the edited records the way the AI's slides are checked, then draw the
-/// deck, and its phone copy if shared, from them.
+/// deck from them.
 pub async fn write_deck(
     pool: Option<&SqlitePool>,
     root: &Path,
@@ -857,7 +856,6 @@ pub async fn write_deck(
         lecture,
         figures.as_ref(),
         &share::deck_look(generation, &deck),
-        false,
         false,
     )
     .map_err(DeckFailure::Read)?;
@@ -893,16 +891,10 @@ pub async fn write_deck(
     // A picture file stays while the plan or a step of the history names it (change `ai-illustrations`, I1): the
     // history keeps ids only, so Undo finds the picture. A deck that never held a picture has no folder to prune.
     pictures::prune(folder, &pictures::named_ids(lecture, &undo, &redo), pictures::FRESH);
-    let phone = share::phone_page(root, generation).map_err(DeckFailure::Read)?;
-    if phone.is_file() {
-        share::render_phone(pool, root, generation)
-            .await
-            .map_err(DeckFailure::Read)?;
-    }
     Ok(())
 }
 
-/// Show one deck, and its phone copy if it was shared, in another look. The look is saved in the
+/// Show one deck in another look. The look is saved in the
 /// generation's metadata, so the edit page and later drawings keep it; other decks keep theirs.
 /// The page is drawn before anything is saved, so records that cannot be read change nothing.
 pub async fn change_look(
@@ -917,13 +909,8 @@ pub async fn change_look(
         .ok_or_else(|| DeckFailure::Read("The saved page folder is missing.".into()))?;
     let (source, knowledge, lecture, figures) =
         share::deck_records(folder).map_err(DeckFailure::Read)?;
-    let page = renderer::lecture_page(&source, &knowledge, &lecture, figures.as_ref(), look, false, false)
+    let page = renderer::lecture_page(&source, &knowledge, &lecture, figures.as_ref(), look, false)
         .map_err(DeckFailure::Read)?;
-    let mut changed = generation.clone();
-    if !changed["metadata"].is_object() {
-        changed["metadata"] = json!({});
-    }
-    changed["metadata"]["slide_theme"] = json!(look);
     // Only the look is written: the row can have changed since `generation` was read (the Reviewed state).
     sqlx::query("UPDATE generations SET metadata=json_set(CASE WHEN json_valid(metadata) THEN metadata ELSE '{}' END,'$.slide_theme',?) WHERE id=?")
         .bind(look)
@@ -932,11 +919,6 @@ pub async fn change_look(
         .await
         .map_err(|error| DeckFailure::Read(error.to_string()))?;
     renderer::write_page(&deck, &page).map_err(DeckFailure::Read)?;
-    if share::phone_page(root, &changed).map_err(DeckFailure::Read)?.is_file() {
-        share::render_phone(Some(pool), root, &changed)
-            .await
-            .map_err(DeckFailure::Read)?;
-    }
     Ok(())
 }
 

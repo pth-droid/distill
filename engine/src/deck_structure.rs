@@ -661,7 +661,6 @@ pub fn layout_preview(
         found.figures.as_ref(),
         &share::deck_look(generation, &deck),
         false,
-        false,
     )
     .map_err(DeckFailure::Read)?;
     crate::slide_export::only_slide(&page, at)

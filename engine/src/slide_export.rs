@@ -511,7 +511,7 @@ mod tests {
         let forms: Vec<_> = ids.iter().map(|id| &fixture["data_charts"]["plans"][id]).collect();
         let plan = serde_json::json!({"figures": forms});
         let page = crate::renderer::lecture_page(
-            &source, &knowledge, &fixture["figures"]["lecture"], Some(&plan), "forest", false, false,
+            &source, &knowledge, &fixture["figures"]["lecture"], Some(&plan), "forest", false,
         ).unwrap();
         let slides: Vec<usize> = page.split("class=\"slide-frame\"").skip(1).enumerate()
             .filter(|(_, frame)| frame.contains("data-chart-mode=\"slide\""))
@@ -546,7 +546,7 @@ mod tests {
         let figures = &fixture["figures"];
         let page = crate::renderer::lecture_page(
             &figures["source"], &figures["knowledge"], &figures["lecture"],
-            fixture.get("ranked_chart"), "forest", false, false,
+            fixture.get("ranked_chart"), "forest", false,
         ).unwrap();
         let chart_slide = page.split("class=\"slide-frame\"").skip(1)
             .position(|frame| frame.contains("data-chart-mode=\"slide\""))
@@ -582,7 +582,7 @@ mod tests {
         source["origin"] = serde_json::json!("generated_captions");
         source["metadata"] = crate::test_pages::youtube_metadata(480.0, &[(210.0, 235.0, 1.0), (390.0, 412.0, 0.8)]);
         let page = crate::renderer::lecture_page(
-            &source, &variants["knowledge"], &variants["decks"][0]["lecture"], None, "forest", false, false,
+            &source, &variants["knowledge"], &variants["decks"][0]["lecture"], None, "forest", false,
         ).unwrap();
         let labelled = page.split("class=\"slide-frame\"").skip(1)
             .position(|frame| frame.contains("<span class=\"replayed\""))
@@ -611,7 +611,7 @@ mod tests {
             .expect("Set DISTILL_PICTURE_EXPORT_DIR to the export evidence folder"));
         let browser = find_browser().unwrap();
         let deck = PictureDeck::variants("en", &PIECE_PLACES, &PIECE_STYLES).unwrap();
-        let page = deck.page("forest", false, false).unwrap();
+        let page = deck.page("forest", false).unwrap();
         let slides: Vec<usize> = page.split("class=\"slide-frame\"").skip(1).enumerate()
             .filter(|(_, frame)| frame.contains("picture-slide-frame"))
             .map(|(index, _)| index + 1).collect();

@@ -30,7 +30,7 @@ const READER_PLACE_JS: &str = include_str!("../assets/reader/reader-place.js");
 pub(crate) const READER_BOOT: &str = "showLimitations();renderViews();placeFigures();chapterNotes();emptyDetail();renderSource();";
 const THEME_JS: &str = include_str!("../../ui/theme.js");
 /// The sign beside the wordmark is larger than the word; without its own line height the word stands in line with the
-/// deck's title. The phone copy has another bar and does not take it.
+/// deck's title.
 pub(crate) const WORDMARK_LINE: &str = "\n.wordmark span{line-height:0}";
 const LECTURE_CSS: &str = include_str!("../assets/reader/lecture.css");
 const LECTURE_LAYOUTS_CSS: &str = include_str!("../assets/reader/lecture-layouts.css");
@@ -1057,28 +1057,6 @@ fn moved_marks(offsets: Option<&Value>, drawn: &str) -> (String, String) {
     if style.is_empty() { Default::default() } else { (class, format!(r#" style="{}""#, style.join(";"))) }
 }
 
-/// A phone copy presents at any width: the fixed 1280x720 canvas always applies.
-fn canvas_everywhere(css: &str) -> String {
-    let css = css.replace("(min-width:761px)", "(min-width:0px)");
-    let mut out = String::with_capacity(css.len());
-    let mut rest = css.as_str();
-    while let Some(index) = rest.find("(max-width:") {
-        out.push_str(&rest[..index]);
-        let after = &rest[index + 11..];
-        let trimmed = after.trim_start();
-        let digits: String = trimmed.chars().take_while(char::is_ascii_digit).collect();
-        if !digits.is_empty() && trimmed[digits.len()..].starts_with("px)") {
-            out.push_str("(max-width:0px)");
-            rest = &trimmed[digits.len() + 3..];
-        } else {
-            out.push_str("(max-width:");
-            rest = after;
-        }
-    }
-    out.push_str(rest);
-    out
-}
-
 pub(crate) fn base64(data: &[u8]) -> String {
     const TABLE: &[u8; 64] =
         b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -1156,7 +1134,7 @@ pub fn render_lecture(
     figures: Option<&Value>,
     theme: &str,
 ) -> Result<PathBuf, String> {
-    let page = lecture_page(source, knowledge, lecture, figures, theme, false, false)?;
+    let page = lecture_page(source, knowledge, lecture, figures, theme, false)?;
     write_page(output, &page)
 }
 
@@ -1167,10 +1145,9 @@ pub fn lecture_page(
     lecture: &Value,
     figures: Option<&Value>,
     theme: &str,
-    phone: bool,
     editable: bool,
 ) -> Result<String, String> {
-    draw_lecture(source, knowledge, lecture, figures, theme, phone, editable, false)
+    draw_lecture(source, knowledge, lecture, figures, theme, editable, false)
 }
 
 /// The deck as a release copy: without the foot marks of added slides and without review notes (`release_copy`).
@@ -1181,17 +1158,15 @@ pub fn lecture_page_for_release(
     figures: Option<&Value>,
     theme: &str,
 ) -> Result<String, String> {
-    draw_lecture(source, knowledge, lecture, figures, theme, false, false, true)
+    draw_lecture(source, knowledge, lecture, figures, theme, false, true)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn draw_lecture(
     source: &Value,
     knowledge: &Value,
     lecture: &Value,
     figures: Option<&Value>,
     theme: &str,
-    phone: bool,
     editable: bool,
     release: bool,
 ) -> Result<String, String> {
@@ -2059,8 +2034,7 @@ fn draw_lecture(
         if slide.untitled {
             layout.push_str(" untitled");
         }
-        // The phone copy keeps the layout's own places.
-        let (moved, style) = if phone { Default::default() } else { moved_marks(offsets[index - 1], &drawn_name(slide)) };
+        let (moved, style) = moved_marks(offsets[index - 1], &drawn_name(slide));
         layout.push_str(&moved);
         any_moved |= !moved.is_empty();
         let mut content = slide.content.clone();
@@ -2137,27 +2111,7 @@ fn draw_lecture(
     if has_chart(figures) {
         append_chart_assets(&mut css, &mut scripts);
     }
-    let mut mode = String::new();
-    let mut viewport = "width=device-width,initial-scale=1".to_string();
-    let mut phone_head = String::new();
-    let mut phone_controls = String::new();
-    if phone {
-        css = canvas_everywhere(&css);
-        mode = r#" data-mode="phone""#.to_string();
-        viewport.push_str(",viewport-fit=cover");
-        phone_head = r#"<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">"#.to_string();
-        phone_controls = format!(
-            r#"<button id="controls-toggle" class="controls-toggle" type="button" aria-expanded="false" aria-label="{}">⋯</button><p class="rotate-hint">{}</p>"#,
-            if vi { "Hiện điều khiển" } else { "Show controls" },
-            if vi {
-                "Xoay ngang điện thoại để trình chiếu."
-            } else {
-                "Turn the phone sideways to present."
-            }
-        );
-    } else {
-        css.push_str(WORDMARK_LINE);
-    }
+    css.push_str(WORDMARK_LINE);
     if editable {
         css.push('\n');
         css.push_str(LECTURE_EDIT_CSS);
@@ -2169,8 +2123,8 @@ fn draw_lecture(
     }
     let page = format!(
         r##"<!doctype html>
-<html lang="{language}" data-look="{theme}"{mode}><head><meta charset="utf-8"><meta name="viewport" content="{viewport}">
-<meta name="color-scheme" content="dark light"><meta name="referrer" content="no-referrer">{phone_head}<script>{theme_script}</script>
+<html lang="{language}" data-look="{theme}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="dark light"><meta name="referrer" content="no-referrer"><script>{theme_script}</script>
 <script>document.documentElement.classList.add('js-deck')</script>
 <title>{title} · Distill</title><style>{css}</style><noscript><style>.deck-bar button{{display:none}}</style></noscript></head>
 <body><header class="deck-bar"><span class="wordmark"><span aria-hidden="true">◈</span> Distill</span>
@@ -2186,13 +2140,10 @@ fn draw_lecture(
 <span class="progress" aria-hidden="true"><span id="progress-bar"></span></span>
 <span class="keys">{keys}</span></nav>
 <dialog id="outline" aria-labelledby="outline-title"><form method="dialog"><h2 id="outline-title">{slides_label}</h2><ol class="outline">{outline}</ol><button value="close">{close}</button></form></dialog>
-{phone_controls}<p id="deck-status" class="sr-only" role="status" aria-live="polite"></p>
+<p id="deck-status" class="sr-only" role="status" aria-live="polite"></p>
 {scripts}</body></html>"##,
         language = escape(text(knowledge, "language")),
         theme = theme,
-        mode = mode,
-        viewport = viewport,
-        phone_head = phone_head,
         theme_script = THEME_JS,
         title = escape(lecture_title),
         css = css,
@@ -2212,7 +2163,6 @@ fn draw_lecture(
         },
         frames = frames,
         outline = outline,
-        phone_controls = phone_controls,
         close = if vi { "Đóng" } else { "Close" },
         scripts = scripts,
     );
@@ -2269,14 +2219,6 @@ mod tests {
         assert!(!data.contains("</script>"));
     }
 
-    #[test]
-    fn widens_phone_media_queries() {
-        assert_eq!(
-            canvas_everywhere("@media (min-width:761px){a}\n@media (max-width: 850px){b}"),
-            "@media (min-width:0px){a}\n@media (max-width:0px){b}"
-        );
-    }
-
     /// A small deck: one part with one points slide, its title removed in edit mode.
     pub(crate) fn untitled_deck() -> (Value, Value, Value) {
         let source = json!({"title": "Roasting talk", "snippets": []});
@@ -2308,14 +2250,14 @@ mod tests {
     #[test]
     fn a_removed_title_leaves_the_heading_out_but_still_names_the_slide() {
         let (source, knowledge, lecture) = untitled_deck();
-        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
         let slide = frame(&page, "0.0");
         assert!(!slide.contains("<h2"), "{slide}");
         assert!(slide.contains(": Heat comes first\""), "{slide}");
         assert!(slide.contains(" untitled\""), "{slide}");
         assert!(page.contains(">Heat comes first</button></li>"));
 
-        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, true).unwrap();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", true).unwrap();
         let slide = frame(&page, "0.0");
         assert!(slide.contains(r#"<h2 data-part="0" class="title-hidden"><span data-field="parts.0.slides.0.title""#), "{slide}");
         assert!(!slide.contains(" untitled\""), "{slide}");
@@ -2326,16 +2268,16 @@ mod tests {
     #[test]
     fn an_added_slide_is_marked_and_the_limits_slide_says_it_was_not_checked() {
         let (source, knowledge, mut lecture) = untitled_deck();
-        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
         assert!(!page.contains(r#"class="added-mark""#) && !page.contains("not checked against the source"));
         lecture["parts"][0]["slides"][0]["added"] = json!(true);
         lecture["parts"][0]["slides"][0]["unit_ids"] = json!([]);
-        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
         assert!(frame(&page, "0.0").contains(r#"<span class="added-mark">Added by the presenter</span>"#));
         assert!(page.contains("which was not checked against the source."));
         let mut vietnamese = knowledge.clone();
         vietnamese["language"] = json!("vi");
-        let page = lecture_page(&source, &vietnamese, &lecture, None, "forest", false, false).unwrap();
+        let page = lecture_page(&source, &vietnamese, &lecture, None, "forest", false).unwrap();
         assert!(frame(&page, "0.0").contains("Người trình bày bổ sung"));
         assert!(page.contains("không đối chiếu với nguồn"));
     }
@@ -2384,7 +2326,7 @@ mod tests {
     #[test]
     fn an_absurd_length_shows_no_length_and_keeps_the_card() {
         let deck_of = |source: &Value, knowledge: &Value, lecture: &Value| {
-            lecture_page(source, knowledge, lecture, None, "forest", false, false).unwrap()
+            lecture_page(source, knowledge, lecture, None, "forest", false).unwrap()
         };
         let mut unknown = video_details();
         unknown["duration"] = Value::Null;
@@ -2433,7 +2375,7 @@ mod tests {
         assert!(!card.contains("evil.example"), "{card}");
         assert!(!page.contains("Lex <Fridman>"), "the channel is escaped everywhere");
 
-        let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
         let first = &deck[deck.find(r#"id="slide-1""#).unwrap()..deck.find(r#"id="slide-2""#).unwrap()];
         for expected in [
             "<dt>Kênh</dt><dd>Lex &lt;Fridman&gt; &amp; &quot;Co&quot;</dd>",
@@ -2449,7 +2391,7 @@ mod tests {
         assert!(!deck.contains("evil.example"));
 
         // The card is written by the app: the slide editor does not offer it for editing.
-        let editor = lecture_page(&source, &knowledge, &lecture, None, "forest", false, true).unwrap();
+        let editor = lecture_page(&source, &knowledge, &lecture, None, "forest", true).unwrap();
         let start = editor.find(r#"class="meta source-card""#).unwrap();
         let card = &editor[start..start + editor[start..].find("</dl>").unwrap()];
         assert!(!card.contains("data-field"), "{card}");
@@ -2486,10 +2428,10 @@ mod tests {
             assert_eq!(page, page_of(&bare, &knowledge, &presentation), "{name}: page");
             assert!(!page.contains("source-card"), "{name}");
             assert!(!page.contains("replayed"), "{name}");
-            for (phone, editable) in [(false, false), (true, false), (false, true)] {
-                let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
-                let before = lecture_page(&bare, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
-                assert!(deck == before, "{name}: deck phone={phone} editable={editable}");
+            for editable in [false, true] {
+                let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", editable).unwrap();
+                let before = lecture_page(&bare, &knowledge, &lecture, None, "forest", editable).unwrap();
+                assert!(deck == before, "{name}: deck editable={editable}");
                 assert!(!deck.contains("source-card"), "{name}");
                 assert!(!deck.contains("replayed"), "{name}");
             }
@@ -2522,10 +2464,10 @@ mod tests {
         assert!(with == page, "page bytes");
         assert!(!with.contains("screen-000001") && !with.contains("screen_additions") && !with.contains("screen_snippets"));
         assert!(!with.contains("screen-add") && !with.contains("\"screen\": {"), "no screen code on a page without additions");
-        for (phone, editable) in [(false, false), (true, false), (false, true)] {
-            let before = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
-            let after = lecture_page(&tracked, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
-            assert!(after == before, "deck phone={phone} editable={editable}");
+        for editable in [false, true] {
+            let before = lecture_page(&source, &knowledge, &lecture, None, "forest", editable).unwrap();
+            let after = lecture_page(&tracked, &knowledge, &lecture, None, "forest", editable).unwrap();
+            assert!(after == before, "deck editable={editable}");
         }
     }
 
@@ -2539,10 +2481,10 @@ mod tests {
         assert!(with.contains("\"screen\": {\"additions\": [{\"id\": \"screen_add_0001\""), "the page data carries the addition");
         assert!(with.contains(".screen-add{") && with.contains("From the screen, "), "the page carries the code and the style");
         assert!(!with.contains("screen_snippets"), "the track itself is not on the page");
-        for (phone, editable) in [(false, false), (true, false), (false, true)] {
-            let before = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
-            let after = lecture_page(&tracked, &stored, &lecture, None, "forest", phone, editable).unwrap();
-            assert!(after == before, "deck phone={phone} editable={editable}");
+        for editable in [false, true] {
+            let before = lecture_page(&source, &knowledge, &lecture, None, "forest", editable).unwrap();
+            let after = lecture_page(&tracked, &stored, &lecture, None, "forest", editable).unwrap();
+            assert!(after == before, "deck editable={editable}");
         }
     }
 
@@ -2578,18 +2520,18 @@ mod tests {
     }
 
     /// AC-M7 (Y4b): the slide whose cited passages meet a counted part shows the label beside its
-    /// time, in the deck, the phone copy and the editor; no other slide does, and app-written slides
+    /// time, in the deck and the editor; no other slide does, and app-written slides
     /// never do. The first slide cites 0:30-0:55; the second cites 5:00-5:25 and 6:00-6:25.
     #[test]
     fn the_footer_says_often_replayed_where_a_slide_meets_a_counted_part() {
         for (from, to, labelled) in [(31.0, 50.0, "0.0"), (360.0, 380.0, "1.0"), (335.0, 352.0, "1.0"), (130.0, 160.0, "")] {
             let (source, knowledge, _, lecture) = youtube_bundle(replayed_details(480.0, from, to));
-            for (phone, editable) in [(false, false), (true, false), (false, true)] {
-                let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, editable).unwrap();
+            for editable in [false, true] {
+                let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", editable).unwrap();
                 for at in ["0.0", "1.0"] {
                     let foot = frame(&deck, at);
                     let foot = &foot[foot.find(r#"<span class="sources">"#).unwrap()..];
-                    assert_eq!(foot.contains(REPLAYED_VI), at == labelled, "peak {from}-{to}, slide {at}, phone={phone} editable={editable}: {foot}");
+                    assert_eq!(foot.contains(REPLAYED_VI), at == labelled, "peak {from}-{to}, slide {at}, editable={editable}: {foot}");
                 }
                 for (kind, foot) in footers(&deck) {
                     if ["title", "objectives", "question", "agenda", "divider", "recap", "limits"].contains(&kind.as_str()) {
@@ -2601,7 +2543,7 @@ mod tests {
         }
         let (source, mut knowledge, _, lecture) = youtube_bundle(replayed_details(480.0, 31.0, 50.0));
         knowledge["language"] = json!("en");
-        let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        let deck = lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
         assert!(frame(&deck, "0.0").contains(r#"<span class="replayed" title="Viewers replayed this part of the video more than the rest. This shows viewer behaviour, not importance.">Often replayed<span class="sr-only">"#));
     }
 
@@ -2644,45 +2586,43 @@ mod tests {
 
     /// AC-S2: a summary over its size budget is drawn as two slides of kind recap: A with the conclusion, its status
     /// mark, its caveats and the source notes, under today's title; B with the takeaways, under a title that says it
-    /// goes on. The slide count, the head of every slide, the outline, the notes and the phone copy agree with it.
+    /// goes on. The slide count, the head of every slide, the outline and the notes agree with it.
     #[test]
     fn a_summary_over_its_budget_becomes_two_slides_and_every_count_agrees() {
         let (source, knowledge, lecture) = long_summary_deck();
         let (_, short_knowledge, short) = untitled_deck();
-        let before = frames(&lecture_page(&source, &short_knowledge, &short, None, "forest", false, false).unwrap()).len();
-        for phone in [false, true] {
-            let page = lecture_page(&source, &knowledge, &lecture, None, "forest", phone, false).unwrap();
-            let all = frames(&page);
-            let total = all.len();
-            assert_eq!(total, before + 1, "phone {phone}");
-            assert_eq!(crate::slide_export::slide_count(&page), total);
-            assert!(page.contains(&format!(r#"<span id="counter">1 / {total}</span>"#)));
-            assert_eq!(page.matches("data-go=\"").count(), total);
-            assert_eq!(page.matches(r#"<aside class="notes""#).count(), total);
-            for (index, frame) in all.iter().enumerate() {
-                let number = index + 1;
-                assert!(frame.starts_with(&format!(r#" id="slide-{number}""#)), "{frame}");
-                assert!(frame.contains(&format!(r#"aria-label="{number} / {total}: "#)), "{frame}");
-                assert!(frame.contains(&format!("{number:02} / {total:02}</span>")), "{frame}");
-            }
-            let recaps: Vec<&&str> = all.iter().filter(|frame| frame.contains("kind-recap")).collect();
-            assert_eq!(recaps.len(), 2);
-            let (a, b) = (recaps[0], recaps[1]);
-            assert!(all[total - 3] == *a && all[total - 2] == *b && all[total - 1].contains("kind-limits"));
-            assert!(a.contains(": What to remember\"") && a.contains("<h2 data-part=\"0\">What to remember</h2>"));
-            assert!(a.contains("conclusion conclusion") && a.contains(r#"class="caveats""#) && !a.contains("takeaway0"));
-            assert!(a.contains(r#"<span class="status inference">Inference</span>"#));
-            assert!(b.contains(": What to remember (continued)\"") && b.contains(">What to remember (continued)</h2>"));
-            assert!(b.contains(r#"class="bullets""#) || b.contains(r#"class="big-list""#));
-            assert!((0..5).all(|index| b.contains(&format!("takeaway{index}"))), "{b}");
-            assert!(!b.contains("conclusion conclusion") && !b.contains("caveat") && !b.contains("class=\"status"));
-            assert!(b.contains("No presenter notes for this slide."));
-            assert!(page.contains(">What to remember</button></li><li><button type=\"button\" data-go=\""));
-            assert!(page.contains(">What to remember (continued)</button></li>"));
+        let before = frames(&lecture_page(&source, &short_knowledge, &short, None, "forest", false).unwrap()).len();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
+        let all = frames(&page);
+        let total = all.len();
+        assert_eq!(total, before + 1);
+        assert_eq!(crate::slide_export::slide_count(&page), total);
+        assert!(page.contains(&format!(r#"<span id="counter">1 / {total}</span>"#)));
+        assert_eq!(page.matches("data-go=\"").count(), total);
+        assert_eq!(page.matches(r#"<aside class="notes""#).count(), total);
+        for (index, frame) in all.iter().enumerate() {
+            let number = index + 1;
+            assert!(frame.starts_with(&format!(r#" id="slide-{number}""#)), "{frame}");
+            assert!(frame.contains(&format!(r#"aria-label="{number} / {total}: "#)), "{frame}");
+            assert!(frame.contains(&format!("{number:02} / {total:02}</span>")), "{frame}");
         }
+        let recaps: Vec<&&str> = all.iter().filter(|frame| frame.contains("kind-recap")).collect();
+        assert_eq!(recaps.len(), 2);
+        let (a, b) = (recaps[0], recaps[1]);
+        assert!(all[total - 3] == *a && all[total - 2] == *b && all[total - 1].contains("kind-limits"));
+        assert!(a.contains(": What to remember\"") && a.contains("<h2 data-part=\"0\">What to remember</h2>"));
+        assert!(a.contains("conclusion conclusion") && a.contains(r#"class="caveats""#) && !a.contains("takeaway0"));
+        assert!(a.contains(r#"<span class="status inference">Inference</span>"#));
+        assert!(b.contains(": What to remember (continued)\"") && b.contains(">What to remember (continued)</h2>"));
+        assert!(b.contains(r#"class="bullets""#) || b.contains(r#"class="big-list""#));
+        assert!((0..5).all(|index| b.contains(&format!("takeaway{index}"))), "{b}");
+        assert!(!b.contains("conclusion conclusion") && !b.contains("caveat") && !b.contains("class=\"status"));
+        assert!(b.contains("No presenter notes for this slide."));
+        assert!(page.contains(">What to remember</button></li><li><button type=\"button\" data-go=\""));
+        assert!(page.contains(">What to remember (continued)</button></li>"));
         let mut vietnamese = knowledge.clone();
         vietnamese["language"] = json!("vi");
-        let page = lecture_page(&source, &vietnamese, &lecture, None, "forest", false, false).unwrap();
+        let page = lecture_page(&source, &vietnamese, &lecture, None, "forest", false).unwrap();
         assert!(page.contains(">Điều cần nhớ</h2>") && page.contains(">Điều cần nhớ (tiếp)</h2>"));
         assert!(page.contains("Slide này không có ghi chú."));
     }
@@ -2691,7 +2631,7 @@ mod tests {
     #[test]
     fn a_summary_under_its_budget_stays_one_slide() {
         let (source, knowledge, lecture) = untitled_deck();
-        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
         assert_eq!(page.matches("kind-recap").count(), 1);
         assert!(!page.contains("What to remember (continued)"));
     }
@@ -2702,7 +2642,7 @@ mod tests {
     #[test]
     fn the_editor_changes_takeaways_on_the_second_summary_slide_and_keeps_the_frames_fixed() {
         let (source, knowledge, lecture) = long_summary_deck();
-        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false, true).unwrap();
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", true).unwrap();
         let all = frames(&page);
         let recaps: Vec<usize> = (0..all.len()).filter(|index| all[*index].contains("kind-recap")).collect();
         assert_eq!(recaps.len(), 2);
@@ -2747,7 +2687,6 @@ mod tests {
             &lecture,
             figures.as_ref(),
             "forest",
-            mode == "phone",
             mode == "edit",
         )
         .unwrap();

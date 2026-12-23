@@ -85,7 +85,7 @@ const JOINED: [&str; 30] = [
 ];
 
 /// `arrange-display/`: a deck with one slide in each joined layout as the layout draws it (`joined.html`), with the title
-/// and the list moved by an offset (`joined-moved.html`, and its phone copy), and with the first block of each list moved
+/// and the list moved by an offset (`joined-moved.html`), and with the first block of each list moved
 /// last (`joined-reordered.html`); and the four variant decks and a figure deck as edit pages, for the check of a move.
 fn write_arrange(spec: &Value, out: &Path) -> Result<usize, String> {
     let Some(variants) = spec.get("variants") else { return Ok(0) };
@@ -125,23 +125,21 @@ fn write_arrange(spec: &Value, out: &Path) -> Result<usize, String> {
         crate::deck_blocks::reorder(&mut reordered, &json!({"type": "reorder", "list": format!("parts.{part}.slides.{place}.{list}"), "from": 0, "gap": last}))
             .map_err(|error| error.message)?;
     }
-    let page = |name: &str, lecture: &Value, phone: bool, editable: bool| -> Result<(), String> {
-        let page = crate::renderer::lecture_page(source, knowledge, lecture, None, "forest", phone, editable)?;
+    let page = |name: &str, lecture: &Value, editable: bool| -> Result<(), String> {
+        let page = crate::renderer::lecture_page(source, knowledge, lecture, None, "forest", editable)?;
         crate::renderer::write_page(&output.join(format!("{name}.html")), &page).map(|_| ())
     };
-    page("joined", &lecture, false, false)?;
-    page("joined-edit", &lecture, false, true)?;
-    page("joined-moved", &moved, false, false)?;
-    page("joined-phone", &lecture, true, false)?;
-    page("joined-moved-phone", &moved, true, false)?;
-    page("joined-reordered", &reordered, false, false)?;
+    page("joined", &lecture, false)?;
+    page("joined-edit", &lecture, true)?;
+    page("joined-moved", &moved, false)?;
+    page("joined-reordered", &reordered, false)?;
     for deck in decks {
-        page(&format!("edit-{}", part(deck, "first")?), part(deck, "lecture")?, false, true)?;
+        page(&format!("edit-{}", part(deck, "first")?), part(deck, "lecture")?, true)?;
     }
     let figures = part(spec, "figures")?;
-    let page = crate::renderer::lecture_page(part(figures, "source")?, part(figures, "knowledge")?, part(figures, "lecture")?, Some(&figures["plans"]["roast"]), "forest", false, true)?;
+    let page = crate::renderer::lecture_page(part(figures, "source")?, part(figures, "knowledge")?, part(figures, "lecture")?, Some(&figures["plans"]["roast"]), "forest", true)?;
     crate::renderer::write_page(&output.join("edit-figures.html"), &page)?;
-    Ok(7 + decks.len())
+    Ok(5 + decks.len())
 }
 
 const PICTURE_LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "slate", "workshop"];
@@ -149,7 +147,7 @@ const PICTURE_LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "edito
 /// `picture-display/`: lecture decks with picture slides (task I1 of change ai-illustrations). The pictures are
 /// the drawings of the probe and JPEGs drawn by code, stored and checked by the real store, and every text is
 /// invented: the repository is public. Written: the deck of three picture slides (two illustrations, one realistic
-/// picture) in each of the seven looks, as a deck and as a phone copy; the same in English, in the editor, and
+/// picture) in each of the seven looks; the same in English, in the editor, and
 /// with a hostile and a missing picture file (the slides are plain points slides then); and, in each look, the
 /// deck with the real length of text of the overflow fixtures, every slide of points a picture slide.
 fn write_picture_display(spec: &Value, out: &Path) -> Result<usize, String> {
@@ -170,22 +168,21 @@ fn write_picture_display(spec: &Value, out: &Path) -> Result<usize, String> {
     };
     let deck = PictureDeck::variants("vi", &places, &styles)?;
     for look in PICTURE_LOOKS {
-        write(format!("deck-{look}.html"), deck.page(look, false, false))?;
-        write(format!("deck-{look}-phone.html"), deck.page(look, true, false))?;
+        write(format!("deck-{look}.html"), deck.page(look, false))?;
     }
-    write("deck-edit-vi.html".into(), deck.page("forest", false, true))?;
+    write("deck-edit-vi.html".into(), deck.page("forest", true))?;
     let english = PictureDeck::variants("en", &places, &styles)?;
-    write("deck-en.html".into(), english.page("forest", false, false))?;
-    write("deck-edit-en.html".into(), english.page("forest", false, true))?;
+    write("deck-en.html".into(), english.page("forest", false))?;
+    write("deck-edit-en.html".into(), english.page("forest", true))?;
     // A picture file that fails its check when it is read, and one that is gone: a plain slide of points.
     let mut hostile = PictureDeck::variants("vi", &places, &styles)?;
     std::fs::write(hostile.file("pic-1", "svg"), HOSTILE).map_err(|error| error.to_string())?;
     hostile.reattach();
-    write("deck-hostile.html".into(), hostile.page("forest", false, false))?;
+    write("deck-hostile.html".into(), hostile.page("forest", false))?;
     let mut missing = PictureDeck::variants("vi", &places, &styles)?;
     std::fs::remove_dir_all(missing.folder.join(crate::pictures::DIR)).map_err(|error| error.to_string())?;
     missing.reattach();
-    write("deck-missing.html".into(), missing.page("forest", false, false))?;
+    write("deck-missing.html".into(), missing.page("forest", false))?;
     // The real length of text: every slide of points of the overflow parts is a picture slide. The deck of run 6 is
     // the one whose summary is two slides that fit (the deck "recap-cut" is cut as a last resort, by design).
     let parts = part(overflow, "parts")?;
@@ -211,15 +208,14 @@ fn write_picture_display(spec: &Value, out: &Path) -> Result<usize, String> {
     }
     let heavy = PictureDeck::build(part(variants, "source")?, &knowledge, &lecture, "vi", &long, &[Style::Illustration, Style::Realistic])?;
     for look in PICTURE_LOOKS {
-        write(format!("overflow-{look}.html"), heavy.page(look, false, false))?;
-        write(format!("overflow-{look}-phone.html"), heavy.page(look, true, false))?;
+        write(format!("overflow-{look}.html"), heavy.page(look, false))?;
     }
     Ok(written)
 }
 
 
 /// `review-notes/`: the coffee piece with review notes that name the app's own ids, as the reviewing model writes
-/// them (change small-fixes, item A): the study page, the deck, the phone copy and the editor, and the page and the
+/// them (change small-fixes, item A): the study page, the deck and the editor, and the page and the
 /// deck again with a title that is markup. Every text is invented.
 fn write_review_notes(spec: &Value, out: &Path) -> Result<usize, String> {
     if spec.get("figures").is_none() {
@@ -240,12 +236,10 @@ fn write_review_notes(spec: &Value, out: &Path) -> Result<usize, String> {
             .map_err(|error| format!("review notes deck{suffix}: {error}"))?;
         written += 2;
         if !hostile {
-            for (name, phone, editable) in [("deck-phone.html", true, false), ("deck-edit.html", false, true)] {
-                let drawn = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", phone, editable)
-                    .map_err(|error| format!("review notes {name}: {error}"))?;
-                crate::renderer::write_page(&output.join(name), &drawn).map_err(|error| format!("review notes {name}: {error}"))?;
-                written += 1;
-            }
+            let drawn = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", true)
+                .map_err(|error| format!("review notes deck-edit.html: {error}"))?;
+            crate::renderer::write_page(&output.join("deck-edit.html"), &drawn).map_err(|error| format!("review notes deck-edit.html: {error}"))?;
+            written += 1;
         }
     }
     Ok(written)
@@ -272,19 +266,18 @@ fn write_screen_display(spec: &Value, out: &Path) -> Result<usize, String> {
         piece.render_page(&output.join(name)).map_err(|error| format!("screen display {name}: {error}"))?;
         written += 1;
     }
-    // The lecture deck of the same pieces: in Vietnamese and in English, with hostile text, the phone copy, the
+    // The lecture deck of the same pieces: in Vietnamese and in English, with hostile text, the
     // editor, in another look, and the deck of a piece without additions.
-    for (name, variant, language, phone, editable, theme) in [
-        ("deck-vi.html", Variant::Full, "vi", false, false, "forest"),
-        ("deck-en.html", Variant::Full, "en", false, false, "forest"),
-        ("deck-vi-paper.html", Variant::Full, "vi", false, false, "paper"),
-        ("deck-hostile.html", Variant::Hostile, "vi", false, false, "forest"),
-        ("deck-phone-vi.html", Variant::Full, "vi", true, false, "forest"),
-        ("deck-edit-vi.html", Variant::Full, "vi", false, true, "forest"),
-        ("deck-plain.html", Variant::Plain, "vi", false, false, "forest"),
+    for (name, variant, language, editable, theme) in [
+        ("deck-vi.html", Variant::Full, "vi", false, "forest"),
+        ("deck-en.html", Variant::Full, "en", false, "forest"),
+        ("deck-vi-paper.html", Variant::Full, "vi", false, "paper"),
+        ("deck-hostile.html", Variant::Hostile, "vi", false, "forest"),
+        ("deck-edit-vi.html", Variant::Full, "vi", true, "forest"),
+        ("deck-plain.html", Variant::Plain, "vi", false, "forest"),
     ] {
         let piece = Piece::from_spec(spec, variant, language).map_err(|error| format!("screen display {name}: {error}"))?;
-        let deck = piece.deck(phone, editable, theme).map_err(|error| format!("screen display {name}: {error}"))?;
+        let deck = piece.deck(editable, theme).map_err(|error| format!("screen display {name}: {error}"))?;
         crate::renderer::write_page(&output.join(name), &deck).map_err(|error| format!("screen display {name}: {error}"))?;
         written += 1;
     }
@@ -318,7 +311,7 @@ pub fn youtube_metadata(duration: f64, peaks: &[(f64, f64, f64)]) -> Value {
 }
 
 /// `youtube-fixtures/`: the coffee pieces as YouTube pieces with stored video details (Y4, Y4b):
-/// the Vietnamese page and decks in every look and rotation, the phone copy and the editor, and
+/// the Vietnamese page and decks in every look and rotation, the editor, and
 /// an English timeline page and deck. The curve peaks over the airflow passage (210-235 s) and
 /// the channelling passage (390-415 s).
 fn write_youtube(spec: &Value, out: &Path) -> Result<usize, String> {
@@ -348,11 +341,9 @@ fn write_youtube(spec: &Value, out: &Path) -> Result<usize, String> {
         }
     }
     let lecture = part(&decks[0], "lecture")?;
-    for (name, phone, editable) in [("phone", true, false), ("editor", false, true)] {
-        let html = crate::renderer::lecture_page(&source, knowledge, lecture, None, "forest", phone, editable)?;
-        crate::renderer::write_page(&output.join(format!("{name}.html")), &html)?;
-        written += 1;
-    }
+    let html = crate::renderer::lecture_page(&source, knowledge, lecture, None, "forest", true)?;
+    crate::renderer::write_page(&output.join("editor.html"), &html)?;
+    written += 1;
     let mut english = knowledge.clone();
     english["language"] = json!("en");
     crate::renderer::render_lecture(&source, &english, lecture, &output.join("deck-en.html"), None, "forest")?;
@@ -455,11 +446,9 @@ fn write_data_charts(spec: &Value, out: &Path) -> Result<usize, String> {
         crate::renderer::render_lecture(&source, &knowledge, lecture, &out.join(format!("{id}-deck.html")), Some(&plan), "forest")?;
     }
     let grouped = json!({"figures": [&plans["grouped_column"]]});
-    for (name, phone, editor) in [("chart-phone", true, false), ("chart-editor", false, true)] {
-        let html = crate::renderer::lecture_page(&source, &knowledge, lecture, Some(&grouped), "forest", phone, editor)?;
-        crate::renderer::write_page(&out.join(format!("{name}.html")), &html)?;
-    }
-    Ok(plans.len() * 2 + 3)
+    let html = crate::renderer::lecture_page(&source, &knowledge, lecture, Some(&grouped), "forest", true)?;
+    crate::renderer::write_page(&out.join("chart-editor.html"), &html)?;
+    Ok(plans.len() * 2 + 2)
 }
 
 fn write_chart_limits(spec: &Value, out: &Path) -> Result<usize, String> {
@@ -564,8 +553,7 @@ fn write_variants(variants: &Value, out: &Path) -> Result<usize, String> {
     Ok(written)
 }
 
-/// `overflow-fixtures/<name>.html` and `<name>-phone.html`: decks with the real length of text that live
-/// runs wrote (change slide-overflow), as a deck and as a phone copy, which draws the canvas at every width.
+/// `overflow-fixtures/<name>.html`: decks with the real length of text that live runs wrote (change slide-overflow).
 /// Each deck changes some fields of the variants' knowledge model and shares the overflow parts.
 fn write_overflow(overflow: &Value, variants: &Value, out: &Path) -> Result<usize, String> {
     let source = part(variants, "source")?;
@@ -582,21 +570,19 @@ fn write_overflow(overflow: &Value, variants: &Value, out: &Path) -> Result<usiz
         }
         let mut lecture = part(deck, "lecture")?.clone();
         lecture["parts"] = parts.clone();
-        let mut pages = vec![(format!("{name}.html"), false), (format!("{name}-phone.html"), true)];
+        let mut pages = vec![format!("{name}.html")];
         // The deck title or seed picks each slide's layout; more seeds draw the same slides in more layouts.
         let seeds = deck.get("rotations").and_then(Value::as_array).cloned().unwrap_or_default();
         for seed in &seeds {
             let seed = seed.as_str().ok_or_else(|| format!("{name}: a rotation is not text"))?;
-            pages.push((format!("{name}-{seed}.html"), false));
+            pages.push(format!("{name}-{seed}.html"));
         }
-        for (file, phone) in pages {
+        for file in pages {
             let mut drawn = lecture.clone();
             if let Some(seed) = file.strip_prefix(&format!("{name}-")).and_then(|rest| rest.strip_suffix(".html")) {
-                if seed != "phone" {
-                    drawn["layout_seed"] = Value::from(seed);
-                }
+                drawn["layout_seed"] = Value::from(seed);
             }
-            let page = crate::renderer::lecture_page(source, &knowledge, &drawn, None, "forest", phone, false)
+            let page = crate::renderer::lecture_page(source, &knowledge, &drawn, None, "forest", false)
                 .map_err(|error| format!("{file}: {error}"))?;
             crate::renderer::write_page(&folder.join(&file), &page).map_err(|error| format!("{file}: {error}"))?;
             written += 1;
@@ -803,7 +789,7 @@ mod tests {
                 assert!(deck.contains(r#"<span class="replayed""#), "Y4b: deck-{first}-{look} has the label");
             }
         }
-        for deck in ["phone", "editor", "deck-en"] {
+        for deck in ["editor", "deck-en"] {
             assert!(out.read(&format!("youtube-fixtures/{deck}.html")).contains(r#"class="meta source-card""#), "{deck}");
         }
     }
@@ -815,18 +801,16 @@ mod tests {
     fn writes_the_picture_decks_with_their_labels_and_without_a_picture_that_cannot_be_used() {
         let out = Output::new();
         let count = write_picture_display(&description(), &out.0).unwrap();
-        assert_eq!(count, 14 + 5 + 14);
+        assert_eq!(count, 7 + 5 + 7);
         let svg = r#"<img src="data:image/svg+xml;base64,"#;
         let jpeg = r#"<img src="data:image/jpeg;base64,"#;
         for look in LOOKS {
-            for suffix in ["", "-phone"] {
-                let deck = out.read(&format!("picture-display/deck-{look}{suffix}.html"));
-                assert!(deck.contains(&format!("data-look=\"{look}\"")), "{look}{suffix}");
-                assert_eq!((deck.matches(svg).count(), deck.matches(jpeg).count()), (2, 1), "{look}{suffix}");
-                assert_eq!(deck.matches("Minh họa do AI tạo</figcaption>").count(), 3, "{look}{suffix}");
-                let long = out.read(&format!("picture-display/overflow-{look}{suffix}.html"));
-                assert!(long.matches("</figcaption>").count() >= 9, "{look}{suffix}");
-            }
+            let deck = out.read(&format!("picture-display/deck-{look}.html"));
+            assert!(deck.contains(&format!("data-look=\"{look}\"")), "{look}");
+            assert_eq!((deck.matches(svg).count(), deck.matches(jpeg).count()), (2, 1), "{look}");
+            assert_eq!(deck.matches("Minh họa do AI tạo</figcaption>").count(), 3, "{look}");
+            let long = out.read(&format!("picture-display/overflow-{look}.html"));
+            assert!(long.matches("</figcaption>").count() >= 9, "{look}");
         }
         assert!(out.read("picture-display/deck-en.html").contains("AI-made illustration</figcaption>"));
         assert!(out.read("picture-display/deck-edit-vi.html").contains("data-field=\"parts.0.slides.0.points.0\""));
@@ -845,20 +829,18 @@ mod tests {
     fn counts_the_files_it_wrote() {
         let out = Output::new();
         // 2 figure pages + 2 figure decks + 4 decks in 7 looks + 7 grammar pages + 4 overflow decks (runs 3, 5, 6 and
-        // the deck that is cut as a last resort), their phone copies and 3 more drawings of one of them.
-        assert_eq!(write_pages(&description(), &out.0).unwrap(), 4 + 28 + 7 + 8 + 3);
+        // the deck that is cut as a last resort) and 3 more drawings of one of them.
+        assert_eq!(write_pages(&description(), &out.0).unwrap(), 4 + 28 + 7 + 4 + 3);
     }
 
     #[test]
-    fn writes_the_real_length_decks_and_their_phone_copies() {
+    fn writes_the_real_length_decks() {
         let out = Output::new();
         let spec = description();
         write_pages(&spec, &out.0).unwrap();
         for run in ["run3", "run5", "run6"] {
             let deck = out.read(&format!("overflow-fixtures/recap-{run}.html"));
-            let phone = out.read(&format!("overflow-fixtures/recap-{run}-phone.html"));
-            assert!(deck.contains("kind-recap") && !deck.contains("data-mode=\"phone\""), "recap-{run}");
-            assert!(phone.contains("data-mode=\"phone\""), "recap-{run}-phone");
+            assert!(deck.contains("kind-recap"), "recap-{run}");
             // The deck carries the conclusion of the real piece, not the variants' one-line conclusion.
             let conclusion = spec["overflow"]["decks"]
                 .as_array()
@@ -889,7 +871,6 @@ mod tests {
         let recaps = |file: &str| out.read(file).matches("kind-recap").count();
         for run in ["run3", "run5", "run6", "cut"] {
             assert_eq!(recaps(&format!("overflow-fixtures/recap-{run}.html")), 2, "{run}");
-            assert_eq!(recaps(&format!("overflow-fixtures/recap-{run}-phone.html")), 2, "{run} phone");
         }
         for look in LOOKS {
             for first in 0..4 {
@@ -909,10 +890,10 @@ mod tests {
         use crate::test_notes::{leftover_ids, visible_text};
         let out = Output::new();
         write_from_file(Path::new(FIXTURE), &out.0).unwrap();
-        let mut files = vec!["review-notes/page.html", "review-notes/deck.html", "review-notes/deck-phone.html", "review-notes/deck-edit.html"];
+        let mut files = vec!["review-notes/page.html", "review-notes/deck.html", "review-notes/deck-edit.html"];
         let overflow: Vec<String> = ["run3", "run5", "run6", "cut"]
             .iter()
-            .flat_map(|run| [format!("overflow-fixtures/recap-{run}.html"), format!("overflow-fixtures/recap-{run}-phone.html")])
+            .map(|run| format!("overflow-fixtures/recap-{run}.html"))
             .collect();
         files.extend(overflow.iter().map(String::as_str));
         for file in files {

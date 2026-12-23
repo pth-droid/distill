@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use axum::extract::{Multipart, Path as RoutePath, Query, Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -390,24 +390,6 @@ fn host_name(host: &str) -> String {
     host.to_ascii_lowercase()
 }
 
-fn request_port(headers: &HeaderMap) -> u16 {
-    headers
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|host| {
-            if host.starts_with('[') {
-                let end = host.find(']')?;
-                let rest = &host[end + 1..];
-                return rest.strip_prefix(':')?.parse().ok();
-            }
-            if host.matches(':').count() == 1 {
-                return host.rsplit_once(':')?.1.parse().ok();
-            }
-            None
-        })
-        .unwrap_or(80)
-}
-
 /// Compares the page token without stopping at the first different byte, as
 /// Python's `secrets.compare_digest` does.
 fn token_matches(supplied: &str, expected: &str) -> bool {
@@ -422,15 +404,13 @@ fn token_matches(supplied: &str, expected: &str) -> bool {
 /// Python's `local_boundary` checks, in its order. A refusal is the response to send.
 fn local_check(state: &AppState, request: &Request) -> Result<(), Response> {
     let path = request.uri().path();
-    let shared = path.starts_with("/share/")
-        && (request.method() == Method::GET || request.method() == Method::HEAD);
     let host = request
         .headers()
         .get(header::HOST)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default();
     let hostname = host_name(host);
-    if !shared && !matches!(hostname.as_str(), "127.0.0.1" | "localhost" | "::1") {
+    if !matches!(hostname.as_str(), "127.0.0.1" | "localhost" | "::1") {
         return Err(detail_error(StatusCode::FORBIDDEN, "This app accepts local requests only."));
     }
     if let Some(origin) = request.headers().get(header::ORIGIN) {
@@ -6423,7 +6403,7 @@ async fn deck_look_get(State(state): State<AppState>, RoutePath(id): RoutePath<S
     }
 }
 
-/// Draw one deck, and its phone copy, again in another look (AC-S3).
+/// Draw one deck again in another look (AC-S3).
 async fn deck_look_put(
     State(state): State<AppState>,
     RoutePath(id): RoutePath<String>,
@@ -6678,128 +6658,6 @@ async fn export_slides(
     }
 }
 
-async fn share_to_phone(
-    State(state): State<AppState>,
-    RoutePath(id): RoutePath<String>,
-    headers: HeaderMap,
-) -> Response {
-    let (pool, generation) = match lecture_generation(
-        &state,
-        &id,
-        "Only lecture slides can be shared to a phone.",
-    )
-    .await
-    {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
-    if let Err(message) = share::render_phone(Some(&pool), &state.storage(), &generation).await {
-        return detail_error(
-            StatusCode::GONE,
-            &format!(
-                "The saved slides cannot be read again. Make these slides again to share them. ({message})"
-            ),
-        );
-    }
-    let tailnet = share::tailscale_link(request_port(&headers)).await;
-    let url = tailnet
-        .get("url")
-        .and_then(Value::as_str)
-        .map(|base| format!("{base}/{id}"));
-    let qr = match &url {
-        Some(url) => match share::qr_image(url) {
-            Ok(qr) => Some(qr),
-            Err(_) => return missing(StatusCode::INTERNAL_SERVER_ERROR),
-        },
-        None => None,
-    };
-    Json(json!({
-        "url": url,
-        "qr": qr,
-        "download": format!("/api/generations/{id}/share/download"),
-        "tailscale": tailnet,
-    }))
-    .into_response()
-}
-
-async fn download_phone_copy(
-    State(state): State<AppState>,
-    RoutePath(id): RoutePath<String>,
-) -> Response {
-    let (pool, generation) = match lecture_generation(
-        &state,
-        &id,
-        "Only lecture slides can be shared to a phone.",
-    )
-    .await
-    {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
-    let path = match share::render_phone(Some(&pool), &state.storage(), &generation).await {
-        Ok(path) => path,
-        Err(_) => {
-            return detail_error(
-                StatusCode::GONE,
-                "The saved slides cannot be read again. Make these slides again to share them.",
-            )
-        }
-    };
-    let data = match std::fs::read(&path) {
-        Ok(data) => data,
-        Err(_) => {
-            return detail_error(
-                StatusCode::GONE,
-                "The saved slides cannot be read again. Make these slides again to share them.",
-            )
-        }
-    };
-    (
-        [
-            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-            (
-                header::CONTENT_DISPOSITION,
-                &format!("attachment; filename=\"lecture-slides-phone-{}.html\"", id.chars().take(8).collect::<String>()) as &str,
-            ),
-        ],
-        data,
-    )
-        .into_response()
-}
-
-async fn shared_phone_copy(
-    State(state): State<AppState>,
-    RoutePath(id): RoutePath<String>,
-) -> Response {
-    let message = "These slides are not shared. Share them again from Distill.";
-    if !share::share_id(&id) {
-        return detail_error(StatusCode::NOT_FOUND, message);
-    }
-    let Some(pool) = state.pool() else {
-        return missing(StatusCode::SERVICE_UNAVAILABLE);
-    };
-    let Ok(generation) = generation_record(&pool, &id).await else {
-        return detail_error(StatusCode::NOT_FOUND, message);
-    };
-    let Ok(path) = share::phone_page(&state.storage(), &generation) else {
-        return detail_error(StatusCode::NOT_FOUND, message);
-    };
-    if !path.is_file() {
-        return detail_error(StatusCode::NOT_FOUND, message);
-    }
-    match std::fs::read(&path) {
-        Ok(data) => (
-            [
-                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-                (header::CONTENT_SECURITY_POLICY, READER_POLICY),
-            ],
-            data,
-        )
-            .into_response(),
-        Err(_) => detail_error(StatusCode::NOT_FOUND, message),
-    }
-}
-
 fn sum_tokens(entries: &[Value], primary: &str, fallback: &str) -> Option<Value> {
     let mut total = 0f64;
     let mut found = false;
@@ -7046,9 +6904,6 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}/slides/layout-options", get(slide_layout_options))
         .route("/api/generations/{id}/slides/layout-preview", get(slide_layout_preview))
         .route("/api/generations/{id}/slides/export", get(export_slides))
-        .route("/api/generations/{id}/share", post(share_to_phone))
-        .route("/api/generations/{id}/share/download", get(download_phone_copy))
-        .route("/share/{id}", get(shared_phone_copy))
         .route("/api/tools/yt-dlp", get(ytdlp_status))
         .route("/api/tools/yt-dlp/update", post(ytdlp_update))
         .route("/api/tools/ffmpeg", get(ffmpeg_status))

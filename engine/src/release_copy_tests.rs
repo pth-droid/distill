@@ -32,7 +32,7 @@ pub(super) fn noted(language: &str) -> test_notes::Bundle {
 }
 
 pub(super) fn deck_page(piece: &test_notes::Bundle) -> String {
-    renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", false, false).unwrap()
+    renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", false).unwrap()
 }
 
 pub(super) fn study_page(piece: &test_notes::Bundle) -> String {
@@ -53,11 +53,9 @@ const BEFORE: [(&str, &str, &str); 2] = [
 fn a_page_and_a_deck_that_are_not_a_release_copy_have_the_bytes_of_before() {
     for (language, deck, page) in BEFORE {
         let piece = noted(language);
-        // Every deck but the phone copy has one new line of style since then (AC-R8, the wordmark); nothing else differs.
+        // Every deck has one new line of style since then (AC-R8, the wordmark); nothing else differs.
         let deck_now = deck_page(&piece);
         assert_eq!(deck_now.matches(renderer::WORDMARK_LINE).count(), 1);
-        let phone = renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", true, false).unwrap();
-        assert!(!phone.contains(renderer::WORDMARK_LINE), "the phone copy stays as it was");
         let found = (hash(&deck_now.replace(renderer::WORDMARK_LINE, "")), hash(&study_page(&piece)));
         println!("BEFORE {language} {} {}", found.0, found.1);
         assert_eq!((found.0.as_str(), found.1.as_str()), (deck, page), "{language}");
@@ -142,7 +140,7 @@ fn a_release_deck_leaves_out_the_foot_marks_and_the_review_notes_and_nothing_els
 fn a_release_deck_has_no_line_that_asks_to_check_the_text_read_from_a_frame() {
     for (language, words) in [("vi", "do phần mềm đọc từ khung hình gốc và có thể sai"), ("en", "was read from the original frame by software")] {
         let piece = Piece::new(Variant::Full, language).unwrap();
-        let usual = piece.deck(false, false, "forest").unwrap();
+        let usual = piece.deck(false, "forest").unwrap();
         let release = renderer::lecture_page_for_release(&piece.source_with_frames(), &piece.knowledge, &piece.lecture, None, "forest").unwrap();
         assert!(usual.contains(words) && !release.contains(words), "{language}");
         let mut without = String::new();

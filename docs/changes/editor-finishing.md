@@ -271,3 +271,15 @@ The owner does not use the share link and wants the phone form to be a vertical 
 - AC-S4 Everything else is as before: the presented deck, the stacked reading of a deck in a narrow window, and the exports (HTML, PDF, PNG, usual and release) have the bytes of before this task.
 - AC-S5 A library made by an earlier version opens as before. A phone copy file that such a version left in a piece's folder is not served, and it is not deleted (default of the lead, can be changed: the app does not delete a person's files without a word).
 - AC-S6 Tests of the share are replaced by tests that the routes and the control are gone; both cargo suites and the full browser suite pass except the known pdfium tests.
+
+## M4-S — Builder notes
+All are builder decisions inside the criteria; the lead or the owner can change them.
+
+- Removed: the three routes, the pass of `GET /share/...` through the check of the host name, the Tailscale and QR code, the crate `qrcode`, the argument `phone` of the renderer, the redraw of `lecture-phone.html` in `write_deck` and `change_look`, the button, the dialog, its styles and its two icons, and the phone pages of the test fixtures.
+- The share had no listener, address, token, setting or table of its own. It was the one path that a request from another host could reach (through `tailscale serve`, which the person set up himself). Now every path refuses another host. A Tailscale rule that was set for the share stays on the computer, because it is outside the app; it now leads to a refusal. To take it away, use Tailscale itself.
+- AC-S4 against AC-S3: the block "Phone copy" of `lecture.css` and the `phone` branches of `lecture.js` stay. Both files are inside every deck, edit page and HTML export, so their bytes would change without them. Nothing sets `data-mode="phone"` now, so this code does nothing. The selectors `.controls-toggle` and `.rotate-hint` in the export style of `slide_export.rs` stay with it.
+- Kept, because other code uses it: `share.rs` with `deck_records`, `deck_path`, `deck_look` and `which`; the classes `share-dialog` and `share-lede`, which are the style of the other dialogs. The names were not changed, to keep this change small.
+- The stacked reading at 760 px and narrower is not the phone copy and is not touched.
+- Bytes: `renderer_golden.rs` was pinned on `d89b710` without the phone pages, before the first change of the code. Outside the suite, the old and the new build worked on copies of one library that the old build made and shared: page, edit page, HTML, PNG and PDF, usual and release, also after a duplicated slide, a hidden slide and another look. All were equal (the two dates inside a PDF are left out). The 168 fixture pages are equal too.
+- A phone copy file of an earlier version stays in its folder with its bytes and no route gives it. It is deleted only together with its piece, as every file of the piece.
+- Not covered any more: the tests of text at 375 and 320 px on the scaled canvas went with the phone copy. The canvas at 1280 px and the stacked reading at 375 and 320 px keep their tests.

@@ -41,7 +41,6 @@ zip = { version = "2", default-features = false, features = ["deflate"] }
 sha2 = "0.10"
 chrono = "0.4"
 html-escape = "0.2"
-qrcode = { version = "0.15.0", default-features = false, features = ["std", "svg"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart"] }
 # Change local-sources-r2: the PDF text reader. PDFium itself (pdfium.dll) is a separate native library shipped next to
 # the engine (see tools/pdfium/pinned.json); this crate only binds to it at run time. Version 0.8 is the one measured in

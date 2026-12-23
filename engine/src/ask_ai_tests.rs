@@ -83,14 +83,13 @@ async fn a_block_of_a_deck_is_rewritten_only_when_the_answer_is_applied() {
     assert_eq!((slide["points"].clone(), slide["ai_texts"].clone()), (json!(["Một", "Hai rõ hơn", "Ba"]), json!(["points.1"])));
     assert_eq!(page_json(&edit_page_of(&library, &id).await, "distill-ai-texts"), json!([at("points.1")]));
 
-    // AC-A7: the presented deck, the export and the phone copy are those of the same deck without the mark.
+    // AC-A7: the presented deck and the export are those of the same deck without the mark.
     let (source, knowledge, lecture, _) = share::deck_records(&folder).unwrap();
     let mut unmarked = lecture.clone();
     unmarked["parts"][0]["slides"][0].as_object_mut().unwrap().shift_remove("ai_texts");
-    for phone in [false, true] {
-        let draw = |plan: &Value| renderer::lecture_page(&source, &knowledge, plan, None, "forest", phone, false).unwrap();
-        assert_eq!(draw(&lecture), draw(&unmarked));
-    }
+    let draw = |plan: &Value| renderer::lecture_page(&source, &knowledge, plan, None, "forest", false).unwrap();
+    assert_eq!(draw(&lecture), draw(&unmarked));
+    assert!(!folder.join("lecture-phone.html").exists());
     let (_, exported) = body_of(generation_export(State(library.state.clone()), RoutePath(id.clone())).await.into_response()).await;
     let exported = exported.as_str().unwrap();
     assert!(exported.contains("Hai rõ hơn") && !exported.contains("ai_texts") && !exported.contains("ai-texts") && !exported.contains("AI edit"));

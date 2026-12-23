@@ -21,11 +21,10 @@ test('edit slides: change text in place, keep the deck keys out of it, and save 
   await deck.locator('#next').click();
   await expect(deck.locator('#counter')).toHaveText(/^2 \//);
   await page.getByRole('button', {name: 'Edit slides'}).click();
-  // Edit mode opens at the slide in view; Share and Export wait until it ends.
+  // Edit mode opens at the slide in view; Export waits until it ends.
   await expect(deck.locator('html')).toHaveClass(/editing/);
   await expect(deck.locator('#counter')).toHaveText(/^2 \//);
   await expect(page.locator('#reader-export')).toBeHidden();
-  await expect(page.locator('#reader-share')).toBeHidden();
   await expect(status).toHaveText('Click a text on a slide to select it, click again to type. Notes are under each slide.');
   await expect(save).toBeDisabled();
 

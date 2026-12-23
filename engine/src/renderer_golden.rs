@@ -71,7 +71,7 @@ fn groups() -> Vec<(&'static str, String, usize)> {
         for look in LOOKS {
             for editable in [false, true] {
                 pages.push(
-                    lecture_page(&figures["source"], &figures["knowledge"], &figures["lecture"], Some(&figures["plans"][plan]), look, false, editable)
+                    lecture_page(&figures["source"], &figures["knowledge"], &figures["lecture"], Some(&figures["plans"][plan]), look, editable)
                         .unwrap(),
                 );
                 if !editable {
@@ -86,11 +86,11 @@ fn groups() -> Vec<(&'static str, String, usize)> {
     let mut pages = Vec::new();
     for (index, deck) in variants["decks"].as_array().unwrap().iter().enumerate() {
         for look in LOOKS {
-            pages.push(lecture_page(&variants["source"], &variants["knowledge"], &deck["lecture"], None, look, false, false).unwrap());
+            pages.push(lecture_page(&variants["source"], &variants["knowledge"], &deck["lecture"], None, look, false).unwrap());
             presented.push(pages.last().cloned().unwrap());
         }
         if index == 0 {
-            pages.push(lecture_page(&variants["source"], &variants["knowledge"], &deck["lecture"], None, "navy", false, true).unwrap());
+            pages.push(lecture_page(&variants["source"], &variants["knowledge"], &deck["lecture"], None, "navy", true).unwrap());
         }
     }
     out.push(("variants", digest(&pages), pages.len()));
@@ -104,7 +104,7 @@ fn groups() -> Vec<(&'static str, String, usize)> {
         }
         let mut lecture = deck["lecture"].clone();
         lecture["parts"] = overflow["parts"].clone();
-        pages.push(lecture_page(&variants["source"], &knowledge, &lecture, None, "forest", false, false).unwrap());
+        pages.push(lecture_page(&variants["source"], &knowledge, &lecture, None, "forest", false).unwrap());
     }
     out.push(("overflow", digest(&pages), pages.len()));
 
@@ -112,7 +112,7 @@ fn groups() -> Vec<(&'static str, String, usize)> {
     for (variant, language) in [(Variant::Full, "vi"), (Variant::Full, "en"), (Variant::Plain, "vi"), (Variant::Hostile, "vi")] {
         let piece = Piece::from_spec(&spec, variant, language).unwrap();
         for (editable, look) in [(false, "forest"), (true, "forest"), (false, "navy")] {
-            pages.push(piece.deck(false, editable, look).unwrap());
+            pages.push(piece.deck(editable, look).unwrap());
             if !editable {
                 presented.push(pages.last().cloned().unwrap());
             }
