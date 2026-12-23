@@ -330,7 +330,8 @@ fn relabel(note: &str, names: &Names, vi: bool) -> Option<String> {
 }
 
 /// A list of notes as it is shown: `Some` only when something in it changes.
-fn relabel_list(notes: Option<&Value>, names: &Names, vi: bool) -> Option<Vec<Value>> {
+/// With `in_place`, a note with nothing readable left stays in the list as an empty text, so no other note moves.
+fn relabel_list(notes: Option<&Value>, names: &Names, vi: bool, in_place: bool) -> Option<Vec<Value>> {
     let notes = notes?.as_array()?;
     let mut changed = false;
     let mut shown = Vec::with_capacity(notes.len());
@@ -345,7 +346,12 @@ fn relabel_list(notes: Option<&Value>, names: &Names, vi: bool) -> Option<Vec<Va
                 changed = true;
                 shown.push(json!(label));
             }
-            None => changed = true,
+            None => {
+                changed = true;
+                if in_place {
+                    shown.push(json!(""));
+                }
+            }
         }
     }
     changed.then_some(shown)
@@ -359,17 +365,26 @@ enum Place {
 /// The knowledge model with its review notes in words, or `None` when no note changes (so nothing is copied and a
 /// piece without such notes is drawn exactly as before).
 pub fn labelled(source: &Value, knowledge: &Value) -> Option<Value> {
+    labelled_notes(source, knowledge, false)
+}
+
+/// The same for the edit page: every note keeps its place in its list.
+pub fn labelled_in_place(source: &Value, knowledge: &Value) -> Option<Value> {
+    labelled_notes(source, knowledge, true)
+}
+
+fn labelled_notes(source: &Value, knowledge: &Value, in_place: bool) -> Option<Value> {
     let vi = text_of(knowledge, "language") == Some("vi");
     let names = Names::new(source, knowledge);
     let mut changes: Vec<(Place, Vec<Value>)> = Vec::new();
     for key in NOTE_LISTS {
-        if let Some(shown) = relabel_list(knowledge.get(key), &names, vi) {
+        if let Some(shown) = relabel_list(knowledge.get(key), &names, vi, in_place) {
             changes.push((Place::Top(key), shown));
         }
     }
     for field in ["units", "relationships"] {
         for (index, item) in list(knowledge, field).enumerate() {
-            if let Some(shown) = relabel_list(item.get("caveats"), &names, vi) {
+            if let Some(shown) = relabel_list(item.get("caveats"), &names, vi, in_place) {
                 changes.push((Place::Item(field, index), shown));
             }
         }
@@ -401,14 +416,14 @@ fn read_json(path: &Path) -> Result<Value, String> {
 }
 
 /// The records a study page is drawn from, saved beside it (the same way `share::deck_records` reads a deck's).
-fn page_records(folder: &Path) -> Result<(Value, Value, Value, Option<Value>), String> {
+pub(crate) fn page_records(folder: &Path) -> Result<(Value, Value, Value, Option<Value>), String> {
     let mut source = read_json(&folder.join("source.json"))?;
     crate::models::normalize_transcript(&mut source)?;
     let mut knowledge = read_json(&folder.join("knowledge.json"))?;
     crate::models::normalize_knowledge(&mut knowledge)?;
     crate::screen_frames::attach(&mut source, folder, &knowledge);
     let mut presentation = read_json(&folder.join("presentation.json"))?;
-    crate::models::normalize_presentation(&mut presentation)?;
+    crate::page_edits::normalize_saved_presentation(&mut presentation)?;
     let figures_path = folder.join("figures.json");
     let figures = if figures_path.is_file() {
         let mut figures = read_json(&figures_path)?;

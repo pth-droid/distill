@@ -46,6 +46,8 @@ mod pdf_text;
 #[cfg(test)]
 #[path = "../tests/support/docx_maker.rs"]
 mod docx_maker;
+mod page_edit_routes;
+mod page_edits;
 mod pictures;
 mod pipeline;
 mod process_guard;
@@ -76,6 +78,8 @@ mod test_hooks;
 mod test_notes;
 #[cfg(test)]
 mod test_image_service;
+#[cfg(feature = "test-fixtures")]
+mod test_page_piece;
 #[cfg(feature = "test-fixtures")]
 mod test_pages;
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -6982,6 +6986,10 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}", axum::routing::delete(delete_generation))
         .route("/api/backup", post(backup_library))
         .route("/api/generations/{id}/page", get(generation_page))
+        .route("/api/generations/{id}/page/reading", get(page_edit_routes::page_reading))
+        .route("/api/generations/{id}/page/edit", get(page_edit_routes::page_edit))
+        .route("/api/generations/{id}/page/edits", put(page_edit_routes::page_save))
+        .route("/api/generations/{id}/page/step", post(page_edit_routes::page_step))
         .route("/api/generations/{id}/export", get(generation_export))
         .route("/api/generations/{id}/details", get(generation_details))
         .route("/api/generations/{id}/slides/edit", get(slides_edit))
@@ -7011,6 +7019,7 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         // Change local-sources-r2, T4: a queued job for the pages of a PDF that are to be read as pictures.
         .route("/api/_test/pdf-pages-job", post(test_hooks::create_pdf_pages_job))
         .route("/api/_test/screen-piece", post(test_hooks::create_screen_piece))
+        .route("/api/_test/page-piece", post(test_page_piece::create))
         // Task I1 of change ai-illustrations: a lecture deck that holds picture slides, drawn by code.
         .route("/api/_test/picture-piece", post(test_hooks::create_picture_piece))
         // Change local-sources: the picker's next answer, and a file kept as the shell's pipe keeps a dropped one.

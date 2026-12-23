@@ -1,0 +1,18 @@
+/* Edit mode of the interactive page, in the app only. The marks of a text a person may change are those of the deck. */
+[data-field]{border-radius:3px;outline:1px dashed color-mix(in srgb,var(--muted) 60%,transparent);outline-offset:3px;cursor:text;overflow-wrap:anywhere}
+[data-field]:hover{outline-color:var(--accent)}
+[data-field]:focus{outline:2px solid var(--accent);outline-offset:3px}
+[data-field].edited{background:color-mix(in srgb,var(--accent) 16%,transparent)}
+[data-field][aria-invalid=true]{outline:2px solid var(--warning)}
+[data-field]:empty{display:inline-block;min-width:6em;min-height:1.2em}
+.edit-tools{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px var(--space);border-bottom:1px solid var(--line);background:var(--surface)}
+.edit-tools .tool{font-size:.82rem;padding:6px 12px;min-height:36px}
+.tools-hint{flex:1 1 220px;margin:0;color:var(--muted);font-size:.8rem}
+.editing .detail-panel{top:70px;max-height:calc(100vh - 90px)}
+.edit-ideas{margin:0 0 24px;padding:12px 16px;border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);scroll-margin-top:70px}
+.edit-ideas summary{cursor:pointer;font-weight:650;font-size:.92rem}
+.edit-ideas ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;margin:12px 0 0;padding:0;list-style:none}
+.edit-ideas li{position:relative}
+.idea-row{padding:10px 12px}
+@media(max-width:600px){.edit-tools{padding:8px 16px}.tools-hint{flex-basis:100%}.edit-ideas ul{grid-template-columns:1fr}}
+@media print{.edit-tools,.edit-ideas{display:none}[data-field]{outline:none}}

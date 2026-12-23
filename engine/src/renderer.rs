@@ -16,6 +16,13 @@ use crate::pyjson;
 
 const READER_CSS: &str = include_str!("../assets/reader/reader.css");
 const READER_JS: &str = include_str!("../assets/reader/reader.js");
+/// Edit mode of the study page (change `editor-finishing`, M2): these are added to the page in edit mode only.
+const READER_EDIT_CSS: &str = include_str!("../assets/reader/reader-edit.css");
+const READER_EDIT_JS: &str = include_str!("../assets/reader/reader-edit.js");
+/// Tells the app where the person is reading, and goes back there. Never in a saved or exported page.
+const READER_PLACE_JS: &str = include_str!("../assets/reader/reader-place.js");
+/// The line of reader.js that draws the page. The code of a changed page goes in before it, inside the same function.
+const READER_BOOT: &str = "showLimitations();renderViews();placeFigures();chapterNotes();emptyDetail();renderSource();";
 const THEME_JS: &str = include_str!("../../ui/theme.js");
 const LECTURE_CSS: &str = include_str!("../assets/reader/lecture.css");
 const LECTURE_LAYOUTS_CSS: &str = include_str!("../assets/reader/lecture-layouts.css");
@@ -162,10 +169,46 @@ pub fn study_page(
     presentation: &Value,
     figures: Option<&Value>,
 ) -> Result<String, String> {
+    draw_study_page(source, knowledge, presentation, figures, None)
+}
+
+/// The study page in edit mode, in the app only. `marks` is what the editing script needs to know (`page_edits`).
+pub fn study_page_for_edit(
+    source: &Value,
+    knowledge: &Value,
+    presentation: &Value,
+    figures: Option<&Value>,
+    marks: &Value,
+) -> Result<String, String> {
+    draw_study_page(source, knowledge, presentation, figures, Some(marks))
+}
+
+/// A page on its way to the app's reader: with the script that keeps the reading place.
+pub fn with_reading_place(page: &str) -> String {
+    match page.rfind("</body>") {
+        Some(at) => format!("{}<script>{READER_PLACE_JS}</script>{}", &page[..at], &page[at..]),
+        None => page.to_string(),
+    }
+}
+
+fn draw_study_page(
+    source: &Value,
+    knowledge: &Value,
+    presentation: &Value,
+    figures: Option<&Value>,
+    edit: Option<&Value>,
+) -> Result<String, String> {
     models::validate_bundle(source, knowledge, presentation)?;
     let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
     let figures = checked_figures.as_deref();
-    let in_words = crate::note_labels::labelled(source, knowledge);
+    // What a person set on the page. A page nobody edited has none of it and is drawn exactly as before.
+    let shown = crate::page_edits::shown(source, presentation);
+    let (source, presentation) = shown.as_ref().map_or((source, presentation), |shown| (&shown.source, &shown.presentation));
+    // In edit mode every note keeps its place in its list, because an edit names it by that place.
+    let in_words = match edit {
+        Some(_) => crate::note_labels::labelled_in_place(source, knowledge),
+        None => crate::note_labels::labelled(source, knowledge),
+    };
     let knowledge = in_words.as_ref().unwrap_or(knowledge);
     // The page shows section times in its timeline view: a section whose passages meet a part that
     // viewers replayed most is marked there (Y4b), by a script added only to such a page.
@@ -213,7 +256,16 @@ pub fn study_page(
 
     let figure_sections = crate::figures::figure_sections(knowledge, figures);
     let mut css = READER_CSS.to_string();
-    let mut scripts = format!("<script>{READER_JS}</script>");
+    let mut scripts = match edit {
+        Some(marks) => {
+            css.push('\n');
+            css.push_str(READER_EDIT_CSS);
+            let marks = pyjson::dumps(marks).replace('<', "\\u003c");
+            let reader = READER_JS.replacen(READER_BOOT, &format!("{READER_EDIT_JS}\n{READER_BOOT}\nstartEditing();"), 1);
+            format!(r#"<script type="application/json" id="distill-page-edit">{marks}</script><script>{reader}</script>"#)
+        }
+        None => format!("<script>{READER_JS}</script>"),
+    };
     if figures.is_some_and(|plan| !array(plan, "figures").is_empty()) {
         css.push('\n');
         css.push_str(FIGURES_CSS);
