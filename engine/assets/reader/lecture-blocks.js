@@ -8,6 +8,7 @@
   const edit = window.distillEdit;
   if (!edit) return;
   const {frames, deck, blocks, owners, removed, spare, noun, t, tell} = edit;
+  const ask = window.distillAsk({t, vi: edit.vi, lock: edit.askLock, lockKeys: true, closed: back => { paint(); if (back) asker?.focus({preventScroll: true}); }});
   const wide = matchMedia('(min-width:761px)');
   const make = (tag, className) => { const node = document.createElement(tag); node.className = className; return node; };
   const icon = path => `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${path}"/></svg>`;
@@ -158,6 +159,11 @@
   const wider = control('wider', 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5');
   const drop = control('remove', 'M6 6l12 12M18 6L6 18');
   const reset = control('reset', 'M9 14L4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3');
+  const asks = control('ask', ''), accept = control('accept', 'M5 12.5l4.5 4.5L19 7.5');
+  asks.innerHTML = `${ask.spark}<span>${t('Ask AI', 'Hỏi AI')}</span>`;
+  accept.insertAdjacentHTML('beforeend', `<span>${t('Accept', 'Chấp nhận')}</span>`);
+  name(asks, t('Ask AI to write this text again', 'Nhờ AI viết lại đoạn chữ này'));
+  name(accept, t('Accept the AI text: take off the mark AI edit', 'Chấp nhận chữ của AI: bỏ dấu AI sửa'));
 
   // ---------- Where a part stands ----------
   // The slide's name in the records, the layout it is drawn in, and how far a part is off its place there, in pixels of
@@ -201,13 +207,52 @@
       button.style.top = `${free[1]}px`;
     }
   }
+  // ---------- Ask AI ----------
+  let asker = null, asked = null;
+  const textsOf = selection => selection.elements.flatMap(edit.askable);
+  const fieldsOf = nodes => [...new Set(nodes.map(node => node.dataset.field))];
+  const nameOf = slide => { const {slide: at, divider} = slide.closest('.slide-frame').dataset; return at || divider || ''; };
+  function openAsk(selection, label, from) {
+    flush();
+    const fields = fieldsOf(textsOf(selection));
+    if (!fields.length || !ready()) return;
+    asker = from;
+    asked = selection;
+    ask.open({fields, name: label, nodes: () => textsOf(selection), at: nameOf(selection.slide), select: selection.key || ''});
+    paint();
+  }
+  asks.addEventListener('click', () => openAsk(chosen, chosen.label, asks));
+  accept.addEventListener('click', () => ask.accept(fieldsOf(textsOf(chosen)).filter(edit.aiText)));
+  edit.askSlide = slide => { select(null, false); openAsk({slide, elements: [slide]}, t('whole slide', 'cả slide'), document.querySelector('[data-tool="ask"]')); };
+  addEventListener('distill-marks', () => { const had = document.activeElement === accept; if (chosen) describe(); paint(); if (had && chosen) toTools(); });
+  // The mark "AI edit" under the end of each text the AI wrote, on the slide in view. It is drawn over the slide, so it
+  // takes no room on it.
+  const tags = new Map(edit.written().map(field => {
+    const tag = make('span', 'ai-mark block-ai');
+    tag.textContent = t('AI edit', 'AI sửa');
+    layer.insertBefore(tag, bar);
+    return [field, tag];
+  }));
+  function paintTags() {
+    const slide = frames[edit.position()]?.querySelector('.slide');
+    for (const [field, tag] of tags) {
+      const nodes = slide && edit.aiText(field) && !drag ? edit.askable(slide).filter(node => node.dataset.field === field) : [];
+      const rects = nodes.length ? nodes[nodes.length - 1].getClientRects() : [], last = rects[rects.length - 1];
+      tag.hidden = !last;
+      if (!last) continue;
+      tag.style.left = `${Math.max(4, Math.min(last.right - tag.offsetWidth / 2, innerWidth - tag.offsetWidth - 4))}px`;
+      tag.style.top = `${last.bottom - tag.offsetHeight * .3}px`;
+    }
+  }
   // The toolbar stands over the block's right end, above it, or under it where there is no room above.
   function paint() {
     paintAdds();
+    paintTags();
+    ask.place();
     const rect = chosen && showing(chosen) ? rectOf(chosen) : null;
     place(outline, rect && {left: rect.left - 5, top: rect.top - 4, right: rect.right + 5, bottom: rect.bottom + 4});
-    bar.hidden = !rect || Boolean(drag);
-    if (!rect || drag) return;
+    bar.hidden = !rect || Boolean(drag) || ask.isOpen();
+    if (bar.hidden) return;
     const area = deck.getBoundingClientRect(), high = bar.offsetHeight, low = Math.max(0, area.top);
     const above = rect.top - high - 6;
     bar.style.left = `${Math.max(area.left + 4, Math.min(rect.right + 5, area.right - 4) - bar.offsetWidth)}px`;
@@ -228,9 +273,13 @@
     drop.hidden = !own;
     drop.setAttribute('aria-pressed', String(Boolean(gone)));
     name(drop, gone ? t(`Put back this ${label}`, `Giữ lại ${label} này`) : t(`Remove this ${label}`, `Xoá ${label} này`));
+    const fields = fieldsOf(textsOf(chosen));
+    asks.hidden = !fields.length;
+    accept.hidden = !fields.some(edit.aiText);
   }
   function select(next, focus = true, from = null) {
     if (nudge && next?.key !== nudge.key) flush();
+    if (ask.isOpen() && !ask.locked()) ask.close(false);
     for (const button of document.querySelectorAll('.edit-remove[data-covered]')) delete button.dataset.covered;
     chosen = next;
     chain = from || (next ? [next] : []);
@@ -243,7 +292,7 @@
     paint();
     if (chosen && focus) toTools();
   }
-  const toTools = () => ([grip, wider, drop, reset].find(button => !button.hidden) || chosen.elements[0]).focus({preventScroll: true});
+  const toTools = () => ([grip, asks, wider, drop, reset].find(button => !button.hidden) || chosen.elements[0]).focus({preventScroll: true});
   const unselect = () => { if (bar.contains(document.activeElement)) document.activeElement.blur(); select(null); };
   // A short message under the block, such as why a move was refused. It goes with the selection.
   function tellPerson(text) {
@@ -560,12 +609,12 @@
   }, true);
 
   // ---------- Keeping the outline on the block ----------
-  const follow = () => { if (chosen && !showing(chosen)) unselect(); else paint(); };
+  const follow = () => { if (ask.isOpen() && !ask.locked() && !showing(asked)) ask.close(false); if (chosen && !showing(chosen)) unselect(); else paint(); };
   new MutationObserver(follow).observe(deck, {subtree: true, attributes: true, attributeFilter: ['class']});
   addEventListener('resize', paint);
   // In the stacked view lecture-edit.js finds the slide in view one frame after a scroll; the Add controls follow it.
   addEventListener('scroll', () => { paint(); if (!wide.matches) requestAnimationFrame(paint); }, {capture: true, passive: true});
-  document.addEventListener('input', () => { say.textContent = ''; paint(); });
+  document.addEventListener('input', () => { say.textContent = ''; if (chosen) describe(); paint(); });
   document.fonts?.ready.then(paint);
   // A part with no text to edit, such as a picture or a figure, is reached with Tab itself.
   for (const slide of document.querySelectorAll('.slide-frame .slide')) for (const unit of Object.values(unitsOf(slide))) {

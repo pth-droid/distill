@@ -106,7 +106,7 @@ pub async fn ask(State(state): State<AppState>, RoutePath(id): RoutePath<String>
         Err(response) => return response,
     };
     let title = generation["title"].as_str().unwrap_or("this piece");
-    queue_edit_job(&pool, &ask_ai::job_input(&id, title, &version, &request, quick, &selection, preferences)).await
+    queue_edit_job(&pool, &ask_ai::job_input(&id, deck, title, &version, &request, quick, &selection, preferences)).await
 }
 
 /// `{"version", "job", "changes", ...}` with the unsaved work of the editor: `removals` and `titles` of a deck, or

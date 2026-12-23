@@ -183,12 +183,11 @@ pub fn whole_piece(source: &Value, knowledge: &Value) -> Vec<String> {
 
 // Decks.
 
-/// The part of a deck that a place stands in: its slide, or the list of the deck, or the part title.
+/// The part of a deck that a place stands in: its slide, or the frames that are made from the deck itself.
 fn deck_scope(field: &str) -> String {
     match deck_edits::split_slide(field) {
         Some(((part, slide), _)) => format!("parts.{part}.slides.{slide}"),
-        None if field.starts_with("chapters.") => field.to_string(),
-        None => field.split('.').next().unwrap_or_default().to_string(),
+        None => String::new(),
     }
 }
 
@@ -221,16 +220,19 @@ pub fn deck_selection(knowledge: &Value, lecture: &Value, changes: &[Value], fie
     selection.checked()
 }
 
-/// The source's words that a place of the deck rests on.
-pub fn deck_evidence(source: &Value, knowledge: &Value, lecture: &Value, field: &str) -> Vec<String> {
-    let slides: Vec<&Value> = if let Some(((part, slide), _)) = deck_edits::split_slide(field) {
-        lecture.pointer(&format!("/parts/{part}/slides/{slide}")).into_iter().collect()
-    } else if let Some(index) = field.strip_prefix("chapters.").and_then(|rest| rest.strip_suffix(".title")) {
-        let chapter = knowledge.pointer(&format!("/chapters/{index}/id"));
-        list(lecture, "parts").filter(|part| chapter.is_some() && part.get("chapter_id") == chapter).flat_map(|part| list(part, "slides")).collect()
-    } else {
-        return whole_piece(source, knowledge);
-    };
+/// The source's words that the places of a selection rest on: those of its slide, or of the parts it names.
+pub fn deck_evidence(source: &Value, knowledge: &Value, lecture: &Value, fields: &[&str]) -> Vec<String> {
+    let mut slides: Vec<&Value> = Vec::new();
+    for field in fields {
+        if let Some(((part, slide), _)) = deck_edits::split_slide(field) {
+            slides.extend(lecture.pointer(&format!("/parts/{part}/slides/{slide}")));
+        } else if let Some(index) = field.strip_prefix("chapters.").and_then(|rest| rest.strip_suffix(".title")) {
+            let chapter = knowledge.pointer(&format!("/chapters/{index}/id"));
+            slides.extend(list(lecture, "parts").filter(|part| chapter.is_some() && part.get("chapter_id") == chapter).flat_map(|part| list(part, "slides")));
+        } else {
+            return whole_piece(source, knowledge);
+        }
+    }
     let ids: HashSet<&str> = slides.into_iter().flat_map(|slide| list(slide, "unit_ids")).filter_map(Value::as_str).collect();
     let units: Vec<&Value> = list(knowledge, "units").filter(|unit| ids.contains(word(unit, "id"))).collect();
     passages(source, &units)
@@ -358,9 +360,9 @@ pub fn answer_of(job: &Value) -> Vec<Value> {
 
 /// The input of the job of an ask.
 #[allow(clippy::too_many_arguments)]
-pub fn job_input(id: &str, title: &str, version: &str, request: &str, quick: Option<&str>, selection: &Selection, preferences: Map<String, Value>) -> Value {
+pub fn job_input(id: &str, deck: bool, title: &str, version: &str, request: &str, quick: Option<&str>, selection: &Selection, preferences: Map<String, Value>) -> Value {
     json!({
-        "kind": KIND, "generation_id": id, "title": format!("Ask AI: {title}"), "deck_title": title, "version": version,
+        "kind": KIND, "generation_id": id, "title": format!("Ask AI: {title}"), "deck_title": title, "deck": deck, "version": version,
         "request": request, "quick": quick, "texts": selection.texts_json(), "fixed": selection.fixed, "preferences": preferences,
     })
 }
@@ -422,6 +424,10 @@ mod tests {
             assert_eq!((found.texts.len(), found.fixed.len()), (texts, fixed), "slide {slide}");
         }
         assert_eq!(ask(&["objectives.0", "objectives.1"]).unwrap().texts[1], Text { field: "objectives.1".into(), text: "B".into(), limit: 240 });
+        // A frame made from the deck, such as a part's opening slide, lists the titles of several parts.
+        let parts = json!({"chapters": [{"id": "c0", "title": "P0"}, {"id": "c1", "title": "P1"}]});
+        let titles: Vec<String> = vec!["chapters.0.title".into(), "chapters.1.title".into()];
+        assert_eq!(deck_selection(&parts, &lecture, &[], &titles).unwrap().texts.len(), 2);
         for fields in [&["parts.0.slides.0.entries.0.label"][..], &["parts.0.slides.0.title", "parts.0.slides.1.title"], &["parts.0.slides.0.unit_ids"], &["parts.0.slides.9.title"], &["parts.0.slides.0.notes"]] {
             assert!(ask(fields).is_err(), "{fields:?}");
         }

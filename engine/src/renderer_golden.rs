@@ -30,12 +30,14 @@ const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "
 /// `lecture-blocks.js`, `lecture-blocks.css`, `lecture-move.css` and the names of their slides) and T1 added the group `presented`: every page of the other groups that is
 /// not an edit page. Its hash is from the build of `dbb925c`, the commit before that task, by running this file there.
 /// The review of that change re-pinned the three once more (`lecture-blocks.js` only); `presented` kept its hash.
+/// M3 of `editor-finishing` re-pinned the three again: the edit pages gained Ask AI (`ask-ai.js`, `ask-ai.css` and its
+/// controls in the editors). `overflow` and `presented` kept their hashes.
 const GOLDEN: &[(&str, &str)] = &[
-    ("figures", "a0a42742a4cc040bf49e57e968e3c1b0f908ef31863c87bed789a7b4deccf392"),
-    ("variants", "466596330d28b02bd221b5573cfdd4c02e3cb31e8594293afbff8d3a531bad72"),
+    ("figures", "578f9860cd2ea00258d01622051942a0923464f0013796b4739a60c717c24fc1"),
+    ("variants", "3a9c3f6bbb3156801703daba7e529a27ea75c4f0cad50e7b3cb81bd5f445f4bc"),
     // From `origin/master` `089b57c` (see the header); the base build `5fdfefe` gave e9a1af38...57bb.
     ("overflow", "fe82c0ad416de071a83c945e7c5a0882bce3baa68a34d22e74899c9694a662db"),
-    ("screen", "3dfa9a1a197b25ea4d8820b904e4d23bcf7e4ff31b85c1cc7d4b3061f5912e2b"),
+    ("screen", "0191b4c83890745ccac9b739ffb684132e63a1695f1311af8cc01055ea95d189"),
     ("presented", "946bf6634ed31fc4b58ba4aa3cfda0380248d39c55eacb68848a86f3339af879"),
 ];
 

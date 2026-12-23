@@ -444,3 +444,36 @@ async fn a_text_the_ai_keeps_gives_nothing_to_apply() {
     assert_eq!((job["state"].as_str(), job["progress"]["answer"].clone()), (Some("complete"), json!([])));
     assert_eq!(apply(&library, &id, json!({"version": version(&folder), "job": job["id"]})).await.0, StatusCode::CONFLICT);
 }
+
+/// An ask that failed or was stopped is asked again in the editor, where its answer can be read: a retry from the Jobs
+/// view would spend a request on an answer that nobody sees.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_ask_is_not_run_again_from_the_jobs_view() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let job = answered(&library, &id, &folder, json!({"fields": [at("title")], "request": "EMPTY"})).await;
+    let retry = retry_job(State(library.state.clone()), RoutePath(job["id"].as_str().unwrap().into()), Json(json!({}))).await;
+    assert_eq!(retry.status(), StatusCode::CONFLICT);
+    assert!(!worker::run_next_job(library.state.clone()).await);
+}
+/// The Jobs view lists an ask while it waits or runs and when it failed. The finished and the stopped ones would push the
+/// person's pieces out of the hundred jobs it shows.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_finished_ask_is_not_listed_with_the_jobs() {
+    let library = library().await;
+    let id = deck(&library, None, "lecture").await;
+    let folder = deck_folder(&library, &id);
+    let listed = || async {
+        let (_, value) = body_of(jobs(State(library.state.clone())).await.into_response()).await;
+        value["jobs"].as_array().unwrap().iter().filter(|job| job["input"]["kind"] == "text_ask").map(|job| job["state"].as_str().unwrap().to_string()).collect::<Vec<_>>()
+    };
+    answered(&library, &id, &folder, json!({"fields": [at("title")], "request": "Khác đi"})).await;
+    assert!(listed().await.is_empty());
+    answered(&library, &id, &folder, json!({"fields": [at("title")], "request": "EMPTY"})).await;
+    assert_eq!(listed().await, ["failed"]);
+    let (_, value) = ask(&library, &id, json!({"version": version(&folder), "fields": [at("title")], "request": "x"})).await;
+    assert_eq!(listed().await, ["queued", "failed"]);
+    cancel_job(State(library.state.clone()), RoutePath(value["job"]["id"].as_str().unwrap().into())).await.into_response();
+    assert_eq!(listed().await, ["failed"]);
+}

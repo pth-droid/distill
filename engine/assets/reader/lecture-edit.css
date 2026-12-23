@@ -114,6 +114,6 @@
 .editing .slide-box+.notes{margin-top:20px}
 @media screen and (max-width:760px){.editing .slide-frame .slide-box{margin-top:26px}}
 /* While the AI writes slides for this deck, nothing on the page can change. */
-.adding .insert-bar,.adding .edit-remove{display:none}
+.adding .insert-bar,.adding .edit-remove,.asking .insert-bar,.asking .edit-remove{display:none}
 .adding [data-field]{cursor:default}
 @media print{.insert-bar{display:none!important}}

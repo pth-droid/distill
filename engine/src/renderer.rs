@@ -19,6 +19,9 @@ const READER_JS: &str = include_str!("../assets/reader/reader.js");
 /// Edit mode of the study page (change `editor-finishing`, M2): these are added to the page in edit mode only.
 const READER_EDIT_CSS: &str = include_str!("../assets/reader/reader-edit.css");
 const READER_EDIT_JS: &str = include_str!("../assets/reader/reader-edit.js");
+/// Ask AI on the selection (change `editor-finishing`, M3): the box both editors share, in edit mode only.
+const ASK_CSS: &str = include_str!("../assets/reader/ask-ai.css");
+const ASK_JS: &str = include_str!("../assets/reader/ask-ai.js");
 /// Added to the script of a page whose transcript or quotes a person hid.
 const READER_CUT_JS: &str = include_str!("../assets/reader/reader-cut.js");
 /// Tells the app where the person is reading, and goes back there. Never in a saved or exported page.
@@ -280,9 +283,11 @@ fn draw_study_page(
         Some(marks) => {
             css.push('\n');
             css.push_str(READER_EDIT_CSS);
+            css.push('\n');
+            css.push_str(ASK_CSS);
             let marks = pyjson::dumps(marks).replace('<', "\\u003c");
             let reader = READER_JS.replacen(READER_BOOT, &format!("{READER_EDIT_JS}\n{READER_BOOT}\nstartEditing();"), 1);
-            format!(r#"<script type="application/json" id="distill-page-edit">{marks}</script><script>{reader}</script>"#)
+            format!(r#"<script type="application/json" id="distill-page-edit">{marks}</script><script>{ASK_JS}</script><script>{reader}</script>"#)
         }
         None if left_out.is_some() => format!("<script>{}</script>", READER_JS.replacen(READER_BOOT, &format!("{READER_CUT_JS}\n{READER_BOOT}"), 1)),
         None => format!("<script>{READER_JS}</script>"),
@@ -2105,7 +2110,9 @@ pub fn lecture_page(
         css.push_str(LECTURE_EDIT_CSS);
         css.push('\n');
         css.push_str(LECTURE_BLOCKS_CSS);
-        scripts.push_str(&format!("<script>{LECTURE_EDIT_JS}</script><script>{LECTURE_BLOCKS_JS}</script>"));
+        css.push('\n');
+        css.push_str(ASK_CSS);
+        scripts.push_str(&format!("<script>{LECTURE_EDIT_JS}</script><script>{ASK_JS}</script><script>{LECTURE_BLOCKS_JS}</script>"));
     }
     let page = format!(
         r##"<!doctype html>

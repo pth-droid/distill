@@ -659,7 +659,8 @@ async fn jobs(State(state): State<AppState>) -> impl IntoResponse {
     let Some(pool) = pool_handle.as_ref() else {
         return Json(json!({"jobs": []}));
     };
-    let rows = sqlx::query("SELECT * FROM jobs ORDER BY created_at DESC LIMIT 100")
+    // The answer of an ask is read in the editor: a finished or stopped one is no news here (`ask_ai`).
+    let rows = sqlx::query("SELECT * FROM jobs WHERE NOT (coalesce(json_extract(input,'$.kind'),'')='text_ask' AND state IN ('complete','cancelled')) ORDER BY created_at DESC LIMIT 100")
         .fetch_all(pool)
         .await
         .unwrap_or_default();
@@ -834,6 +835,9 @@ async fn retry_job(
             Json(json!({"detail": "This job is already running or complete."})),
         )
             .into_response();
+    }
+    if job.pointer("/input/kind").and_then(Value::as_str) == Some(ask_ai::KIND) {
+        return detail_error(StatusCode::CONFLICT, "Ask again in the editor: the answer is read there.");
     }
     let object = match body.as_object() {
         Some(object) => object,

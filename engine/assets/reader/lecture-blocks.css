@@ -20,6 +20,9 @@
 .block-tool svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .block-tool:hover{border-color:var(--accent);background:var(--tint)}
 .block-tool:focus-visible{outline:3px solid var(--focus);outline-offset:1px}
+.block-tool:is(.block-ask,.block-accept){display:flex;align-items:center;gap:5px;width:auto;padding:0 9px 0 6px;font:600 .8rem/1 var(--sans);white-space:nowrap}
+.block-tool:is(.block-ask,.block-accept)[hidden]{display:none}
+.block-ai{position:absolute}
 .block-grip{cursor:grab;touch-action:none}
 .block-grip svg{stroke-width:3.4}
 .block-remove:hover{border-color:var(--warning);background:var(--warning-bg);color:var(--warning)}
@@ -41,4 +44,5 @@
 [data-dragging] [data-shifted=""]{transition:translate 120ms var(--ease-out)}
 @media (prefers-reduced-motion:reduce){[data-dragging] [data-shifted=""]{transition:none}}
 .adding .block-layer{display:none}
+.asking .block-add,.ask-open .block-ai{display:none}
 @media print{.block-layer{display:none!important}}

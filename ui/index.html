@@ -14,6 +14,7 @@
   <script src="/static/app.js" defer></script>
   <script src="/static/looks.js" defer></script>
   <script src="/static/page-edit.js" defer></script>
+  <script src="/static/ask-ai.js" defer></script>
 </head>
 <body>
   <!-- One icon set, drawn at 24px with a 1.6 stroke; markup and scripts use it through <use href="#i-…">. -->
@@ -203,6 +204,12 @@
             <p id="add-slides-error" class="form-error" role="alert" hidden></p>
             <div class="button-row"><button id="add-slides-cancel" type="button" class="button quiet">Cancel</button><button id="add-slides-submit" type="submit" class="button primary"><svg aria-hidden="true"><use href="#i-spark"/></svg>Add slides</button></div>
           </form>
+        </dialog>
+        <!-- Ask AI with a provider that may charge: the approval of one request. The box itself is in the frame (ask-ai.js). -->
+        <dialog id="ask-paid-dialog" class="share-dialog add-dialog" aria-labelledby="ask-paid-title" aria-describedby="ask-paid-text">
+          <h2 id="ask-paid-title">Approve this request to the AI</h2>
+          <p id="ask-paid-text" class="share-lede"></p>
+          <div class="button-row"><button id="ask-paid-cancel" type="button" class="button quiet">Cancel</button><button id="ask-paid-approve" type="button" class="button primary"><svg aria-hidden="true"><use href="#i-spark"/></svg>Approve and ask</button></div>
         </dialog>
         <!-- A picture for one slide: the wish, the card of the gate (where the text goes, what it counts against), the progress with Stop, and plain errors. The words follow the language of the deck and are set by the page. -->
         <dialog id="picture-dialog" class="share-dialog add-dialog picture-dialog" aria-labelledby="picture-title" aria-describedby="picture-lede">

@@ -44,7 +44,8 @@ impl Worker {
         }
         let (language, evidence, clean, takes): (Value, Vec<String>, Clean, Takes) = if deck {
             let (source, knowledge, lecture, _) = share::deck_records(&folder).map_err(unreadable)?;
-            let evidence = ask_ai::deck_evidence(&source, &knowledge, &lecture, &field);
+            let fields: Vec<&str> = selection.texts.iter().map(|text| text.field.as_str()).collect();
+            let evidence = ask_ai::deck_evidence(&source, &knowledge, &lecture, &fields);
             let takes = {
                 let knowledge = knowledge.clone();
                 move |answer: &[Value]| ask_ai::deck_takes(&knowledge, &lecture, answer).map_err(|error| error.message)
