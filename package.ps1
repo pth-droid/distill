@@ -3,6 +3,7 @@ param(
     [string]$YtDlp = '',
     [string]$Transcribe = '',
     [string]$Pdfium = '',
+    [string]$VcRuntime = '',
     [switch]$SkipBuild,
     [switch]$SkipInstaller,
     [string]$Makensis = ''
@@ -64,6 +65,25 @@ $speechVersion = (Get-Content -LiteralPath $versionFile -Raw).Trim()
 $speechLicences = Join-Path $PSScriptRoot 'tools\transcribe\licenses'
 if (-not (Test-Path -LiteralPath (Join-Path $speechLicences 'LICENSE.txt'))) { throw "Missing licence texts of the speech engine: $speechLicences" }
 
+# The Visual C++ runtime. Not every computer has it, and the app does not start without it, so Microsoft's
+# redistributable files go beside the programs that load them. The newest copy of the installed Visual Studio is used.
+$runtimeFiles = @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')
+if (-not $VcRuntime) {
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    if (Test-Path -LiteralPath $vswhere) {
+        $VcRuntime = & $vswhere -products * -property installationPath |
+            ForEach-Object { Get-ChildItem -Path (Join-Path $_ 'VC\Redist\MSVC\*\x64\Microsoft.VC*.CRT\vcruntime140.dll') -ErrorAction SilentlyContinue } |
+            Sort-Object { $_.VersionInfo.FileVersionRaw } | Select-Object -Last 1 | ForEach-Object { $_.DirectoryName }
+    }
+}
+if (-not $VcRuntime) { throw 'The Visual C++ redistributable files were not found. Install the C++ build tools of Visual Studio, or pass -VcRuntime with their folder.' }
+foreach ($file in $runtimeFiles) {
+    $path = Join-Path $VcRuntime $file
+    if (-not (Test-Path -LiteralPath $path)) { throw "$file is not in $VcRuntime." }
+    $signature = Get-AuthenticodeSignature -LiteralPath $path
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw "$path has no valid signature of Microsoft." }
+}
+
 $ytdlpExe = Resolve-Tool $YtDlp 'DISTILL_YTDLP' @() 'yt-dlp.exe'
 if (-not $ytdlpExe) {
     $ytdlpExe = Join-Path $PSScriptRoot 'tools\yt-dlp.exe'
@@ -103,6 +123,8 @@ Copy-Item -LiteralPath $transcribeExe -Destination (Join-Path $OutDir 'tools\tra
 foreach ($library in $transcribeLibraries) {
     Copy-Item -LiteralPath (Join-Path $transcribeDir $library) -Destination (Join-Path $OutDir "tools\$library")
 }
+Copy-Item -LiteralPath (Join-Path $VcRuntime 'vcruntime140.dll') -Destination $OutDir
+foreach ($file in $runtimeFiles) { Copy-Item -LiteralPath (Join-Path $VcRuntime $file) -Destination (Join-Path $OutDir 'tools') }
 # The staged speech engine must load a CPU module from the staged folder.
 $devices = (& (Join-Path $OutDir 'tools\transcribe-cli.exe') --list-devices -q) -join "`n"
 if ($LASTEXITCODE -ne 0 -or $devices -notmatch 'kind=cpu') { throw 'The staged speech engine did not load a CPU module.' }

@@ -74,7 +74,7 @@ try {
     $installStarted = $true
     $install = Start-Process -FilePath $Setup -ArgumentList '/S', "/D=$installDir" -Wait -PassThru
     Check ($install.ExitCode -eq 0) "silent install exit code 0 (got $($install.ExitCode))"
-    foreach ($file in 'Distill.exe', 'distill-engine.exe', 'pdfium.dll', 'pdfium-licenses\LICENSE.txt', 'pdfium-licenses\pdfium.txt', 'ui\index.html', 'tools\yt-dlp.exe', 'tools\transcribe-cli.exe', 'tools\transcribe.dll', 'tools\ggml.dll', 'tools\ggml-base.dll', 'tools\ggml-cpu-x64.dll', 'tools\ggml-cpu-haswell.dll', 'transcribe-licenses\LICENSE.txt', 'transcribe-licenses\ggml.txt', 'transcribe-licenses\miniz.txt', 'transcribe-licenses\silero_vad.txt', 'Uninstall.exe') {
+    foreach ($file in 'Distill.exe', 'distill-engine.exe', 'pdfium.dll', 'pdfium-licenses\LICENSE.txt', 'pdfium-licenses\pdfium.txt', 'ui\index.html', 'tools\yt-dlp.exe', 'tools\transcribe-cli.exe', 'tools\transcribe.dll', 'tools\ggml.dll', 'tools\ggml-base.dll', 'tools\ggml-cpu-x64.dll', 'tools\ggml-cpu-haswell.dll', 'vcruntime140.dll', 'tools\msvcp140.dll', 'tools\vcruntime140.dll', 'tools\vcruntime140_1.dll', 'transcribe-licenses\LICENSE.txt', 'transcribe-licenses\ggml.txt', 'transcribe-licenses\miniz.txt', 'transcribe-licenses\silero_vad.txt', 'Uninstall.exe') {
         Check (Test-Path -LiteralPath (Join-Path $installDir $file)) "installed file $file"
     }
     # The installed engine finds its PDF reader library next to itself (change local-sources-r2): for a file that is not
@@ -111,6 +111,9 @@ try {
     }
     Check ($null -ne $port) "installed engine printed READY (port $port)"
     if ($port) {
+        # A computer without the Visual C++ runtime needs the copy of the installer, so that one must be in use.
+        $runtime = @($engine.Modules | Where-Object { $_.ModuleName -eq 'vcruntime140.dll' } | ForEach-Object { $_.FileName })
+        Check ($runtime.Count -eq 1 -and $runtime[0] -eq (Join-Path $installDir 'vcruntime140.dll')) "engine loads the Visual C++ runtime of the install folder (got $runtime)"
         $page = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$port/" -TimeoutSec 10
         Check ($page.StatusCode -eq 200) "GET / status $($page.StatusCode)"
         Check ($page.Content -match 'Distill') 'GET / HTML contains the app (Distill)'
