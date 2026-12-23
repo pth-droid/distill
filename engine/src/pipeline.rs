@@ -143,6 +143,7 @@ enum Contract {
     FigureSet,
     AddedSlides,
     ScreenAdditions,
+    TextRewrite,
 }
 
 impl Contract {
@@ -158,6 +159,7 @@ impl Contract {
             Self::FigureSet => crate::schemas::figure_set(),
             Self::AddedSlides => crate::schemas::added_slides(),
             Self::ScreenAdditions => crate::screen_additions::schema(),
+            Self::TextRewrite => crate::schemas::text_rewrite(),
         }
     }
 
@@ -173,6 +175,7 @@ impl Contract {
             Self::FigureSet => models::normalize_figure_set(value),
             Self::AddedSlides => models::normalize_added_slides(value),
             Self::ScreenAdditions => crate::screen_additions::normalize_answer(value),
+            Self::TextRewrite => crate::ask_ai::normalize_answer(value),
         }
     }
 }
@@ -1093,6 +1096,23 @@ impl Pipeline {
                 Err(PipelineError::with_diagnostics(ADDED_FAILED, error.diagnostics).into())
             }
             Err(error) => Err(error),
+        }
+    }
+
+    /// The texts of a selection written again as a person asked (`ask_ai`). An answer the check refuses goes back to the
+    /// model with the reason, as every other answer does, at most three times in all.
+    pub async fn text_rewrite(
+        &self,
+        body: Value,
+        work_dir: &Path,
+        check: &(dyn Fn(&mut Value) -> Result<(), String> + Send + Sync),
+    ) -> Result<Value, PipelineFailure> {
+        self.notify("analyzing", "Writing the new text", json!({}))?;
+        match self.request("ask", Contract::TextRewrite, body, crate::ask_ai::INSTRUCTION, work_dir, Some(check)).await {
+            Err(PipelineFailure::Pipeline(error)) if error.message.contains("after three attempts") => {
+                Err(PipelineError::with_diagnostics(crate::ask_ai::FAILED, error.diagnostics).into())
+            }
+            other => other,
         }
     }
 

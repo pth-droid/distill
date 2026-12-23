@@ -6,14 +6,14 @@ use crate::page_edits;
 const SPEC: &str = include_str!("../../tests_app/fixtures/spec-pages.json");
 
 /// The coffee piece of the browser specs with its figures, a second view, nested ideas and review notes.
-struct Piece {
+pub(super) struct Piece {
     source: Value,
-    knowledge: Value,
+    pub(super) knowledge: Value,
     presentation: Value,
-    figures: Value,
+    pub(super) figures: Value,
 }
 
-fn piece() -> Piece {
+pub(super) fn piece() -> Piece {
     let spec: Value = serde_json::from_str(SPEC).unwrap();
     let figures = &spec["figures"];
     let mut knowledge = figures["knowledge"].clone();
@@ -31,7 +31,7 @@ fn unit<'a>(knowledge: &'a mut Value, id: &str) -> &'a mut Value {
 }
 
 /// The piece in the library, with its records and its page as the pipeline leaves them.
-async fn saved(library: &Library, piece: &Piece) -> (String, PathBuf) {
+pub(super) async fn saved(library: &Library, piece: &Piece) -> (String, PathBuf) {
     let pool = library.state.pool().unwrap();
     let job = create_job_row(&pool, &json!({"kind": "import", "preferences": Value::Object(default_settings())}), "complete").await.unwrap();
     let folder = library.root.join("jobs").join(&job);
@@ -54,13 +54,13 @@ fn read(folder: &Path, name: &str) -> Value {
     serde_json::from_str(&std::fs::read_to_string(folder.join(name)).unwrap()).unwrap()
 }
 
-async fn page(library: &Library, id: &str) -> String {
+pub(super) async fn page(library: &Library, id: &str) -> String {
     let (status, body) = body_of(generation_page(State(library.state.clone()), RoutePath(id.into())).await.into_response()).await;
     assert_eq!(status, StatusCode::OK);
     body.as_str().unwrap().to_string()
 }
 
-async fn export(library: &Library, id: &str) -> String {
+pub(super) async fn export(library: &Library, id: &str) -> String {
     let (status, body) = body_of(generation_export(State(library.state.clone()), RoutePath(id.into())).await.into_response()).await;
     assert_eq!(status, StatusCode::OK);
     body.as_str().unwrap().to_string()
@@ -70,13 +70,13 @@ async fn put_edits(library: &Library, id: &str, body: Value) -> (StatusCode, Val
     body_of(page_edit_routes::page_save(State(library.state.clone()), RoutePath(id.into()), Json(body)).await).await
 }
 
-async fn take_step(library: &Library, id: &str, folder: &Path, step: &str) -> (StatusCode, Value) {
+pub(super) async fn take_step(library: &Library, id: &str, folder: &Path, step: &str) -> (StatusCode, Value) {
     let body = json!({"version": page_edits::records_version(folder).unwrap(), "step": step});
     body_of(page_edit_routes::page_step(State(library.state.clone()), RoutePath(id.into()), Json(body)).await).await
 }
 
 /// Saves on the records as they are now.
-async fn edit(library: &Library, id: &str, folder: &Path, body: Value) -> (StatusCode, Value) {
+pub(super) async fn edit(library: &Library, id: &str, folder: &Path, body: Value) -> (StatusCode, Value) {
     let mut body = body;
     body["version"] = json!(page_edits::records_version(folder).unwrap());
     put_edits(library, id, body).await
@@ -305,7 +305,7 @@ async fn an_edit_that_would_drop_a_chart_is_refused() {
 }
 
 /// The first chart of the browser specs, with its values stated by one idea.
-fn chart_of(idea: &str) -> Value {
+pub(super) fn chart_of(idea: &str) -> Value {
     let spec: Value = serde_json::from_str(SPEC).unwrap();
     serde_json::from_str(&spec["data_charts"]["plans"]["ranked_bar"].to_string().replace("chart-measures", idea)).unwrap()
 }

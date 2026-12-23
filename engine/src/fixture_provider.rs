@@ -249,6 +249,36 @@ pub fn semantic_response(prompt: &str, schema: &Value) -> Option<Value> {
                 .collect();
             json!({"slides": slides})
         }
+        // A rewrite a person asked for (`ask_ai`). The first word of the request picks the answer of a browser test.
+        "TextRewrite" => {
+            let request = body["request"].as_str().unwrap_or_default();
+            if request.starts_with("WAIT") {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+            }
+            let more = if body["language"] == "vi" { "rõ hơn" } else { "more clearly" };
+            let texts = body["texts"].as_array().cloned().unwrap_or_default();
+            let last = texts.len();
+            let rewritten: Vec<Value> = texts
+                .iter()
+                .enumerate()
+                .filter(|(index, _)| !(request.starts_with("DROP") && index + 1 == last))
+                .map(|(_, item)| {
+                    let old = item["text"].as_str().unwrap_or_default();
+                    let words: Vec<&str> = old.split_whitespace().collect();
+                    let text = match request.split_whitespace().next().unwrap_or_default() {
+                        "NUMBER" => format!("{old} 987"),
+                        "NAME" => format!("{old} (Zorblatt Quill)"),
+                        "EMPTY" => " ".into(),
+                        "LONG" => "a ".repeat(item["most_characters"].as_u64().unwrap_or(0) as usize),
+                        "SAME" => old.into(),
+                        _ if request.starts_with("Make each text shorter") && words.len() > 2 => words[..words.len() - 1].join(" "),
+                        _ => format!("{old} {more}"),
+                    };
+                    json!({"id": item["id"], "text": text})
+                })
+                .collect();
+            json!({"texts": rewritten})
+        }
         "LectureFrame" => {
             let title: String = body
                 .get("source_title")

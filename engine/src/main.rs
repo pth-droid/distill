@@ -14,6 +14,9 @@ use tower_http::services::ServeDir;
 
 mod audio;
 mod apparatus;
+mod ask_ai;
+mod ask_grounding;
+mod ask_routes;
 mod chapters;
 mod chart_map;
 mod credentials;
@@ -1204,7 +1207,7 @@ async fn delete_generation(State(state): State<AppState>, RoutePath(id): RoutePa
         // Jobs that added slides to this deck go with it; a running one finds the deck gone and
         // stops with a plain message, so none is left waiting on a deck that is not there.
         let edits: Vec<String> = sqlx::query(
-            "SELECT id FROM jobs WHERE json_extract(input,'$.kind')='slide_add' AND json_extract(input,'$.generation_id')=? AND lease_owner IS NULL",
+            "SELECT id FROM jobs WHERE json_extract(input,'$.kind') IN ('slide_add','text_ask') AND json_extract(input,'$.generation_id')=? AND lease_owner IS NULL",
         )
         .bind(&id)
         .fetch_all(&mut *transaction)
@@ -3649,6 +3652,9 @@ async fn recover_import(
             StatusCode::CONFLICT,
             "Adding slides uses no transcript. Retry it, or ask for the slides again.",
         );
+    }
+    if job.pointer("/input/kind").and_then(Value::as_str) == Some(ask_ai::KIND) {
+        return detail_error(StatusCode::CONFLICT, "Ask AI uses no transcript. Ask again in the editor.");
     }
     if ACTIVE_STATES.contains(&job_state) || job_state == "queued" || job_state == "complete" {
         return detail_error(
@@ -6341,23 +6347,7 @@ async fn add_slides(
         return deck_route_error(deck_edits::DeckFailure::Edit(error), unreadable);
     }
     // The provider that wrote the deck writes its new slides, with the same paid-use gate.
-    let Ok(Some(row)) = sqlx::query("SELECT job_id, provider FROM generations WHERE id=?").bind(&id).fetch_optional(&pool).await else {
-        return missing(StatusCode::SERVICE_UNAVAILABLE);
-    };
-    let job_id: String = row.try_get("job_id").unwrap_or_default();
-    let provider: String = row.try_get("provider").unwrap_or_else(|_| "codex".into());
-    let original = job_row(&pool, &job_id).await.ok().flatten();
-    let made_with = original
-        .as_ref()
-        .and_then(|job| job.pointer("/input/preferences"))
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_else(|| {
-            let mut values = Map::new();
-            values.insert("provider".into(), json!(provider));
-            values
-        });
-    let preferences = match resolve_preferences(&state, made_with, paid).await {
+    let preferences = match piece_preferences(&state, &pool, &id, paid).await {
         Ok(preferences) => preferences,
         Err(response) => return response,
     };
@@ -6375,15 +6365,41 @@ async fn add_slides(
         "kind": "slide_add", "generation_id": id, "title": format!("Adding slides to {title}"), "deck_title": title,
         "version": version, "part": part, "at": at, "content": content, "preferences": preferences,
     });
-    let Ok(new_id) = create_job_row(&pool, &input, "queued").await else {
+    queue_edit_job(&pool, &input).await
+}
+
+/// Work for a saved piece uses the provider that made the piece, with the same paid-use approval.
+async fn piece_preferences(state: &AppState, pool: &SqlitePool, id: &str, paid: bool) -> Result<Map<String, Value>, Response> {
+    let Ok(Some(row)) = sqlx::query("SELECT job_id, provider FROM generations WHERE id=?").bind(id).fetch_optional(pool).await else {
+        return Err(missing(StatusCode::SERVICE_UNAVAILABLE));
+    };
+    let job_id: String = row.try_get("job_id").unwrap_or_default();
+    let provider: String = row.try_get("provider").unwrap_or_else(|_| "codex".into());
+    let original = job_row(pool, &job_id).await.ok().flatten();
+    let made_with = original
+        .as_ref()
+        .and_then(|job| job.pointer("/input/preferences"))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_else(|| {
+            let mut values = Map::new();
+            values.insert("provider".into(), json!(provider));
+            values
+        });
+    resolve_preferences(state, made_with, paid).await
+}
+
+/// Puts the AI work of an editor in the queue and answers with its job.
+async fn queue_edit_job(pool: &SqlitePool, input: &Value) -> Response {
+    let Ok(new_id) = create_job_row(pool, input, "queued").await else {
         return missing(StatusCode::SERVICE_UNAVAILABLE);
     };
     let _ = sqlx::query("UPDATE jobs SET progress=? WHERE id=?")
         .bind(json!({"stage": "queued", "message": "Waiting for the worker. Other AI work runs first."}).to_string())
         .bind(&new_id)
-        .execute(&pool)
+        .execute(pool)
         .await;
-    match job_row(&pool, &new_id).await {
+    match job_row(pool, &new_id).await {
         Ok(Some(job)) => (StatusCode::CREATED, Json(json!({"job": job}))).into_response(),
         _ => missing(StatusCode::SERVICE_UNAVAILABLE),
     }
@@ -6993,6 +7009,9 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}/page/edit", get(page_edit_routes::page_edit))
         .route("/api/generations/{id}/page/edits", put(page_edit_routes::page_save))
         .route("/api/generations/{id}/page/step", post(page_edit_routes::page_step))
+        .route("/api/generations/{id}/ask", post(ask_routes::ask))
+        .route("/api/generations/{id}/ask/apply", post(ask_routes::apply))
+        .route("/api/generations/{id}/ask/accept", post(ask_routes::accept))
         .route("/api/generations/{id}/export", get(generation_export))
         .route("/api/generations/{id}/details", get(generation_details))
         .route("/api/generations/{id}/slides/edit", get(slides_edit))

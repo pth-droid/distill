@@ -17,6 +17,10 @@ use crate::{models, pictures, pipeline, renderer, share};
 
 pub const HISTORY: &str = "edit-history.json";
 pub const HISTORY_STEPS: usize = 20;
+/// The texts that still hold a blank block's placeholder, and the texts the AI wrote that no person has typed over or
+/// accepted yet (M3). Both are edit-only lists of places, kept on the slide, or on the deck for its own texts.
+pub const PLACEHOLDERS: &str = "placeholders";
+pub const AI_TEXTS: &str = "ai_texts";
 
 #[derive(Debug, Clone)]
 pub struct EditError {
@@ -160,12 +164,13 @@ pub async fn edit_page(
     // placeholder: the server decides both, and checks them again when a slide is added or saved.
     let points = Value::Object(insert_points(&page, &lecture)).to_string();
     let placeholders = json!(placeholder_fields(&lecture)).to_string().replace('<', "\\u003c");
+    let written = json!(marked_fields(&lecture, AI_TEXTS)).to_string().replace('<', "\\u003c");
     // The lists that take one more block (change `editor-finishing`, M1).
     let addable = json!(crate::deck_blocks::rooms(&lecture)).to_string();
     // The slides that offer a picture command, with whether each holds a picture (change `ai-illustrations`, I3).
     let pictures = Value::Object(crate::deck_structure::picture_offers(&lecture)).to_string();
     let marks = format!(
-        "<meta name=\"distill-version\" content=\"{}\"><meta name=\"distill-history\" content=\"{undo},{redo}\"><script type=\"application/json\" id=\"distill-removable\">{rules}</script><script type=\"application/json\" id=\"distill-insert\">{points}</script><script type=\"application/json\" id=\"distill-placeholders\">{placeholders}</script><script type=\"application/json\" id=\"distill-picture\">{pictures}</script><script type=\"application/json\" id=\"distill-addable\">{addable}</script>",
+        "<meta name=\"distill-version\" content=\"{}\"><meta name=\"distill-history\" content=\"{undo},{redo}\"><script type=\"application/json\" id=\"distill-removable\">{rules}</script><script type=\"application/json\" id=\"distill-insert\">{points}</script><script type=\"application/json\" id=\"distill-placeholders\">{placeholders}</script><script type=\"application/json\" id=\"distill-ai-texts\">{written}</script><script type=\"application/json\" id=\"distill-picture\">{pictures}</script><script type=\"application/json\" id=\"distill-addable\">{addable}</script>",
         records_version(folder).map_err(DeckFailure::Read)?
     );
     let page = page.replacen("</head>", &format!("{marks}</head>"), 1);
@@ -394,6 +399,38 @@ pub fn apply(records: &mut Value, changes: &[Value]) -> Result<(), EditError> {
         *text_at(target)? = clean(&value, &field);
     }
     Ok(())
+}
+
+/// The text a place names, in records of the form `apply` takes.
+pub(crate) fn text_of(records: &Value, field: &str) -> Result<String, EditError> {
+    if !valid_field(field) {
+        return Err(EditError::new("This text cannot be edited.", 422));
+    }
+    let holder = if field.starts_with("chapters.") { "knowledge" } else { "lecture" };
+    let text = records.pointer(&format!("/{holder}/{}", field.replace('.', "/"))).and_then(Value::as_str);
+    text.map(str::to_string).ok_or_else(gone)
+}
+
+/// The most characters a place holds (`first_overlong`, and a part title that the page can still show).
+pub(crate) fn limit(field: &str) -> usize {
+    let last = field.rsplit('.').find(|key| !digits(key)).unwrap_or_default();
+    match (split_slide(field).is_some(), last) {
+        (true, "title") => 140,
+        (true, "heading") => 120,
+        (true, "label") => 40,
+        (true, "notes") => 1600,
+        (true, _) | (false, "takeaways") => 260,
+        (false, "objectives") => 240,
+        (false, _) if field == "title" => 160,
+        (false, _) => 250,
+    }
+}
+
+/// Layouts are picked by the deck's title, so a deck that gets another title keeps the layouts of the old one.
+pub(crate) fn keep_layouts(edited: &mut Value, lecture: &Value) {
+    if edited.get("title") != lecture.get("title") && edited.get("layout_seed").and_then(Value::as_str).unwrap_or_default().is_empty() {
+        edited["layout_seed"] = lecture.get("title").cloned().unwrap_or(Value::String(String::new()));
+    }
 }
 
 /// `parts.P.slides.S`, the place of a content slide.
@@ -923,24 +960,26 @@ pub fn apply_all(records: &mut Value, changes: &[Value], pending: &Pending) -> R
     remove(records, &pending.removals)
 }
 
-/// A text the person changed no longer holds its blank slide's placeholder. Places are as the page
+/// A text the person changed no longer holds its blank slide's placeholder, nor the AI's words. Places are as the page
 /// showed them, so this runs before any removal.
 pub fn typed_over(records: &mut Value, changes: &[Value]) {
-    for change in changes {
-        let field = change.get("field").and_then(Value::as_str).unwrap_or_default();
-        let (slide, rest) = split_slide(field).map_or((None, field), |(slide, rest)| (Some(slide), rest));
-        let Some(placeholders) = records
-            .get_mut("lecture")
-            .and_then(|lecture| match slide {
-                Some(slide) => slide_mut(lecture, slide),
-                None => Some(lecture),
-            })
-            .and_then(|holder| holder.get_mut("placeholders"))
-            .and_then(Value::as_array_mut)
-        else {
-            continue;
+    let fields: Vec<String> = changes.iter().filter_map(|change| change.get("field")?.as_str()).map(str::to_string).collect();
+    if let Some(lecture) = records.get_mut("lecture") {
+        release(lecture, PLACEHOLDERS, &fields);
+        release(lecture, AI_TEXTS, &fields);
+    }
+}
+
+/// Take texts, by their full places, off one of the edit-only lists.
+pub(crate) fn release(lecture: &mut Value, mark: &str, fields: &[String]) {
+    for field in fields {
+        let (holder, rest) = match split_slide(field) {
+            Some((slide, rest)) => (slide_mut(lecture, slide), rest),
+            None => (Some(&mut *lecture), field.as_str()),
         };
-        placeholders.retain(|place| place.as_str() != Some(rest));
+        if let Some(places) = holder.and_then(|holder| holder.get_mut(mark)).and_then(Value::as_array_mut) {
+            places.retain(|place| place.as_str() != Some(rest));
+        }
     }
 }
 
@@ -970,7 +1009,7 @@ fn shift_placeholders(lecture: &mut Value, within: &str, index: usize) {
     });
 }
 
-/// Give a slide's placeholders the places their blocks have now: `to` names the new index of each block of the list
+/// Give a slide's placeholders and AI marks the places their blocks have now: `to` names the new index of each block of the list
 /// `within`, or none for a block that left. A table row is in every column.
 pub(crate) fn renumber_placeholders(lecture: &mut Value, within: &str, to: impl Fn(usize) -> Option<usize>) {
     // The objectives and the takeaways are the deck's own lists: their placeholders are kept beside them.
@@ -984,14 +1023,19 @@ pub(crate) fn renumber_placeholders(lecture: &mut Value, within: &str, to: impl 
     } else {
         vec![list.to_string()]
     };
-    let Some(placeholders) = slide.get_mut("placeholders").and_then(Value::as_array_mut) else {
-        return;
-    };
+    for mark in [PLACEHOLDERS, AI_TEXTS] {
+        if let Some(places) = slide.get_mut(mark).and_then(Value::as_array_mut) {
+            renumber(places, &lists, &to);
+        }
+    }
+}
+
+fn renumber(places: &mut Vec<Value>, lists: &[String], to: &impl Fn(usize) -> Option<usize>) {
     let mut kept = Vec::new();
-    for place in placeholders.iter() {
+    for place in places.iter() {
         let Some(mut field) = place.as_str().map(str::to_string) else { continue };
         let mut gone = false;
-        for key in &lists {
+        for key in lists {
             let Some(tail) = field.strip_prefix(&format!("{key}.")) else { continue };
             let (number, after) = tail.split_once('.').map_or((tail, ""), |(n, a)| (n, a));
             let Ok(number) = number.parse::<usize>() else { break };
@@ -1005,7 +1049,7 @@ pub(crate) fn renumber_placeholders(lecture: &mut Value, within: &str, to: impl 
             kept.push(json!(field));
         }
     }
-    *placeholders = kept;
+    *places = kept;
 }
 
 // Adding slides (AC-S4..S6). Edit mode puts an insert bar on the top and bottom edge of each slide
@@ -1177,27 +1221,68 @@ pub(crate) fn entry_words(layout: &str) -> (&'static str, &'static str) {
 
 /// Mark texts, by their full places, as holding a placeholder: with their slide, or with the deck for its own lists.
 pub(crate) fn hold_placeholders(lecture: &mut Value, fields: &[String]) -> Result<(), EditError> {
+    hold(lecture, PLACEHOLDERS, fields)
+}
+
+/// Put texts, by their full places, on one of the edit-only lists.
+pub(crate) fn hold(lecture: &mut Value, mark: &str, fields: &[String]) -> Result<(), EditError> {
     for field in fields {
         let (holder, place) = match split_slide(field) {
             Some((at, place)) => (slide_mut(lecture, at), place),
             None => (Some(&mut *lecture), field.as_str()),
         };
         let holder = holder.and_then(Value::as_object_mut).ok_or_else(|| EditError::new("This block is no longer in the slides. Reload the editor.", 409))?;
-        let places = holder.entry("placeholders").or_insert_with(|| json!([]));
-        if let Some(places) = places.as_array_mut() {
+        let places = holder.entry(mark).or_insert_with(|| json!([]));
+        if let Some(places) = places.as_array_mut().filter(|places| !places.contains(&json!(place))) {
             places.push(json!(place));
         }
     }
     Ok(())
 }
 
+/// The texts of a slide with their places in it.
+fn slide_texts(slide: &Value) -> Vec<(String, String)> {
+    fn collect(value: &Value, at: String, found: &mut Vec<(String, String)>) {
+        match value {
+            Value::String(text) => found.push((at, text.clone())),
+            Value::Array(items) => items.iter().enumerate().for_each(|(index, item)| collect(item, format!("{at}.{index}"), found)),
+            Value::Object(map) => map.iter().for_each(|(key, item)| collect(item, format!("{at}.{key}"), found)),
+            _ => {}
+        }
+    }
+    let mut found = Vec::new();
+    for key in ["title", "points", "columns", "entries"] {
+        collect(&slide[key], key.to_string(), &mut found);
+    }
+    found
+}
+
+/// A slide in another layout has its texts in other places, whole, split or joined. The mark of the AI's words goes to
+/// each text that holds them or is a piece of them.
+pub(crate) fn carry_marks(old: &Value, new: &mut Value) {
+    let marked: Vec<String> = slide_texts(old).into_iter().filter(|(at, _)| old[AI_TEXTS].as_array().is_some_and(|marks| marks.contains(&json!(at)))).map(|(_, text)| text).collect();
+    let places: Vec<Value> = slide_texts(new)
+        .into_iter()
+        .filter(|(_, text)| marked.iter().any(|words| text.contains(words.as_str()) || (text.chars().count() > 2 && words.contains(text.as_str()))))
+        .map(|(at, _)| json!(at))
+        .collect();
+    if !places.is_empty() {
+        new[AI_TEXTS] = Value::Array(places);
+    }
+}
+
 /// Every text still holding its blank slide's placeholder, by its full place, for the edit page.
 pub fn placeholder_fields(lecture: &Value) -> Vec<String> {
-    let own = lecture.get("placeholders").and_then(Value::as_array).into_iter().flatten();
+    marked_fields(lecture, PLACEHOLDERS)
+}
+
+/// Every text of one of the edit-only lists, by its full place.
+pub fn marked_fields(lecture: &Value, mark: &str) -> Vec<String> {
+    let own = lecture.get(mark).and_then(Value::as_array).into_iter().flatten();
     let mut fields: Vec<String> = own.filter_map(Value::as_str).map(str::to_string).collect();
     for (p, part) in lecture.get("parts").and_then(Value::as_array).into_iter().flatten().enumerate() {
         for (s, slide) in part.get("slides").and_then(Value::as_array).into_iter().flatten().enumerate() {
-            for place in slide.get("placeholders").and_then(Value::as_array).into_iter().flatten() {
+            for place in slide.get(mark).and_then(Value::as_array).into_iter().flatten() {
                 if let Some(place) = place.as_str() {
                     fields.push(format!("parts.{p}.slides.{s}.{place}"));
                 }
@@ -1309,11 +1394,7 @@ pub async fn save_edits(
     let mut model = records["knowledge"].clone();
     normalize_lecture(&mut edited)?;
     normalize_knowledge(&mut model)?;
-    if edited.get("title") != lecture.get("title")
-        && edited.get("layout_seed").and_then(Value::as_str).unwrap_or_default().is_empty()
-    {
-        edited["layout_seed"] = lecture.get("title").cloned().unwrap_or(Value::String(String::new()));
-    }
+    keep_layouts(&mut edited, &lecture);
     let history = load_history(folder);
     let mut undo = history
         .get("undo")

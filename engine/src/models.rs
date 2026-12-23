@@ -1463,7 +1463,7 @@ fn normalize_lecture_slide(value: &mut Value, from: SlideFrom) -> Result<(), Str
     }
     // The picture of a slide is a saved key: the app puts it there, a model never writes it.
     if from == SlideFrom::Saved {
-        keys.extend(["picture", "offsets"]);
+        keys.extend(["picture", "offsets", "ai_texts"]);
     }
     check_keys(map, &keys)?;
     let offsets = moved_parts(map.get("offsets"))?;
@@ -1499,6 +1499,11 @@ fn normalize_lecture_slide(value: &mut Value, from: SlideFrom) -> Result<(), Str
             Some(text) if !text.is_empty() && text.len() <= 80 => {}
             _ => return Err("placeholders must contain slide places".into()),
         }
+    }
+    // And the texts the AI rewrote that no person has typed over or accepted yet (change `editor-finishing`, M3).
+    let written = map.get("ai_texts").and_then(Value::as_array).cloned().unwrap_or_default();
+    if !written.iter().all(|place| place.as_str().is_some_and(|place| !place.is_empty() && place.len() <= 80)) {
+        return Err("ai_texts must contain slide places".into());
     }
     let points = array(map, "points")?;
     slide_texts(points, "points", Some(MOST_POINTS))?;
@@ -1642,6 +1647,9 @@ fn normalize_lecture_slide(value: &mut Value, from: SlideFrom) -> Result<(), Str
     if let Some(offsets) = offsets {
         rebuilt.insert("offsets".into(), offsets);
     }
+    if !written.is_empty() {
+        rebuilt.insert("ai_texts".into(), Value::Array(written));
+    }
     *object_mut(value)? = rebuilt;
     Ok(())
 }
@@ -1699,6 +1707,7 @@ pub fn normalize_lecture_plan(value: &mut Value) -> Result<(), String> {
             "layout_seed",
             "placeholders",
             "offsets",
+            "ai_texts",
         ],
     )?;
     // The objectives and takeaways that still hold a placeholder. Edit-only, as a slide's own placeholders.
@@ -1708,6 +1717,12 @@ pub fn normalize_lecture_plan(value: &mut Value) -> Result<(), String> {
             Some(("objectives" | "takeaways", index)) if index.len() == 1 && index.bytes().all(|byte| byte.is_ascii_digit()) => held.push(place.clone()),
             _ => return Err("placeholders must contain objectives and takeaways".into()),
         }
+    }
+    // The deck's own texts and part titles that the AI rewrote and no person has typed over or accepted. Edit-only too.
+    let written = map.get("ai_texts").and_then(Value::as_array).cloned().unwrap_or_default();
+    let own = |place: &str| place == "title" || ["objectives.", "takeaways.", "chapters."].iter().any(|list| place.starts_with(list));
+    if !written.iter().all(|place| place.as_str().is_some_and(|place| place.len() <= 80 && own(place))) {
+        return Err("ai_texts must contain places of the deck".into());
     }
     // The moved parts of the slides that are not in the parts, by the slide's name. Edit-only, as a slide's own offsets.
     let mut frames = Map::new();
@@ -1781,6 +1796,9 @@ pub fn normalize_lecture_plan(value: &mut Value) -> Result<(), String> {
     }
     if !frames.is_empty() {
         rebuilt.insert("offsets".into(), Value::Object(frames));
+    }
+    if !written.is_empty() {
+        rebuilt.insert("ai_texts".into(), Value::Array(written));
     }
     *map = rebuilt;
     Ok(())

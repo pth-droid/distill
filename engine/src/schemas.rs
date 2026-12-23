@@ -51,16 +51,21 @@ pub fn added_slides() -> Value {
     parse(include_str!("schemas/added_slides.json"))
 }
 
+/// The texts of a selection, written again as a person asked (change `editor-finishing`, M3).
+pub fn text_rewrite() -> Value {
+    parse(include_str!("schemas/text_rewrite.json"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn edit_only_marks_stay_out_of_what_the_ai_writes() {
-        for schema in [lecture_parts(), lecture_frame(), added_slides()] {
+        for schema in [lecture_parts(), lecture_frame(), added_slides(), text_rewrite()] {
             assert!(!schema.is_null());
             let text = schema.to_string();
-            assert!(!text.contains("\"added\"") && !text.contains("placeholders") && !text.contains("offsets"), "{text}");
+            assert!(!text.contains("\"added\"") && !text.contains("placeholders") && !text.contains("offsets") && !text.contains("ai_texts"), "{text}");
         }
         assert_eq!(added_slides()["title"], "AddedSlides");
         assert_eq!(added_slides()["properties"]["slides"]["maxItems"], 6);

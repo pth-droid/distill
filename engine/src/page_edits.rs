@@ -12,7 +12,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
-use crate::deck_edits::{DeckFailure, EditError, HISTORY, HISTORY_STEPS};
+use crate::ask_ai::{Selection, Text};
+use crate::deck_edits::{DeckFailure, EditError, AI_TEXTS, HISTORY, HISTORY_STEPS};
 use crate::{figures, models, note_labels, page_hidden, pipeline, renderer};
 
 /// The key of a saved presentation that holds what a person set on the page.
@@ -85,7 +86,7 @@ fn not_editable() -> EditError {
 /// The person's settings on the page, checked. `None` when nothing is set: the key is then not written.
 fn normalize_edits(edits: &Value) -> Result<Option<Value>, String> {
     let map = edits.as_object().ok_or("page_edits must be an object")?;
-    if let Some(key) = map.keys().find(|key| !["title", "hidden"].contains(&key.as_str())) {
+    if let Some(key) = map.keys().find(|key| !["title", "hidden", AI_TEXTS].contains(&key.as_str())) {
         return Err(format!("page_edits has an unknown field {key}"));
     }
     let mut out = Map::new();
@@ -97,6 +98,14 @@ fn normalize_edits(edits: &Value) -> Result<Option<Value>, String> {
         let hidden = page_hidden::normalize(hidden)?;
         if !hidden.is_empty() {
             out.insert("hidden".into(), json!(hidden));
+        }
+    }
+    // The texts the AI rewrote that no person has typed over or accepted yet (M3). Only the edit page shows them.
+    if let Some(written) = map.get(AI_TEXTS) {
+        let fields = written.as_array().filter(|fields| fields.iter().all(|field| field.as_str().is_some_and(|field| !field.is_empty() && field.len() <= 160)));
+        let fields = fields.ok_or("ai_texts must name texts of the page")?;
+        if !fields.is_empty() {
+            out.insert(AI_TEXTS.into(), json!(fields));
         }
     }
     Ok((!out.is_empty()).then_some(Value::Object(out)))
@@ -220,6 +229,20 @@ impl Records {
         slot.filter(|slot| slot.is_string())
     }
 
+    /// The text a field shows. A review note is read with its internal ids in words, as the page shows it.
+    fn text(&self, field: &str) -> Result<String, EditError> {
+        if field == "title" {
+            let own = self.presentation.get(EDITS).and_then(|edits| edits.get("title"));
+            return Ok(own.unwrap_or(&self.source["title"]).as_str().unwrap_or_default().to_string());
+        }
+        let mut shown = self.clone();
+        if let Some(knowledge) = note_labels::labelled_in_place(&self.source, &self.knowledge) {
+            shown.knowledge = knowledge;
+        }
+        let slot = shown.slot(field).ok_or_else(not_editable)?;
+        Ok(slot.as_str().unwrap_or_default().to_string())
+    }
+
     /// Puts a text in its place and gives back the one that was there.
     fn put(&mut self, field: &str, text: &str) -> Result<String, EditError> {
         let slot = self.slot(field).ok_or_else(not_editable)?;
@@ -259,7 +282,7 @@ fn limit(field: &str) -> usize {
 }
 
 /// An explanation keeps its lines and one empty line between paragraphs; every other text is one line.
-fn clean(field: &str, text: &str) -> String {
+pub(crate) fn clean(field: &str, text: &str) -> String {
     let one_line = |text: &str| text.split_whitespace().collect::<Vec<_>>().join(" ");
     if !(field.starts_with("idea.") && field.ends_with(".explanation")) {
         return one_line(text);
@@ -288,6 +311,7 @@ pub fn edit_page(page: &Path) -> Result<String, DeckFailure> {
         "hidden": marks(&records.edits()),
         // The ideas each figure needs, in the order the page draws the figures.
         "figures": figures.iter().map(|figure| json!({"id": figure["id"], "needs": page_hidden::figure_needs(figure, &records.knowledge)})).collect::<Vec<_>>(),
+        "ai": records.edits()[AI_TEXTS].as_array().cloned().unwrap_or_default(),
         "limits": {"title": TITLE_LIMIT, "text": TEXT_LIMIT, "idea": limits},
     });
     let page = renderer::study_page_for_edit(&records.source, &records.knowledge, &records.presentation, records.figures.as_ref(), &marks)
@@ -299,8 +323,21 @@ pub fn edit_page(page: &Path) -> Result<String, DeckFailure> {
 /// they are), and the page drawn again.
 pub fn save(page: &Path, version: &str, changes: &[(String, String)], hidden: Option<&Value>) -> Result<Saved, DeckFailure> {
     let (folder, before) = open(page, version)?;
+    let (after, step, changed) = edited(&before, changes, hidden)?;
+    if changed == 0 {
+        return Ok(Saved { changed: 0, title: LibraryTitle::Keep, replaced: Replaced(Vec::new()) });
+    }
+    let mut history = load_history(&folder, version);
+    push(&mut history, "undo", step);
+    history["redo"] = json!([]);
+    write(page, &folder, &before, after, history, changed)
+}
+
+/// The records with the changes in them, the step that takes them back, and how many things changed.
+fn edited(before: &Records, changes: &[(String, String)], hidden: Option<&Value>) -> Result<(Records, Value, usize), DeckFailure> {
     let mut after = before.clone();
     let mut texts = Map::new();
+    let mut typed: Vec<&str> = Vec::new();
     let mut edits = match before.edits() {
         Value::Null => json!({}),
         edits => edits,
@@ -315,6 +352,9 @@ pub fn save(page: &Path, version: &str, changes: &[(String, String)], hidden: Op
             return Err(refused(&format!("A page text is too long: its place holds at most {limit} characters.")).into());
         }
         if field == "title" {
+            if before.text(field)? != text {
+                typed.push(field);
+            }
             // The source keeps its own title; the page's title is a setting of the page.
             if before.source["title"] == json!(text) {
                 edits.as_object_mut().map(|map| map.shift_remove("title"));
@@ -326,6 +366,7 @@ pub fn save(page: &Path, version: &str, changes: &[(String, String)], hidden: Op
         let old = after.put(field, &text)?;
         if old != text {
             texts.entry(field.clone()).or_insert(json!(old));
+            typed.push(field);
         }
     }
     let was = marks(&edits);
@@ -336,16 +377,101 @@ pub fn save(page: &Path, version: &str, changes: &[(String, String)], hidden: Op
     page_hidden::check(&after.knowledge, &after.presentation, after.figures.as_ref(), &now)?;
     let toggled = was.iter().filter(|mark| !now.contains(mark)).count() + now.iter().filter(|mark| !was.contains(mark)).count();
     edits["hidden"] = json!(now);
+    // A text a person types over is no longer the AI's.
+    if let Some(written) = edits.get_mut(AI_TEXTS).and_then(Value::as_array_mut) {
+        written.retain(|field| !typed.iter().any(|typed| field == typed));
+    }
     after.set_edits(edits);
     let changed = texts.len() + toggled + usize::from(after.edits()["title"] != before.edits()["title"]);
-    if changed == 0 {
-        return Ok(Saved { changed: 0, title: LibraryTitle::Keep, replaced: Replaced(Vec::new()) });
+    Ok((after, json!({"texts": texts, "edits": before.edits()}), changed))
+}
+
+// Ask AI (M3, `ask_ai`).
+
+/// The texts of an ask as the person sees them, with the typing that is not saved yet.
+pub fn selection(page: &Path, version: &str, changes: &[(String, String)], fields: &[String]) -> Result<Selection, DeckFailure> {
+    let (_, records) = open(page, version)?;
+    let mut selection = Selection::default();
+    for field in fields {
+        let typed = changes.iter().rev().find(|(changed, _)| changed == field).map(|(_, text)| clean(field, text));
+        let saved = records.text(field)?;
+        let text = typed.unwrap_or(saved);
+        if !text.trim().is_empty() {
+            selection.texts.push(Text { field: field.clone(), text, limit: limit(field) });
+        }
     }
+    Ok(selection.checked()?)
+}
+
+fn pairs(answer: &[Value]) -> Vec<(String, String)> {
+    let text = |item: &Value, key: &str| item[key].as_str().unwrap_or_default().to_string();
+    answer.iter().map(|item| (text(item, "field"), text(item, "text"))).collect()
+}
+
+/// Whether the page can hold the answer: the contract of the records, and each chart still finds its numbers.
+pub fn takes(page: &Path, version: &str, answer: &[Value]) -> Result<(), DeckFailure> {
+    let (_, before) = open(page, version)?;
+    let (after, _, _) = edited(&before, &pairs(answer), None)?;
+    drawn(&before, after).map(|_| ())
+}
+
+/// Puts the answer into the page and draws it again. What was not saved yet goes in too, as a step of its own below the
+/// AI's, so Undo takes back the AI's texts alone.
+pub fn save_answer(page: &Path, version: &str, changes: &[(String, String)], hidden: Option<&Value>, answer: &[Value]) -> Result<Saved, DeckFailure> {
+    let changed_since = || DeckFailure::from(EditError::new(crate::ask_ai::CHANGED, 409));
+    let (folder, before) = match open(page, version) {
+        Err(DeckFailure::Edit(error)) if error.status == 409 => return Err(changed_since()),
+        opened => opened?,
+    };
+    let (own, own_step, own_changes) = edited(&before, changes, hidden)?;
+    for item in answer {
+        if own.text(item["field"].as_str().unwrap_or_default())? != item["before"].as_str().unwrap_or_default() {
+            return Err(changed_since());
+        }
+    }
+    let texts = pairs(answer);
+    let (mut after, step, changed) = edited(&own, &texts, None)?;
+    if changed == 0 {
+        return Err(changed_since());
+    }
+    let mut edits = match after.edits() {
+        Value::Null => json!({}),
+        edits => edits,
+    };
+    let mut written = edits[AI_TEXTS].as_array().cloned().unwrap_or_default();
+    written.extend(texts.into_iter().map(|(field, _)| json!(field)));
+    edits[AI_TEXTS] = json!(written);
+    after.set_edits(edits);
     let mut history = load_history(&folder, version);
-    let step = json!({"texts": texts, "edits": before.edits()});
+    if own_changes > 0 {
+        // The person's own work is a state Undo comes back to, so it must be one the page can be drawn from.
+        drawn(&before, own)?;
+        push(&mut history, "undo", own_step);
+    }
     push(&mut history, "undo", step);
     history["redo"] = json!([]);
-    write(page, &folder, &before, after, history, changed)
+    write(page, &folder, &before, after, history, own_changes + changed)
+}
+
+/// Takes the mark "AI edit" off texts the person read and accepts. No text changes, so it is no step of the history,
+/// and the page is not drawn again. Returns the version of the records now.
+pub fn accept(page: &Path, version: &str, fields: &[String]) -> Result<String, DeckFailure> {
+    let (folder, mut records) = open(page, version)?;
+    let mut history = load_history(&folder, version);
+    let mut edits = records.edits();
+    if let Some(written) = edits.get_mut(AI_TEXTS).and_then(Value::as_array_mut) {
+        written.retain(|field| !fields.iter().any(|accepted| field == accepted));
+        records.set_edits(edits);
+    }
+    let failed = |_: String| not_saved();
+    let write = |name: &str, value: &Value| pipeline::write_json(&folder.join(name), value).map_err(|error| failed(error.to_string()));
+    write("presentation.json", &records.presentation)?;
+    let now = records_version(&folder).map_err(failed)?;
+    if folder.join(HISTORY).is_file() {
+        history["head"] = json!(now);
+        write(HISTORY, &history)?;
+    }
+    Ok(now)
 }
 
 /// Goes one saved edit back (`undo`) or forward again (`redo`).
@@ -384,9 +510,8 @@ fn push(history: &mut Value, way: &str, step: Value) {
     }
 }
 
-/// Checks the changed records, draws the page from them, and only then writes. A write that fails puts back what was
-/// there, so the page on disk and its records always say the same.
-fn write(page: &Path, folder: &Path, before: &Records, mut after: Records, mut history: Value, changed: usize) -> Result<Saved, DeckFailure> {
+/// Checks the changed records and draws the page from them. Nothing is written.
+fn drawn(before: &Records, mut after: Records) -> Result<(Records, String), DeckFailure> {
     let broken = |_: String| DeckFailure::from(refused(UNSAVEABLE));
     models::normalize_knowledge(&mut after.knowledge).map_err(broken)?;
     normalize_saved_presentation(&mut after.presentation).map_err(broken)?;
@@ -394,7 +519,13 @@ fn write(page: &Path, folder: &Path, before: &Records, mut after: Records, mut h
         return Err(refused("A chart on this page uses a number from this text. Put the number back.").into());
     }
     let html = after.page().map_err(broken)?;
+    Ok((after, html))
+}
 
+/// Checks and draws the changed records, and only then writes. A write that fails puts back what was there, so the page
+/// on disk and its records always say the same.
+fn write(page: &Path, folder: &Path, before: &Records, after: Records, mut history: Value, changed: usize) -> Result<Saved, DeckFailure> {
+    let (after, html) = drawn(before, after)?;
     let title = match (before.edits()["title"].is_string(), after.edits()["title"].as_str()) {
         (_, Some(title)) => LibraryTitle::Page(title.to_string()),
         (true, None) => LibraryTitle::Source(after.source["title"].as_str().unwrap_or_default().to_string()),

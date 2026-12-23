@@ -13,22 +13,22 @@ use crate::deck_edits::DeckFailure;
 use crate::page_edits::{LibraryTitle, Saved};
 use crate::{deck_route_error, detail_error, generation_record, invalid_body, invalid_fields, managed_path, missing, page_edits, renderer, saved_page, valid_version, AppState, READER_POLICY};
 
-const UNREADABLE: &str = "The records of this page cannot be read again, so it cannot be edited.";
+pub(crate) const UNREADABLE: &str = "The records of this page cannot be read again, so it cannot be edited.";
 
 /// One save or step at a time: the records and the library's row are read and written as one piece of work.
 static GATE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// A saved interactive page: its file, and the library it stands in.
-struct SavedPage {
-    pool: SqlitePool,
+pub(crate) struct SavedPage {
+    pub(crate) pool: SqlitePool,
     id: String,
-    file: PathBuf,
+    pub(crate) file: PathBuf,
 }
 
 impl SavedPage {
     /// Does the work on the files, then gives the library the page's title. When the library cannot take it, the files
     /// go back, so both always say the same. The work runs to its end also when the window that asked for it is gone.
-    async fn change(self, work: impl FnOnce(&Path) -> Result<Saved, DeckFailure> + Send + 'static) -> Result<usize, DeckFailure> {
+    pub(crate) async fn change(self, work: impl FnOnce(&Path) -> Result<Saved, DeckFailure> + Send + 'static) -> Result<usize, DeckFailure> {
         let task = tokio::spawn(async move {
             let _one = GATE.lock().await;
             let saved = work(&self.file)?;
@@ -39,6 +39,12 @@ impl SavedPage {
             Ok(saved.changed)
         });
         task.await.unwrap_or_else(|_| Err(page_edits::not_saved()))
+    }
+
+    /// Work on the files that does not touch the title, behind the same gate.
+    pub(crate) async fn alone<T>(self, work: impl FnOnce(&Path) -> Result<T, DeckFailure>) -> Result<T, DeckFailure> {
+        let _one = GATE.lock().await;
+        work(&self.file)
     }
 
     /// The title of the generations row is the page's title; the row's metadata keeps the source's own, which comes
@@ -55,7 +61,7 @@ impl SavedPage {
 }
 
 /// The saved interactive page of a request. A lecture deck has its own editor.
-async fn saved_file(state: &AppState, id: &str) -> Result<SavedPage, Response> {
+pub(crate) async fn saved_file(state: &AppState, id: &str) -> Result<SavedPage, Response> {
     let Some(pool) = state.pool() else {
         return Err(missing(StatusCode::SERVICE_UNAVAILABLE));
     };
@@ -89,7 +95,7 @@ pub async fn page_edit(State(state): State<AppState>, RoutePath(id): RoutePath<S
     }
 }
 
-fn version_of(body: &Value, fields: &mut Vec<String>) -> String {
+pub(crate) fn version_of(body: &Value, fields: &mut Vec<String>) -> String {
     match body["version"].as_str().filter(|version| valid_version(version)) {
         Some(version) => version.to_string(),
         None => {
@@ -99,12 +105,12 @@ fn version_of(body: &Value, fields: &mut Vec<String>) -> String {
     }
 }
 
-fn unknown_keys(body: &Value, known: &[&str], fields: &mut Vec<String>) {
+pub(crate) fn unknown_keys(body: &Value, known: &[&str], fields: &mut Vec<String>) {
     fields.extend(body.as_object().into_iter().flatten().filter(|(key, _)| !known.contains(&key.as_str())).map(|(key, _)| format!("body.{key}")));
 }
 
 /// `[{"field": ..., "text": ...}]`. The length of each text is checked with its place in `page_edits`.
-fn changes_of(value: Option<&Value>, fields: &mut Vec<String>) -> Vec<(String, String)> {
+pub(crate) fn changes_of(value: Option<&Value>, fields: &mut Vec<String>) -> Vec<(String, String)> {
     let Some(value) = value else { return Vec::new() };
     let Some(items) = value.as_array().filter(|items| items.len() <= 600) else {
         fields.push("body.changes".into());

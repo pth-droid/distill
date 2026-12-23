@@ -3,6 +3,8 @@
 
 use super::*;
 
+#[path = "ask_ai_tests.rs"]
+mod ask_ai_tests;
 #[path = "page_edit_tests.rs"]
 mod page_edit_tests;
 

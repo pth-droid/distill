@@ -406,7 +406,8 @@ fn change(
             warnings.push(BACK.into());
         }
         if let Some(slide) = slides_of_mut(parts, part)?.get_mut(place) {
-            *slide = changed;
+            let old = std::mem::replace(slide, changed);
+            deck_edits::carry_marks(&old, slide);
         }
         return Ok((Some(format!("{part}.{place}")), warnings));
     }
