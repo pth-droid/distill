@@ -16,6 +16,15 @@ use crate::pyjson;
 
 const READER_CSS: &str = include_str!("../assets/reader/reader.css");
 const READER_JS: &str = include_str!("../assets/reader/reader.js");
+/// Edit mode of the study page (change `editor-finishing`, M2): these are added to the page in edit mode only.
+const READER_EDIT_CSS: &str = include_str!("../assets/reader/reader-edit.css");
+const READER_EDIT_JS: &str = include_str!("../assets/reader/reader-edit.js");
+/// Added to the script of a page whose transcript or quotes a person hid.
+const READER_CUT_JS: &str = include_str!("../assets/reader/reader-cut.js");
+/// Tells the app where the person is reading, and goes back there. Never in a saved or exported page.
+const READER_PLACE_JS: &str = include_str!("../assets/reader/reader-place.js");
+/// The line of reader.js that draws the page. The code of a changed page goes in before it, inside the same function.
+pub(crate) const READER_BOOT: &str = "showLimitations();renderViews();placeFigures();chapterNotes();emptyDetail();renderSource();";
 const THEME_JS: &str = include_str!("../../ui/theme.js");
 const LECTURE_CSS: &str = include_str!("../assets/reader/lecture.css");
 const LECTURE_LAYOUTS_CSS: &str = include_str!("../assets/reader/lecture-layouts.css");
@@ -68,6 +77,7 @@ fn learning_data_json(
     knowledge: &Value,
     presentation: &Value,
     replayed_sections: &[String],
+    left_out: Option<&Value>,
 ) -> String {
     let mut source = source.clone();
     let mut frames = Value::Null;
@@ -93,6 +103,9 @@ fn learning_data_json(
     // Only a page that marks a section carries the list, so other pages keep their bytes.
     if !replayed_sections.is_empty() {
         reader["replayed_sections"] = json!(replayed_sections);
+    }
+    if let Some(left_out) = left_out {
+        reader["left_out"] = left_out.clone();
     }
     data.insert("reader".into(), reader);
     // Only a page whose piece has screen additions carries them (task F5), so every other page keeps its bytes.
@@ -165,10 +178,51 @@ pub fn study_page(
     presentation: &Value,
     figures: Option<&Value>,
 ) -> Result<String, String> {
+    draw_study_page(source, knowledge, presentation, figures, None)
+}
+
+/// The study page in edit mode, in the app only. `marks` is what the editing script needs to know (`page_edits`).
+pub fn study_page_for_edit(
+    source: &Value,
+    knowledge: &Value,
+    presentation: &Value,
+    figures: Option<&Value>,
+    marks: &Value,
+) -> Result<String, String> {
+    draw_study_page(source, knowledge, presentation, figures, Some(marks))
+}
+
+/// A page on its way to the app's reader: with the script that keeps the reading place.
+pub fn with_reading_place(page: &str) -> String {
+    match page.rfind("</body>") {
+        Some(at) => format!("{}<script>{READER_PLACE_JS}</script>{}", &page[..at], &page[at..]),
+        None => page.to_string(),
+    }
+}
+
+fn draw_study_page(
+    source: &Value,
+    knowledge: &Value,
+    presentation: &Value,
+    figures: Option<&Value>,
+    edit: Option<&Value>,
+) -> Result<String, String> {
     models::validate_bundle(source, knowledge, presentation)?;
     let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
     let figures = checked_figures.as_deref();
-    let in_words = crate::note_labels::labelled(source, knowledge);
+    // What a person set on the page. A page nobody edited has none of it and is drawn exactly as before.
+    let shown = crate::page_edits::shown(source, knowledge, presentation, figures, edit.is_some());
+    let (source, knowledge, presentation, figures) = match &shown {
+        Some(shown) => (&shown.source, &shown.knowledge, &shown.presentation, shown.figures.as_ref()),
+        None => (source, knowledge, presentation, figures),
+    };
+    let left_out = shown.as_ref().map(|shown| &shown.left_out).filter(|left| left.as_object().is_some_and(|left| !left.is_empty()));
+    let no_transcript = left_out.is_some_and(|left| left["transcript"] == true);
+    // In edit mode every note keeps its place in its list, because an edit names it by that place.
+    let in_words = match edit {
+        Some(_) => crate::note_labels::labelled_in_place(source, knowledge),
+        None => crate::note_labels::labelled(source, knowledge),
+    };
     let knowledge = in_words.as_ref().unwrap_or(knowledge);
     // The page shows section times in its timeline view: a section whose passages meet a part that
     // viewers replayed most is marked there (Y4b), by a script added only to such a page.
@@ -182,7 +236,7 @@ pub fn study_page(
         })
         .filter_map(|section| section.get("id").and_then(Value::as_str).map(str::to_string))
         .collect();
-    let encoded = learning_data_json(source, knowledge, presentation, &replayed_sections);
+    let encoded = learning_data_json(source, knowledge, presentation, &replayed_sections, left_out);
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
 
     let mut fallback = String::new();
@@ -214,9 +268,25 @@ pub fn study_page(
         source_fallback.push_str(&format!("<p>{mark}{}</p>", escape(text(&snippet, "text"))));
     }
 
+    let source_fallback = if no_transcript {
+        String::new()
+    } else {
+        format!("<details><summary>{}</summary>{source_fallback}</details>", if vi { "Toàn bộ nguồn" } else { "Complete source" })
+    };
+
     let figure_sections = crate::figures::figure_sections(knowledge, figures);
     let mut css = READER_CSS.to_string();
-    let mut scripts = format!("<script>{READER_JS}</script>");
+    let mut scripts = match edit {
+        Some(marks) => {
+            css.push('\n');
+            css.push_str(READER_EDIT_CSS);
+            let marks = pyjson::dumps(marks).replace('<', "\\u003c");
+            let reader = READER_JS.replacen(READER_BOOT, &format!("{READER_EDIT_JS}\n{READER_BOOT}\nstartEditing();"), 1);
+            format!(r#"<script type="application/json" id="distill-page-edit">{marks}</script><script>{reader}</script>"#)
+        }
+        None if left_out.is_some() => format!("<script>{}</script>", READER_JS.replacen(READER_BOOT, &format!("{READER_CUT_JS}\n{READER_BOOT}"), 1)),
+        None => format!("<script>{READER_JS}</script>"),
+    };
     if figures.is_some_and(|plan| !array(plan, "figures").is_empty()) {
         css.push('\n');
         css.push_str(FIGURES_CSS);
@@ -265,10 +335,10 @@ pub fn study_page(
 <nav id="view-nav" class="view-nav" aria-label="{learning_views}"></nav>
 <div class="learning-layout"><div id="visuals">{figure_sections}</div>
 <aside id="detail-panel" class="detail-panel" aria-label="{idea_detail}"><div id="detail-content"></div></aside></div>
-<details id="source-browser" class="source-browser"><summary class="transcript-heading">{original_transcript}</summary><div class="section-heading"><p>{preserve_source}</p></div>
+<details id="source-browser" class="source-browser"{browser}><summary class="transcript-heading">{original_transcript}</summary><div class="section-heading"><p>{preserve_source}</p></div>
 <label class="search-label" for="source-search">{search_transcript}</label><input id="source-search" type="search" autocomplete="off">
 <p id="source-result-count" class="subtle" aria-live="polite"></p><div id="transcript-list"></div><button id="load-source" type="button"></button></details>
-<noscript><section><h2>{ideas_and_evidence}</h2>{fallback}<details><summary>{complete_source}</summary>{source_fallback}</details></section></noscript>
+<noscript><section><h2>{ideas_and_evidence}</h2>{fallback}{source_fallback}</section></noscript>
 </main><p id="reader-status" class="sr-only" role="status" aria-live="polite"></p>
 <footer>{footer}</footer>
 <script type="application/json" id="learning-data">{encoded}</script>{scripts}</body></html>"##,
@@ -311,7 +381,7 @@ pub fn study_page(
         } else {
             "Ideas and evidence"
         },
-        complete_source = if vi { "Toàn bộ nguồn" } else { "Complete source" },
+        browser = if no_transcript { " hidden" } else { "" },
         footer = if vi {
             "Một mô hình để khám phá nguồn. Liên kết video cần kết nối Internet."
         } else {
@@ -2134,7 +2204,7 @@ mod tests {
     #[test]
     fn escapes_script_breakouts_in_page_data() {
         let source = json!({"title": "</script><x>", "snippets": []});
-        let data = learning_data_json(&source, &json!({}), &json!({}), &[]);
+        let data = learning_data_json(&source, &json!({}), &json!({}), &[], None);
         assert!(data.contains("\\u003c/script>"));
         assert!(!data.contains("</script>"));
     }

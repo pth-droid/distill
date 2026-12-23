@@ -1,0 +1,57 @@
+/* Edit page: the interactive page in edit mode, in the reader's frame (change editor-finishing, M2). It uses the edit
+   bar of the deck editor and nothing else of it: state.editing stays false, so the deck's handlers do nothing here.
+   The frame is sandboxed; it reports its changes and its reading place, and this script makes the requests. */
+const pageEdit={on:false,edit:null,place:null,busy:false};
+const blankPageEdit=()=>({version:'',changes:[],hidden:null,toggled:0,problem:null});
+const pageChanges=()=>pageEdit.on?pageEdit.edit.changes.length+pageEdit.edit.toggled:0;
+const pageRoute=part=>`/api/generations/${state.readerId}/page/${part}`;
+// app.js calls this when it opens a saved page or deck.
+function pageOpened(){pageEdit.on=false;pageEdit.edit=null;pageEdit.place=null;$('page-edit').hidden=Boolean(state.readerDeck);}
+function pageEditMode(on){
+  pageEdit.on=on;pageEdit.edit=blankPageEdit();state.edit=blankEdit(1);
+  $('edit-bar').hidden=!on;$('edit-add-stop').hidden=true;$('page-edit').hidden=on;$('reader-export').hidden=on;
+  $('reader-frame').src=`${pageRoute(on?'edit':'reading')}?r=${Date.now()}`;pageEditStatus();
+}
+async function editPage(){
+  const button=$('page-edit');button.disabled=true;
+  // A page whose records are gone answers with a message; it then stays open for reading.
+  try{await api(pageRoute('edit'));pageEditMode(true);}catch(error){notice(error.message,true);}finally{button.disabled=false;}
+}
+function pageEditStatus(){
+  if(!pageEdit.on)return;const {problem}=pageEdit.edit,count=pageChanges();
+  $('edit-status').textContent=problem?`${problem.where}: ${problem.problem==='empty'?'a text is empty. Type it, or press Esc in it to put it back.':`a text is too long, ${problem.length} of ${problem.limit} characters.`}`
+    :count?`${count} ${count===1?'change':'changes'} not saved yet.`:'Click a text to change it, or hide a part with its eye button. Select an idea to change its texts.';
+  $('edit-status').classList.toggle('error',Boolean(problem));
+  $('edit-save').disabled=!count||Boolean(problem)||pageEdit.busy;
+}
+function leavePageEdit(){
+  if(!pageEdit.on)return true;
+  if(pageChanges()&&!confirm('Discard your changes to this page?')){history.replaceState(null,'','#reader');return false;}
+  pageEditMode(false);return true;
+}
+async function savePageEdit(){
+  const {edit}=pageEdit;if(!pageEdit.on||!pageChanges()||edit.problem||pageEdit.busy)return;
+  pageEdit.busy=true;pageEditStatus();
+  try{await json(pageRoute('edits'),{method:'PUT',body:JSON.stringify({version:edit.version,changes:edit.changes,...(edit.toggled?{hidden:edit.hidden}:{})})});pageEditMode(false);notice('Page saved.');}
+  catch(error){notice(error.message,true);}finally{pageEdit.busy=false;pageEditStatus();}
+}
+async function stepPageEdit(step){
+  const {edit}=pageEdit,count=pageChanges();if(pageEdit.busy||!edit.version)return;
+  if(count&&!confirm(`${step==='undo'?'Undo':'Redo'} drops the ${count} ${count===1?'change':'changes'} you have not saved. Continue?`))return;
+  pageEdit.busy=true;pageEditStatus();
+  try{await json(pageRoute('step'),{method:'POST',body:JSON.stringify({version:edit.version,step})});pageEdit.edit=blankPageEdit();swapFrame(`${pageRoute('edit')}?r=${Date.now()}`);notice(step==='undo'?'Undone.':'Redone.');}
+  catch(error){notice(error.message,true);}finally{pageEdit.busy=false;pageEditStatus();}
+}
+addEventListener('message',event=>{
+  if(event.source!==$('reader-frame').contentWindow||state.readerDeck)return;const data=event.data||{};
+  if(data.type==='distill-page-ready'&&pageEdit.place)event.source.postMessage({type:'distill-page-go',place:pageEdit.place},'*');
+  if(data.type==='distill-page-place'&&data.place)pageEdit.place=data.place;
+  if(!pageEdit.on)return;
+  if(data.type==='distill-page-edit'&&Array.isArray(data.changes)){pageEdit.edit={version:String(data.version||''),changes:data.changes,hidden:Array.isArray(data.hidden)?data.hidden:null,toggled:Array.isArray(data.hidden)?Number(data.toggled)||0:0,problem:data.problem||null};pageEditStatus();}
+  if(data.type==='distill-page-note')notice(String(data.message||''),true);
+  if(data.type==='distill-page-step'&&['undo','redo'].includes(data.step))stepPageEdit(data.step);
+});
+$('page-edit').addEventListener('click',editPage);
+$('edit-cancel').addEventListener('click',leavePageEdit);
+$('edit-save').addEventListener('click',savePageEdit);
+addEventListener('beforeunload',event=>{if(pageChanges())event.preventDefault();});

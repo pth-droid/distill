@@ -416,6 +416,14 @@ Edit slides keeps the deck's own look inside the frame; these controls use the d
 
 The workspace side of adding uses share-style dialog sheets. **Add a slide here** (640px) says where the slide goes, then nine template tiles in an auto-fill grid (132px minimum): each a 10px-padded sheet-2 tile with a 64px schematic of its layout drawn in CSS (an ink title bar and muted blocks: lines, columns, a table, a timeline of dots, a pyramid, a funnel, figure cards), amber border on hover and an amber focus ring; then Write with AI (secondary button, spark icon) and Cancel. **Add slides with AI** (560px) holds the content textarea (4000 characters, a live count), the place, the provider that wrote the deck, the paid-use checkbox when that provider may charge, a form error, and Cancel / Add slides (primary, spark icon). In the Jobs view the job reads "Adding slides to <deck>", its stops are Queued, Reading, Checks, Writing, Added, and a finished one offers only **Open the slides**.
 
+### Page edit controls
+Edit page keeps the page's own style inside the frame (reader-edit.css, the reader's tokens). The app's edit bar above it (status pill, Cancel, Save changes) is the one a deck has.
+- **Tools bar:** sticky at the top of the page: Undo (n), Redo (n), **All ideas** and one line that says what cannot be changed. All ideas opens a grid with a card for every idea, so an idea that no view shows can still be edited.
+- **Editable text:** a 1px dashed outline; focus turns it solid in the accent, a text that cannot be saved takes the warning colour. Quotes, the transcript and times have no outline.
+- **Hide / Show:** a pill with an eye icon on the part (32px high, 44px on touch): surface fill at rest, accent fill and aria-pressed while the part is hidden. On an idea card it is a round icon button in the top-right corner. Its label names the part and follows the page's language ("Hide this quote" / "Ẩn trích dẫn này").
+- **Hidden:** the part stays in place at 45% with a **Hidden** / **Đang ẩn** tag (warning ink and ring on surface) beside the button. The tag and every control inside the part keep full strength. A part that goes only because of another says why: "Hidden with its idea", "Hidden: all its ideas are hidden", "Hidden: it uses a hidden idea".
+- None of these controls print, and none is in a page that is read or exported.
+
 ## Do's and Don'ts
 
 ### Do:

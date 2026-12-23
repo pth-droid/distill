@@ -3,6 +3,9 @@
 
 use super::*;
 
+#[path = "page_edit_tests.rs"]
+mod page_edit_tests;
+
 struct Library {
     state: AppState,
     root: PathBuf,

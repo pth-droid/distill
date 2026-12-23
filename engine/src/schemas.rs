@@ -66,4 +66,24 @@ mod tests {
         assert_eq!(added_slides()["properties"]["slides"]["maxItems"], 6);
         assert!(lecture_parts().to_string().contains("\"minItems\":1"));
     }
+
+    /// Change `editor-finishing`, M2: what a person sets on a page is in no schema, and the contract of the AI's
+    /// presentation refuses it; only the saved presentation may hold it.
+    #[test]
+    fn the_settings_of_a_page_stay_out_of_what_the_ai_writes() {
+        for schema in [extraction(), synthesis(), grounding_review(), grounding_corrections(), presentation_plan(), knowledge_model(), figure_set()] {
+            assert!(!schema.is_null());
+            let text = schema.to_string();
+            assert!(!text.contains(crate::page_edits::EDITS) && !text.contains("\"hidden\""), "{text}");
+        }
+        let plan = serde_json::json!({"visuals": [{"id": "v", "type": "concept_map", "title": "t", "reader_question": "q", "rationale": "r", "node_ids": ["u"]}],
+            "page_edits": {"title": "Mine"}});
+        assert!(crate::models::normalize_presentation(&mut plan.clone()).is_err());
+        let mut saved = plan.clone();
+        crate::page_edits::normalize_saved_presentation(&mut saved).unwrap();
+        assert_eq!(saved["page_edits"], plan["page_edits"]);
+        let mut wrong = plan;
+        wrong["page_edits"]["colour"] = serde_json::json!("red");
+        assert!(crate::page_edits::normalize_saved_presentation(&mut wrong).is_err());
+    }
 }

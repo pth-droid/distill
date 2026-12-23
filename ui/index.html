@@ -13,6 +13,7 @@
   <script src="/static/connections.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/looks.js" defer></script>
+  <script src="/static/page-edit.js" defer></script>
 </head>
 <body>
   <!-- One icon set, drawn at 24px with a 1.6 stroke; markup and scripts use it through <use href="#i-…">. -->
@@ -128,7 +129,7 @@
 
       <section id="view-reader" class="view reader-view" aria-labelledby="reader-title" hidden><header class="reader-header"><button type="button" class="orb back" data-view="library" aria-label="Back to library"><svg aria-hidden="true"><use href="#i-arrow-left"/></svg></button><h1 id="reader-title">Learning page</h1>
         <div id="edit-bar" class="edit-bar" hidden><p id="edit-status" class="edit-status" role="status" aria-live="polite"></p><button id="edit-add-stop" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-close"/></svg>Stop adding</button><button id="edit-cancel" type="button" class="button glass">Cancel</button><button id="edit-save" type="button" class="button primary" disabled>Save changes</button></div>
-        <div class="reader-actions"><button id="reader-look" type="button" class="button glass" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-palette"/></svg>Look</button><button id="reader-edit" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit slides</button><button id="reader-share" type="button" class="button glass" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-phone"/></svg>Share to phone</button><a id="reader-export" class="button primary" href="#"><svg aria-hidden="true"><use href="#i-download"/></svg><span id="reader-export-label">Export HTML</span></a></div></header>
+        <div class="reader-actions"><button id="reader-look" type="button" class="button glass" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-palette"/></svg>Look</button><button id="reader-edit" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit slides</button><button id="page-edit" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit page</button><button id="reader-share" type="button" class="button glass" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-phone"/></svg>Share to phone</button><a id="reader-export" class="button primary" href="#"><svg aria-hidden="true"><use href="#i-download"/></svg><span id="reader-export-label">Export HTML</span></a></div></header>
         <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title">
           <h2 id="share-title">Present from your phone</h2>
           <p class="share-lede">A phone copy of these slides. Only the slide shows, so mirroring the phone to a TV puts the slide alone on the screen.</p>
