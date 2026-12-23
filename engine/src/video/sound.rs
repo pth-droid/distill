@@ -3,8 +3,10 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
 
-use serde_json::Value;
+use tokio::io::AsyncReadExt;
 
 use super::VideoError;
 use crate::providers::Cancelled;
@@ -16,6 +18,13 @@ const MOST_SECONDS: f64 = 3600.0;
 const TARGET: f64 = -16.0;
 const TOLERANCE: f64 = 1.0;
 const MOST_PEAK: f64 = -1.5;
+/// Where the limiter first holds the peaks: the AAC encoder can raise them again.
+const CEILING: f64 = -2.0;
+const TRIES: usize = 3;
+/// Far longer than any run here takes (about a second for an 80 second track): it ends a tool that hangs.
+const TIME_LIMIT: Duration = Duration::from_secs(120);
+/// How much of the end of FFmpeg's messages is kept.
+const MOST_MESSAGES: usize = 64 * 1024;
 
 /// A clip and the second of the video at which it starts.
 #[derive(Debug, Clone, PartialEq)]
@@ -25,6 +34,10 @@ pub struct Placed {
 }
 
 /// Writes one AAC track (`.m4a`) of `seconds` that holds every clip at its start, at the loudness of the spec.
+///
+/// The track is 48 kHz with the same sound in two channels. The loudness of a one channel file counts 3 dB less than
+/// what two speakers give when they play it; with two channels the measured number is the heard one, and each channel
+/// has 3 dB more room for its peaks.
 pub async fn track(clips: &[Placed], seconds: f64, out: &Path, cancelled: Option<&Cancelled>) -> Result<(), VideoError> {
     track_with(crate::ffmpeg::find("ffmpeg"), clips, seconds, out, cancelled).await
 }
@@ -39,7 +52,118 @@ async fn track_with(
         return Err(VideoError::new("storage", "A voice clip of the video could not be read."));
     }
     let part = Part::new(out, ".part")?;
-    Err(ffmpeg_missing())
+    let mix = Part::new(out, ".mix.part")?;
+    let bad = |message: &str| VideoError::new("sound_bad", message);
+    let made = || bad("The sound of the video could not be made from the voice clips.");
+
+    run(&ffmpeg, mix_arguments(clips, &delays, &mix.0), cancelled, TIME_LIMIT).await?.ok_or_else(made)?;
+    let mixed = std::fs::metadata(&mix.0).map_err(|_| storage())?.len() / 4;
+    if mixed > (seconds * RATE as f64 - 1e-6).ceil() as u64 {
+        return Err(bad("A voice clip ends after the video."));
+    }
+
+    // Two equal channels, filled with silence or cut to the exact length.
+    let shape = format!("pan=stereo|c0=c0|c1=c0,apad=whole_len={samples},atrim=end_sample={samples}");
+    // The gate of EBU R128 leaves the silence between the scenes out of the loudness.
+    let measure = "ebur128=peak=true:framelog=verbose";
+    let source = || {
+        let mut arguments: Vec<OsString> = ["-f", "f32le", "-ar", "48000", "-ac", "1", "-i"].map(OsString::from).to_vec();
+        arguments.push(mix.0.clone().into_os_string());
+        arguments.push("-af".into());
+        arguments
+    };
+    let mut arguments = source();
+    arguments.extend([format!("{shape},{measure}").as_str(), "-f", "null", "-"].map(OsString::from));
+    let printed = run(&ffmpeg, arguments, cancelled, TIME_LIMIT).await?.ok_or_else(made)?;
+    let before = reading(&printed).ok_or_else(made)?;
+    // What the meter prints when nothing passes its gate.
+    if before.integrated <= -70.0 {
+        return Err(bad("The voice clips are silent."));
+    }
+
+    let (mut gain, mut ceiling) = (TARGET - before.integrated, CEILING);
+    for _ in 0..TRIES {
+        let mut arguments = source();
+        let chain = format!("{},{shape}", gain_chain(gain, before.peak, ceiling));
+        arguments.extend([chain.as_str(), "-c:a", "aac", "-b:a", "128k", "-f", "ipod"].map(OsString::from));
+        arguments.push(part.0.clone().into_os_string());
+        run(&ffmpeg, arguments, cancelled, TIME_LIMIT).await?.ok_or_else(made)?;
+
+        // The finished file is measured again: the encoder changes the peaks, and the limiter the loudness.
+        let mut arguments: Vec<OsString> = vec!["-i".into(), part.0.clone().into_os_string()];
+        arguments.extend(["-af", measure, "-f", "null", "-"].map(OsString::from));
+        let printed = run(&ffmpeg, arguments, cancelled, TIME_LIMIT).await?.ok_or_else(made)?;
+        let after = reading(&printed).ok_or_else(made)?;
+        if after.in_target() {
+            // FFmpeg prints the length to a hundredth of a second.
+            if printed_seconds(&printed).map_or(true, |length| length > seconds + 0.006) {
+                return Err(bad("The sound of the video is longer than its picture."));
+            }
+            check_cancelled(cancelled)?;
+            return std::fs::rename(&part.0, out).map_err(|_| storage());
+        }
+        if after.integrated <= -70.0 {
+            break;
+        }
+        (gain, ceiling) = corrected(gain, ceiling, after);
+    }
+    Err(bad("The sound of the video could not be brought to the right loudness."))
+}
+
+/// Runs FFmpeg with no window and no input, and gives the end of what it printed, or `None` when it failed. It is
+/// ended when the job is cancelled or after `limit`; the job object of the engine ends it with the engine.
+async fn run(
+    ffmpeg: &Path, arguments: Vec<OsString>, cancelled: Option<&Cancelled>, limit: Duration,
+) -> Result<Option<String>, VideoError> {
+    check_cancelled(cancelled)?;
+    let mut command = tokio::process::Command::new(ffmpeg);
+    command.args(["-nostdin", "-hide_banner", "-nostats", "-y"]).args(arguments);
+    command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).kill_on_drop(true);
+    #[cfg(windows)]
+    command.creation_flags(0x0800_0000);
+    let mut child = command.spawn().map_err(|_| ffmpeg_missing())?;
+    let mut pipe = child.stderr.take().ok_or_else(ffmpeg_missing)?;
+    let ended = {
+        let work = async {
+            let (mut kept, mut some) = (Vec::new(), [0_u8; 4096]);
+            while let Ok(count @ 1..) = pipe.read(&mut some).await {
+                kept.extend_from_slice(&some[..count]);
+                kept.drain(..kept.len().saturating_sub(MOST_MESSAGES));
+            }
+            (child.wait().await, String::from_utf8_lossy(&kept).into_owned())
+        };
+        tokio::pin!(work);
+        let started = Instant::now();
+        loop {
+            tokio::select! {
+                ended = &mut work => break Ok(ended),
+                _ = tokio::time::sleep(Duration::from_millis(100)) => {
+                    if let Err(error) = check_cancelled(cancelled) {
+                        break Err(error);
+                    }
+                    if started.elapsed() > limit {
+                        break Err(VideoError::new("sound_bad", "Making the sound of the video took too long."));
+                    }
+                }
+            }
+        }
+    };
+    let (status, printed) = match ended {
+        Ok(ended) => ended,
+        Err(error) => {
+            // Waits for the end, so that the files are free to be removed.
+            let _ = child.kill().await;
+            return Err(error);
+        }
+    };
+    check_cancelled(cancelled)?;
+    if status.is_ok_and(|status| status.success()) {
+        Ok(Some(printed))
+    } else if printed.contains("No space left on device") {
+        Err(storage())
+    } else {
+        Ok(None)
+    }
 }
 
 fn check_cancelled(cancelled: Option<&Cancelled>) -> Result<(), VideoError> {
@@ -120,8 +244,10 @@ fn mix_arguments(clips: &[Placed], delays: &[u64], out: &Path) -> Vec<OsString> 
 
 /// The level change for the whole track. `peak` is the true peak before it. While the peaks have room, it is one plain
 /// gain: what the linear mode of `loudnorm` does. When they have not, a limiter holds the peaks alone under `ceiling`,
-/// at four times the sample rate so that it sees the peaks between the samples. The dynamic mode of `loudnorm`, which
-/// it would take without a word, changes the level of whole sentences and is not used.
+/// at four times the sample rate so that it sees the peaks between the samples.
+///
+/// `loudnorm` itself is not used. It goes to its dynamic mode without a word, which changes the level of whole
+/// sentences, and on recorded speech it reads 0.6 LU below the meter of `ebur128` and of the standard.
 fn gain_chain(gain: f64, peak: f64, ceiling: f64) -> String {
     let volume = format!("volume={gain:.4}dB");
     if peak + gain <= ceiling {
@@ -133,7 +259,7 @@ fn gain_chain(gain: f64, peak: f64, ceiling: f64) -> String {
     )
 }
 
-/// The loudness (LUFS) and the true peak (dBTP) of a sound, as `loudnorm` measures them.
+/// The loudness (LUFS) and the true peak (dBTP) of a sound, as `ebur128` prints them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Loudness {
     integrated: f64,
@@ -141,17 +267,27 @@ struct Loudness {
 }
 
 impl Loudness {
+    /// The numbers are printed to a tenth, so a tenth of each limit is kept free.
     fn in_target(self) -> bool {
-        (self.integrated - TARGET).abs() <= TOLERANCE && self.peak <= MOST_PEAK
+        (self.integrated - TARGET).abs() <= TOLERANCE - 0.1 + 1e-9 && self.peak <= MOST_PEAK - 0.1 + 1e-9
     }
 }
 
-/// The last block that `loudnorm` printed. The braces of a file name do not matter: the block is the last one.
+/// The gain and the ceiling of the next try, from what the finished file of this one gave.
+fn corrected(gain: f64, ceiling: f64, after: Loudness) -> (f64, f64) {
+    let over = after.peak - (MOST_PEAK - 0.1);
+    let ceiling = if over > 1e-9 { ceiling - over - 0.3 } else { ceiling };
+    (gain + TARGET - after.integrated, ceiling)
+}
+
+/// The last summary that `ebur128` printed.
 fn reading(printed: &str) -> Option<Loudness> {
-    let block = &printed[printed.rfind('{')?..];
-    let values: Value = serde_json::from_str(&block[..=block.find('}')?]).ok()?;
-    let number = |key: &str| values[key].as_str()?.parse::<f64>().ok().filter(|number| !number.is_nan());
-    Some(Loudness { integrated: number("input_i")?, peak: number("input_tp")? })
+    let summary = &printed[printed.rfind("Summary:")?..];
+    let number = |label: &str| {
+        let text = summary.split_once(label)?.1.split_whitespace().next()?;
+        text.parse::<f64>().ok().filter(|number| !number.is_nan())
+    };
+    Some(Loudness { integrated: number(" I:")?, peak: number(" Peak:")? })
 }
 
 /// The length of the first input, as FFmpeg prints it (to a hundredth of a second).
