@@ -771,6 +771,17 @@ fn value_of(written: &str, language: Option<&str>) -> Result<Option<String>, ()>
     if other_marks && thousands(whole) { Ok(Some(spelled(&whole.concat(), fraction))) } else { Err(()) }
 }
 
+/// The letters of the scale words and of their exceptions, typed as a letter and separate marks ("ty" and a hook
+/// for "tỷ"), as the one letter. Two marks come first, so that a shorter pair does not take a part of them.
+const TYPED_APART: [(&str, &str); 22] = [
+    ("a\u{302}\u{300}", "ầ"), ("\u{e2}\u{300}", "ầ"), ("a\u{302}\u{301}", "ấ"), ("\u{e2}\u{301}", "ấ"),
+    ("a\u{323}\u{302}", "ậ"), ("\u{e2}\u{323}", "ậ"), ("e\u{323}\u{302}", "ệ"), ("\u{ea}\u{323}", "ệ"),
+    ("o\u{302}\u{301}", "ố"), ("\u{f4}\u{301}", "ố"), ("a\u{300}", "à"), ("a\u{301}", "á"),
+    ("a\u{306}", "ă"), ("a\u{323}", "ạ"), ("i\u{300}", "ì"), ("i\u{309}", "ỉ"),
+    ("o\u{31b}", "ơ"), ("o\u{323}", "ọ"), ("u\u{301}", "ú"), ("u\u{31b}", "ư"),
+    ("u\u{323}", "ụ"), ("y\u{309}", "ỷ"),
+];
+
 /// The percent sign or the scale words that follow a number: "%", " phần trăm", " nghìn tỷ".
 fn scale_after(rest: &[char]) -> String {
     let rest: String = rest.iter().take(60).collect();
@@ -785,7 +796,7 @@ fn scale_after(rest: &[char]) -> String {
     let mut words = Vec::new();
     for part in rest.split_whitespace().take(5) {
         let word = part.trim_end_matches(|c| !letter_or_digit(c));
-        words.push(word.to_lowercase());
+        words.push(TYPED_APART.iter().fold(word.to_lowercase(), |word, (typed, letter)| word.replace(typed, letter)));
         if word.len() < part.len() {
             break;
         }
@@ -1294,6 +1305,13 @@ mod tests {
             ("Có 5 mẫu.", "GPT-5", false),
             ("Có 5 mẫu.", "H5", false),
             ("Nước .H2O sạch.", "H2O", true),
+            // a scale word typed as letters and separate marks is the same word ("tỷ", "triệu", "phần trăm")
+            ("Có 5 mẫu.", "5 ty\u{309}", false),
+            ("Có 5 mẫu.", "5 tri\u{ea}\u{323}u", false),
+            ("Giá 5 tri\u{ea}\u{323}u.", "5 triệu", true),
+            ("Lãi 20 pha\u{302}\u{300}n tra\u{306}m.", "20%", true),
+            ("Có 5 nghi\u{300}n hộ.", "5 nghìn", true),
+            ("Theo 5 ty\u{309} le\u{323}\u{302} khác nhau.", "5", true),
             ("In hình 3D.", "3 lần", false),
             ("Mười mũ 10.", "10⁶", false),
             // fractions, ratios and times are one thing, not two numbers
