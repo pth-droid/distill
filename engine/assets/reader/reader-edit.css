@@ -5,6 +5,16 @@
 [data-field].edited{background:color-mix(in srgb,var(--accent) 16%,transparent)}
 [data-field][aria-invalid=true]{outline:2px solid var(--warning)}
 [data-field]:empty{display:inline-block;min-width:6em;min-height:1.2em}
+/* Ask AI: the small toolbar over the text with the caret, and the mark after a text the AI wrote (ask-ai.css). */
+.ask-tools{position:fixed;z-index:20;display:flex;gap:4px;padding:3px;border:1px solid var(--line);border-radius:10px;background:var(--surface);box-shadow:0 2px 10px rgb(0 0 0 / .22)}
+.ask-tools[hidden],.ask-tools [hidden]{display:none}
+.ask-tools button{display:flex;align-items:center;gap:6px;min-height:32px;padding:4px 11px 4px 9px;border-color:transparent;font-size:.82rem;font-weight:600}
+.ask-tools svg{width:17px;height:17px;fill:none;stroke:var(--accent);stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.ask-tools button:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+[data-field]+.ai-mark{margin:0 0 0 9px;vertical-align:middle}
+[data-field]:not(.ai-text)+.ai-mark{display:none}
+@media(hover:none){.ask-tools button{min-height:44px}}
+@media print{.ask-tools{display:none}}
 .edit-tools{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px var(--space);border-bottom:1px solid var(--line);background:var(--surface)}
 .edit-tools .tool{font-size:.82rem;padding:6px 12px;min-height:36px}
 .tools-hint{flex:1 1 220px;margin:0;color:var(--muted);font-size:.8rem}

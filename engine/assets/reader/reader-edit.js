@@ -11,7 +11,11 @@
   const lengthOf=text=>[...text].length;
   function problemOf(item){if(item.text===item.original)return '';return !item.text?'empty':lengthOf(item.text)>item.limit?'long':'';}
   const changedTexts=()=>[...editTexts].filter(([,item])=>item.text!==item.original);
-  function paintText(node){const item=editTexts.get(node.dataset.field),problem=problemOf(item);node.classList.toggle('edited',item.text!==item.original);node.setAttribute('aria-invalid',String(Boolean(problem)));}
+  // Texts the AI wrote (Ask AI), marked until the person types in them or accepts them.
+  const aiFields=new Set(editInfo.ai||[]);
+  const aiText=field=>aiFields.has(field)&&editTexts.get(field)?.text===editTexts.get(field)?.original;
+  function paintText(node){const item=editTexts.get(node.dataset.field),problem=problemOf(item);node.classList.toggle('ai-text',aiText(node.dataset.field));node.classList.toggle('edited',item.text!==item.original);node.setAttribute('aria-invalid',String(Boolean(problem)));}
+  function writable(node,on){try{node.contentEditable=on?'plaintext-only':'false';}catch{node.contentEditable=String(on);}}
   // Makes the text of `parent` (its first text, before any link or mark) editable where it stands.
   function editable(parent,field,holder,key,where,limit,lines=false){
     if(!parent||typeof holder[key]!=='string')return null;
@@ -19,7 +23,7 @@
     const span=el('span','edit-text',holder[key]),first=parent.firstChild;
     if(first&&first.nodeType===Node.TEXT_NODE&&first.data===holder[key])first.replaceWith(span);else if(parent.children.length)parent.prepend(span);else parent.replaceChildren(span);
     span.dataset.field=field;span.spellcheck=true;span.setAttribute('role','textbox');span.setAttribute('aria-label',where());if(lines)span.setAttribute('aria-multiline','true');
-    try{span.contentEditable='plaintext-only';}catch{span.contentEditable='true';}
+    writable(span,!askBox?.locked());if(aiFields.has(field))span.after(el('span','ai-mark',t('AI edit','AI sửa')));
     paintText(span);return span;
   }
   // The same text can stand in several places: the cards of an idea, the link of a view.
@@ -158,8 +162,49 @@
     const notes=document.querySelector('.chapter-list');if(notes)new MutationObserver(paintHidden).observe(notes,{childList:true});
   }
 
-  // ---------- The tools ----------
-  // Every idea can be reached here, also one that no view and no chapter shows.
+  // ---------- Ask AI (M3) ----------
+  // The text with the caret is the selection. Its small toolbar stands over it: Ask AI, and Accept while the text has the
+  // mark. Tab goes from the text to the toolbar and on to the next text.
+  let askBox=null,askNode=null;
+  const askBar=el('div','ask-tools'),fieldNodes=()=>askNode?[...document.querySelectorAll('[data-field]')].filter(n=>n.dataset.field===askNode.dataset.field&&n.getClientRects().length):[];
+  function placeBar(){
+    if(askBar.hidden)return;const rect=askNode.getBoundingClientRect(),low=document.querySelector('.edit-tools').getBoundingClientRect().bottom,above=rect.top-askBar.offsetHeight-8;
+    askBar.hidden=!askNode.isConnected||!rect.width;if(askBar.hidden)return;
+    askBar.style.left=`${Math.max(8,Math.min(rect.left-4,innerWidth-askBar.offsetWidth-8))}px`;askBar.style.top=`${above>=Math.max(4,low)?above:Math.min(rect.bottom+8,innerHeight-askBar.offsetHeight-4)}px`;
+  }
+  function showBar(node){askNode=node||askNode;askBar.hidden=!node||askBox.isOpen()||!editTexts.get(node.dataset.field).text;if(askBar.hidden)return;askBar.lastChild.hidden=!aiText(node.dataset.field);placeBar();}
+  function startAsking(){
+    const inputs=()=>document.querySelectorAll('input,select,.edit-tools button');
+    askBox=window.distillAsk({t,vi,lock:on=>{
+      document.querySelectorAll('[data-field]').forEach(node=>writable(node,!on));
+      inputs().forEach(node=>{if(!on&&node.dataset.askOff===undefined)return;if(on){if(node.disabled||node.closest('.ask-box'))return;node.dataset.askOff='';}else delete node.dataset.askOff;node.disabled=on;});
+    },closed:back=>{if(back&&askNode?.isConnected)askNode.focus({preventScroll:true});}});
+    askBar.hidden=true;askBar.setAttribute('role','toolbar');askBar.setAttribute('aria-label',t('Tools of this text','Công cụ của đoạn chữ'));
+    const ask=button('',()=>{
+      const field=askNode.dataset.field,nodes=fieldNodes();askBar.hidden=true;
+      askBox.open({fields:[field],name:editTexts.get(field).where(),nodes:()=>nodes.filter(n=>n.isConnected)});
+    }),accept=button(t('Accept','Chấp nhận'),()=>askBox.accept([askNode.dataset.field]));
+    ask.innerHTML=askBox.spark;ask.append(t('Ask AI','Hỏi AI'));ask.title=t('Ask AI to write this text again','Nhờ AI viết lại đoạn chữ này');
+    accept.title=t('Accept the AI text: take off the mark AI edit','Chấp nhận chữ của AI: bỏ dấu AI sửa');askBar.append(ask,accept);document.body.append(askBar);
+    askBar.addEventListener('mousedown',event=>event.preventDefault());  // the caret stays in the text
+    document.addEventListener('focusin',event=>{const node=event.target.closest?.('[data-field]');if(node){if(askBox.isOpen()&&!askBox.locked()&&node!==askNode)askBox.close(false);showBar(node);}else if(!askBar.contains(event.target))askBar.hidden=true;});
+    document.addEventListener('focusout',event=>{if(!event.relatedTarget&&document.hasFocus())askBar.hidden=true;});
+    document.addEventListener('input',event=>{if(event.target.closest?.('[data-field]'))showBar(event.target);});
+    document.addEventListener('keydown',event=>{
+      if(event.key!=='Tab'||askBar.hidden)return;const stops=[...askBar.children].filter(b=>!b.hidden),at=stops.indexOf(document.activeElement);
+      if(at<0){if(!event.shiftKey&&event.target.closest?.('[data-field]')){event.preventDefault();stops[0].focus();}return;}
+      if(event.shiftKey){event.preventDefault();(stops[at-1]||askNode).focus();}
+      else if(stops[at+1]){event.preventDefault();stops[at+1].focus();}else askNode.focus();  // Tab then goes on from the text
+    });
+    addEventListener('scroll',placeBar,{capture:true,passive:true});addEventListener('resize',placeBar);
+    addEventListener('message',event=>{
+      const data=event.data||{};if(event.source!==window.parent||data.type!=='distill-ask'||data.state!=='accepted')return;
+      editInfo.version=data.version;data.fields.forEach(field=>aiFields.delete(field));document.querySelectorAll('[data-field]').forEach(paintText);
+      if(askBar.contains(document.activeElement))askNode.focus({preventScroll:true});else showBar(askNode);reportEdits();
+    });
+  }
+
+  // ---------- The tools ----------  // Every idea can be reached here, also one that no view and no chapter shows.
   function ideaList(){
     const box=el('details','edit-ideas'),list=el('ul');box.id='edit-ideas';
     box.append(el('summary','',t(`All ideas (${knowledge.units.length})`,`Tất cả ý tưởng (${knowledge.units.length})`)),list);
@@ -176,4 +221,4 @@
     document.querySelector('.reader-header').after(bar);
   }
   {const show=showSection;showSection=section=>{show(section);paintHidden();};}
-  function startEditing(){document.documentElement.classList.add('editing');editTools();ideaList();editOverview();editViews();hideParts();paintHidden();reportEdits();}
+  function startEditing(){document.documentElement.classList.add('editing');editTools();startAsking();ideaList();editOverview();editViews();hideParts();paintHidden();reportEdits();}
