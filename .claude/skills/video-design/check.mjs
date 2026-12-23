@@ -6,14 +6,15 @@
 //   --map        another selection map in place of engine/src/video/video_map.json
 //   --templates  one more folder of templates; a file here wins over the kit's file of the same name
 //   --kit        another copy of engine/assets/video (to try a change)
-//   --look, --format  only this one
+//   --look, --format  only this one (looks: one or more, with commas)
 //   --sheets     also write the contact sheets (PNG) into this folder
 //
 // In the files: each kind has a template and each template a kind; no clock, no CSS animation or transition, no
 // colour or typeface that is not a look token; the looks pass check_look.mjs; each sample text is at its limit.
 // In the browser, for each kind, format and look, with each text at its limit: the stage reports no problem; every
 // letter is inside its box and the safe area, none is cut or covered; one typeface draws all the letters of a
-// text; the same frame drawn twice is the same picture; the picture never stands still.
+// text and stands out from what is really behind it (4.5:1); the same frame drawn twice is the same picture; the
+// picture never stands still; no more than a tenth of it is white or nearly white.
 // Exit status: 0 all pass, 1 a check failed, 2 bad input or no browser. Start it from PowerShell on Windows.
 
 import { execFileSync } from "node:child_process";
@@ -21,7 +22,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { cpus } from "node:os";
 import { join, resolve } from "node:path";
-import { LOOKS_CSS, REPO, kitHtml, lookTokens, readKit, rowsOf, scenesOf, sheetHtml, showOf, words } from "./gallery.mjs";
+import { LOOKS_CSS, REPO, kitHtml, lookTokens, readKit, rowsOf, scenesOf, sheetHtml, showOf, turnsOf, words } from "./gallery.mjs";
 
 const options = {};
 for (let i = 2; i < process.argv.length; i += 2) {
@@ -34,9 +35,9 @@ function stop(message) { console.error(message); process.exit(2); }
 let kit;
 try { kit = readKit({ map: options.map, kit: options.kit, extra: options.templates }); } catch (error) { stop(error.message); }
 const looks = lookTokens(kit.looks);
-if (options.look && !looks[options.look]) stop(`no look "${options.look}"; there are: ${Object.keys(looks).join(", ")}`);
+if (options.look?.split(",").some((name) => !looks[name])) stop(`no look "${options.look}"; there are: ${Object.keys(looks).join(", ")}`);
 if (options.format && !kit.map.formats[options.format]) stop(`no format "${options.format}"`);
-const lookNames = options.look ? [options.look] : Object.keys(looks);
+const lookNames = options.look ? options.look.split(",") : Object.keys(looks);
 const formats = options.format ? [options.format] : Object.keys(kit.map.formats);
 
 const faults = [];
@@ -105,6 +106,9 @@ try {
 console.log(`files: ${Object.keys(kit.templates).length} templates, ${Object.keys(kit.map.kinds).length} kinds, ${faults.length} faults`);
 
 // ---------- the browser ----------
+// Share of the picture. Measured in forest and maroon: below 4% with the grounds of the stage; with --surface as
+// the field of an idea 10% (a narrow band) to 53%.
+const MOST_WHITE = 0.1;
 function playwright() {
   for (const from of [process.env.NODE_PATH, REPO, ...(process.env.NODE_PATH || "").split(";")].filter(Boolean)) {
     for (const place of [join(from, "playwright-core"), "playwright-core"]) {
@@ -118,9 +122,49 @@ try {
   browser = await playwright().chromium.launch({ channel: "msedge", headless: true });
 } catch (error) { stop(`Edge did not start (on Windows, use PowerShell): ${error.message.split("\n")[0]}`); }
 
-const cases = Object.keys(kit.map.kinds).filter((kind) => kit.templates[kit.map.kinds[kind].template])
-  .flatMap((kind) => scenesOf(kit, kind, { all: true }));
-const seen = { pictures: 0, scenes: 0, rounded: [], fonts: new Map() };
+// The ground of a scene follows from its place in the film, and its composition from how many of its kind came before.
+// So the cases run once more, one place later, and each scene is seen on a dark and on a light ground.
+const once = Object.keys(kit.map.kinds).filter((kind) => kit.templates[kit.map.kinds[kind].template])
+  .flatMap((kind) => { const list = scenesOf(kit, kind, { all: true }); while (list.length % turnsOf(kit, kind)) list.push(list[0]); return list; });
+const spare = scenesOf(kit, Object.keys(kit.map.kinds).find((kind) => turnsOf(kit, kind) === 1 && kit.templates[kit.map.kinds[kind].template]))[0];
+const cases = [...once, ...(once.length % 2 ? [] : [spare]), ...once];
+const seen = { pictures: 0, scenes: 0, white: [], contrast: [], fonts: new Map() };
+
+/** How much of a picture is white or nearly white, 0 to 1, and the lowest contrast between each text and what is behind
+    its letters (WCAG 2). `bare` is the picture without letters. */
+const NEAR_WHITE = 236; // Each channel at or above this. The white tokens of the looks start at 238.
+const ground = (page, bare, full, texts) => page.evaluate(async ([bare, full, texts, limit]) => {
+  const pixels = async (data) => {
+    const picture = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const pen = new OffscreenCanvas(picture.width, picture.height).getContext("2d");
+    pen.drawImage(picture, 0, 0);
+    return pen.getImageData(0, 0, picture.width, picture.height);
+  };
+  const [one, two] = await Promise.all([pixels(bare), pixels(full)]);
+  const { data, width, height } = one;
+  let white = 0;
+  for (let i = 0; i < data.length; i += 4) if (data[i] >= limit && data[i + 1] >= limit && data[i + 2] >= limit) white++;
+  const part = (v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; };
+  const light = (r, g, b) => 0.2126 * part(r) + 0.7152 * part(g) + 0.0722 * part(b);
+  const contrasts = texts.map(({ slot, colour, rects }) => {
+    const own = light(...colour.match(/[\d.]+/g).map(Number));
+    const found = [];
+    for (const rect of rects) {
+      for (let y = Math.max(0, Math.floor(rect.top)); y < Math.min(height, rect.bottom); y += 2) {
+        for (let x = Math.max(0, Math.floor(rect.left)); x < Math.min(width, rect.right); x += 2) {
+          const i = (y * width + x) * 4;
+          if (Math.abs(data[i] - two.data[i]) + Math.abs(data[i + 1] - two.data[i + 1]) + Math.abs(data[i + 2] - two.data[i + 2]) < 24) continue;
+          const behind = light(data[i], data[i + 1], data[i + 2]);
+          found.push((Math.max(own, behind) + 0.05) / (Math.min(own, behind) + 0.05));
+        }
+      }
+    }
+    // A line under the words or the edge of a layer may touch a few points of a letter.
+    found.sort((a, b) => a - b);
+    return { slot, contrast: found.length ? found[Math.floor(found.length * 0.03)] : 0 };
+  });
+  return { white: white / (data.length / 4), contrasts };
+}, [bare, full, texts, NEAR_WHITE]);
 
 /** Which pixels change when the letters go: the box of the ink that a viewer can see. */
 const inkBox = (page, a, b) => page.evaluate(async ([a, b]) => {
@@ -153,8 +197,19 @@ async function checkShow(look, format) {
   const place = `${look} ${format}`;
   page.on("pageerror", (error) => fail(place, `script error: ${error.message}`));
   await page.setContent(`<!doctype html><html><head><meta charset="utf-8">${kitHtml(kit)}<style>body{margin:0}
-.no-letters [data-slot],.no-letters [data-chip]{color:transparent!important}</style></head><body><div id="stage"></div></body></html>`);
-  await page.evaluate((show) => VideoStage.build(show, document.getElementById("stage")), show);
+.no-letters [data-slot],.no-letters [data-chip]{color:transparent!important}</style></head><body><canvas id="film" content="drawable" width="${show.width}" height="${show.height}" style="display:block"><div id="stage" drawable></div></canvas></body></html>`);
+  // The drawing page of the app draws the stage into a canvas; so does the check. One way of drawing for all frames.
+  if (!(await page.evaluate(() => "drawElementImage" in CanvasRenderingContext2D.prototype))) stop("this Edge has no HTML-in-Canvas; version 157 or later has it");
+  await page.evaluate(async (show) => {
+    const film = document.getElementById("film"), pen = film.getContext("2d", { willReadFrequently: true });
+    const stage = document.getElementById("stage");
+    await VideoStage.build(show, stage);
+    window.draw = (frame) => new Promise((done) => {
+      VideoStage.seek(frame);
+      film.onpaint = () => { film.onpaint = null; pen.reset(); pen.drawElementImage(stage, 0, 0); done(); };
+      film.requestPaint();
+    });
+  }, show);
   const name = (id) => { const scene = show.scenes.find((scene) => scene.id === id); return `${place} ${scene.kind}${scene.note ? ` (${scene.note})` : ""}`; };
   for (const problem of await page.evaluate(() => VideoStage.problems())) fail(name(problem.scene), `${problem.slot || "scene"} ${problem.reason}`);
 
@@ -162,7 +217,7 @@ async function checkShow(look, format) {
   await devtools.send("DOM.enable");
   await devtools.send("CSS.enable");
   const draw = async (frame) => {
-    await page.evaluate((frame) => VideoStage.seek(frame), frame);
+    await page.evaluate((frame) => window.draw(frame), frame);
     seen.pictures++;
     return (await devtools.send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true })).data;
   };
@@ -171,7 +226,7 @@ async function checkShow(look, format) {
   for (const scene of show.scenes) {
     seen.scenes++;
     const at = (share) => scene.start + Math.round(share * (scene.frames - 1));
-    const entering = scene.start + 9;
+    const entering = scene.start + 11;
     // Each frame twice, with other frames in between.
     const first = { entering: await draw(entering), middle: await draw(at(0.5)) };
     const letters = await page.evaluate((id) => {
@@ -180,11 +235,14 @@ async function checkShow(look, format) {
       for (const slot of element.querySelectorAll("[data-slot], [data-chip]")) {
         const style = getComputedStyle(slot), size = parseFloat(style.fontSize);
         const box = (slot.closest("[data-box], .video-safe, .video-chips") || element).getBoundingClientRect();
-        const range = document.createRange();
-        range.selectNodeContents(slot);
-        const rects = [...range.getClientRects()].filter((rect) => rect.width);
+        // The letters alone: a range over the lines of a title would also give the boxes of the lines.
+        const range = document.createRange(), walk = document.createTreeWalker(slot, NodeFilter.SHOW_TEXT), rects = [];
+        while (walk.nextNode()) {
+          range.selectNodeContents(walk.currentNode);
+          rects.push(...[...range.getClientRects()].filter((rect) => rect.width));
+        }
         const over = rects.some((rect) => rect.left < box.left - 1 || rect.right > box.right + 1 || rect.top + size * 0.3 < box.top || rect.bottom - size * 0.3 > box.bottom);
-        lines.push({ slot: slot.dataset.slot || slot.dataset.chip, size, over, rects: rects.map(({ left, right, top, bottom }) => ({ left, right, top, bottom })) });
+        lines.push({ slot: slot.dataset.slot || slot.dataset.chip, colour: style.color, size, over, rects: rects.map(({ left, right, top, bottom }) => ({ left, right, top, bottom })) });
       }
       const tokens = new Set(id.tokens.map((value) => { const probe = document.createElement("i"); probe.style.color = value; document.body.append(probe); const read = getComputedStyle(probe).color; probe.remove(); return read; }));
       tokens.add("rgba(0, 0, 0, 0)");
@@ -215,6 +273,13 @@ async function checkShow(look, format) {
     if (ink.left < safe.left - 1 || ink.top < safe.top - 1 || ink.right > show.width - safe.right + 1 || ink.bottom > show.height - safe.bottom + 1) {
       fail(name(scene.id), `letters outside the safe area: ${JSON.stringify(ink)}`);
     }
+    const { white, contrasts } = await ground(page, without, first.middle, letters.lines);
+    seen.white.push([white, name(scene.id)]);
+    if (white > MOST_WHITE) fail(name(scene.id), `${Math.round(white * 100)}% of the picture is white or nearly white; the limit is ${MOST_WHITE * 100}%`);
+    for (const { slot, contrast } of contrasts) {
+      seen.contrast.push([contrast, `${name(scene.id)} ${slot}`]);
+      if (contrast < 4.5) fail(name(scene.id), `${slot} has a contrast of ${contrast.toFixed(2)} with what is behind it; 4.5 is the least`);
+    }
     const all = letters.lines.flatMap((line) => line.rects.map((rect) => ({ ...rect, size: line.size })));
     const edge = (side, best) => all.reduce((a, b) => (best(a[side], b[side]) === a[side] ? a : b));
     const cut = all.length && [["left", Math.min, 1], ["top", Math.min, 1], ["right", Math.max, -1], ["bottom", Math.max, -1]].filter(([side, best, sign]) => {
@@ -225,12 +290,7 @@ async function checkShow(look, format) {
 
     for (const [when, frame] of [["entering", entering], ["middle", at(0.5)]]) {
       const again = await draw(frame);
-      if (again === first[when]) continue;
-      // The browser paints again only the part that changed, and the edge of that part can round a pixel one step
-      // of 255 up or down. Nobody sees it and the stage does not cause it; anything more is a fault.
-      const change = await inkBox(page, first[when], again);
-      if (change.most > 1) fail(name(scene.id), `the same frame (${when}) drawn twice gives two pictures: ${JSON.stringify(change)}`);
-      else seen.rounded.push(`${name(scene.id)}, ${change.pixels} pixels`);
+      if (again !== first[when]) fail(name(scene.id), `the same frame (${when}) drawn twice gives two pictures: ${JSON.stringify(await inkBox(page, first[when], again))}`);
     }
     const later = [first.middle, await draw(at(0.6)), await draw(at(0.8)), await draw(at(0.9)), await draw(at(1))];
     if (new Set(later).size !== later.length) fail(name(scene.id), "the picture stands still");
@@ -239,7 +299,7 @@ async function checkShow(look, format) {
   // One typeface for all the letters of a text, marks included.
   const { root } = await devtools.send("DOM.getDocument");
   await page.addStyleTag({ content: ".video-scene{display:block!important}" });
-  const { nodeIds } = await devtools.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: ".video-stage [data-slot]" });
+  const { nodeIds } = await devtools.send("DOM.querySelectorAll", { nodeId: root.nodeId, selector: ".video-stage [data-slot]:not(:has(.video-line)), .video-stage .video-line > span" });
   for (const nodeId of nodeIds) {
     const { fonts } = await devtools.send("CSS.getPlatformFontsForNode", { nodeId });
     const used = [...new Set(fonts.map((font) => font.familyName))];
@@ -256,7 +316,8 @@ await Promise.all(Array.from({ length: Math.min(work.length, Math.max(2, Math.fl
 console.log(`browser: Edge ${browser.version()}, ${seen.scenes} scenes, ${seen.pictures} pictures`);
 for (const [look, fonts] of seen.fonts) console.log(`  ${look}: ${[...fonts].join(", ")}`);
 
-for (const place of seen.rounded) console.log(`  a frame drawn twice differs by one step of 255: ${place}`);
+const [most] = seen.white.sort((a, b) => b[0] - a[0]), [least] = seen.contrast.sort((a, b) => a[0] - b[0]);
+if (most) console.log(`  most white: ${(most[0] * 100).toFixed(1)}% (${most[1]}); lowest contrast: ${least[0].toFixed(2)} (${least[1]})`);
 
 // ---------- the sheets ----------
 if (options.sheets) {
@@ -265,8 +326,8 @@ if (options.sheets) {
   for (const format of formats) {
     const wide = format === "wide";
     const sheets = Object.keys(about).flatMap((set) => [
-      { file: `${format}-kinds-${set}`, title: `${format}: the kinds in the look ${lookNames[0]}, ${about[set]}`, rows: rowsOf(kit, [format], lookNames.slice(0, 1), set), scale: wide ? 0.5 : 0.48, columns: wide ? 2 : 3 },
-      { file: `${format}-looks-${set}`, title: `${format}: all looks, ${about[set]}`, rows: rowsOf(kit, [format], lookNames, set), scale: wide ? 0.3 : 0.32, columns: Object.keys(kit.map.kinds).length },
+      { file: `${format}-kinds-${set}`, title: `${format}: the kinds in the look ${lookNames[0]}, ${about[set]}`, rows: rowsOf(kit, [format], lookNames.slice(0, 1), set), scale: wide ? 0.4 : 0.42, columns: wide ? 3 : 5 },
+      { file: `${format}-looks-${set}`, title: `${format}: all looks, ${about[set]}`, rows: rowsOf(kit, [format], lookNames, set), scale: wide ? 0.3 : 0.32, columns: rowsOf(kit, [format], lookNames.slice(0, 1), set)[0].cells.length },
     ]);
     for (const { file, ...sheet } of sheets) {
       const page = await browser.newPage({ viewport: { width: 1200, height: 900 } });

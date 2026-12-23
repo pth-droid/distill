@@ -42,8 +42,8 @@ describe("the recipe: one map entry and one template file", { concurrency: true 
   mkdirSync(folder); mkdirSync(empty);
   writeFileSync(join(folder, "pair.html"), `<style>
 .half{position:absolute;left:var(--safe-left);right:var(--safe-right);height:520px}
-.one{top:var(--safe-top)}.two{top:760px;color:var(--accent)}
-.bar{position:absolute;left:0;top:700px;width:100%;height:var(--rule);background:var(--accent);transform:scaleX(var(--p));transform-origin:0 50%}
+.one{top:var(--safe-top)}.two{top:760px}
+.bar{position:absolute;left:0;top:700px;width:100%;height:var(--rule);background:var(--spot);transform:scaleX(var(--p));transform-origin:0 50%}
 :scope[data-format=wide] .half{right:auto;top:var(--safe-top);width:760px}
 :scope[data-format=wide] .two{left:1020px}
 :scope[data-format=wide] .bar{top:640px}
@@ -84,6 +84,9 @@ describe("the check fails when a rule is broken", { concurrency: 4 }, () => {
     ["a picture that depends on the way to the frame", "stage.js", (js) => js.replace("function pose(", "let turn = 0;\n  function pose(").replace("element.style.setProperty('--p', scene", "element.style.marginLeft = `${(turn++ % 5) * 9}px`; element.style.setProperty('--p', scene"), /drawn twice gives two pictures/],
     ["a colour that is not a token", "templates/idea.html", style(".edge{background:#c00}"), /idea.html: a colour that is not a token: "background: #c00"/],
     ["a named colour", "templates/idea.html", style(".edge{background:teal}"), /idea.html: a colour that is not a token/],
+    ["a white ground", "stage.css", (css) => css.replace("--ground:var(--tint);--veil:.17", "--ground:var(--surface);--veil:0"), /of the picture is white or nearly white/],
+    ["a large white field", "templates/idea.html", style(".video-field{background:var(--surface);--veil:0}"), /idea: \d+% of the picture is white/],
+    ["text without contrast to what is behind it", "templates/quote.html", style(".video-title{color:var(--spot)}"), /quote has a contrast of/],
     ["a scene that stands still", "templates/hook.html", style(".video-figure i{transform:none}"), /hook: the picture stands still/],
   ]) {
     test(name, async () => {
@@ -159,6 +162,19 @@ describe("the stage", () => {
     for (const frame of frames) forward.push(shown(await state(frame)));
     for (const i of [3, 0, 4, 2, 1]) assert.deepEqual(shown(await state(frames[i])), forward[i]);
     assert.deepEqual(forward.map((list) => list.map(Boolean)), [[true, false, false], [true, true, false], [false, true, false], [false, true, true], [false, false, true]]);
+  });
+  test("neighbours never have the same ground, and dark and light take turns", async () => {
+    await build(Array.from({ length: 10 }, () => hook("Vì sao?")));
+    const grounds = await page.evaluate(() => [...document.querySelectorAll(".video-scene")].map((scene) => scene.dataset.ground));
+    grounds.forEach((ground, i) => assert.equal(ground === "deep", i % 2 === 0, grounds.join()));
+  });
+  test("a title comes in line by line, and stands whole and without a mask after that", async () => {
+    const line = "Vì sao cùng một hạt cà phê lại cho hai hương vị khác hẳn?";
+    const { show } = await build([hook(line)]);
+    const masks = (frame) => page.evaluate((frame) => { VideoStage.seek(frame); return [...document.querySelectorAll(".video-line")].map((mask) => mask.style.clipPath); }, frame);
+    assert.ok((await masks(9)).length > 1 && (await masks(9)).at(-1).startsWith("inset"));
+    assert.ok((await masks(Math.floor(show.frames / 2))).every((clip) => clip === "none"));
+    assert.equal(await page.evaluate(() => document.querySelector("[data-slot=line]").textContent), line);
   });
   test("every part has come in before a third of the scene, for each motion and many parts", async () => {
     const late = await page.evaluate(() => VideoStage.motions.flatMap((motion) => [3, 5, 12].flatMap((seconds) => [1, 2, 6].map((count) => VideoStage.entrance(motion, count - 1, count, seconds / 3, seconds)))));

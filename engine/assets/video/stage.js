@@ -22,9 +22,8 @@
       return at(y1, y2, (low + high) / 2);
     };
   }
-  // The two curves of the slide-design skill (motion.css).
+  // The curve for what enters, from the slide-design skill (motion.css).
   const arrive = bezier(0.23, 1, 0.32, 1);
-  const change = bezier(0.77, 0, 0.175, 1);
 
   // How the parts of a scene come in, one after the other. Times in seconds, distance in stage pixels.
   const MOTIONS = {
@@ -34,7 +33,12 @@
   };
   const ENTRANCE_SHARE = 0.3; // All parts stand still after this share of the scene, whatever their number.
   const ENTRANCE_LONGEST = 1.2;
-  const COVER_SECONDS = 0.4; // A scene slides over the one before it.
+  const OPEN_SECONDS = 1; // The figure of a scene opens in this time (--open).
+  const COVER_SECONDS = 0.6; // A scene opens over the one before it, through the figure of the look.
+  const WAVE_LEAD = 1.14; // A rim in the second colour runs this much ahead of it.
+
+  // The grounds take turns, dark and light, so two scenes side by side never have the same one.
+  const GROUNDS = ['deep', 'tone', 'deep', 'sand'];
 
   // How far part `index` of `count` has come in, from 0 to 1, `seconds` after the start of its scene.
   function entrance(motion, index, count, seconds, sceneSeconds) {
@@ -118,25 +122,27 @@
 
   // The style of a template holds only inside the scenes of its kind.
   function wear(kind, css) {
-    let sheet = sheets.get(kind);
+    if (sheets.get(kind)?.css === css) return;
+    let sheet = sheets.get(kind)?.sheet;
     if (!sheet) {
       sheet = new CSSStyleSheet();
-      sheets.set(kind, sheet);
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
     }
+    sheets.set(kind, { sheet, css });
     sheet.replaceSync(`@scope (.video-scene[data-kind="${kind}"]) {\n${css}\n}`);
   }
 
-  function buildScene(scene, turn, stage) {
+  function buildScene(scene, turn, index, stage) {
     const report = (slot, reason) => stage.faults.push({ scene: scene.id, slot, reason });
     const element = document.createElement('section');
     element.className = 'video-scene';
     element.dataset.kind = scene.kind;
     element.dataset.format = stage.show.format;
-    element.dataset.turn = turn % 2;
+    element.dataset.ground = GROUNDS[index % GROUNDS.length];
     element.style.setProperty('--p', 0);
+    element.style.setProperty('--open', 1);
     stage.root.append(element);
-    const built = { scene, element, parts: [], motion: MOTIONS.fade, texts: [] };
+    const built = { scene, element, units: [], motion: MOTIONS.fade, texts: [] };
 
     const template = document.querySelector(`template[data-kind="${CSS.escape(scene.kind)}"]`);
     const kind = stage.show.kinds[scene.kind];
@@ -146,6 +152,8 @@
     }
     const content = document.importNode(template.content, true);
     wear(scene.kind, [...content.querySelectorAll('style')].map((style) => style.textContent).join('\n'));
+    // A template with several compositions says how many: <style data-turns="4">.
+    element.dataset.turn = turn % Number(content.querySelector('style')?.dataset.turns || 1);
     for (const style of content.querySelectorAll('style')) style.remove();
     element.append(content);
 
@@ -199,8 +207,41 @@
       }
       built.texts.push({ slot: name, element: slot, box: slot.closest('[data-box], .video-safe, .video-chips') || element });
     }
-    built.parts = [...element.querySelectorAll('[data-part]')];
     return built;
+  }
+
+  // The lines of a fitted text with data-lines, each behind a mask of its own. A text with a broken word stays whole.
+  function splitLines(element) {
+    const node = element.firstChild;
+    if (!node || element.childNodes.length !== 1) return [];
+    const range = document.createRange();
+    const lines = [];
+    let top = null;
+    for (const word of node.data.matchAll(/\S+\s*/g)) {
+      range.setStart(node, word.index);
+      range.setEnd(node, word.index + word[0].trimEnd().length);
+      const rects = [...range.getClientRects()];
+      if (rects.some((rect) => Math.abs(rect.top - rects[0].top) > 1)) return [];
+      if (top === null || Math.abs(rects[0].top - top) > 1) lines.push('');
+      top = rects[0].top;
+      lines[lines.length - 1] += word[0];
+    }
+    element.replaceChildren(...lines.map((text) => {
+      const mask = document.createElement('span'), line = document.createElement('span');
+      mask.className = 'video-line';
+      line.textContent = text;
+      mask.append(line);
+      return mask;
+    }));
+    return [...element.children];
+  }
+
+  // What comes in one after the other: a part, or each line of a part.
+  function unitsOf(built, whole) {
+    return [...built.element.querySelectorAll('[data-part]')].flatMap((part) => {
+      const masks = whole && part.hasAttribute('data-lines') ? splitLines(part) : [];
+      return masks.length ? masks.map((mask) => ({ mask, element: mask.firstChild, height: mask.offsetHeight })) : [{ element: part }];
+    });
   }
 
   async function loadFonts(stage) {
@@ -229,29 +270,63 @@
     for (const [name, value] of Object.entries(show.colours || {})) root.style.setProperty(name, value);
 
     const turns = {};
-    for (const scene of show.scenes) {
+    show.scenes.forEach((scene, index) => {
       turns[scene.kind] = (turns[scene.kind] ?? -1) + 1;
-      stage.scenes.push(buildScene(scene, turns[scene.kind], stage));
-    }
+      stage.scenes.push(buildScene(scene, turns[scene.kind], index, stage));
+    });
+    stage.wave = document.createElement('div');
+    stage.wave.className = 'video-wave';
+    root.append(stage.wave);
     await loadFonts(stage);
     for (const built of stage.scenes) {
+      const before = stage.faults.length;
       const sizes = (show.kinds[built.scene.kind] || {}).sizes || {};
       for (const box of new Set(built.texts.map((text) => text.box))) {
         const fault = fit(built.texts.filter((text) => text.box === box), sizes, stage);
         if (fault) stage.faults.push({ scene: built.scene.id, ...fault });
       }
+      built.units = unitsOf(built, stage.faults.length === before);
     }
+    stage.opening = openingOf(stage);
     const drawn = { seek: (frame) => seek(stage, frame), problems: () => stage.faults.map((fault) => ({ ...fault })) };
     drawn.seek(0);
     return drawn;
   }
 
+  // How a new scene opens: a clip in the shape of the look that grows from the place where the figure stands.
+  function openingOf({ show: { width, height }, root }) {
+    const style = getComputedStyle(root);
+    const read = (name) => style.getPropertyValue(name).trim();
+    const [atX, atY] = read('--opening-at').split(/\s+/).map(Number); // the place on the stage, 0 to 1
+    const [ownX, ownY] = read('--stands-on').split(/\s+/).map(Number); // the same place in the figure, 0 to 1
+    const shape = read('--shape'); // Its percents are of the clip, but CSS takes them of the whole scene.
+    const x = atX * width, y = atY * height, diamond = parseFloat(read('--turn')) === 45;
+    const reach = 2.2 * Math.hypot(Math.max(x, width - x), Math.max(y, height - y));
+    return (share) => {
+      if (share >= 1) return 'none';
+      const size = reach * share, left = x - ownX * size, top = y - ownY * size;
+      if (diamond) {
+        const half = size * 0.71;
+        return `polygon(${x}px ${y - half}px, ${x + half}px ${y}px, ${x}px ${y + half}px, ${x - half}px ${y}px)`;
+      }
+      return `inset(${top}px ${width - left - size}px ${height - top - size}px ${left}px round ${shape.replace(/([\d.]+)%/g, (_, part) => `${(part / 100) * size}px`)})`;
+    };
+  }
+
   function pose(built, frame, fps) {
-    const { scene, element, parts, motion } = built;
+    const { scene, element, units, motion } = built;
+    const seconds = frame / fps;
     element.style.setProperty('--p', scene.frames > 1 ? clamp(frame / (scene.frames - 1)) : 0);
-    parts.forEach((part, i) => {
-      const come = entrance(motion, i, parts.length, frame / fps, scene.frames / fps);
+    element.style.setProperty('--open', arrive(clamp(seconds / OPEN_SECONDS)));
+    units.forEach(({ element: part, mask, height }, i) => {
+      const come = entrance(motion, i, units.length, seconds, scene.frames / fps);
       part.style.setProperty('--in', come);
+      if (mask) {
+        // The mask goes when the line stands, so it never cuts a mark.
+        mask.style.clipPath = come < 1 ? 'inset(-.24em -.2em -.1em)' : 'none';
+        part.style.transform = come < 1 ? `translateY(${Math.round(1.4 * height * (1 - come))}px)` : 'none';
+        return;
+      }
       part.style.opacity = Math.round(come * 255) / 255;
       // Whole pixels: letters keep their shape on the way, and the browser rounds nothing by itself.
       part.style.transform = come < 1 ? `translate(${Math.round(motion.x * (1 - come))}px, ${Math.round(motion.y * (1 - come))}px)` : 'none';
@@ -259,25 +334,25 @@
   }
 
   function seek(stage, wanted) {
-    const { show, scenes } = stage;
+    const { show, scenes, wave } = stage;
     const frame = Math.min(show.frames - 1, Math.max(0, Math.floor(wanted)));
     let now = 0;
     scenes.forEach((built, i) => { if (built.scene.start <= frame) now = i; });
     const since = scenes.length ? frame - scenes[now].scene.start : 0;
-    const cover = now === 0 ? 1 : change(clamp((since + 1) / (COVER_SECONDS * show.fps)));
+    const opened = (seconds) => (now === 0 ? 1 : clamp(seconds / COVER_SECONDS) ** 1.8);
+    const cover = opened((since + 1) / show.fps);
     scenes.forEach((built, i) => {
       const { element, scene } = built;
       const below = i === now - 1 && cover < 1;
       element.style.display = i === now || below ? '' : 'none';
-      element.style.clipPath = 'none';
+      element.style.zIndex = i === now ? 2 : 0;
+      element.style.clipPath = i === now ? stage.opening(cover) : 'none';
       if (below) pose(built, scene.frames - 1, show.fps);
-      if (i !== now) return;
-      pose(built, Math.min(since, scene.frames - 1), show.fps);
-      if (cover < 1) {
-        const rest = `${(1 - cover) * 100}%`;
-        element.style.clipPath = show.format === 'wide' ? `inset(0 0 0 ${rest})` : `inset(${rest} 0 0 0)`;
-      }
+      if (i === now) pose(built, Math.min(since, scene.frames - 1), show.fps);
     });
+    wave.dataset.ground = scenes[now]?.element.dataset.ground;
+    wave.style.display = cover < 1 ? '' : 'none';
+    wave.style.clipPath = stage.opening(cover * WAVE_LEAD);
   }
 
   // One show for the whole page: what the drawing page uses. `create` gives a stage of its own to each place of

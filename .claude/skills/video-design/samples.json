@@ -20,10 +20,12 @@
   },
   "usual": {
     "hook": {"line": "Vì sao cùng một hạt cà phê lại cho hai hương vị khác hẳn?"},
-    "idea": {
-      "headline": "Nhiệt độ quyết định hương vị",
-      "support": "Rang chậm giữ vị chua thanh; rang nhanh đẩy vị đắng lên trước."
-    },
+    "idea": [
+      {"headline": "Nhiệt độ quyết định hương vị", "support": "Rang chậm giữ vị chua thanh; rang nhanh đẩy vị đắng lên trước."},
+      {"headline": "Nghỉ một ngày rồi mới pha", "support": "Hạt mới rang còn nhiều khí, nước khó thấm đều."},
+      {"headline": "Màu hạt chưa nói hết", "support": "Hai mẻ cùng màu vẫn khác vị khi thời gian rang khác nhau."},
+      {"headline": "Mẻ nhỏ dễ sửa sai hơn", "support": "Rang ít một lần giúp thử nhiều mức nhiệt mà không phí hạt."}
+    ],
     "steps": {
       "title": "Ba giai đoạn của mẻ rang",
       "step": ["Làm khô: hạt mất nước", "Phản ứng tạo màu nâu", "Tiếng nổ đầu, hạt nở"]

@@ -53,8 +53,7 @@ function atLimit(limit, passage) {
   return text.slice(0, limit.characters).replace(/ $/, "g");
 }
 
-function textsOf(kit, kind, set) {
-  const written = kit.samples[set][kind] || {};
+function textsOf(kit, kind, set, written = {}) {
   return Object.fromEntries(Object.entries(kit.map.kinds[kind].slots).map(([slot, limit]) => {
     if (written[slot]) return [slot, written[slot]];
     const text = atLimit(limit, kit.samples.passage);
@@ -62,13 +61,16 @@ function textsOf(kit, kind, set) {
   }));
 }
 
-/** The scenes that show a kind. `all` adds what the check needs: the second of its kind, the fewest items, an empty
+/** How many compositions the template of a kind has: <style data-turns="4">. */
+export const turnsOf = (kit, kind) => Number(/<style[^>]*data-turns="(\d+)"/.exec(kit.templates[kit.map.kinds[kind].template] || "")?.[1] || 1);
+
+/** The scenes that show a kind, one for each composition. `all` adds what the check needs: the fewest items, an empty
     optional text, and capitals. */
 export function scenesOf(kit, kind, { set = "limit", all = false } = {}) {
   const entry = kit.map.kinds[kind];
-  const texts = textsOf(kit, kind, set);
-  const list = [{ note: "", texts }];
-  if (all && entry.count[1] > 1) list.push({ note: "second", texts });
+  const several = [kit.samples[set][kind]].flat();
+  const list = Array.from({ length: turnsOf(kit, kind) }, (_, i) => ({ note: i ? `composition ${i + 1}` : "", texts: textsOf(kit, kind, set, several[i % several.length]) }));
+  const { texts } = list[0];
   for (const [slot, limit] of Object.entries(entry.slots)) {
     if (all && limit.items) list.push({ note: "fewest items", texts: { ...texts, [slot]: texts[slot].slice(0, limit.items[0]) } });
     if (all && limit.characters) list.push({ note: `${slot} in capitals`, texts: { ...texts, [slot]: texts[slot].toUpperCase() } });
@@ -112,9 +114,9 @@ export function kitHtml(kit) {
     `${templates.join("")}<script>${kit.js}</script>`;
 }
 
-/** A page of small stages. `rows`: [{title, cells: [{title, show}]}]; each show holds one scene. */
+/** A page of small stages. `rows`: [{title, cells: [{title, show, scene}]}]; a cell shows one scene of its show. */
 export function sheetHtml(kit, { title, rows, scale, columns, controls = false }) {
-  const data = JSON.stringify(rows.flatMap((row) => row.cells.map((cell) => cell.show))).replace(/</g, "\\u003c");
+  const data = JSON.stringify(rows.flatMap((row) => row.cells.map((cell) => ({ show: cell.show, scene: cell.scene })))).replace(/</g, "\\u003c");
   let n = 0;
   const body = rows.map((row) => `<h2>${row.title}</h2><div class="row">${row.cells.map(({ title, show }) =>
     `<figure><div class="place" style="width:${show.width * scale}px;height:${show.height * scale}px"><div id="stage-${n++}" style="transform:scale(${scale});transform-origin:0 0"></div></div><figcaption>${title}</figcaption></figure>`).join("")}</div>`).join("");
@@ -125,9 +127,13 @@ h1{margin:0 0 8px;font-size:30px}h2{margin:28px 0 12px;font-size:22px}
 .controls{position:sticky;top:0;left:0;z-index:1;display:flex;gap:16px;align-items:center;padding:12px 0;background:inherit}.controls input{width:480px}
 </style></head><body><h1>${title}</h1>${controls ? '<div class="controls"><button id="play">Play</button><label>Time in the scene <input id="time" type="range" min="0" max="1000" value="800"></label></div>' : ""}${body}
 <script>(async () => {
-  const shows = ${data};
-  const stages = await Promise.all(shows.map((show, i) => VideoStage.create(show, document.getElementById('stage-' + i))));
-  const at = (share) => stages.forEach((stage, i) => stage.seek(Math.round(share * (shows[i].frames - 1))));
+  const cells = ${data};
+  const stages = [];
+  for (const [i, { show }] of cells.entries()) stages.push(await VideoStage.create(show, document.getElementById('stage-' + i)));
+  const at = (share) => stages.forEach((stage, i) => {
+    const { start, frames } = cells[i].show.scenes[cells[i].scene];
+    stage.seek(start + Math.round(share * (frames - 1)));
+  });
   at(0.8);
   window.sheetProblems = stages.flatMap((stage) => stage.problems());
   const time = document.getElementById('time');
@@ -145,16 +151,14 @@ h1{margin:0 0 8px;font-size:30px}h2{margin:28px 0 12px;font-size:22px}
 })();</script></body></html>`;
 }
 
-/** Rows for a sheet: one row for each look and format, one cell for each kind. */
+/** Rows for a sheet: one row for each look and format, one cell for each composition, in the order of a film. */
 export function rowsOf(kit, formats, looks, set) {
   const tokens = lookTokens(kit.looks);
-  return looks.flatMap((look) => formats.map((format) => ({
-    title: `${look}, ${format}`,
-    cells: Object.keys(kit.map.kinds).map((kind) => ({
-      title: kind,
-      show: showOf(kit, format, look, scenesOf(kit, kind, { set }).slice(0, 1), tokens[look]),
-    })),
-  })));
+  const scenes = Object.keys(kit.map.kinds).flatMap((kind) => scenesOf(kit, kind, { set }));
+  return looks.flatMap((look) => formats.map((format) => {
+    const show = showOf(kit, format, look, scenes, tokens[look]);
+    return { title: `${look}, ${format}`, cells: scenes.map(({ kind, note }, scene) => ({ title: note ? `${kind}, ${note}` : kind, show, scene })) };
+  }));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

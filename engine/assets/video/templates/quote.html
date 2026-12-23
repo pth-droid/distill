@@ -1,17 +1,18 @@
 <style>
-/* The words of the source, with a marker that runs along the lines as a reader would. */
-.sign{position:absolute;font:700 460px/1 var(--display);color:var(--accent)}
-.sign::before{content:"\201C"}
-.open{left:calc(var(--safe-left) - 24px);top:130px;height:260px}
-.close{font-size:1500px;right:-60px;top:1400px;color:var(--tint);transform:translateY(calc(var(--p) * -70px))}
-.close::before{content:"\201D"}
-.video-safe{padding-top:270px}
-.video-title{font-weight:min(var(--weight),700);line-height:1.46;text-wrap:pretty}
-.video-title span{background:linear-gradient(var(--tint),var(--tint)) no-repeat 0 50%/calc(var(--p) * 112%) 100%}
-:scope[data-format=wide] .video-safe{padding-top:0;left:480px;justify-content:center}
-:scope[data-format=wide] .open{top:150px}
-:scope[data-format=wide] .close{font-size:1300px;right:-40px;top:660px}
+/* The words of the source. The figure is the seal that holds the quotation mark; a line runs under the words as a
+   reader would. */
+.seal{position:absolute;left:var(--safe-left);top:var(--safe-top);width:240px;height:240px;transform:scale(var(--open));transform-origin:var(--from,50% 50%)}
+.seal::before{content:"";position:absolute;inset:0;border-radius:var(--mark-shape,var(--shape));background:var(--mark);transform:rotate(var(--turn)) scale(var(--fit,1))}
+.seal::after{content:"\201C";position:absolute;inset:0;font:700 300px/360px var(--display);text-align:center;color:var(--on-mark)}
+.video-figure{width:1000px;left:300px;bottom:calc(var(--sink) * -420px);--grow:.24}
+.video-safe{padding-top:290px}
+.video-title{line-height:1.5;text-wrap:pretty}
+.video-title span{background:linear-gradient(var(--spot),var(--spot)) no-repeat 0 100%/calc(var(--p) * 112%) var(--rule)}
+:scope[data-format=wide]{
+  .video-safe{padding-top:0;left:480px;justify-content:center}
+  .video-figure{width:900px;left:1300px;bottom:calc(var(--sink) * -400px)}
+}
 </style>
-<div class="sign close" aria-hidden="true"></div>
-<div class="sign open" aria-hidden="true"></div>
+<div class="video-figure" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="seal" aria-hidden="true"></div>
 <div class="video-safe"><blockquote class="video-title" data-part><span data-slot="quote"></span></blockquote></div>

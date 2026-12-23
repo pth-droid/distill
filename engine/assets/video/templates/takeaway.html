@@ -1,14 +1,18 @@
 <style>
-/* A bookmark: the one thing to keep. It hangs from the edge of the picture and comes out a little further. */
-:scope{background:var(--tint)}
-.ribbon{position:absolute;inset:0 44px auto 44px;height:1700px;background:var(--feature);
-  clip-path:polygon(0 0,100% 0,100% 100%,50% calc(100% - 190px),0 100%);transform:translateY(calc((var(--p) - 1) * 90px))}
-.video-safe{color:var(--on-feature);left:calc(var(--safe-left) + 24px);right:calc(var(--safe-right) + 24px);justify-content:center}
+/* A bookmark: the one thing to keep. It drops in from the edge, and the figure rises behind its end. */
+.video-figure{width:1500px;left:-210px;bottom:calc(var(--sink) * -600px);--grow:.2}
+.ribbon{inset:0 44px auto 44px;height:1700px;clip-path:polygon(0 0,100% 0,100% 100%,50% calc(100% - 190px),0 100%);
+  transform:translateY(calc((var(--open) - 1) * 100% + (var(--p) - 1) * 90px))}
+.video-safe{color:var(--on-field);left:calc(var(--safe-left) + 24px);right:calc(var(--safe-right) + 24px);justify-content:center}
 .video-chips{left:calc(var(--safe-left) + 24px)}
-:scope[data-format=wide] .ribbon{inset:80px auto 100px 0;width:1800px;height:auto;
-  clip-path:polygon(0 0,100% 0,calc(100% - 190px) 50%,100% 100%,0 100%);transform:translateX(calc((var(--p) - 1) * 90px))}
-:scope[data-format=wide] .video-safe{left:var(--safe-left);right:400px;top:130px;bottom:calc(150px + var(--foot))}
-:scope[data-format=wide] .video-chips{left:var(--safe-left);bottom:150px}
+:scope[data-format=wide]{
+  .video-figure{width:1300px;left:1080px;bottom:calc(var(--sink) * -110px)}
+  .ribbon{inset:80px auto 100px 0;width:1760px;height:auto;clip-path:polygon(0 0,100% 0,calc(100% - 190px) 50%,100% 100%,0 100%);
+    transform:translateX(calc((var(--open) - 1) * 100% + (var(--p) - 1) * 90px))}
+  .video-safe{left:var(--safe-left);right:520px;top:130px;bottom:calc(150px + var(--foot))}
+  .video-chips{left:var(--safe-left);bottom:150px}
+}
 </style>
-<div class="ribbon"></div>
-<div class="video-safe"><h2 class="video-title" data-slot="line" data-part></h2></div>
+<div class="video-figure" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="video-field ribbon"></div>
+<div class="video-safe"><h2 class="video-title" data-slot="line" data-part data-lines></h2></div>
