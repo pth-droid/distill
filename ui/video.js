@@ -8,6 +8,7 @@
 const VIDEO_TEXT={
   en:{name:'Summary video',off:'Off',upright:'Upright 9:16',wide:'Wide 16:9',voice:'Voice',on:'On',voiceOff:'Off',
     // The start row.
+    rowOff:slides=>`A short video of the main ideas, made after the ${slides?'slides':'page'}.`,
     rowVoice:s=>`${s} reads the words aloud and can charge for it. Only the words to say are sent.`,rowSilent:'The video has no sound. You can add the voice later.',
     rowNoVoice:'No voice service is set up, so the video has no sound.',setUpVoice:'Set up the voice in Settings',
     estimate:' · summary video included',approveFirst:s=>`Give your approval for ${s} first, or turn the voice off.`,
@@ -66,6 +67,7 @@ const VIDEO_TEXT={
       ai_sign_in:()=>'The AI that writes the script did not accept the sign-in or the key. Check it in Settings, then try again.',ai_missing:()=>'The AI that writes the script is not ready on this computer. Check it in Settings, then try again.',
       ai_answer:()=>'The AI gave an answer that the app cannot use. Try again.',ai_problem:()=>'The AI that writes the script had a problem. Try again later.',ai_unavailable:()=>'The AI that wrote this piece cannot be used now. Check it in Settings.',other:()=>'The video could not be made. Try again.'}},
   vi:{name:'Video tóm tắt',off:'Tắt',upright:'Dọc 9:16',wide:'Ngang 16:9',voice:'Giọng đọc',on:'Bật',voiceOff:'Tắt',
+    rowOff:slides=>`Video ngắn về các ý chính, được làm sau khi tạo xong ${slides?'slide':'bài'}.`,
     rowVoice:s=>`${s} đọc lời trong video và có thể tính phí. Chỉ lời cần đọc được gửi đi.`,rowSilent:'Video không có tiếng. Bạn có thể thêm giọng đọc sau.',
     rowNoVoice:'Chưa cài dịch vụ giọng đọc nên video không có tiếng.',setUpVoice:'Cài giọng đọc trong Cài đặt',
     estimate:' · có kèm video tóm tắt',approveFirst:s=>`Hãy đánh dấu đồng ý dùng ${s} trước, hoặc tắt giọng đọc.`,
@@ -158,15 +160,20 @@ function paintVideo(){const words=videoWords();document.querySelectorAll('[data-
 // The start row. The choice is not a preference: it is sent beside them, and with Off nothing is sent at all.
 const rowVoice=()=>video.format!=='off'&&Boolean(video.info?.voice?.ready)&&video.voice!==false;
 const videoChoice=()=>video.format==='off'||!video.info?.available?null:{format:video.format,voice:rowVoice()};
-function paintVideoRow(){const words=videoWords(),info=video.info,can=Boolean(info?.available),chosen=video.format!=='off',ready=Boolean(info?.voice?.ready),service=serviceName(info);
+function paintVideoRow(){const info=video.info,can=Boolean(info?.available),chosen=video.format!=='off',ready=Boolean(info?.voice?.ready);
   document.querySelectorAll('[data-video-format]').forEach(button=>{button.setAttribute('aria-pressed',String(button.dataset.videoFormat===video.format));button.disabled=!can&&button.dataset.videoFormat!=='off';});
-  $('video-voice').hidden=!chosen;
-  document.querySelectorAll('[data-video-voice]').forEach(button=>{button.setAttribute('aria-pressed',String((button.dataset.videoVoice==='on')===rowVoice()));button.disabled=!ready&&button.dataset.videoVoice==='on';});
-  const why=info===undefined||can?'':info===null?words.unavailable.unknown:words.unavailable[info.reason]||words.unavailable.other;
-  $('video-row-hint').textContent=why||(!chosen?'':rowVoice()?words.rowVoice(service):ready?words.rowSilent:words.rowNoVoice);
-  $('video-row-setup').hidden=!chosen||ready;$('video-row-note').hidden=!$('video-row-hint').textContent;
+  // With no video there is no voice to choose: the choice keeps its place, not available.
+  document.querySelectorAll('[data-video-voice]').forEach(button=>{button.setAttribute('aria-pressed',String(chosen&&(button.dataset.videoVoice==='on')===rowVoice()));button.disabled=!chosen||(!ready&&button.dataset.videoVoice==='on');});
+  paintVideoNote();
   const again=$('existing-video');if(again)again.hidden=!chosen;
   paidRow();paintEstimate();}
+// The line under the choices is always there, and it keeps the room of its longest words (data-room), so that no choice
+// moves what is under the row.
+function paintVideoNote(){const words=videoWords(),info=video.info,chosen=video.format!=='off',ready=Boolean(info?.voice?.ready),service=serviceName(info);
+  const why=info===undefined||info?.available?'':info===null?words.unavailable.unknown:words.unavailable[info.reason]||words.unavailable.other;
+  $('video-row-hint').textContent=why||(!chosen?words.rowOff(state.output==='lecture'):rowVoice()?words.rowVoice(service):ready?words.rowSilent:words.rowNoVoice);
+  $('video-row-setup').hidden=!chosen||ready;
+  $('video-row-note').dataset.room=ready?words.rowVoice(service):`${words.rowNoVoice} ${words.setUpVoice}`;}
 function chooseVideo(format){video.format=format;paintVideoRow();}
 // The line of the yes on the start page. Without a video it is the line of today.
 function videoConsent(provider){const words=videoWords(),service=serviceName(video.info),asks=videoAsks(provider,rowVoice()),chosen=video.format!=='off';

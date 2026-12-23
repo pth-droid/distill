@@ -189,7 +189,7 @@ components:
   link-field:
     backgroundColor: "{colors.sheet-inset-night}"
     rounded: "{rounded.pill}"
-    padding: "0 260px 0 22px"
+    padding: "0 18px 0 10px"
     height: "64px"
   glass-field:
     backgroundColor: "{colors.glass-night}"
@@ -300,7 +300,7 @@ A two-theme palette of map ground, graphite or white sheets, frosted glass and o
 
 The page is a fixed map with floating furniture. On desktop a glass rail, 88px wide, floats 16px off the left, top and bottom edges: the brand pin, a frosted capsule of four labelled nav pins, and theme and help orbs at its foot. Main content starts after the rail plus 56px, pads 36px 40px 28px and caps at 1640px.
 
-- **Create:** the hero sheet (up to 780px) and, at 1280px and wider, a 240 to 300px Recent column 44px to its right. Below 1280px Recent moves under the sheet as a wrapping grid and its dashed trail hides.
+- **Create:** the hero sheet (up to 780px) and, at 1280px and wider, a 240 to 300px Recent column 44px to its right. Below 1280px Recent moves under the sheet as a wrapping grid and its dashed trail hides. In the sheet the source comes first, then what to make from it and the choices: source tabs and link or file fields (with the answer about a source that is already saved right under them), Interactive page or Lecture slides, the slide look (slides only), the summary video row, the saved defaults with Edit defaults, Options for this page, and last the create bar. The order in the page is the order on the screen and of the Tab key.
 - **Library:** glass search (to 520px) and filter on the map, then an auto-fill grid of cards at a 290px minimum with 20px gaps.
 - **Processing:** a 320px column of glass job rows beside the job sheet (260px below 1100px, stacked below 900px).
 - **Settings:** a 220px sticky glass section rail beside one sheet at a time (to 880px). Below 1100px the rail becomes a horizontal scrolling pill row.
@@ -311,7 +311,7 @@ Rhythm runs on a 4px base, mostly 8, 12, 16, 20, 24 and 28px; sheets pad 28px (2
 
 **Rail to dock (below 900px).** The rail splits: brand, theme and help become a top row, and the nav capsule becomes a fixed dock 12px off the bottom and sides (plus the safe-area inset), with pins at 40px. Main pads 20px 16px and leaves 112px plus the inset at the foot for the dock. Orb tooltips are dropped, and the help card pins to the top right.
 
-**Phones (below 640px).** The link field drops to 56px and its Create button moves below it at full width; format options lose their descriptions; source tabs share one row without icons; the lobe narrows to fit and, with five stops, shows only its route; field pairs and card grids go to one column.
+**Phones (below 640px).** The link field drops to 56px; format options lose their descriptions; source tabs share one row without icons; the lobe narrows to fit and, with five stops, shows only its route; field pairs and card grids go to one column.
 
 ## Elevation & Depth
 
@@ -352,7 +352,7 @@ Pills that lift slightly and press down.
 - **Press:** scale 0.97 on active. Disabled at 55% opacity with a not-allowed cursor.
 
 ### Chips and badges
-- **Chips** (saved defaults under the link field): sheet-inset pills with a hairline, a micro muted label and a label-size value, baseline aligned.
+- **Chips** (saved defaults under the summary video row): sheet-inset pills with a hairline, a micro muted label and a label-size value, baseline aligned.
 - **Badges:** pill, sheet-inset, 0.75rem at 500, a 6px dot in the current colour before the word. Ok uses the good wash, live and warning use amber soft with amber ink (the live dot pulses at 1.6s), error uses the bad wash. Empty badges hide. In job rows the badge drops its dot, because the row's own dot carries the state.
 - **Count badges:** amber, 20px tall, 0.6875rem at 700 with tabular figures, pinned top right of a nav pin with a 2px dark ring.
 - **Cover tags:** dark frosted pills (blur 8px) on covers; the amber variant marks a deck.
@@ -369,8 +369,10 @@ Pills that lift slightly and press down.
 - **Style:** sheet inset, a strong hairline, 14px radius, 46px tall, 11px 14px. Selects carry a stroke chevron, and where the browser supports a customizable select their open list is a sheet (18px radius, sheet shadow, 6px padding) of 40px rows with an amber-ink tick on the chosen one, rising 6px over 200ms; a long label is clipped before the chevron; textareas start at 96px; file inputs are a dashed 20px tile with a pin-coloured pill button.
 - **Hover:** border to ink at 30%.
 - **Focus:** border goes amber with a 4px amber-soft halo; elsewhere focus is a 2px amber outline at 3px offset.
-- **Error:** bad border with a 3px bad-soft halo; form errors are a bad-soft panel with an alert mask. The link field is checked by the app, not the browser (`novalidate`): it takes the bad border and a 4px bad-soft halo, and the form error sits directly under it. A stopped job's error uses the same panel.
-- **Link field:** the most used control. A 64px pill with a link icon, 1rem input text, and the primary Create button (48px) set inside its right end; it shares the field focus treatment.
+- **Error:** bad border with a 3px bad-soft halo; form errors are a bad-soft panel with an alert mask. The link field is checked by the app, not the browser (`novalidate`): it takes the bad border and a 4px bad-soft halo, and the form error sits in the create bar, directly above the Create button. A stopped job's error uses the same panel.
+- **Link field:** the most used control, at the top of the start sheet. A 64px pill with a round Paste button at its left end and 1rem input text; it shares the field focus treatment. Enter in it creates.
+- **Create bar:** the foot of the start sheet: the approval line when one is asked, the form error, the primary Create button (52px, full width) and the time estimate. It is a sheet-coloured band with a hairline on top that sticks to the foot of the window while the sheet is in view (above the dock below 900px). A control that takes the focus is scrolled clear of it.
+- **Summary video row:** the shape (Off, Upright, Wide), the voice and one line of words. Both choices and the line are always there, so a choice moves nothing under the row: with Off the voice is shown as not available and the line says what the video is. The line keeps the room of its longest words.
 - **Glass field:** a 52px frosted pill for controls on the map (library search and filter, the look editor's preview picker); focus adds the amber halo outside the glass shadow. The search field's clear control is the close mask in on-map muted, never the browser's own. Below 640px search and filter each take a full row.
 - **Segmented tabs:** a sheet-inset pill track with 38px pill buttons; the pressed one fills amber with on-amber text.
 
