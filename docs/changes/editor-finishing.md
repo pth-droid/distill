@@ -181,3 +181,30 @@ All are builder decisions inside the criteria; the lead or the owner can change 
 - Approved with it: Ask AI does not change presenter notes for now; one paid approval covers at most three requests to the AI.
 - Kept for M4: the mark "AI sửa" of a list line lies partly over the Add control; the notice "AI text applied and saved" lies over the hint line for some seconds.
 - Not verified: a real AI and the quality of its writing; the lead did not walk the page editor path, the paid approval dialog, Try again, a refused answer or the phone width (builder tests and screenshots only).
+
+## M4 — Release copy and Reviewed state (DRAFT, waiting for the owner; 2026-12-23)
+
+### What the code has today (read at fcba6da; the app was not run for this)
+- No export or share route takes a release option. HTML, PDF and PNG come from the saved presented file; the phone copy is drawn from the records at every share.
+- Deck, seen by the audience today: the foot mark "Added by the presenter" on an added slide, and one sentence about added slides on the limits slide (it shows even when the only added slide is hidden); status badges (Uncertain, Inference, Added background); "AI-made illustration"; presenter notes with lines "Source review: ..." and "Read by software... check it against the frame" (in the presented deck and the exported HTML; hidden in PDF/PNG; hidden on the phone but still in its file).
+- Deck, editor only already: the mark "AI edit", hidden slides, the warning style of an unfilled text of a blank slide (the unfilled text itself is presented).
+- Page, seen by the reader today: status badges; the label "Overview needs source review" with the overview caveats; "Source scope and limitations"; the first caveat on a card. A "Source review:" caveat comes from the AI review step and is kept in the same list as other caveats; its reason is also copied into the limitations.
+- Page export is HTML only. A page has no PDF, PNG or phone copy.
+- Library: no reviewed field. The row has a `metadata` JSON text; the list route returns it whole.
+
+### Draft criteria
+- AC-R1 Export of a deck (HTML, PDF, PNG), export of a page (HTML) and Share to phone each have a switch "Release copy". It is off by default. Without it every output is byte-equal to today's.
+- AC-R2 A release copy of a deck has no foot mark "Added by the presenter". [H1: the sentence on the limits slide]
+- AC-R3 A release copy has no review notes [H2: which lines]. The limits slide, the status badges, "Source scope and limitations", the caveats that are not review notes and the label "AI-made illustration" stay.
+- AC-R4 The saved piece, its records and the copy in the app do not change when a release copy is made. Editing the piece later does not put the marks back into a phone copy that was shared as a release copy [H3].
+- AC-R5 The library card and the reader have a control "Mark as reviewed". A reviewed piece shows "Reviewed" and the date. The person can take the state back.
+- AC-R6 The state is cleared when the content of the piece changes afterwards: a saved edit, undo, redo, an added or removed slide or block, a moved part, a hidden part, an applied AI text [H4: a look change]. An attempt that changes nothing does not clear it.
+- AC-R7 Making a release copy of a piece that is not reviewed [H4: warn or refuse]. An unfilled text of a blank slide is named before a release copy is made.
+- AC-R8 Small repairs kept from the owner checks: the wordmark in the deck bar is in line with the title; the reader title is not cut to one letter in a narrow window; the mark "AI edit" does not lie over an Add control; the notice of an applied AI text does not lie over the hint line; the sentence about added slides does not show when every added slide is hidden.
+- AC-R9 Light and dark, wide and phone width, keyboard, no console error; guide, DESIGN.md and this record updated; both cargo suites and the full browser suite pass except the known pdfium tests.
+
+### Open decisions
+- H1 The sentence about added slides on the limits slide in a release copy: keep (recommended) or leave out.
+- H2 "Review notes" = the lines "Source review: ..." and "Read by software... check it against the frame" in the presenter notes of a deck, and on a page the label "Overview needs source review" with the "Source review:" caveats. Recommended: yes; the badge Uncertain and the same reasons in "Source scope and limitations" stay.
+- H3 The release choice of Share to phone is remembered for that piece until the person shares again without it. Recommended: yes.
+- H4 A release copy of a piece that is not reviewed: warn and let the person go on (recommended) or refuse. A look change (colours only) does not clear Reviewed (recommended).
