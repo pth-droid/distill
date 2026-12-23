@@ -36,6 +36,7 @@ impl Engine {
             .env("DISTILL_CONFIG_DIR", folder.join("config"))
             .env_remove("DISTILL_WORKER")
             .env_remove("GEMINI_VOICE_API_KEY")
+            .env_remove("SONIOX_API_KEY")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -109,7 +110,18 @@ fn the_voice_key_is_set_replaced_and_removed_and_never_shown() {
     assert_eq!((status, read(&body)), (200, is(false)));
     assert_eq!(read(&engine.status()), is(false));
 
-    // The stand-in of the voice service is there for the browser tests.
+    // Soniox takes the key of the transcription (AC-V35), and each service is ready with its own key only.
+    let voice = |engine: &Engine| read(&engine.send("GET", "/api/video", None).1)["voice"].clone();
+    assert_eq!(engine.send("PUT", path, Some(json!({"key": "voice-key-three"}))).0, 200);
+    assert_eq!(voice(&engine), json!({"ready": true, "service": "Gemini", "id": "gemini"}));
+    assert_eq!(engine.send("PUT", "/api/settings", Some(json!({"voice_service": "soniox"}))).0, 200);
+    assert_eq!(voice(&engine), json!({"ready": false, "service": "Soniox", "id": "soniox"}));
+    assert_eq!(engine.send("PUT", "/api/credentials/soniox", Some(json!({"key": "voice-key-four"}))).0, 200);
+    assert_eq!(engine.send("DELETE", path, None).0, 200);
+    assert_eq!(voice(&engine), json!({"ready": true, "service": "Soniox", "id": "soniox"}));
+    engine.status();
+
+    // The stand-in of the voice services is there for the browser tests.
     assert_eq!(engine.send("POST", "/api/_test/voice", Some(json!({"answers": ["silent", 429, "tone"]}))).0, 200);
     assert_eq!(engine.send("POST", "/api/_test/voice", Some(json!({"answers": ["sing"]}))).0, 422);
     let (status, body) = engine.send("GET", "/api/_test/voice", None);

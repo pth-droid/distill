@@ -670,5 +670,5 @@ async fn a_video_chosen_with_such_a_pdf_stays_with_its_job() {
     let (content_type, body) = multipart("scan.pdf", b"%PDF-1.4 the bytes of the test PDF", &[("video_json", r#"{"format":"wide","voice":false}"#)]);
     let (status, answer) = Http::start(&pages.library).send("POST", "/api/import", &[("Content-Type", &content_type)], &body).await;
     assert_eq!((status, answer["job"]["input"]["kind"].as_str()), (201, Some("pdf_pages")), "{answer}");
-    assert_eq!(answer["job"]["input"]["video"], json!({"format": "wide", "voice": false, "voice_approved": false}));
+    assert_eq!(answer["job"]["input"]["video"], json!({"format": "wide", "voice": false, "voice_service": "gemini", "voice_approved": false}));
 }

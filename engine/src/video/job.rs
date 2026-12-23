@@ -14,7 +14,7 @@ use sqlx::SqlitePool;
 
 use super::script::ScriptError;
 use super::sound::Placed;
-use super::voice::{self, Ask, Clip, Reading};
+use super::voice::{self, Ask, Clip, Reading, Service};
 use super::{map, script, timing, VideoError};
 use crate::providers::{Cancelled, Provider, ProviderError};
 
@@ -133,17 +133,23 @@ impl<E: From<VideoError> + From<ProviderError>> Job<'_, E> {
         self.input["voice"] == true
     }
 
+    /// The voice service that the yes named. It comes from the job and never from the settings, which can have changed.
+    fn service(&self) -> Result<Service, VideoError> {
+        Service::of_job(self.input).ok_or_else(|| lost("This video job cannot be read."))
+    }
+
     /// The clips of the script. They are saved with the piece at once, because they are paid for.
     async fn clips(&self, folder: &Path, script: &Value, settings: &Map<String, Value>) -> Result<BTreeMap<String, Clip>, VideoError> {
+        let service = self.service()?;
         (self.say)("voice", "Reading aloud", Value::Null);
         let reading = Reading {
             piece: folder,
             script,
-            paid_use: voice::paid_use(self.input["voice_approved"] == true, standing_yes(settings)),
+            paid_use: voice::paid_use(service, self.input["voice_approved"] == true, standing_yes(settings)),
             ask: self.input["press"].as_str().map_or(Ask::ByTheApp, |press| Ask::TryAgain { press }),
             cancelled: Some(self.cancelled.clone()),
         };
-        voice::clips(&self.steps.voice(), &reading).await
+        voice::clips(&self.steps.voice(service), &reading).await
     }
 
     /// The sound track: each clip at the start of its scene.
@@ -174,8 +180,9 @@ impl<E: From<VideoError> + From<ProviderError>> Job<'_, E> {
         // A new script has no clips yet, so the voice must be able to follow. With a saved script the clips say what is
         // missing, before they ask for any (`voice::clips`).
         if self.voice() {
-            voice_ready(self.steps, settings)?;
-            voice_allowed(self.steps, settings, self.input["voice_approved"] == true)?;
+            let service = self.service()?;
+            voice_ready(self.steps, service)?;
+            voice_allowed(service, settings, self.input["voice_approved"] == true)?;
         }
         if let Some(script) = files::new_script(self.work, knowledge).filter(|_| rewrite) {
             files::replace_script(folder, self.work, &script)?;
@@ -206,23 +213,19 @@ fn standing_yes(settings: &Map<String, Value>) -> bool {
     settings.get("allow_paid_llm").and_then(Value::as_bool).unwrap_or(false)
 }
 
-fn service_name(steps: &dyn Steps, settings: &Map<String, Value>) -> &'static str {
-    steps.voice_info(settings).map_or("voice service", |service| service.name)
-}
-
-pub(crate) fn voice_ready(steps: &dyn Steps, settings: &Map<String, Value>) -> Result<(), VideoError> {
-    if steps.voice_info(settings).is_some_and(|service| service.ready) {
+pub(crate) fn voice_ready(steps: &dyn Steps, service: Service) -> Result<(), VideoError> {
+    if steps.voice_ready(service) {
         return Ok(());
     }
-    Err(VideoError::new("voice_not_set_up", "No key for the voice service is saved. Set it up in Settings, under Voice, or turn the voice off."))
+    Err(VideoError::new("voice_not_set_up", format!("No key for the voice service is saved. Set it up in {}, or turn the voice off.", service.key_place())))
 }
 
-/// `yes` is the yes that a person gave for this video.
-pub(crate) fn voice_allowed(steps: &dyn Steps, settings: &Map<String, Value>, yes: bool) -> Result<(), VideoError> {
+/// `yes` is the yes that a person gave for this video and this service.
+pub(crate) fn voice_allowed(service: Service, settings: &Map<String, Value>, yes: bool) -> Result<(), VideoError> {
     if yes || standing_yes(settings) {
         return Ok(());
     }
-    let service = service_name(steps, settings);
+    let service = service.name();
     Err(VideoError::new("paid_approval", format!("{service} reads the words aloud and can charge for it. Approve this use, or turn the voice off.")))
 }
 
