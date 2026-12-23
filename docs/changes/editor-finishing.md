@@ -252,3 +252,9 @@ What a reader can meet in an output, and what a release copy does with it:
 - The unfilled texts are named by the number of the slide in the copy. With "This slide" only the texts of that slide are named.
 - In edit mode every notice of the app stands at the bottom, not only the one of an applied AI text, because each lay over the hint line.
 - The mark "AI edit" gives way to the Add control, not the other way round: the Add control already has to stay clear of the Remove buttons. `editor-repairs.spec.js` puts a mark on every text of the fixture decks and measures it at three window sizes.
+
+## M4 — Owner decisions after the first review (2026-12-23, "Chốt cả bốn")
+- H5 The reasons of the overview review (on a page and on the summary slide of a deck, no prefix) stay in a release copy.
+- H6 The line "read by software ... check it" under the screen additions of a page goes in a release copy, as it does in a deck.
+- H7 The table cell "No condition extracted; inspect source" reads "No condition stated" in a release copy (and its Vietnamese form in the same sense).
+- H8 The sentence about added slides on the limits slide reads, in a release copy: "Some slides were added by the presenter and were not checked against the source." (and its Vietnamese form in the same sense).
