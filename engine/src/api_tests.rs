@@ -7,6 +7,8 @@ use super::*;
 mod ask_ai_tests;
 #[path = "page_edit_tests.rs"]
 mod page_edit_tests;
+#[path = "release_copy_tests.rs"]
+mod release_copy_tests;
 
 struct Library {
     state: AppState,

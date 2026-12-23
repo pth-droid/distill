@@ -59,6 +59,7 @@ mod process_guard;
 mod provider_config;
 mod providers;
 mod pyjson;
+mod release_copy;
 mod renderer;
 mod schemas;
 mod screen;

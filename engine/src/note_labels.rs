@@ -26,6 +26,13 @@ use serde_json::{json, Value};
 /// The app's own prefix of an idea's note, written in English whatever the language of the piece.
 const REVIEW_PREFIX: &str = "Source review: ";
 const REVIEW_PREFIX_VI: &str = "Kiểm tra nguồn: ";
+/// Is this caveat a note of the source review? The review writes its prefix in English into every piece and makes the
+/// item uncertain (`pipeline`). The Vietnamese prefix is what a page shows; it is stored only when a person saved a shown
+/// note again, so it counts only on an item the review made uncertain.
+pub fn is_review_note(note: &str, status: Option<&str>) -> bool {
+    note.starts_with(REVIEW_PREFIX.trim_end()) || (note.starts_with(REVIEW_PREFIX_VI.trim_end()) && status == Some("uncertain"))
+}
+
 /// The lists of notes that stand directly in the knowledge model; the ideas and relationships have a `caveats` list.
 const NOTE_LISTS: [&str; 2] = ["main_conclusion_caveats", "limitations"];
 /// The words that may lead an id: `Trong s00g0000_p1, nhận định này...`. When the id names nothing and goes, the

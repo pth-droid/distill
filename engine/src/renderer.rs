@@ -181,7 +181,17 @@ pub fn study_page(
     presentation: &Value,
     figures: Option<&Value>,
 ) -> Result<String, String> {
-    draw_study_page(source, knowledge, presentation, figures, None)
+    draw_study_page(source, knowledge, presentation, figures, None, false)
+}
+
+/// The study page as a release copy: without its review notes (`release_copy`).
+pub fn study_page_for_release(
+    source: &Value,
+    knowledge: &Value,
+    presentation: &Value,
+    figures: Option<&Value>,
+) -> Result<String, String> {
+    draw_study_page(source, knowledge, presentation, figures, None, true)
 }
 
 /// The study page in edit mode, in the app only. `marks` is what the editing script needs to know (`page_edits`).
@@ -192,7 +202,7 @@ pub fn study_page_for_edit(
     figures: Option<&Value>,
     marks: &Value,
 ) -> Result<String, String> {
-    draw_study_page(source, knowledge, presentation, figures, Some(marks))
+    draw_study_page(source, knowledge, presentation, figures, Some(marks), false)
 }
 
 /// A page on its way to the app's reader: with the script that keeps the reading place.
@@ -209,6 +219,7 @@ fn draw_study_page(
     presentation: &Value,
     figures: Option<&Value>,
     edit: Option<&Value>,
+    release: bool,
 ) -> Result<String, String> {
     models::validate_bundle(source, knowledge, presentation)?;
     let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
@@ -221,12 +232,16 @@ fn draw_study_page(
     };
     let left_out = shown.as_ref().map(|shown| &shown.left_out).filter(|left| left.as_object().is_some_and(|left| !left.is_empty()));
     let no_transcript = left_out.is_some_and(|left| left["transcript"] == true);
+    // The review notes are known by the text the app stored, so they go before the notes are put in words.
+    let released = release.then(|| crate::release_copy::without_review_notes(knowledge));
+    let knowledge = released.as_ref().unwrap_or(knowledge);
     // In edit mode every note keeps its place in its list, because an edit names it by that place.
     let in_words = match edit {
         Some(_) => crate::note_labels::labelled_in_place(source, knowledge),
         None => crate::note_labels::labelled(source, knowledge),
     };
     let knowledge = in_words.as_ref().unwrap_or(knowledge);
+    let reader_js = if release { crate::release_copy::reader_script(READER_JS) } else { READER_JS.to_string() };
     // The page shows section times in its timeline view: a section whose passages meet a part that
     // viewers replayed most is marked there (Y4b), by a script added only to such a page.
     let replayed = crate::most_replayed::counted_parts(source);
@@ -286,11 +301,11 @@ fn draw_study_page(
             css.push('\n');
             css.push_str(ASK_CSS);
             let marks = pyjson::dumps(marks).replace('<', "\\u003c");
-            let reader = READER_JS.replacen(READER_BOOT, &format!("{READER_EDIT_JS}\n{READER_BOOT}\nstartEditing();"), 1);
+            let reader = reader_js.replacen(READER_BOOT, &format!("{READER_EDIT_JS}\n{READER_BOOT}\nstartEditing();"), 1);
             format!(r#"<script type="application/json" id="distill-page-edit">{marks}</script><script>{ASK_JS}</script><script>{reader}</script>"#)
         }
-        None if left_out.is_some() => format!("<script>{}</script>", READER_JS.replacen(READER_BOOT, &format!("{READER_CUT_JS}\n{READER_BOOT}"), 1)),
-        None => format!("<script>{READER_JS}</script>"),
+        None if left_out.is_some() => format!("<script>{}</script>", reader_js.replacen(READER_BOOT, &format!("{READER_CUT_JS}\n{READER_BOOT}"), 1)),
+        None => format!("<script>{reader_js}</script>"),
     };
     if figures.is_some_and(|plan| !array(plan, "figures").is_empty()) {
         css.push('\n');
@@ -1151,9 +1166,38 @@ pub fn lecture_page(
     phone: bool,
     editable: bool,
 ) -> Result<String, String> {
+    draw_lecture(source, knowledge, lecture, figures, theme, phone, editable, false)
+}
+
+/// The deck as a release copy: without the foot marks of added slides and without review notes (`release_copy`).
+pub fn lecture_page_for_release(
+    source: &Value,
+    knowledge: &Value,
+    lecture: &Value,
+    figures: Option<&Value>,
+    theme: &str,
+) -> Result<String, String> {
+    draw_lecture(source, knowledge, lecture, figures, theme, false, false, true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_lecture(
+    source: &Value,
+    knowledge: &Value,
+    lecture: &Value,
+    figures: Option<&Value>,
+    theme: &str,
+    phone: bool,
+    editable: bool,
+    release: bool,
+) -> Result<String, String> {
     models::validate_lecture(knowledge, lecture)?;
     let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
     let figures = checked_figures.as_deref();
+    // The review notes are known by the text the app stored, so they go before the notes are put in words.
+    // The notes of a slide come from the ideas; the caveats of the summary slide are on the slide and stay.
+    let released = release.then(|| crate::release_copy::without_idea_notes(knowledge));
+    let knowledge = released.as_ref().unwrap_or(knowledge);
     // Review notes that name internal ids are drawn in words: the speaker notes, the summary slide and the limits
     // slide below all read the notes from here (`note_labels`).
     let in_words = crate::note_labels::labelled(source, knowledge);
@@ -1416,7 +1460,7 @@ pub fn lecture_page(
     // The screen slides of the additions (task F5) follow the slide of their idea; a deck whose piece has none of
     // them draws exactly as before.
     let mut screen_after: HashMap<(usize, usize), Vec<deck::Slide>> = HashMap::new();
-    for planned in crate::screen_slides::plan(source, knowledge, lecture) {
+    for planned in crate::screen_slides::plan(source, knowledge, lecture, release) {
         screen_after.entry(planned.after).or_default().push(planned.slide);
     }
     // A figure follows the part whose chapter holds most of the ideas it cites;
@@ -1707,12 +1751,16 @@ pub fn lecture_page(
                 replayed_label(&unit_ids, &units, &snippets, &replayed, vi),
                 source_times(&unit_ids, &units, &snippets, video_id)
             );
+            let hidden = part_slide.get("hidden").and_then(Value::as_bool).unwrap_or(false);
             if part_slide.get("added").and_then(Value::as_bool) == Some(true) {
-                added_any = true;
-                footer.push_str(&format!(
-                    r#"<span class="added-mark">{}</span>"#,
-                    if vi { "Người trình bày bổ sung" } else { "Added by the presenter" }
-                ));
+                // The sentence on the limits slide speaks of slides that are shown. A release copy keeps it (H1).
+                added_any |= !hidden;
+                if !release {
+                    footer.push_str(&format!(
+                        r#"<span class="added-mark">{}</span>"#,
+                        if vi { "Người trình bày bổ sung" } else { "Added by the presenter" }
+                    ));
+                }
             }
             let mut content_slide = slide(
                 &layout,
@@ -1736,10 +1784,7 @@ pub fn lecture_page(
                 &badges(&statuses_of(&unit_ids, &units), vi),
                 choices,
                 &format!("{}.{}", number - 1, position),
-                part_slide
-                    .get("hidden")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
+                hidden,
             );
             content_slide.untitled = title_hidden && !editable;
             slides.push(content_slide);
