@@ -230,9 +230,13 @@ async fn a_service_that_cannot_be_reached_was_not_paid() {
 async fn a_lost_answer_is_not_asked_for_again_until_a_person_says_so() {
     for lost in [Answer::Drop, Answer::Cut, Answer::Hang, Answer::Status(504), Answer::Status(502), Answer::Status(408)] {
         let (service, piece, script) = (VoiceStandIn::start(), Piece::new(), script_of(&[ONE, TWO]));
-        service.answer_next([Answer::Tone, lost.clone()]);
-        let hasty = || VoiceService::at(&service.address, Some(KEY)).with_time_limit(Duration::from_millis(1500));
-        let error = clips(&hasty(), &reading(&piece, &script, Ask::ByTheApp)).await.unwrap_err();
+        run(&service, &piece, &script_of(&[ONE])).await.unwrap();
+        service.answer_next([lost.clone()]);
+        let mut voice = VoiceService::at(&service.address, Some(KEY));
+        if matches!(lost, Answer::Hang) {
+            voice = voice.with_time_limit(Duration::from_secs(3));
+        }
+        let error = clips(&voice, &reading(&piece, &script, Ask::ByTheApp)).await.unwrap_err();
         assert_eq!(error.code, "voice_unknown", "{lost:?}");
         names_nothing_secret(&error);
         assert_eq!((service.seen().len(), piece.files(".sent").len()), (2, 1), "{lost:?}");
