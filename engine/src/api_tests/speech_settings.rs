@@ -4,8 +4,12 @@
 use super::local_sources::Http;
 use super::*;
 
-/// Some of these routes change files under the config folder, so they never run on the owner's.
-fn isolate_config() {
+/// Some of these routes change files under the config folder, so they never run on the owner's. All of them use the
+/// one speech state of the process: while one test makes a change, another reads "changing" or is refused. So the
+/// tests here run one after the other, each for as long as it keeps the answer.
+async fn isolate_config() -> tokio::sync::MutexGuard<'static, ()> {
+    static ONE_AT_A_TIME: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let turn = ONE_AT_A_TIME.lock().await;
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         if std::env::var_os("DISTILL_CONFIG_DIR").is_none() {
@@ -14,11 +18,12 @@ fn isolate_config() {
             std::env::set_var("DISTILL_CONFIG_DIR", folder);
         }
     });
+    turn
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn settings_reads_the_speech_engine_without_asking_github() {
-    isolate_config();
+    let _turn = isolate_config().await;
     let library = library().await;
     let (status, value) = Http::start(&library).send("GET", "/api/tools/speech-engine", &[], b"").await;
     assert_eq!(status, 200, "{value}");
@@ -32,7 +37,7 @@ async fn settings_reads_the_speech_engine_without_asking_github() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_speech_engine_changes_need_the_page_token_and_a_refusal_says_why() {
-    isolate_config();
+    let _turn = isolate_config().await;
     let library = library().await;
     let http = Http::start(&library);
     for path in ["/api/tools/speech-engine/update", "/api/tools/speech-engine/previous"] {
@@ -46,7 +51,7 @@ async fn the_speech_engine_changes_need_the_page_token_and_a_refusal_says_why() 
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_graphics_card_choice_is_read_from_the_request() {
-    isolate_config();
+    let _turn = isolate_config().await;
     let library = library().await;
     let http = Http::start(&library);
     let path = "/api/tools/speech-engine/gpu";
@@ -62,7 +67,7 @@ async fn the_graphics_card_choice_is_read_from_the_request() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn settings_reads_downloads_and_removes_the_speech_model_with_the_page_token() {
-    isolate_config();
+    let _turn = isolate_config().await;
     let library = library().await;
     let http = Http::start(&library);
     let (status, value) = http.send("GET", "/api/tools/speech-model", &[], b"").await;
