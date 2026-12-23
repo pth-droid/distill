@@ -24,6 +24,9 @@ pub enum Act {
     #[default]
     Work,
     Fail(&'static str),
+    /// The drawing gives one picture too few, and says so in its count.
+    #[cfg(test)]
+    Short,
     /// Goes on when the test changes it, and ends when the job is cancelled.
     Wait,
 }
@@ -107,6 +110,8 @@ impl VideoStandIn {
             }
             match self.act(step) {
                 Act::Work => return Ok(()),
+                #[cfg(test)]
+                Act::Short => return Ok(()),
                 Act::Fail(code) => return Err(failure(code)),
                 Act::Wait => tokio::time::sleep(Duration::from_millis(20)).await,
             }
@@ -176,6 +181,8 @@ impl Steps for VideoStandIn {
             progress(1);
             self.run("draw", cancelled).await?;
             let frames = show["frames"].as_u64().unwrap_or(0);
+            #[cfg(test)]
+            let frames = if self.act("draw") == Act::Short { frames - 1 } else { frames };
             progress(frames);
             write(out, show["format"].as_str().unwrap_or_default().as_bytes())?;
             Ok(DrawReport { frames, seconds: 0.1 })

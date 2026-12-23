@@ -466,6 +466,10 @@ async fn cancel_and_failure_leave_no_part_and_keep_the_earlier_video() {
         assert_eq!((shown["job"]["state"].as_str(), shown["job"]["error"]["code"].as_str()), (Some("failed"), Some(code)), "{shown}");
         assert_eq!(shown["videos"]["upright"]["voice"], true, "the earlier video is not offered");
     }
+    studio.steps.set("draw", Act::Short);
+    let job = studio.made(silent("upright")).await;
+    studio.steps.set("draw", Act::Work);
+    assert_eq!((job["state"].as_str(), job["error"]["code"].as_str()), (Some("failed"), Some("drawing_wrong_length")), "{job}");
     assert_eq!((studio.text("upright.mp4"), studio.text("videos.json")), (good, list));
     assert_eq!(names(&studio.folder.join("video")), folder);
     assert_eq!((studio.asked().len(), studio.voice.seen().len()), (1, paid), "a repeat after a failed drawing was paid for");
