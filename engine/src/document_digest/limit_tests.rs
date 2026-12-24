@@ -154,3 +154,84 @@ fn a_second_pass_adds_no_note_and_no_limit_twice() {
     run(&mut knowledge);
     assert_eq!(knowledge, first);
 }
+
+fn cleaned(change: impl FnOnce(&mut Value)) -> (Value, Value) {
+    let (source, mut knowledge, _) = piece();
+    change(&mut knowledge);
+    let document = Document::new(&source, &knowledge);
+    let record = clean_ideas(&document, &mut knowledge);
+    let first = knowledge.clone();
+    clean_ideas(&document, &mut knowledge);
+    assert_eq!(knowledge, first, "a second pass changes nothing");
+    (knowledge, record)
+}
+
+/// F15 of the live runs: a summary that the check takes out whole is never replaced by the title. A line of the explanation that
+/// passes stands for it, and when there is none, the reader is sent to the quoted passage.
+#[test]
+fn a_summary_that_is_taken_out_is_not_replaced_by_the_title() {
+    const DENIAL: &str = "Tài liệu không nêu nhiệt độ sấy 45 °C.";
+    let (knowledge, record) = cleaned(|knowledge| {
+        knowledge["units"][2]["summary"] = json!(DENIAL);
+        knowledge["units"][2]["explanation"] = json!("Họ chọn mức đó. Lát sấy ở 45 °C giữ 91,4% màu. Tg được đo từ −40 đến 60 °C.");
+        knowledge["units"][3]["summary"] = json!(DENIAL);
+        knowledge["units"][3]["explanation"] = json!("");
+    });
+    let unit = &knowledge["units"][2];
+    assert_eq!(unit["summary"], "Lát sấy ở 45 °C giữ 91,4% màu.");
+    assert_eq!(unit["explanation"], "Họ chọn mức đó. Tg được đo từ −40 đến 60 °C.");
+    let unit = &knowledge["units"][3];
+    assert_eq!(unit["summary"], "Xem câu được trích của ý này.");
+    assert_eq!(unit["status"], "uncertain");
+    assert_eq!(list(&record, "sentences_taken_out").len(), 2, "{record}");
+    assert_eq!(record["summaries_replaced"], json!([knowledge["units"][2]["id"], unit["id"]]));
+}
+
+/// A sentence that says "they" or "this" after a sentence that was taken out speaks of nothing: it goes as well.
+#[test]
+fn no_sentence_is_left_without_its_subject() {
+    let (knowledge, _) = cleaned(|knowledge| {
+        knowledge["units"][2]["explanation"] = json!("Lát dày 5 mm. Tài liệu không nêu nhiệt độ sấy 45 °C của Holm. Vì vậy họ chọn 65 °C. Điều này rút ngắn thời gian. Tg được đo từ −40 đến 60 °C. Họ đo ba lần.");
+        knowledge["units"][3]["explanation"] = json!("Tài liệu không nêu nhiệt độ sấy 45 °C. Tác giả cho rằng họ cần thêm mẫu.");
+    });
+    assert_eq!(knowledge["units"][2]["explanation"], "Lát dày 5 mm. Tg được đo từ −40 đến 60 °C. Họ đo ba lần.");
+    assert_eq!(knowledge["units"][3]["explanation"], "Tác giả cho rằng họ cần thêm mẫu.");
+}
+
+/// A null result, a claim of a cited work behind a semicolon, and what a cited passage itself calls unknown stay.
+#[test]
+fn results_that_find_nothing_stay_in_the_ideas() {
+    let texts = ["Không thấy khác biệt về màu ở 65 °C.", "Holm và cộng sự chỉ đo đu đủ; không nói về màu của lát xoài."];
+    let (knowledge, record) = cleaned(|knowledge| {
+        knowledge["units"][2]["explanation"] = json!(texts[0]);
+        knowledge["units"][2]["caveats"] = json!([texts[1]]);
+    });
+    assert_eq!(knowledge["units"][2]["explanation"], texts[0]);
+    assert_eq!(knowledge["units"][2]["caveats"], json!([texts[1]]));
+    assert_eq!(record["sentences_taken_out"], json!([]));
+}
+
+/// "The original passage says that it may help" tells the reader something: these words alone take nothing out.
+#[test]
+fn a_note_may_name_the_original_passage() {
+    let kept = json!(["Đoạn gốc nói rằng nhiệt độ thấp có thể giữ màu.", "Sự giảm màu ở đoạn này là điều tác giả dự đoán."]);
+    let (knowledge, _) = cleaned(|knowledge| {
+        knowledge["units"][2]["caveats"] = kept.clone();
+        knowledge["units"][3]["caveats"] = json!(["Đoạn gốc không nêu nhiệt độ 45 °C.", "Đoạn được cung cấp nói rằng nhiệt độ thấp giữ màu.", "Đoạn này chưa được dẫn làm bằng chứng."]);
+    });
+    assert_eq!(knowledge["units"][2]["caveats"], kept);
+    assert_eq!(knowledge["units"][3]["caveats"], json!([]));
+}
+
+/// The first half of a review note speaks of the text of the idea. What follows is kept when it says by itself which part of the
+/// document says what; an instruction to the writer is not.
+#[test]
+fn a_review_note_keeps_what_the_document_says() {
+    let (knowledge, _) = cleaned(|knowledge| {
+        knowledge["units"][2]["caveats"] = json!([
+            "Source review: Phần tóm tắt nêu 45 °C là tốt nhất nhưng không nêu lý do. Phần kết quả cho biết lát sấy ở 65 °C giữ 62,8% màu. Phần này cũng nói lát mỏng khô nhanh hơn. Nên ghi rõ điều này.",
+            "Source review: Phần giải thích không nêu lý do. Đặt cạnh số liệu kia, người đọc dễ hiểu nhầm.",
+        ]);
+    });
+    assert_eq!(knowledge["units"][2]["caveats"], json!(["Phần kết quả cho biết lát sấy ở 65 °C giữ 62,8% màu. Phần này cũng nói lát mỏng khô nhanh hơn."]));
+}

@@ -24,10 +24,10 @@ use super::{list, text};
 pub const MOST_LIMITS: usize = 8;
 
 /// Notes about citing and checking, not about the document. The English words stand in Vietnamese notes only as field names.
-const BOOKKEEPING_VI: [&str; 40] = [
+const BOOKKEEPING_VI: [&str; 44] = [
     "trích dẫn thêm", "cần trích", "cần dẫn", "cần bổ sung", "bổ sung trích", "chưa được dẫn", "dẫn chứng cho", "lưu ý nói", "lưu ý rằng tỷ lệ", "caveat", "evidence", "đối chiếu được", "được đối chiếu", "đối chiếu với", "chưa đối chiếu", "không đối chiếu",
     "kiểm tra được", "không thể kiểm", "không xác minh", "kiểm chứng được", "mục con", "bản ghi con", "đơn vị con", "đơn vị tri thức", "danh mục tài liệu", "nhãn quan hệ", "quan hệ r", "mối nối", "phần tổng hợp",
-    "tóm tắt nêu", "phần giải thích", "giải thích nói", "summary", "explanation", "citation", "được trích dẫn chi tiết", "nhãn cột", "tiêu đề cột", "tôi không", "item",
+    "tóm tắt nêu", "phần giải thích", "giải thích nói", "summary", "explanation", "citation", "được trích dẫn chi tiết", "nhãn cột", "tiêu đề cột", "tôi không", "item", "bằng chứng đã dẫn", "số liệu được trích", "chỉ đối chiếu", "được đưa vào bằng chứng",
 ];
 const BOOKKEEPING_EN: [&str; 14] = [
     "should cite", "needs a citation", "add a citation", "is not cited", "are not cited", "could not be checked", "cannot be checked", "cannot be verified", "could not be verified", "the cited evidence", "child idea", "this item", "the summary says", "the explanation says",
@@ -64,14 +64,46 @@ fn useless(sentence: &str) -> bool {
     names_an_id || opens_with_an_id(sentence) || BOOKKEEPING_EN.iter().any(|words| small.contains(words)) || !sentence.is_ascii() && BOOKKEEPING_VI.iter().any(|words| small.contains(words))
 }
 
-/// A text without the sentences that `refused` takes out, and those sentences. `None` when nothing was taken out.
+/// The words that may stand before "they" and "this" at the start of a sentence.
+const JOINING: [&str; 32] = [
+    "vì", "vậy", "thế", "do", "đó", "nên", "tuy", "nhiên", "theo", "ngoài", "ra", "sau", "nhưng", "và", "cũng", "với", "từ",
+    "so", "therefore", "thus", "hence", "however", "and", "but", "also", "then", "for", "in", "from", "as", "moreover", "with",
+];
+const POINTERS: [&str; 24] = [
+    "họ", "nó", "chúng", "điều này", "điều đó", "việc này", "việc đó", "kết quả này", "kết quả đó", "giá trị này", "giá trị đó", "con số này", "cách này", "đây là", "đó là",
+    "they", "it", "this", "these", "those", "their", "its", "he", "she",
+];
+
+/// The subject of the sentence is a word that points back: "they chose 5%", "this gives a limit".
+fn points_back(sentence: &str) -> bool {
+    let small = sentence.to_lowercase();
+    let words: Vec<&str> = small.split(|character: char| !character.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
+    (0..words.len().min(5)).take_while(|at| *at == 0 || JOINING.contains(&words[at - 1])).any(|at| {
+        let rest = words[at..].join(" ") + " ";
+        let itself = ["chúng tôi ", "this study ", "this work ", "this paper ", "this article "].iter().any(|own| rest.starts_with(own));
+        !itself && POINTERS.iter().any(|pointer| rest.starts_with(&format!("{pointer} ")))
+    })
+}
+
+/// A text without the sentences that `refused` takes out, and those sentences. `None` when nothing was taken out. A sentence
+/// that points back to one that goes, goes as well: it would speak of nothing, or of something else.
 fn without(text: &str, taken: &mut Vec<String>, refused: impl Fn(&str) -> bool) -> Option<String> {
     let parts = sentences(text);
-    let kept: Vec<&str> = parts.iter().copied().filter(|part| !refused(part)).collect();
+    let mut kept: Vec<&str> = Vec::new();
+    let mut gone = false;
+    for (at, part) in parts.iter().enumerate() {
+        // "Holm measured papaya; does not speak of mango": the subject stands before the semicolon.
+        let before = at.checked_sub(1).map(|before| parts[before]).filter(|before| before.trim_end().ends_with(';'));
+        gone = refused(part) && before.is_none_or(|before| refused(&format!("{before}{part}"))) || gone && points_back(part);
+        if gone {
+            taken.push(part.trim().to_string());
+        } else {
+            kept.push(part);
+        }
+    }
     if kept.len() == parts.len() {
         return None;
     }
-    taken.extend(parts.iter().filter(|part| refused(part)).map(|part| part.trim().to_string()));
     // What is left begins and ends as sentences do: "a; b. c" without b is "a. C".
     let mut left = String::new();
     for part in kept {
@@ -156,31 +188,70 @@ fn note_first(item: &mut Value, field: &str, note: String) {
     }
 }
 
+/// What stands as the summary of an idea when the check took out all of it: the first line of the explanation that says
+/// something by itself, which moves up. Else the reader is sent to the quoted words. Never the title: that would look like a
+/// summary and say nothing.
+fn another_summary(item: &mut Value, vi: bool) {
+    let explanation = text(item, "explanation").to_string();
+    let parts = sentences(&explanation);
+    if let Some(at) = parts.iter().position(|part| !points_back(part) && part.trim_end().ends_with('.')) {
+        item["summary"] = json!(parts[at].trim());
+        item["explanation"] = json!(parts.iter().enumerate().filter(|(other, _)| *other != at).map(|(_, part)| *part).collect::<String>().trim());
+        return;
+    }
+    item["summary"] = json!(match (list(item, "evidence").is_empty(), vi) {
+        (false, true) => "Xem câu được trích của ý này.",
+        (false, false) => "See the quoted words of this idea.",
+        (true, true) => "Ý này không có tóm tắt đã được kiểm tra.",
+        (true, false) => "This idea has no checked summary.",
+    });
+    if item["status"] == "source" {
+        item["status"] = json!("uncertain");
+    }
+}
+
+/// Words that a reader understands, because the page shows the passage behind an idea.
+const SHOWN: [(&str, &str); 2] = [("đoạn gốc", "tài liệu"), ("đoạn này", "tài liệu")];
+
+/// Why a sentence of an idea or a note goes. "The original passage says …" may stay.
+fn refusal_in_an_idea(document: &Document, sentence: &str, cited: &str) -> Option<Refusal> {
+    match document.refusal_with(sentence, cited)? {
+        Refusal::Input => {
+            let plain = SHOWN.iter().fold(sentence.to_lowercase(), |text, (words, plain)| text.replace(words, plain));
+            document.refusal_with(&plain, cited)
+        }
+        refusal => Some(refusal),
+    }
+}
+
 /// Cleans the ideas, the connections and the conclusion of a document, and returns what was done.
 pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
     let vi = text(knowledge, "language") == "vi";
     let output = text(knowledge, "language").to_string();
-    let refused = |sentence: &str| document.refusal(sentence).is_some();
     // A note may not bring a number that nobody finds in the document, such as one that the AI calculated.
-    let refused_note = |sentence: &str| refused(sentence) || document.numbers().alarms(sentence, &output).iter().any(|alarm| alarm.fault != Fault::Label);
-    let (mut taken_out, mut wrong, mut elsewhere, mut reasons) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let refused_note = |sentence: &str, cited: &str| refusal_in_an_idea(document, sentence, cited).is_some() || document.numbers().alarms(sentence, &output).iter().any(|alarm| alarm.fault != Fault::Label);
+    let (mut taken_out, mut wrong, mut elsewhere, mut reasons, mut replaced) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (kind, list_name) in ["units", "relationships"].into_iter().enumerate() {
         for item in knowledge.get_mut(list_name).and_then(Value::as_array_mut).into_iter().flatten() {
             let id = text(item, "id").to_string();
             let mut taken = Vec::new();
+            let cited = document.cited_text(item);
+            let refused = |sentence: &str| refusal_in_an_idea(document, sentence, &cited).is_some();
+            let mut no_summary = false;
             for field in ["summary", "explanation"] {
                 let before = text(item, field).to_string();
                 let open = without_brackets(&before, &mut taken, &refused);
-                let mut after = without(&open, &mut taken, refused).unwrap_or(open);
-                if after.is_empty() && field == "summary" {
-                    // A summary is needed: the title says what the idea is about.
-                    after = text(item, "title").to_string();
-                }
+                let after = without(&open, &mut taken, refused).unwrap_or(open);
                 if after != before && !before.is_empty() {
+                    no_summary |= after.is_empty() && field == "summary";
                     item[field] = json!(after);
                 }
             }
-            clean_notes(item, "caveats", &mut taken, &refused_note);
+            if no_summary {
+                another_summary(item, vi);
+                replaced.push(json!(id));
+            }
+            clean_notes(item, "caveats", &mut taken, &|sentence: &str| refused_note(sentence, &cited));
             if list(item, "evidence").is_empty() {
                 if give_a_reason(item, "status", "caveats", false, kind, vi) {
                     reasons.push(json!(id));
@@ -214,7 +285,7 @@ pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
         }
     }
     let mut taken = Vec::new();
-    clean_notes(knowledge, "main_conclusion_caveats", &mut taken, &refused_note);
+    clean_notes(knowledge, "main_conclusion_caveats", &mut taken, &|sentence: &str| refused_note(sentence, ""));
     let numbers: Vec<String> = document.numbers().alarms(text(knowledge, "main_conclusion"), &output).into_iter().map(|alarm| alarm.printed).collect();
     if !numbers.is_empty() {
         note_first(knowledge, "main_conclusion_caveats", number_note(&numbers, vi));
@@ -226,7 +297,23 @@ pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
         reasons.push(json!("main_conclusion"));
     }
     taken_out.extend(taken.into_iter().map(|sentence| json!({"id": "main_conclusion", "text": sentence})));
-    json!({"sentences_taken_out": taken_out, "numbers_not_in_the_document": wrong, "numbers_of_another_passage": elsewhere, "reasons_added": reasons})
+    json!({"sentences_taken_out": taken_out, "numbers_not_in_the_document": wrong, "numbers_of_another_passage": elsewhere, "reasons_added": reasons, "summaries_replaced": replaced})
+}
+
+/// Of a review note that lost its first half: the sentences that say by themselves which part of the document says what.
+/// Nothing when another sentence stands among them. An instruction to the writer is no part of it.
+fn told_by_the_document(note: &str) -> Option<String> {
+    const PLACES: [&str; 20] = [
+        "phần ", "bảng ", "hình ", "tài liệu ", "tác giả ", "bài báo ", "đoạn nói về ", "mục ",
+        "the results", "the method", "the introduction", "the abstract", "the conclusion", "the discussion", "the paper", "the authors", "the document", "table ", "figure ", "section ",
+    ];
+    let told: Vec<&str> = sentences(note).into_iter().filter(|part| !["Nên ", "Cần ", "Add ", "It should ", "Please "].iter().any(|word| part.starts_with(word))).collect();
+    let names_its_place = |part: &&str| {
+        let small = part.to_lowercase();
+        let start = ["trong khi đó, ", "tuy nhiên, ", "ngược lại, ", "however, ", "in contrast, "].iter().find_map(|word| small.strip_prefix(word)).unwrap_or(&small);
+        PLACES.iter().any(|place| start.starts_with(place)) && !["phần tóm tắt", "phần giải thích", "mục này"].iter().any(|own| start.starts_with(own))
+    };
+    (!told.is_empty() && told.iter().all(names_its_place)).then(|| told.concat().trim().to_string())
 }
 
 fn clean_notes(item: &mut Value, field: &str, taken: &mut Vec<String>, refused: &impl Fn(&str) -> bool) {
@@ -242,10 +329,11 @@ fn clean_notes(item: &mut Value, field: &str, taken: &mut Vec<String>, refused: 
         let after = without(&open, taken, drop).unwrap_or(open);
         // The rest of a review note says nothing without its first half ("In fact, the table has …").
         if review(&before) && after != before {
-            if !after.is_empty() {
-                taken.push(after);
-            }
-            return false;
+            let told = told_by_the_document(&after);
+            let left = sentences(&after).into_iter().map(str::trim).filter(|part| told.as_ref().is_none_or(|told| !told.contains(part)));
+            taken.extend(left.filter(|part| !part.is_empty()).map(str::to_string));
+            *note = json!(told.unwrap_or_default());
+            return note != "";
         }
         let empty = !after.chars().any(char::is_alphabetic);
         *note = json!(after);
@@ -310,9 +398,9 @@ pub fn choose(document: &Document, knowledge: &mut Value, own: &[String]) -> Val
             continue;
         }
         let mut taken = Vec::new();
-        let kept = without(line, &mut taken, |sentence| document.refusal(sentence).is_some() || useless(sentence)).unwrap_or_else(|| line.clone());
+        let kept = without(line, &mut taken, |sentence| refusal_in_an_idea(document, sentence, "").is_some() || useless(sentence)).unwrap_or_else(|| line.clone());
         if kept.is_empty() {
-            let why = match document.refused(line) {
+            let why = match document.refused(line, "") {
                 Some(Refusal::Input) => "speaks_of_the_input",
                 Some(Refusal::Found(_)) => "the_document_has_it",
                 Some(Refusal::Unchecked) => "cannot_be_checked",

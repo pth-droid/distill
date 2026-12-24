@@ -383,13 +383,14 @@ impl<'a> Writer<'a> {
             faults.push(fault);
             return faults;
         }
-        let cited = self.document.cited(item);
+        let passages = self.document.cited_text(item);
+        let cited = self.document.passages(&passages);
         for name in texts.iter().filter(|name| **name != "term") {
             let written = text(item, name);
             if !added {
                 faults.extend(cited.alarms(written, self.language()).iter().map(|alarm| alarm.reason()));
             }
-            faults.extend(self.document.refused(written).map(|refusal| refusal.reason()));
+            faults.extend(self.document.refused(written, &passages).map(|refusal| refusal.reason()));
         }
         if id.starts_with("stop:") {
             faults.extend(result_fault(item));

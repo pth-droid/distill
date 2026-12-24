@@ -16,6 +16,7 @@
 //! - `failed` says why there is no digest at all; the piece is then complete without it.
 
 pub mod absence;
+pub mod denial;
 pub mod limits;
 pub mod numbers;
 pub mod owner;
