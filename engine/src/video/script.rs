@@ -138,12 +138,8 @@ fn saved(map: &Value, reply: &ProviderResult, knowledge: &Value, source: &Value,
             })
         })
         .collect();
-    let end = slots(&map["kinds"]["source"]);
-    let fitted = |slot: &str, text: &str| clipped(text, end[slot]["characters"].as_u64().expect("video map limit"));
     scenes.push(json!({
-        "kind": "source", "unit_ids": [],
-        "texts": {"title": fitted("title", title), "source": fitted("source", &source_name(source, title))},
-        "say": "", "status": null, "second": null,
+        "kind": "source", "unit_ids": [], "texts": end_card(map, source, title), "say": "", "status": null, "second": null,
     }));
     let scenes: Vec<Value> = scenes
         .into_iter()
@@ -158,6 +154,20 @@ fn saved(map: &Value, reply: &ProviderResult, knowledge: &Value, source: &Value,
         "version": 1, "language": knowledge["language"], "provider": reply.provider, "model": reply.model,
         "made_at": crate::utcnow(), "scenes": scenes,
     })
+}
+
+/// The texts of the last scene, which the app writes itself.
+fn end_card(map: &Value, source: &Value, title: &str) -> Value {
+    let end = slots(&map["kinds"]["source"]);
+    let fitted = |slot: &str, text: &str| clipped(text, end[slot]["characters"].as_u64().expect("video map limit"));
+    json!({"title": fitted("title", title), "source": fitted("source", &source_name(source, title))})
+}
+
+/// Gives the last scene of a saved script the title that the piece has now: a person can change it after the script.
+pub fn name_piece(map: &Value, script: &mut Value, source: &Value, title: &str) {
+    if let Some(end) = script["scenes"].as_array_mut().and_then(|scenes| scenes.last_mut()).filter(|scene| scene["kind"] == "source") {
+        end["texts"] = end_card(map, source, title);
+    }
 }
 
 /// The label of a scene: the doubt of its units, or of the main conclusion for the scene that stands on it.
@@ -849,22 +859,22 @@ fn short(text: &str) -> String {
 /// it is never one of them.
 fn cut<'a>(map: &Value, knowledge: &'a Value) -> Vec<&'a Value> {
     let most = map["script"]["units_sent"].as_u64().expect("video map units_sent") as usize;
+    in_order(knowledge).into_iter().filter(|unit| unit["status"] != "background").take(most).collect()
+}
+
+/// The units that the overview leads to, in the order that a video takes them.
+pub fn in_order(knowledge: &Value) -> Vec<&Value> {
     let by_id: HashMap<&str, &Value> =
         items(knowledge, "units").iter().filter_map(|unit| Some((unit["id"].as_str()?, unit))).collect();
     let mut waiting: VecDeque<&str> = items(knowledge, "overview_ids").iter().filter_map(Value::as_str).collect();
     let mut seen = HashSet::new();
     let mut units = Vec::new();
     while let Some(id) = waiting.pop_front() {
-        if units.len() == most {
-            break;
-        }
         let Some(&unit) = by_id.get(id).filter(|_| seen.insert(id)) else {
             continue;
         };
         waiting.extend(items(unit, "child_ids").iter().filter_map(Value::as_str));
-        if unit["status"] != "background" {
-            units.push(unit);
-        }
+        units.push(unit);
     }
     units
 }
