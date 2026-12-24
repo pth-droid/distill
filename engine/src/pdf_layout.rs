@@ -14,6 +14,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{json, Value};
 
+#[path = "pdf_layout/drawn_sign.rs"]
+mod drawn_sign;
+
 /// The mark that a line ends with a hyphen that may only divide a word. It never reaches the text of a passage.
 const DIVIDED: char = '\u{2}';
 /// The most fonts of a document that are told apart.
@@ -31,8 +34,12 @@ const CELL: &str = " | ";
 /// What PDFium gives for a sign that the file cannot name. A reader of the page sees the sign ("≥4 cups" without it says "4
 /// cups"), so it stays in the text as this one.
 const UNNAMED: char = '\u{FFFD}';
+/// The signs that get their name from their shape.
+const NAMED: [char; 2] = ['≥', '≤'];
 /// More signs without a name after each other are text in a font that cannot be read: one of them stands for all.
 const UNNAMED_RUN: usize = 3;
+/// How many signs of one page are looked at for a name: each one is drawn.
+const NAMES: usize = 100;
 
 // ---------------------------------------------------------------------------------------------------------------
 // The child's half: letters become lines
@@ -169,8 +176,8 @@ pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until:
     // For each letter that is not a space: whether the drawn page shows anything at its place, when that is known.
     let mut inks: Vec<Ink> = Vec::new();
     let mut run = (0, None);
-    // For each sign without a name: whether the drawn page shows it.
-    let mut marks: HashMap<usize, bool> = HashMap::new();
+    // The signs without a name that the drawn page shows: where each one stands.
+    let mut marks: HashMap<usize, (pdfium_render::prelude::PdfRect, Option<u8>)> = HashMap::new();
     for (index, letter) in text.chars().iter().enumerate() {
         if index > MAX_LETTERS || (index % 256 == 0 && std::time::Instant::now() > until) {
             return None;
@@ -205,8 +212,10 @@ pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until:
         };
         if !added && !ch.is_whitespace() {
             let ink = picture.as_ref().filter(|_| ch.is_alphanumeric()).and_then(|picture| letter.tight_bounds().ok().and_then(|bounds| picture.has_ink(&bounds)));
-            if ch == UNNAMED {
-                marks.insert(glyphs.len(), picture.as_ref().and_then(|picture| picture.has_ink(&letter.tight_bounds().ok()?)) == Some(true));
+            if let (UNNAMED, Some(picture), Ok(bounds)) = (ch, &picture, letter.tight_bounds()) {
+                if picture.has_ink(&bounds) == Some(true) {
+                    marks.insert(glyphs.len(), (bounds, turn));
+                }
             }
             let unseen = letter.render_mode().is_ok_and(|mode| mode == pdfium_render::prelude::PdfPageTextRenderMode::Invisible);
             let look = Some((fonts.place(letter.font_name()), base.round() as i32, turn, letter.fill_color().ok().map(|color| (color.red(), color.green(), color.blue(), color.alpha()))));
@@ -220,7 +229,7 @@ pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until:
     for index in hidden_letters(&inks) {
         glyphs[index].hidden = true;
     }
-    let signs = signs_of(&mut glyphs, |index| marks.get(&index).copied().unwrap_or(false));
+    let signs = signs_of(&mut glyphs, &marks, |(bounds, turn)| drawn_sign::name_of(page, bounds, *turn, until));
     // A page without letters (a scan) has no lines to send.
     glyphs.iter().any(|glyph| !glyph.ch.is_whitespace()).then(|| {
         let mut page = lines_of(&glyphs, width, height);
@@ -231,10 +240,13 @@ pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until:
     })
 }
 
-/// Takes out the signs without a name that the page does not show (`shown`, by the index of the letter), and all but the first
-/// of a long run. Gives what became of each one.
-fn signs_of(glyphs: &mut Vec<Glyph>, shown: impl Fn(usize) -> bool) -> String {
-    let mut kept: Vec<bool> = glyphs.iter().enumerate().map(|(index, glyph)| glyph.ch != UNNAMED || glyph.hidden || shown(index)).collect();
+/// Takes out the signs without a name that the page does not show (`shown` has the others, by the index of the letter), and all
+/// but the first of a long run. The others get the name that `name` finds, for the first `NAMES` of them. Gives what became of
+/// each one.
+fn signs_of<T>(glyphs: &mut Vec<Glyph>, shown: &HashMap<usize, T>, name: impl Fn(&T) -> Option<char>) -> String {
+    let without: Vec<bool> = glyphs.iter().map(|glyph| glyph.ch == UNNAMED).collect();
+    let mut kept: Vec<bool> = glyphs.iter().enumerate().map(|(index, glyph)| !without[index] || glyph.hidden || shown.contains_key(&index)).collect();
+    let mut single: Vec<usize> = Vec::new();
     let mut run: Vec<usize> = Vec::new();
     for index in 0..=glyphs.len() {
         match glyphs.get(index) {
@@ -247,12 +259,17 @@ fn signs_of(glyphs: &mut Vec<Glyph>, shown: impl Fn(usize) -> bool) -> String {
                     let line = |index: &&usize| glyphs[**index].turn == glyphs[run[0]].turn && (glyphs[**index].base - glyphs[run[0]].base).abs() < 0.1;
                     let right = run.iter().take_while(line).map(|index| glyphs[*index].right).fold(f32::MIN, f32::max);
                     glyphs[run[0]].right = right;
+                } else {
+                    single.extend(&run);
                 }
                 run.clear();
             }
         }
     }
-    let signs = glyphs.iter().zip(&kept).filter(|(glyph, _)| glyph.ch == UNNAMED).map(|(_, kept)| if *kept { UNNAMED } else { ' ' }).collect();
+    for index in single.into_iter().take(NAMES) {
+        glyphs[index].ch = shown.get(&index).and_then(&name).unwrap_or(UNNAMED);
+    }
+    let signs = (0..glyphs.len()).filter(|index| without[*index]).map(|index| if kept[index] { glyphs[index].ch } else { ' ' }).collect();
     let mut kept = kept.iter();
     glyphs.retain(|_| *kept.next().unwrap_or(&true));
     signs
@@ -962,7 +979,7 @@ fn read_with(layout: &Layout, texts: &[String], wanted: &[usize], between: &dyn 
         // After the upright text of its page.
         reading.passages.sort_by_key(|passage| passage.page);
         between(&mut reading.passages);
-        let lost = pages_that_differ(&reading, texts, &pages);
+        let lost = pages_that_differ(&reading, layout, texts, &pages);
         if lost.is_empty() {
             old.sort_unstable();
             reading.old = old;
@@ -977,17 +994,23 @@ fn read_with(layout: &Layout, texts: &[String], wanted: &[usize], between: &dyn 
 type Count = HashMap<char, i64>;
 
 fn count(into: &mut Count, text: &str, step: i64) {
-    for ch in text.chars().map(lowered).filter(|ch| ch.is_alphanumeric() || *ch == UNNAMED) {
+    for ch in text.chars().map(lowered).filter(|ch| ch.is_alphanumeric() || *ch == UNNAMED || NAMED.contains(ch)) {
         *into.entry(ch).or_default() += step;
     }
 }
 
 /// The pages whose letters, digits and signs without a name are not all, and only once, in a passage or in the list of removed
 /// lines.
-fn pages_that_differ(reading: &Reading, texts: &[String], pages: &[usize]) -> Vec<usize> {
+fn pages_that_differ(reading: &Reading, layout: &Layout, texts: &[String], pages: &[usize]) -> Vec<usize> {
     let mut counts: HashMap<usize, Count> = pages.iter().map(|page| (*page, Count::new())).collect();
     for page in pages {
-        count(counts.entry(*page).or_default(), &texts[*page], 1);
+        let own = counts.entry(*page).or_default();
+        count(own, &texts[*page], 1);
+        // A sign that has its name from its shape stands in the text as that name.
+        for name in layout.pages[*page].iter().flat_map(|page| page.signs.chars()).filter(|sign| NAMED.contains(sign)) {
+            *own.entry(UNNAMED).or_default() -= 1;
+            *own.entry(name).or_default() += 1;
+        }
     }
     for removed in &reading.removed {
         count(counts.entry(removed.page).or_default(), &removed.text, -1);

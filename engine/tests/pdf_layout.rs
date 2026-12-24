@@ -321,7 +321,7 @@ fn with_signs(y: f32, signs: &str, after: &str) -> Vec<Styled> {
 async fn a_printed_sign_without_a_name_stays_at_its_place() {
     let mut runs = with_signs(740.0, "=", "4 cups of coffee on each day of the test.");
     runs.extend(with_signs(700.0, " ", "5 cups of coffee on each day of the test."));
-    runs.extend(with_signs(660.0, "=+=+=+=+", "6 cups of coffee on each day of the test."));
+    runs.extend(with_signs(660.0, "g+=+=+=+", "6 cups of coffee on each day of the test."));
     runs.push(styled(60.0, 620.0, 10.0, SIGNS, "+"));
     runs.extend(paragraph(60.0, 580.0, "amber"));
     let (texts, reading) = passages("signs", &[PageSpec::styled(runs)]).await;
@@ -337,6 +337,30 @@ async fn a_printed_sign_without_a_name_stays_at_its_place() {
     let taken: Vec<(usize, Why)> = reading.removed.iter().map(|line| (line.text.matches('\u{FFFD}').count(), line.why)).collect();
     assert_eq!(taken.iter().map(|(count, _)| count).sum::<usize>(), 9, "one shows nothing, seven of eight are too many, one stands alone: {taken:?}");
     assert!(taken.iter().all(|(_, why)| *why == Why::Unnamed), "{taken:?}");
+}
+
+/// F6: "≥" and "≤" get their name from their shape, also in a line that runs up the page and in white on a dark box, and only
+/// when the shape leaves no doubt. Everything that is only like them stays a sign without a name.
+#[tokio::test]
+async fn only_a_sure_shape_gives_a_sign_its_name() {
+    let after = "4 cups of coffee on each day of the test.";
+    let others = [">", "<", "=", "+", "G", "L", "~", "2", "/", "t", "u", "c", ".", "m"];
+    let mut runs = with_signs(780.0, "g", after);
+    runs.extend(with_signs(750.0, "l", after));
+    for (index, sign) in others.iter().enumerate() {
+        runs.extend(with_signs(720.0 - 30.0 * index as f32, sign, after));
+    }
+    let up = |x: f32, signs: &str| -> Vec<Styled> { with_signs(0.0, signs, after).into_iter().map(|run| Styled { up: true, y: run.x, x, ..run }).collect() };
+    let turned: Vec<Styled> = [up(200.0, "g"), up(230.0, "l"), up(260.0, "=")].concat();
+    let dark: Vec<Styled> = [with_signs(700.0, "g", after), with_signs(670.0, "l", after)].concat().into_iter().map(|run| Styled { gray: 1.0, ..run }).collect();
+    let boxed = PageSpec { under: vec![(40.0, 640.0, 500.0, 90.0, 0.2)], ..PageSpec::styled(dark) };
+    let (texts, reading) = passages("shapes", &[PageSpec::styled(runs), PageSpec::styled(turned), boxed]).await;
+    let line = |sign: char| format!("Adults who drank up to {sign} {after}");
+    let mut expected = vec![line('≥'), line('≤')];
+    expected.extend(others.iter().map(|_| line('\u{FFFD}')));
+    expected.extend([line('≥'), line('≤'), line('\u{FFFD}'), line('≥'), line('≤')]);
+    assert_eq!(texts, expected);
+    assert!(reading.removed.is_empty(), "{:?}", reading.removed);
 }
 
 /// The child also gives the outline of the file, as it is written there, and an answer for a file without one has none.
