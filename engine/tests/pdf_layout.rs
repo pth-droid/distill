@@ -344,7 +344,7 @@ async fn a_printed_sign_without_a_name_stays_at_its_place() {
 #[tokio::test]
 async fn only_a_sure_shape_gives_a_sign_its_name() {
     let after = "4 cups of coffee on each day of the test.";
-    let others = [">", "<", "=", "+", "G", "L", "~", "2", "/", "t", "u", "c", ".", "m"];
+    let others = [">", "<", "=", "+", "G", "L", "~", "2", "/", "t", "u", "b", "c", ".", "m"];
     let mut runs = with_signs(780.0, "g", after);
     runs.extend(with_signs(750.0, "l", after));
     for (index, sign) in others.iter().enumerate() {

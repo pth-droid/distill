@@ -37,6 +37,7 @@ impl Drop for Folder {
 /// D1 = A: up to 50 MB a copy; over it the location of a chosen file, and nothing of an upload.
 #[test]
 fn a_file_over_the_limit_is_not_copied() {
+    assert_eq!(LIMIT, 52_428_800);
     let folder = Folder::new();
     let (path, place) = folder.chosen(LIMIT);
     keep(&folder.job(), "own.pdf", Origin::Place(place));

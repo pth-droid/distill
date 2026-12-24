@@ -47,7 +47,7 @@ pub fn styled(x: f32, y: f32, size: f32, font: &'static str, text: &str) -> Styl
 pub const SIGNS: &str = "Signs";
 
 /// Each sign: its name, and how it is drawn in a square of 800 (lines 60 wide). A space is a sign that shows nothing.
-const DRAWN: [(char, &str); 17] = [
+const DRAWN: [(char, &str); 18] = [
     ('g', "80 680 m 700 420 l 80 160 l S 80 40 m 700 40 l S"),
     ('l', "700 680 m 80 420 l 700 160 l S 80 40 m 700 40 l S"),
     // The bar goes along the lower arm.
@@ -63,6 +63,7 @@ const DRAWN: [(char, &str); 17] = [
     ('/', "80 680 m 700 420 l 80 160 l S 80 40 m 700 40 l S 250 0 m 550 720 l S"),
     ('t', "80 680 m 700 420 l 80 160 l h S 80 40 m 700 40 l S"),
     ('u', "80 680 m 420 680 l 790 680 790 160 420 160 c 80 160 l S 80 40 m 700 40 l S"),
+    ('b', "80 680 m 250 555 l 450 525 l 700 420 l 450 315 l 250 285 l 80 160 l S 80 40 m 700 40 l S"),
     ('c', "80 700 m 200 480 400 430 700 420 c 400 410 200 360 80 140 c S 80 40 m 700 40 l S"),
     ('.', "80 680 m 700 420 l 80 160 l S 80 40 m 700 40 l S 150 380 80 80 re f"),
     ('m', "80 680 m 400 420 l 80 160 l S 380 680 m 700 420 l 380 160 l S 80 40 m 700 40 l S"),
