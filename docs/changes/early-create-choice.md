@@ -1,6 +1,6 @@
 # early-create-choice
 
-A choice made on Create before the saved settings arrived was replaced by the saved default, without a message. Found on 2026-12-24 during the release of `editor-finishing` (`chart-review.spec.js:121` failed now and then because of it); older than that change. Lane: small behavior fix after an investigation, risk low. Branch `claude/early-create-choice`, base master `aaf936a`. The owner approved the repair on 2026-12-24. Push, PR and merge are not approved.
+A choice made on Create before the saved settings arrived was replaced by the saved default, without a message. Found on 2026-12-24 during the release of `editor-finishing` (`chart-review.spec.js:121` failed now and then because of it); older than that change. Lane: small behavior fix after an investigation, risk low. Branch `claude/early-create-choice`, base master `aaf936a`. The owner approved the repair on 2026-12-24, and then the whole release.
 
 ## Expected behavior
 
@@ -59,8 +59,26 @@ The two failures, each 8 of 8 passed when repeated on a quiet computer:
 
 `cargo test` was not run: no Rust file is changed.
 
+## Third repair: the Library page keeps the keyboard focus (commit `d342001`, asked for by the owner on 2026-12-24)
+
+`poll` in `ui/app.js` calls `loadLibrary` every 2.5 s when a finished job exists, and `loadLibrary` drew all cards again, also when nothing changed. A focused control on a card lost the keyboard focus each time.
+
+- AC-4. A card that did not change stays the same element. When cards change, are added, removed or sorted, the page shows it at once and the control that had the focus keeps it.
+
+Repair: `drawCards` in `ui/app.js` compares each card with what was drawn, replaces only the changed ones, and gives the focus back.
+
+## Evidence for the release candidate (2026-12-24, commit `d342001`)
+
+| Check | Result |
+|---|---|
+| Three new tests for AC-4 (`library-focus.spec.js`) | 3 of 3 failed before the repair, passed after |
+| Whole browser suite, six parts, all builds done first | 472 passed, 0 failed, 1 skipped |
+| `chart-review.spec.js:121`, `release-copy.spec.js:207` and `library-focus.spec.js`, 24 times each on six fresh servers | 120 of 120 passed |
+
+`cargo test` was not run: no Rust file is changed.
+
 ## Found, not changed
 
-On the Library page, `poll` in `ui/app.js` calls `loadLibrary` every 2.5 s when a finished job exists, and `loadLibrary` draws all cards again (`innerHTML`). A focused control on a card loses the keyboard focus each time. Shown with a probe: the focus on the Reviewed button went to the page body at the first redraw. The code is the same on `aaf936a`.
+The list on the Processing page (`refreshJobs`, `#jobs-list`) is also drawn again every 2.5 s with `innerHTML`. It probably loses the keyboard focus in the same way; this was read in the code and not tested.
 
-Not verified: the installed desktop app (WebView2) and the owner's library.
+Not verified: the installed desktop app (WebView2) by hand, a screen reader, and the owner's library.
