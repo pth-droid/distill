@@ -104,6 +104,8 @@ fn learning_data_json(
     let mut additions = Value::Null;
     if let Some(map) = knowledge.as_object_mut() {
         additions = map.shift_remove(crate::screen_additions::ADDITIONS_FIELD).unwrap_or(Value::Null);
+        // The page shows no digest yet (paper-profile T8), so it carries none.
+        map.shift_remove(crate::document_digest::FIELD);
     }
     let mut data = Map::new();
     data.insert("source".into(), source);

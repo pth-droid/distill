@@ -1,0 +1,196 @@
+//! AC-P14 and the signs that could not be read. The sentences are invented.
+
+use super::*;
+
+fn alarms_in(text: &str, passage: &str, whole: &str, language: &str) -> Vec<(String, Fault)> {
+    let whole = Whole::new(&format!("{whole} {passage}"), "en");
+    Passages::new(passage, &whole, "en").alarms(text, language).into_iter().map(|alarm| (alarm.printed, alarm.fault)).collect()
+}
+
+fn faults(text: &str, passage: &str) -> Vec<Fault> {
+    alarms_in(text, passage, "", "vi").into_iter().map(|(_, fault)| fault).collect()
+}
+
+fn passes(text: &str, passage: &str) {
+    assert_eq!(alarms_in(text, passage, "", "vi"), [], "{text} | {passage}");
+}
+
+#[test]
+fn a_wrong_number_is_refused() {
+    assert_eq!(faults("Lát xoài giữ 92,4% màu.", "The slices kept 91.4% of their colour."), [Fault::Missing]);
+    assert_eq!(faults("Có bốn mẻ xoài.", "Three batches of mango were dried."), [Fault::Missing]);
+    assert_eq!(faults("Tỷ lệ là 28:1.", "The ratio was about 27:1."), [Fault::Missing]);
+}
+
+#[test]
+fn a_lost_minus_sign_is_refused() {
+    for passage in ["The midpoint was −12.6 °C.", "The midpoint was –12.6 °C.", "The midpoint was -12.6 °C.", "The midpoint was − 12.6 °C.", "45 | −12.6 ± 0.3 a | 0.52"] {
+        assert_eq!(faults("Điểm giữa là 12,6 °C.", passage), [Fault::Sign], "{passage}");
+        passes("Điểm giữa là −12,6 °C.", passage);
+        passes("Điểm giữa là -12.6 °C.", passage);
+    }
+    assert_eq!(faults("Điểm giữa là −12,6 °C.", "The midpoint was 12.6 °C."), [Fault::Sign]);
+}
+
+#[test]
+fn another_unit_is_refused() {
+    assert_eq!(faults("Áp suất là 1400 bar.", "a pressure of 1400 kPa"), [Fault::Unit]);
+    assert_eq!(faults("Gió thổi 1,2 m mỗi phút.", "an air speed of 1.2 m s⁻¹"), [Fault::Unit]);
+    assert_eq!(faults("Năng lượng là 94 kJ.", "an energy of 94 kJ mol⁻¹"), [Fault::Unit]);
+    assert_eq!(faults("Mức tăng là 5 điểm phần trăm.", "a rise of 5%"), [Fault::Unit]);
+    for (text, passage) in [
+        ("Gió thổi 1,2 m/s.", "an air speed of 1.2 m s⁻¹"),
+        ("Gió thổi 1.2 m/giây.", "an air speed of 1.2 m s-1"),
+        ("Dòng khí 100 mL/phút", "a flow of 100 mL min⁻¹"),
+        ("Dòng khí 100 ml mỗi phút", "a flow of 100 mL min⁻¹"),
+        ("tăng 10 °C mỗi phút", "warmed at 10 °C per min"),
+        ("94 đến 105 kJ/mol", "from 94 to 105 kJ mol⁻¹"),
+        ("12 g/100 g", "12 g per 100 g"),
+        ("91,4 phần trăm", "91.4%"),
+        ("sấy trong 18,5 giờ", "45 | 18.5 | 91.4"),
+        ("nóng đến 65 độ C", "heated to 65°C"),
+    ] {
+        passes(text, passage);
+    }
+}
+
+#[test]
+fn a_flattened_power_of_ten_is_refused() {
+    let passage = "a rate factor of 3.2·10⁻³ at 45 °C and 5.63 × 10¹⁰ at 65 °C";
+    assert!(faults("Hệ số là 3,2·103.", passage).contains(&Fault::Power));
+    assert_eq!(faults("Hệ số là 3,2.", passage), [Fault::Power]);
+    assert_eq!(faults("Hệ số là 3,2·10³.", passage), [Fault::Power]);
+    assert_eq!(faults("Hệ số là 5,63·10¹.", passage), [Fault::Power]);
+    for text in ["Hệ số là 3,2·10⁻³.", "Hệ số là 3.2 × 10^-3.", "Hệ số là 3,2×10^{-3}.", "Hệ số là 5,63·10¹⁰.", "Hệ số là 5.63e10."] {
+        passes(text, passage);
+    }
+    passes("khoảng 10⁻³", "about 10⁻³");
+    assert_eq!(faults("10³", "10⁻³"), [Fault::Power]);
+}
+
+#[test]
+fn a_rounded_or_a_calculated_number_is_refused() {
+    let passage = "The colour was 28.9 and later 31.4.";
+    assert_eq!(faults("Màu khoảng 30.", passage), [Fault::Missing]);
+    assert_eq!(faults("Màu là 29.", passage), [Fault::Missing]);
+    assert_eq!(faults("Màu tăng 2,5.", passage), [Fault::Missing]);
+}
+
+#[test]
+fn a_decimal_comma_is_a_decimal_point() {
+    passes("Từ 30,9 đến 31,2% và 0,486.", "between 30.9 and 31.2%, with 0.486 for the first");
+    passes("Mức 4 %", "a level of 4.0%");
+    passes("1.400 kPa hoặc 1400 kPa", "1,400 kPa");
+    passes("12 500 mẫu", "12,500 samples");
+    assert_eq!(faults("1.4 kPa", "1,400 kPa"), [Fault::Missing]);
+    // A document in English writes no thousand with a point.
+    assert_eq!(faults("1400 kPa", "1.400 kPa"), [Fault::Missing]);
+}
+
+#[test]
+fn ranges_lists_and_every_dash_are_read() {
+    let range = "The shares were 41.6 to 41.9% and 30.9 to 31.2%, respectively.";
+    for text in ["30,9–31,2%", "30,9 – 31,2%", "từ 30,9% đến 31,2%", "30.9-31.2 %", "41,6–41,9% và 30,9–31,2%"] {
+        passes(text, range);
+    }
+    let cold = "The midpoint varied from –11.2 to –11.9 °C.";
+    passes("từ −11,2 đến −11,9 °C", cold);
+    passes("−11,2–−11,9 °C", cold);
+    assert_eq!(faults("từ 11,2 đến 11,9 °C", cold), [Fault::Sign, Fault::Sign]);
+    let list = "heated at rates of 2.5, 4.0, 5.0 and 12.5 °C per min";
+    passes("2,5; 4; 5 và 12,5 °C/phút", list);
+    passes("Tốc độ 2,5 °C/phút", list);
+    assert_eq!(faults("Tốc độ 4 °C", list), [Fault::Unit]);
+}
+
+#[test]
+fn a_formula_is_a_word() {
+    passes("Dùng O2, N₂, CO2 và C18:2; xem u7 và mẫu A3.", "The gas was changed.");
+    passes("ở độ sâu 3D", "in space");
+    assert_eq!(faults("Có 18 axit.", "The acid C18:2 was found."), [Fault::Missing]);
+}
+
+#[test]
+fn number_words_count() {
+    passes("Đường cong có bốn giai đoạn.", "The curve has four stages.");
+    passes("Có 4 giai đoạn.", "The curve has four stages.");
+    passes("Có ba mẻ.", "3 batches were dried.");
+    passes("Mất hơn hai lần thời gian.", "It needs more than twice the time.");
+    // Words with another meaning claim nothing.
+    passes("Xoài chín được sấy một năm trước.", "Ripe mango was dried last year.");
+    passes("Hai loại quả được so sánh.", "Ripe and green fruit were compared.");
+}
+
+#[test]
+fn citations_and_labels_are_the_ones_of_the_document() {
+    let passage = "Holm et al. [3] and others [5–7] reported −15.0 °C.";
+    passes("Holm và cộng sự [3] ghi −15,0 °C; xem thêm [6].", passage);
+    assert_eq!(faults("Theo [4], giá trị là −15,0 °C.", passage), [Fault::Citation]);
+    assert_eq!(faults("Có 3 nhóm.", passage), [Fault::Missing]);
+    assert_eq!(alarms_in("Bảng 1 và Hình 2 cho thấy điều này.", passage, "Table 1 has it. See Figures 2 and 3.", "vi"), []);
+    assert_eq!(alarms_in("Hình 4 cho thấy điều này.", passage, "Table 4 has it.", "vi"), [("4".to_string(), Fault::Label)]);
+    passes("Có hai cách: (1) sấy, (2) phơi.", passage);
+}
+
+/// A direction is a part of the number: the passage has it, or the text may not say it.
+#[test]
+fn a_direction_that_the_passage_lacks_is_refused() {
+    for (text, passage) in [
+        ("ít nhất 4 tách mỗi ngày", "4 cups per day"),
+        ("≥4 tách mỗi ngày", "4 cups/day"),
+        ("4 tách mỗi ngày trở lên", "4 cups/day"),
+        ("tối đa 4 tách", "4 cups"),
+        ("dưới 15%", "a content of 15%"),
+        ("khoảng 30%", "a content of 30%"),
+        ("hơn 30%", "a content of 30%"),
+        ("trên 30%", "a content of 30%"),
+        ("~30%", "a content of 30%"),
+        ("tối đa 4 tách", "at least 4 cups"),
+        ("<4 tách", "≤4 cups"),
+        ("± 1,2", "a value of 1.2"),
+    ] {
+        assert_eq!(faults(text, passage), [Fault::Direction], "{text} | {passage}");
+    }
+    for text in ["at least 4 cups", "4 cups or more", "over 4 cups", "up to 4 cups", "about 4 cups"] {
+        assert_eq!(alarms_in(text, "4 cups per day", "", "en").iter().map(|(_, fault)| *fault).collect::<Vec<_>>(), [Fault::Direction], "{text}");
+    }
+    for (text, passage) in [
+        ("ít nhất 4 tách mỗi ngày", "≥4 cups/day"),
+        ("từ 4 tách trở lên", "at least 4 cups"),
+        ("≥ 4 tách", "4 or more cups"),
+        ("dưới 15%", "fell below 15%"),
+        ("khoảng 4–6%", "about 4–6%"),
+        ("khoảng 27:1", "a ratio of about 27:1"),
+        ("27:1", "a ratio of about 27:1"),
+        ("hơn 30%", "over 30%"),
+        ("p < 0,05", "p < 0.05"),
+        // These words compare or name a place.
+        ("thấp hơn 62,8% của mẻ kia", "against 62.8% of the other batch"),
+        ("đo trên 45 mẫu", "45 samples were measured"),
+        ("over 3 months", "for 3 months"),
+    ] {
+        passes(text, passage);
+    }
+}
+
+/// "≥4 cups" is not "4 cups": this fault was found in a real paper.
+#[test]
+fn a_printed_direction_may_not_be_lost() {
+    assert_eq!(faults("Nhóm uống 4 tách mỗi ngày.", "The group drank ≥4 cups/day."), [Fault::LostDirection]);
+    assert_eq!(faults("p là 0,05", "p < 0.05"), [Fault::LostDirection]);
+    passes("Nhóm uống 4 tách mỗi ngày.", "One group drank ≥4 cups/day, another 4 cups/day.");
+    passes("Trung bình −19,99", "−19.99 ± 1.17");
+}
+
+#[test]
+fn a_sign_that_could_not_be_read_is_neither_guessed_nor_left_out() {
+    let passage = "The group drank \u{FFFD}4 cups/day and slept 7 h.";
+    for text in ["Nhóm uống ít nhất 4 tách mỗi ngày.", "Nhóm uống ≥4 tách mỗi ngày.", "Nhóm uống 4 tách mỗi ngày.", "Nhóm uống khoảng 4 tách, dấu trước số không đọc được."] {
+        assert_eq!(faults(text, passage), [Fault::Unread], "{text}");
+    }
+    assert_eq!(faults("Nhóm uống 4 tách.", "The group drank \u{FFFD} 4 cups/day."), [Fault::Unread]);
+    passes("Nhóm uống 4 tách mỗi ngày; dấu in trước số 4 không đọc được.", passage);
+    passes("Nhóm uống \u{FFFD}4 tách mỗi ngày.", passage);
+    assert_eq!(alarms_in("4 cups a day (the sign before 4 could not be read)", passage, "", "en"), []);
+    passes("Nhóm ngủ 7 giờ.", passage);
+}

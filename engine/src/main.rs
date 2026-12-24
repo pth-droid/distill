@@ -26,6 +26,7 @@ mod deck_convert;
 mod deck_edits;
 mod deck_structure;
 mod docx_text;
+mod document_digest;
 mod document_words;
 mod documents;
 mod downloader;
