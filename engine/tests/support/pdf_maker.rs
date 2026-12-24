@@ -20,10 +20,30 @@ pub enum FontMap {
     None,
 }
 
+/// A run of text in one of the standard fonts, with its size.
+#[derive(Clone)]
+pub struct Styled {
+    pub x: f32,
+    pub y: f32,
+    pub size: f32,
+    /// `Helvetica`, `Helvetica-Bold`, `Times-Roman`, ...: one of the 14 fonts that every reader has.
+    pub font: &'static str,
+    /// The line runs up the page.
+    pub up: bool,
+    /// Characters of Latin 1 only.
+    pub text: String,
+}
+
+pub fn styled(x: f32, y: f32, size: f32, font: &'static str, text: &str) -> Styled {
+    Styled { x, y, size, font, up: false, text: text.to_string() }
+}
+
 /// One page: text runs placed on it (`x`, `y` in points from the bottom left), thin rules, and an optional picture
 /// that covers the page (a scan).
 #[derive(Clone)]
 pub struct PageSpec {
+    /// Runs with their own size and font, after the plain runs (change `paper-profile`, T1).
+    pub styled: Vec<Styled>,
     pub runs: Vec<(f32, f32, String)>,
     pub rules: Vec<(f32, f32, f32, f32)>,
     pub picture: bool,
@@ -32,13 +52,18 @@ pub struct PageSpec {
 
 impl Default for PageSpec {
     fn default() -> Self {
-        Self { runs: Vec::new(), rules: Vec::new(), picture: false, map: FontMap::Unicode }
+        Self { styled: Vec::new(), runs: Vec::new(), rules: Vec::new(), picture: false, map: FontMap::Unicode }
     }
 }
 
 impl PageSpec {
     pub fn text(runs: &[(f32, f32, &str)]) -> Self {
         Self { runs: runs.iter().map(|(x, y, text)| (*x, *y, text.to_string())).collect(), ..Self::default() }
+    }
+
+    /// A page of runs with their own size and font.
+    pub fn styled(runs: Vec<Styled>) -> Self {
+        Self { styled: runs, ..Self::default() }
     }
 
     /// A page whose font has no character map (at most 63 different characters on all such pages together).
@@ -149,6 +174,15 @@ fn page_content(page: &PageSpec, codes: &BTreeMap<char, u8>) -> Vec<u8> {
         operations.push(Operation::new("Tj", vec![Object::String(bytes, StringFormat::Literal)]));
         operations.push(Operation::new("ET", vec![]));
     }
+    for run in &page.styled {
+        let bytes: Vec<u8> = run.text.chars().map(|ch| u8::try_from(ch as u32).expect("a character of Latin 1")).collect();
+        let (a, b, c, d) = if run.up { (0, 1, -1, 0) } else { (1, 0, 0, 1) };
+        operations.push(Operation::new("BT", vec![]));
+        operations.push(Operation::new("Tf", vec![run.font.into(), run.size.into()]));
+        operations.push(Operation::new("Tm", vec![a.into(), b.into(), c.into(), d.into(), run.x.into(), run.y.into()]));
+        operations.push(Operation::new("Tj", vec![Object::String(bytes, StringFormat::Literal)]));
+        operations.push(Operation::new("ET", vec![]));
+    }
     Content { operations }.encode().expect("content stream")
 }
 
@@ -171,11 +205,21 @@ pub fn document(pages: &[PageSpec]) -> Document {
         },
         (0..64u8).map(|value| value.wrapping_mul(4)).collect(),
     ));
+    let mut standard: BTreeMap<&str, lopdf::ObjectId> = BTreeMap::new();
+    for run in pages.iter().flat_map(|page| &page.styled) {
+        standard.entry(run.font).or_insert_with(|| {
+            doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => run.font, "Encoding" => "WinAnsiEncoding" })
+        });
+    }
     let mut kids = Vec::new();
     for page in pages {
         let which = if page.map == FontMap::Unicode { 0 } else { 1 };
         let content_id = doc.add_object(Stream::new(dictionary! {}, page_content(page, &codes[&which])));
-        let mut resources = dictionary! { "Font" => dictionary! { "F1" => fonts[&which] } };
+        let mut names = dictionary! { "F1" => fonts[&which] };
+        for (name, id) in &standard {
+            names.set(*name, *id);
+        }
+        let mut resources = dictionary! { "Font" => names };
         if page.picture {
             resources.set("XObject", dictionary! { "Im1" => picture_id });
         }
@@ -202,6 +246,44 @@ pub fn bytes_of(mut doc: Document) -> Vec<u8> {
 /// A PDF with the given pages.
 pub fn pdf(pages: &[PageSpec]) -> Vec<u8> {
     bytes_of(document(pages))
+}
+
+/// A PDF with an outline: `(title, level, page)`, both from 0, in reading order.
+pub fn with_outline(pages: &[PageSpec], entries: &[(&'static str, usize, usize)]) -> Vec<u8> {
+    let mut doc = document(pages);
+    let page_ids: Vec<lopdf::ObjectId> = doc.get_pages().into_values().collect();
+    let root = doc.new_object_id();
+    let ids: Vec<lopdf::ObjectId> = entries.iter().map(|_| doc.new_object_id()).collect();
+    let level = |at: usize| entries[at].1;
+    // The entries right under one entry (or under the root).
+    let children = |parent: Option<usize>| -> Vec<usize> {
+        let from = parent.map_or(0, |at| at + 1);
+        let depth = parent.map_or(0, |at| level(at) + 1);
+        (from..entries.len()).take_while(|at| level(*at) >= depth).filter(|at| level(*at) == depth).collect()
+    };
+    for parent in std::iter::once(None).chain((0..entries.len()).map(Some)) {
+        let list = children(parent);
+        for (place, at) in list.iter().enumerate() {
+            let mut entry = dictionary! {
+                "Title" => Object::string_literal(entries[*at].0),
+                "Parent" => parent.map_or(root, |parent| ids[parent]),
+                "Dest" => vec![Object::Reference(page_ids[entries[*at].2]), "Fit".into()],
+            };
+            if let Some(next) = list.get(place + 1) {
+                entry.set("Next", ids[*next]);
+            }
+            let under = children(Some(*at));
+            if let (Some(first), Some(last)) = (under.first(), under.last()) {
+                entry.set("First", ids[*first]);
+                entry.set("Last", ids[*last]);
+            }
+            doc.objects.insert(ids[*at], Object::Dictionary(entry));
+        }
+    }
+    let top = children(None);
+    doc.objects.insert(root, Object::Dictionary(dictionary! { "Type" => "Outlines", "First" => ids[top[0]], "Last" => ids[top[top.len() - 1]] }));
+    doc.catalog_mut().expect("a catalog").set("Outlines", root);
+    bytes_of(doc)
 }
 
 /// A PDF that needs a password to open (the user password), RC4 128 bit.
