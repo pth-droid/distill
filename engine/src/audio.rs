@@ -497,7 +497,7 @@ pub async fn extract_track(source: &Path, track: usize, work_dir: &Path, ctx: &R
         });
         AudioError {
             code,
-            message: "Local transcription stopped before finishing".to_string(),
+            message,
             retry_after: None,
             diagnostics: json!({
                 "tool": "ffmpeg",
@@ -2436,7 +2436,7 @@ async fn transcribe_sections(
                 .collect();
             return Err(AudioError {
                 code: "provider_failed".into(),
-                message,
+                message: "Local transcription stopped before finishing".to_string(),
                 retry_after: None,
                 diagnostics: json!({
                     "tool": "transcribe-cli",
