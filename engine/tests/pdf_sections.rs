@@ -166,3 +166,35 @@ async fn every_passage_has_its_place_beside_it() {
     assert!((first[1].as_f64().unwrap() - 60.0).abs() < 3.0 && first[2].as_f64().unwrap() > 740.0, "{first:?}");
     assert_eq!(snippets[0].as_object().unwrap().keys().collect::<Vec<_>>(), ["id", "text", "start", "end", "duration", "timing_basis", "speaker"]);
 }
+
+/// A real paper (not in the repository): `DISTILL_TEST_PAPER` names it and `DISTILL_TEST_STOPS` the number of its stops. The
+/// sections, the stops and the passages that are set aside go to `<DISTILL_TEST_OUT>\<DISTILL_TEST_NAME>-sections.txt`.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs a paper: DISTILL_TEST_PAPER"]
+async fn a_real_paper_has_its_sections_and_stops() {
+    let paper = std::env::var_os("DISTILL_TEST_PAPER").expect("DISTILL_TEST_PAPER names a PDF");
+    let (source, record) = read("sections-paper", std::fs::read(paper).unwrap()).await;
+    let snippets = source["snippets"].as_array().unwrap();
+    let mut out = format!("step: {}\n\nSECTIONS\n", record["step"]);
+    for section in record["sections"].as_array().unwrap() {
+        out += &format!("{}{} (page {})\n", "  ".repeat(section["level"].as_u64().unwrap() as usize), section["title"].as_str().unwrap(), section["page"]);
+    }
+    let list = record["stops"].as_array().unwrap();
+    out += &format!("\n{} STOPS\n", list.len());
+    for stop in list {
+        out += &format!("  {} {} {} (pages {} to {})\n", stop["kind"], stop["title"], stop["figures"], stop["page"], stop["last_page"]);
+    }
+    out += "\nSET ASIDE\n";
+    for snippet in snippets {
+        if let Some(group) = record["aside"][snippet["id"].as_str().unwrap()].as_str() {
+            out += &format!("  {group}: {}\n", snippet["text"].as_str().unwrap().chars().take(70).collect::<String>());
+        }
+    }
+    println!("{} sections, {} stops, step {}", record["sections"].as_array().unwrap().len(), list.len(), record["step"]);
+    if let (Some(folder), Ok(name)) = (std::env::var_os("DISTILL_TEST_OUT"), std::env::var("DISTILL_TEST_NAME")) {
+        std::fs::write(std::path::Path::new(&folder).join(format!("{name}-sections.txt")), out).unwrap();
+    }
+    if let Ok(stops) = std::env::var("DISTILL_TEST_STOPS") {
+        assert_eq!(list.len().to_string(), stops);
+    }
+}
