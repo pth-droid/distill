@@ -296,7 +296,18 @@ State: **built and reviewed by the lead; waits for the owner check.** Candidate 
 Evidence: `m1\` and `r5\` in the evidence folder.
 
 Known and left: a document over 20 MB that is uploaded in an ordinary browser is refused with "This transcript is too large"; a stopped job of a document still offers "Delete temporary audio".
-Before the PR: take in `origin/master` (PR 39 to 41 came after the base) and run the checks again.
+After the record: `origin/master` `e40015f` (PR 39 to 41) was merged into the branch; one conflict in `worker.rs`, both changes kept. Rust tests on the merged state: 1201 unit tests passed, 0 failed, 52 ignored; all integration files passed. The browser suite runs again on the last candidate.
+
+### How M2 and M3 are built side by side
+
+| Track | Tasks | Branch and worktree | Why it can run beside the others |
+| --- | --- | --- | --- |
+| A | T4 route | `claude/reverent-kirch-4c9886` (this worktree) | the page of a document |
+| B | T5 original and panel | `claude/paper-profile-original`, `D:\Working\distill-worktrees\paper-profile-original` | new files, the routes of the engine and the app window; meets A only in the attribute `data-place-ids` |
+| C | T7 digest and checks | `claude/paper-profile-digest`, `D:\Working\distill-worktrees\paper-profile-digest` | the pipeline and new files; meets the page only in the record `document_digest` |
+| D | T6 answer keys of three papers | none (evidence folder only) | reads the papers only |
+
+Each track has its own build folder and port. The lead merges B and C into this branch after their review. T8 starts on the merged state. The gates run on the merged state, not on a track.
 
 ## 7. Decisions of the owner
 
@@ -307,6 +318,10 @@ Before the PR: take in `origin/master` (PR 39 to 41 came after the base) and run
 **Decided 2026-12-24 ("Duyệt"): V1 to V6 with V5b** (section 2d): the vertical route, the original text inside its stop, the rules for stops, the steps for a document without clear headings, and slides as a change of its own after M3.
 
 **Decided 2026-12-24 ("Bắt đầu M1"): the build of M1 starts, and R1 to R5 are approved** (R5 = one more AI run of the sample at the end of M1).
+
+**Asked 2026-12-24 (`/dev`: "dùng workflow run end to end", several agents side by side, Claude agents only).** The lead reads it as: build M2 and M3 now, without a stop between the milestones. It is not an owner OK of M1, and it gives no push, PR, merge or release. The owner check then covers M1 to M3 on one candidate; the test copy of M1 stays ready.
+
+**Running on the default, can be changed** (the two points of 2c): common headings are shown in Vietnamese by the table of 4b.3; an idea of the paper itself carries the mark "Của bài này".
 
 **Defaults set by the lead during M1, can be changed:** a start of the paper without a heading is called "Opening" / "Phần mở đầu"; stops that are joined carry "first – last" as their name; a list of abbreviations stays with the AI; when more than half of a document would be set aside, nothing is.
 
