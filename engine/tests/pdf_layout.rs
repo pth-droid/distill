@@ -1,0 +1,261 @@
+//! The reading of a PDF by the place, the size and the font of its letters (change `paper-profile`, T1). Each test
+//! makes a PDF with one defect of real papers, sends it through the real engine (its route, the child process, PDFium)
+//! and reads the passages of the source. The answer of the child is also read here with the same code as the engine, to see
+//! that the check of the letters holds: no page is left to the old rule.
+//!
+//! The checks on a real paper are `#[ignore]`: they take the path of the file from `DISTILL_TEST_PAPER` (the paper must not
+//! be in the repository) and write what the engine reads to the folder in `DISTILL_TEST_OUT`, when it is set.
+
+#[path = "support/engine_process.rs"]
+mod engine_process;
+#[allow(dead_code)]
+#[path = "../src/pdf_layout.rs"]
+mod pdf_layout;
+#[path = "support/pdf_maker.rs"]
+mod pdf_maker;
+#[path = "support/pdfium_for_tests.rs"]
+mod pdfium_for_tests;
+
+use engine_process::{Engine, Scratch};
+use pdf_layout::{Layout, Reading, Why};
+use pdf_maker::{styled, PageSpec, Styled};
+use serde_json::Value;
+
+const BODY: &str = "Times-Roman";
+
+/// What the child answers for a file.
+fn answer_of(scratch: &Scratch, bytes: &[u8]) -> Value {
+    let file = scratch.file("child.pdf", bytes);
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_distill-engine"))
+        .arg("--pdf-text")
+        .arg(&file)
+        .env("LOCALAPPDATA", scratch.path("child"))
+        .env("DISTILL_DATA_DIR", scratch.path("child").join("library"))
+        .env("DISTILL_CONFIG_DIR", scratch.path("child").join("config"))
+        .env("DISTILL_PDFIUM", pdfium_for_tests::dll())
+        .output()
+        .expect("the engine starts");
+    serde_json::from_slice(&output.stdout).expect("the child answers with JSON")
+}
+
+/// The reading by geometry of the whole file, as the engine does it.
+fn reading_of(answer: &Value) -> (Layout, Reading) {
+    let texts: Vec<String> = answer["pages"].as_array().unwrap().iter().map(|page| page.as_str().unwrap().to_string()).collect();
+    let layout = Layout::from_answer(answer, texts.len()).expect("the answer has the lines of every page");
+    let reading = pdf_layout::read(&layout, &texts, &(0..texts.len()).collect::<Vec<_>>());
+    (layout, reading)
+}
+
+/// The passages that the engine keeps for a PDF, and what its reading by geometry took out. Every letter and digit is in one
+/// of the two (AC-P3).
+async fn passages(name: &str, pages: &[PageSpec]) -> (Vec<String>, Reading) {
+    let scratch = Scratch::new(name);
+    let bytes = pdf_maker::pdf(pages);
+    let engine = Engine::start(&scratch, false, Some(&pdfium_for_tests::dll())).await;
+    let (status, job) = engine.upload("paper.pdf", bytes.clone(), &[]).await;
+    assert_eq!(status, 201, "{job}");
+    let texts: Vec<String> = engine.source_of(&job)["snippets"].as_array().unwrap().iter().map(|snippet| snippet["text"].as_str().unwrap().to_string()).collect();
+    let (_, reading) = reading_of(&answer_of(&scratch, &bytes));
+    assert_eq!(reading.old, Vec::<usize>::new(), "every letter and digit is accounted for: {texts:#?}");
+    assert_eq!(reading.passages.iter().map(|passage| passage.text.clone()).collect::<Vec<_>>(), texts, "the engine keeps what the geometry gives");
+    (texts, reading)
+}
+
+/// Lines under each other, 12.5 points apart, in the body style.
+fn lines(x: f32, top: f32, text: &[&str]) -> Vec<Styled> {
+    text.iter().enumerate().map(|(index, line)| styled(x, top - 12.5 * index as f32, 10.0, BODY, line)).collect()
+}
+
+/// A paragraph of four lines that fills its column, with a word of its own.
+fn paragraph(x: f32, top: f32, word: &str) -> Vec<Styled> {
+    let first = format!("The {word} sample was dried for two days in a dark room and then");
+    lines(x, top, &[&first, "it was put into a closed glass vessel with a small amount of salt", "at the bottom, so that the water in the air stayed the same during", "the whole test."])
+}
+
+fn whole(word: &str) -> String {
+    format!("The {word} sample was dried for two days in a dark room and then it was put into a closed glass vessel with a small amount of salt at the bottom, so that the water in the air stayed the same during the whole test.")
+}
+
+const WORDS: [&str; 12] = ["amber", "brown", "coral", "dusty", "ebony", "faded", "green", "hazel", "ivory", "jaded", "khaki", "lilac"];
+
+/// AC-P2: a header with the page number in one and in two digits, in two parts; and a line on every page that is not
+/// at the edge stays.
+#[tokio::test]
+async fn a_header_with_page_numbers_of_one_and_two_digits_is_taken_out_of_every_page() {
+    let pages: Vec<PageSpec> = (0..12)
+        .map(|page| {
+            let mut runs = vec![styled(60.0, 800.0, 8.0, BODY, "Test Sci. 2021, 11, 6324"), styled(500.0, 800.0, 8.0, BODY, &format!("{} of 12", page + 1))];
+            runs.extend(paragraph(60.0, 740.0, WORDS[page]));
+            runs.extend(lines(60.0, 660.0, &["All values are means."]));
+            PageSpec::styled(runs)
+        })
+        .collect();
+    let (texts, reading) = passages("header", &pages).await;
+    let expected: Vec<String> = WORDS.iter().flat_map(|word| [whole(word), "All values are means.".to_string()]).collect();
+    assert_eq!(texts, expected);
+    assert_eq!(reading.removed.iter().filter(|line| line.why == Why::HeaderOrFooter).count(), 12);
+}
+
+/// AC-P2: one very long line on the page (a wide note under the text) does not cut the paragraphs of the narrower column.
+#[tokio::test]
+async fn one_very_long_line_does_not_cut_the_paragraphs_of_the_page() {
+    let mut runs = paragraph(60.0, 740.0, "amber");
+    let note = "Note: this line is much longer than all of the other lines of the page, because the small letters of a note run from one edge of the paper to the other edge, all the way.";
+    runs.push(styled(20.0, 400.0, 7.0, BODY, note));
+    let (texts, _) = passages("long", &[PageSpec::styled(runs)]).await;
+    assert_eq!(texts, [whole("amber"), note.to_string()]);
+}
+
+/// AC-P2: a second text layer (an older proof, in another font and a little lower) is taken out; its words stand once.
+#[tokio::test]
+async fn a_second_text_layer_is_taken_out() {
+    let mut first = paragraph(60.0, 740.0, "amber");
+    first.extend(paragraph(60.0, 680.0, "brown"));
+    let mut second = first.clone();
+    second.extend(paragraph(60.0, 740.0, "amber").into_iter().map(|run| Styled { x: run.x + 1.5, y: run.y - 4.0, font: "Helvetica", ..run }));
+    // A word of the old layer that the main text does not have is not thrown away.
+    second.push(styled(60.0, 500.0, 10.0, "Helvetica", "Only the older proof says this."));
+    let mut third = paragraph(60.0, 740.0, "coral");
+    third.extend(paragraph(60.0, 680.0, "dusty"));
+    let (texts, reading) = passages("layer", &[PageSpec::styled(second), PageSpec::styled(third)]).await;
+    assert_eq!(texts, [whole("amber"), whole("brown"), "Only the older proof says this.".to_string(), whole("coral"), whole("dusty")]);
+    assert_eq!(reading.removed.iter().filter(|line| line.why == Why::SecondLayer).count(), 4);
+}
+
+/// A run with raised parts: `[text, raised text, text, ...]`, at the width that Courier gives each letter.
+fn with_raised(x: f32, y: f32, parts: &[&str]) -> Vec<Styled> {
+    let mut at = x;
+    parts
+        .iter()
+        .enumerate()
+        .map(|(index, text)| {
+            let up = index % 2 == 1;
+            let size = if up { 6.0 } else { 10.0 };
+            let run = styled(at, if up { y + 3.6 } else { y }, size, "Courier", text);
+            at += text.chars().count() as f32 * 0.6 * size;
+            run
+        })
+        .collect()
+}
+
+/// AC-P2: powers, units and citation marks that are raised on the page stay raised; a raised ring or `o` is the degree sign;
+/// letters are never changed.
+#[tokio::test]
+async fn raised_digits_and_signs_stay_raised_and_the_degree_sign_is_one_character() {
+    let mut runs = with_raised(60.0, 740.0, &["The factor was 5.63 x 10", "10", " and 7.01 x 10", "-11", " per s."]);
+    runs.extend(with_raised(60.0, 700.0, &["The gas ran at 25 mL min", "-1", " as before", "12,13", ", in the 3", "rd", " test."]));
+    runs.extend(with_raised(60.0, 660.0, &["It was held at 120 ", "o", "C and then at 75\u{b0}C for one full hour."]));
+    let (texts, _) = passages("raised", &[PageSpec::styled(runs)]).await;
+    assert_eq!(texts, ["The factor was 5.63 x 10¹⁰ and 7.01 x 10⁻¹¹ per s.", "The gas ran at 25 mL min⁻¹ as before¹²,¹³, in the 3rd test.", "It was held at 120 °C and then at 75°C for one full hour."]);
+}
+
+/// AC-P2: two columns are read one after the other, whether the file holds them so or line by line across the page; the
+/// sentence goes on from the foot of the left column to the head of the right one.
+#[tokio::test]
+async fn two_columns_are_read_one_after_the_other() {
+    let left = lines(50.0, 740.0, &["Coffee is one of the most popular drinks in", "the world, and it is also one of the goods", "that are traded most. The roasting of the", "beans changes how they look and how they", "taste, and it takes out the water that the"]);
+    let right = lines(320.0, 740.0, &["fresh beans still hold. The heat also breaks", "down large molecules into smaller ones and", "makes new ones.", "We tested three degrees of roasting with", "one kind of beans."]);
+    let expected = [
+        "Coffee is one of the most popular drinks in the world, and it is also one of the goods that are traded most. The roasting of the beans changes how they look and how they taste, and it takes out the water that the fresh beans still hold. The heat also breaks down large molecules into smaller ones and makes new ones.",
+        "We tested three degrees of roasting with one kind of beans.",
+    ];
+    let in_order: Vec<Styled> = left.iter().chain(&right).cloned().collect();
+    let in_turns: Vec<Styled> = left.iter().zip(&right).flat_map(|(left, right)| [left.clone(), right.clone()]).collect();
+    for (name, runs) in [("columns", in_order), ("turns", in_turns)] {
+        let (texts, _) = passages(name, &[PageSpec::styled(runs)]).await;
+        assert_eq!(texts, expected, "{name}");
+    }
+}
+
+/// AC-P2: a paragraph goes on over a page break, past the footer, the header and a figure's caption, and a word cut by a
+/// hyphen at the page end is joined. A new paragraph and a heading on the next page are not pulled in.
+#[tokio::test]
+async fn a_paragraph_goes_on_over_a_page_break() {
+    let mut first = vec![styled(60.0, 800.0, 8.0, BODY, "A short study of beans")];
+    first.extend(lines(60.0, 100.0, &["The amber sample was dried for two days in a dark room and then", "it was put into a closed glass vessel with a small amount of salt", "at the bottom, so that the water in the air stayed the same dur-"]));
+    let mut second = vec![styled(60.0, 800.0, 8.0, BODY, "A short study of beans"), styled(60.0, 750.0, 8.0, "Helvetica", "Figure 1. The vessel.")];
+    second.extend(lines(60.0, 720.0, &["ing the whole test."]));
+    second.push(styled(60.0, 690.0, 10.0, "Times-Bold", "2. Results"));
+    second.extend(paragraph(60.0, 670.0, "brown"));
+    let (texts, reading) = passages("break", &[PageSpec::styled(first), PageSpec::styled(second)]).await;
+    assert_eq!(texts, [whole("amber"), "Figure 1. The vessel.".to_string(), "2. Results".to_string(), whole("brown")]);
+    let across = &reading.passages[0];
+    assert_eq!(across.parts.iter().map(|(page, _)| *page).collect::<Vec<_>>(), [0, 1], "the passage knows both pages");
+    assert_eq!(&across.text[across.parts[1].1..], "ing the whole test.");
+    assert_eq!(across.places.len(), 2);
+    let heading = &reading.passages[2];
+    assert!(heading.bold && heading.pure && heading.page == 1, "{heading:?}");
+}
+
+/// AC-P4: a table row is one line, with its cells apart by " | "; the rows of the table do not run together.
+#[tokio::test]
+async fn a_table_row_stays_one_line_with_its_cells_apart() {
+    let mut runs = lines(60.0, 740.0, &["Table 1. Values of the three samples (means of three tests)."]);
+    for (row, cells) in [["Sample", "Water, %", "Fat, %"], ["Green", "11.24", "9.8"], ["Light roasted", "2.49", "10.4"], ["Dark roasted", "1.69", "10.9"]].iter().enumerate() {
+        for (column, cell) in cells.iter().enumerate() {
+            runs.push(styled(60.0 + 110.0 * column as f32, 710.0 - 11.0 * row as f32, 9.0, BODY, cell));
+        }
+    }
+    runs.extend(paragraph(60.0, 640.0, "amber"));
+    let (texts, _) = passages("table", &[PageSpec::styled(runs)]).await;
+    assert_eq!(
+        texts,
+        [
+            "Table 1. Values of the three samples (means of three tests).".to_string(),
+            "Sample | Water, % | Fat, %".to_string(),
+            "Green | 11.24 | 9.8".to_string(),
+            "Light roasted | 2.49 | 10.4".to_string(),
+            "Dark roasted | 1.69 | 10.9".to_string(),
+            whole("amber"),
+        ]
+    );
+}
+
+/// Text that runs up the margin (a stamp) is not body text: it is in the list of removed lines. A page whose text all runs up
+/// the paper (a wide table) is read as if it were held upright.
+#[tokio::test]
+async fn text_at_another_angle_than_the_page_is_taken_out() {
+    let mut runs = paragraph(60.0, 740.0, "amber");
+    runs.insert(0, Styled { up: true, ..styled(20.0, 300.0, 9.0, "Helvetica", "Downloaded 2021 by a reader") });
+    let (texts, reading) = passages("stamp", &[PageSpec::styled(runs)]).await;
+    assert_eq!(texts, [whole("amber")]);
+    assert!(reading.removed.iter().any(|line| line.why == Why::Turned && line.text.contains("2021")), "{:?}", reading.removed);
+    let side: Vec<Styled> = paragraph(60.0, 740.0, "brown").into_iter().map(|run| Styled { up: true, x: 800.0 - run.y, y: run.x, ..run }).collect();
+    let (texts, _) = passages("side", &[PageSpec::styled(side)]).await;
+    assert_eq!(texts, [whole("brown")]);
+}
+
+/// The child also gives the outline of the file, as it is written there, and an answer for a file without one has none.
+#[test]
+fn the_child_gives_the_lines_the_fonts_and_the_outline() {
+    let scratch = Scratch::new("answer");
+    let answer = answer_of(&scratch, &pdf_maker::with_outline(&[PageSpec::styled(paragraph(60.0, 740.0, "amber")), PageSpec::scan()], &[("Methods", 0, 0), ("Samples", 1, 1), ("Results", 0, 1)]));
+    assert_eq!(answer["outline"], serde_json::json!([["Methods", 0, 0], ["Samples", 1, 1], ["Results", 0, 1]]));
+    assert_eq!(answer["fonts"], serde_json::json!([[BODY, false]]));
+    assert_eq!(answer["layout"][0]["lines"].as_array().unwrap().len(), 4);
+    assert!(answer["layout"][1].is_null(), "a page without letters has no lines");
+    assert_eq!(answer_of(&scratch, &pdf_maker::pdf(&[PageSpec::scan()]))["outline"], serde_json::json!([]));
+}
+
+/// A real paper: every page passes the check of the letters. Writes `<name>-engine.txt` (the passages), `-removed.txt` and a
+/// line with the counts.
+#[test]
+#[ignore = "needs a paper: DISTILL_TEST_PAPER"]
+fn a_real_paper_is_read_with_nothing_lost() {
+    let paper = std::path::PathBuf::from(std::env::var_os("DISTILL_TEST_PAPER").expect("DISTILL_TEST_PAPER names a PDF"));
+    let scratch = Scratch::new("paper");
+    let answer = answer_of(&scratch, &std::fs::read(&paper).unwrap());
+    let (_, reading) = reading_of(&answer);
+    let prose = |text: &str| text.chars().count() >= 60 && !text.contains(" | ");
+    let cut = reading.passages.iter().filter(|passage| prose(&passage.text) && !pdf_layout::ends_a_sentence(&passage.text)).count();
+    let counts = format!("{} pages, {} passages, {cut} of them prose that does not end a sentence, {} removed lines, pages left to the old rule: {:?}", answer["pages"].as_array().unwrap().len(), reading.passages.len(), reading.removed.len(), reading.old);
+    println!("{counts}");
+    if let Some(folder) = std::env::var_os("DISTILL_TEST_OUT").map(std::path::PathBuf::from) {
+        let name = std::env::var("DISTILL_TEST_NAME").unwrap_or_else(|_| "paper".into());
+        let passages: Vec<String> = reading.passages.iter().map(|passage| format!("[p{} {:.2}{}] {}", passage.page + 1, passage.relative_size, if passage.bold { " bold" } else { "" }, passage.text)).collect();
+        std::fs::write(folder.join(format!("{name}-engine.txt")), format!("{counts}\n\n{}\n", passages.join("\n\n"))).unwrap();
+        let removed: Vec<String> = reading.removed.iter().map(|line| format!("[p{} {:?}] {}", line.page + 1, line.why, line.text)).collect();
+        std::fs::write(folder.join(format!("{name}-engine-removed.txt")), removed.join("\n")).unwrap();
+    }
+    assert_eq!(reading.old, Vec::<usize>::new());
+}

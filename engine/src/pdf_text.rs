@@ -2,9 +2,12 @@
 //!
 //! PDFium reads the file in a separate child process of the engine (the engine's own executable with the hidden
 //! switch `--pdf-text`), with a time limit, so a crash or a hang in a damaged PDF cannot stop the engine. The child
-//! gives back the text of each page; this module then decides, page by page, whether the text is readable, removes
-//! the header and footer lines that repeat, and joins the lines into paragraphs.
+//! gives back the text of each page; this module then decides, page by page, whether the text is readable. The good
+//! pages are read by the place, size and font of their letters (`pdf_layout`, change `paper-profile`). A page that cannot
+//! be read so, and a file whose pages go to the reading as pictures, keep the older rule of this module: the header and
+//! footer lines that repeat are removed, and the lines are joined into paragraphs by their length.
 
+use crate::pdf_layout::{self, Entry, Layout, Passage};
 use serde_json::{json, Value};
 
 /// Why a page gave no readable text.
@@ -101,10 +104,16 @@ pub struct Unreadable {
 }
 
 /// What the text of a PDF gives.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PdfText {
     /// The paragraphs of the good pages, in order, separated by an empty line.
     pub text: String,
+    /// The same paragraphs, each with its pages, its places there and its style (for the sections: `paper-profile`, T2).
+    #[allow(dead_code)]
+    pub passages: Vec<Passage>,
+    /// The outline of the file, as it is written there.
+    #[allow(dead_code)]
+    pub outline: Vec<Entry>,
     /// "N pages had no readable text" when some pages failed.
     pub note: Option<String>,
     pub detection: Detection,
@@ -177,10 +186,17 @@ fn lines_of(page: &str) -> Vec<String> {
         .collect()
 }
 
+/// `analyse_with` for a reader that gives only the text of the pages.
+#[cfg(test)]
+pub fn analyse(pages: &[String]) -> Result<PdfText, PdfError> {
+    analyse_with(pages, None)
+}
+
 /// The text of the pages that the reader found (one text for each page, as PDFium gives it): the pages that cannot
 /// be read are found and left out, the header and footer lines that repeat are dropped, and the rest becomes
-/// paragraphs. More than half of the pages failing gives no text, only the detection.
-pub fn analyse(pages: &[String]) -> Result<PdfText, PdfError> {
+/// paragraphs. More than half of the pages failing gives no text, only the detection. Which pages are good, the note and
+/// the decision about the file come from the text alone; the lines of the pages (`layout`) only make the paragraphs.
+pub fn analyse_with(pages: &[String], layout: Option<&Layout>) -> Result<PdfText, PdfError> {
     if pages.is_empty() {
         return Err(PdfError::Unreadable);
     }
@@ -201,20 +217,44 @@ pub fn analyse(pages: &[String]) -> Result<PdfText, PdfError> {
     // The paragraphs of each good page, with its page number: the text of the file when the pages fail in the
     // minority, and what the pictures of the failed pages are put between when they fail in the majority.
     let good: Vec<(usize, Vec<String>)> = good_pages
-        .into_iter()
+        .iter()
+        .copied()
         .zip(lines.iter().map(|page| paragraphs(page)))
         .filter(|(_, paragraphs)| !paragraphs.is_empty())
         .collect();
     if detection.mostly_failed() || good.is_empty() {
         return Err(PdfError::NoReadableText(Unreadable { detection, good }));
     }
-    let paragraphs: Vec<String> = good.iter().flat_map(|(_, paragraphs)| paragraphs.iter().cloned()).collect();
+    let passages = passages_of(&good, &good_pages, &cleaned, layout);
+    let text = passages.iter().map(|passage| passage.text.as_str()).collect::<Vec<_>>().join("\n\n");
     let note = match detection.failed.len() {
         0 => None,
         1 => Some("1 page had no readable text".to_string()),
         count => Some(format!("{count} pages had no readable text")),
     };
-    Ok(PdfText { text: paragraphs.join("\n\n"), note, detection })
+    Ok(PdfText { text, passages, outline: layout.map(|layout| layout.outline.clone()).unwrap_or_default(), note, detection })
+}
+
+/// The passages of the good pages: by geometry, and by the paragraphs of the older rule (`good`) for a page that has no lines
+/// or whose letters are not all there. When the geometry finds nothing, or more than a source may hold, the older rule
+/// counts for the whole file.
+fn passages_of(good: &[(usize, Vec<String>)], good_pages: &[usize], texts: &[String], layout: Option<&Layout>) -> Vec<Passage> {
+    let by_length = |wanted: &dyn Fn(usize) -> bool| -> Vec<Passage> {
+        good.iter()
+            .filter(|(page, _)| wanted(*page))
+            .flat_map(|(page, paragraphs)| paragraphs.iter().map(|text| Passage { page: *page, text: text.clone(), parts: vec![(*page, 0)], ..Passage::default() }))
+            .collect()
+    };
+    let Some(layout) = layout else { return by_length(&|_| true) };
+    let reading = pdf_layout::read(layout, texts, good_pages);
+    let mut passages = reading.passages;
+    passages.extend(by_length(&|page| reading.old.contains(&page)));
+    passages.sort_by_key(|passage| passage.page);
+    let size: usize = passages.iter().map(|passage| passage.text.len() + 2).sum();
+    if passages.is_empty() || size > crate::IMPORT_LIMIT {
+        return by_length(&|_| true);
+    }
+    passages
 }
 
 /// How many lines at the top and at the bottom of a page can be a header or a footer.
@@ -319,8 +359,42 @@ pub fn run_worker_if_requested() {
     std::process::exit(0);
 }
 
-/// `{"status": "ok", "pages": [text of page 1, ...]}` or `{"status": <why not>}`: `password`, `unreadable`,
-/// `reader_missing`, `too_many_pages`, `too_much_text`.
+/// How long the child works on the lines of the pages. The pages after that have no lines and are read by the older rule, so
+/// a slow file gives the text that it gave before and does not reach `READ_LIMIT`.
+const LAYOUT_TIME: std::time::Duration = std::time::Duration::from_secs(40);
+/// The most bytes of lines in the answer (measured on four papers: 1.5 to 1.8 times the text). The pages after that have none.
+const MAX_LAYOUT: usize = 2 * crate::IMPORT_LIMIT;
+/// The most entries of an outline, and the most levels, that are read.
+const MAX_ENTRIES: usize = 5000;
+const MAX_LEVELS: usize = 12;
+
+/// The outline of the file in its order: `[title, level (from 0), page (from 0) or null]`. A chain that turns back to itself
+/// ends at the limit.
+fn outline_of(document: &pdfium_render::prelude::PdfDocument) -> Vec<Value> {
+    let mut entries = Vec::new();
+    let mut waiting: Vec<_> = document.bookmarks().root().map(|first| (first, 0usize)).into_iter().collect();
+    while let Some((entry, level)) = waiting.pop() {
+        if entries.len() >= MAX_ENTRIES {
+            break;
+        }
+        let title: String = entry.title().unwrap_or_default().chars().take(300).collect();
+        let page = entry.destination().and_then(|place| place.page_index().ok());
+        entries.push(json!([title, level, page]));
+        if let Some(next) = entry.next_sibling() {
+            waiting.push((next, level));
+        }
+        if level + 1 < MAX_LEVELS {
+            if let Some(child) = entry.first_child() {
+                waiting.push((child, level + 1));
+            }
+        }
+    }
+    entries
+}
+
+/// `{"status": "ok", "pages": [text of page 1, ...], "layout": [lines of page 1 or null, ...], "fonts": [...], "outline":
+/// [...]}` (see `pdf_layout::Layout::from_answer`) or `{"status": <why not>}`: `password`, `unreadable`, `reader_missing`,
+/// `too_many_pages`, `too_much_text`.
 fn pages_of(path: &std::path::Path) -> Value {
     use pdfium_render::prelude::*;
     let Some(library) = pdfium_library() else {
@@ -340,6 +414,7 @@ fn pages_of(path: &std::path::Path) -> Value {
     if count > MAX_PAGES {
         return json!({"status": "too_many_pages"});
     }
+    let until = std::time::Instant::now() + LAYOUT_TIME;
     let mut total = 0usize;
     let mut pages = Vec::with_capacity(count);
     for index in 0..count {
@@ -356,7 +431,20 @@ fn pages_of(path: &std::path::Path) -> Value {
         }
         pages.push(text);
     }
-    json!({"status": "ok", "pages": pages})
+    // The lines come after all of the texts, so that they can only add to the answer.
+    let mut fonts = pdf_layout::Fonts::default();
+    let mut size = 0usize;
+    let mut layout = Vec::with_capacity(count);
+    for index in 0..count {
+        let lines = (size < MAX_LAYOUT && std::time::Instant::now() < until)
+            .then(|| document.pages().get(index as u16).ok().and_then(|page| pdf_layout::page_of(&page, &mut fonts, until)))
+            .flatten()
+            .map(|page| pdf_layout::page_to_value(&page).to_string())
+            .filter(|page| size + page.len() <= MAX_LAYOUT);
+        size += lines.as_ref().map_or(0, String::len);
+        layout.push(lines.and_then(|lines| serde_json::from_str(&lines).ok()).unwrap_or(Value::Null));
+    }
+    json!({"status": "ok", "pages": pages, "layout": layout, "fonts": fonts.to_value(), "outline": outline_of(&document)})
 }
 
 /// Draws the pages asked for (counted from 0) as JPEG pictures `page-NNNNN.jpg` (NNNNN is the page number from 1) in
@@ -422,18 +510,27 @@ impl Worker {
     }
 }
 
-/// The most that the engine reads from the child's answer: three times the text limit covers the escapes of JSON.
-const MAX_ANSWER: u64 = 3 * crate::IMPORT_LIMIT as u64;
+/// The most that the engine reads from the child's answer: three times the text limit covers the text with the escapes of
+/// JSON, and one more the fonts and the outline.
+const MAX_ANSWER: u64 = (4 * crate::IMPORT_LIMIT + MAX_LAYOUT) as u64;
 
 /// Runs the child on a PDF and returns the text of each page. The child is stopped at the time limit. A child that
 /// cannot start, that ends with an error, or whose answer is not the expected one gives `Unreadable`: the file
 /// "could not be read", and the engine goes on.
+#[cfg(test)]
 pub fn run_worker(worker: &Worker, file: &std::path::Path, limit: std::time::Duration) -> Result<Vec<String>, PdfError> {
+    run_worker_with_lines(worker, file, limit).map(|(pages, _)| pages)
+}
+
+/// `run_worker`, with the lines of the pages when the answer has them.
+fn run_worker_with_lines(worker: &Worker, file: &std::path::Path, limit: std::time::Duration) -> Result<(Vec<String>, Option<Layout>), PdfError> {
     let answer = run_child(worker, &[file.as_os_str()], limit)?;
-    answer["pages"]
+    let pages: Vec<String> = answer["pages"]
         .as_array()
         .map(|pages| pages.iter().map(|page| page.as_str().unwrap_or_default().to_string()).collect())
-        .ok_or(PdfError::Unreadable)
+        .ok_or(PdfError::Unreadable)?;
+    let layout = Layout::from_answer(&answer, pages.len());
+    Ok((pages, layout))
 }
 
 /// Starts the child with these arguments after its own, waits for it (at most `limit`) and returns its answer when
@@ -586,16 +683,21 @@ pub fn draw_pages(file: &std::path::Path, folder: &std::path::Path, pages: &[usi
     draw_with(&drawing_worker(), file, folder, pages, READ_LIMIT)
 }
 
-/// The text of a PDF on disk: read by the child process, then checked page by page (see `analyse`).
+/// The text of a PDF on disk: read by the child process, then checked page by page (see `analyse_with`).
 pub fn read(file: &std::path::Path) -> Result<PdfText, PdfError> {
     #[cfg(test)]
     {
         let chosen = TEST_WORKER.lock().unwrap().clone();
         if let Some((worker, limit)) = chosen {
-            return analyse(&run_worker(&worker, file, limit)?);
+            return read_by(&worker, file, limit);
         }
     }
-    analyse(&run_worker(&Worker::engine(), file, READ_LIMIT)?)
+    read_by(&Worker::engine(), file, READ_LIMIT)
+}
+
+fn read_by(worker: &Worker, file: &std::path::Path, limit: std::time::Duration) -> Result<PdfText, PdfError> {
+    let (pages, layout) = run_worker_with_lines(worker, file, limit)?;
+    analyse_with(&pages, layout.as_ref())
 }
 
 #[cfg(test)]
@@ -758,6 +860,37 @@ mod tests {
         let four = vec![String::new(), good_page("A", "Hai đoạn.", 2), pages[2].clone(), good_page("A", "Ba đoạn.", 4)];
         assert!(analyse(&four).is_ok());
         assert_eq!(analyse(&[]), Err(PdfError::Unreadable), "no page at all");
+    }
+
+    /// The lines of a page change only its paragraphs: a page without lines keeps the older rule, in its place, and which
+    /// pages fail, the note and the decision about the file are the same with and without the lines (change `paper-profile`).
+    #[test]
+    fn the_lines_of_the_pages_change_the_paragraphs_and_nothing_else() {
+        let row = |base: f32, cells: Value, width: f32| json!([cells, 50.0, 50.0 + width, base, 10.0, 0, true, 20.0, ""]);
+        let table = "Bảng giá tháng này của quán cà phê ở phố cổ Hà Nội\nCà phê sữa đá 45.000 và cà phê đen đá 35.000 cho một ly\nPhở bò 60.000";
+        let lines = json!({"w": 600.0, "h": 800.0, "turned": [], "lines": [
+            row(600.0, json!(["Bảng giá tháng này của quán cà phê ở phố cổ Hà Nội"]), 300.0),
+            row(570.0, json!(["Cà phê sữa đá", "45.000 và cà phê đen đá", "35.000 cho một ly"]), 300.0),
+            row(558.0, json!(["Phở bò", "60.000"]), 300.0),
+        ]});
+        let signs = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~ ".repeat(6);
+        let old = format!("Trang này không có dòng.\n{}", of_length(120));
+        let last = format!("Đây là trang cuối.\n{}", of_length(180));
+        let pages = vec![old, table.to_string(), signs.clone(), last];
+        let answer = json!({"layout": [null, lines, null, null], "fonts": [["Body", false]], "outline": [["Bảng giá", 0, 1]]});
+        let layout = Layout::from_answer(&answer, 4);
+        let (with, without) = (analyse_with(&pages, layout.as_ref()).unwrap(), analyse(&pages).unwrap());
+        assert_eq!((&with.detection, &with.note), (&without.detection, &without.note));
+        let texts: Vec<(usize, &str)> = with.passages.iter().map(|passage| (passage.page, passage.text.as_str())).collect();
+        assert_eq!(texts[0], (0, "Trang này không có dòng."));
+        assert!(texts.contains(&(1, "Cà phê sữa đá | 45.000 và cà phê đen đá | 35.000 cho một ly")) && texts.contains(&(1, "Phở bò | 60.000")), "{texts:?}");
+        assert_eq!(texts.last().unwrap().0, 3);
+        assert_eq!(with.text, texts.iter().map(|(_, text)| *text).collect::<Vec<_>>().join("\n\n"));
+        assert_eq!((with.outline.len(), without.outline.len()), (1, 0));
+        // More than half failed: the same answer, so the pictures of the pages go between the same paragraphs.
+        let pages = vec![signs.clone(), table.to_string(), signs, String::new()];
+        assert_eq!(analyse_with(&pages, layout.as_ref()), analyse(&pages));
+        assert!(matches!(analyse(&pages), Err(PdfError::NoReadableText(_))));
     }
 
     /// A throw-away folder with a fake reader in it: a batch file that answers as the child does (or does not).

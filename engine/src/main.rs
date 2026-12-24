@@ -45,6 +45,7 @@ mod most_replayed;
 mod note_labels;
 mod picture_check;
 mod picture_slides;
+mod pdf_layout;
 mod pdf_pages;
 mod pdf_text;
 #[cfg(test)]

@@ -75,7 +75,7 @@ async fn a_pdf_with_a_text_layer_gives_a_source_with_accents_without_header_and_
         "{texts:#?}"
     );
     assert!(texts.contains(&"Phở và cà phê sữa đá là hai món được yêu thích nhất ở thủ đô Hà Nội. Cảm ơn quý khách đã đọc báo cáo này.".to_string()), "{texts:#?}");
-    for row in ["Mặt hàng Số lượng Đơn giá", "Cà phê sữa đá 12 45.000", "Bánh mì thịt nướng 30 25.000"] {
+    for row in ["Mặt hàng | Số lượng | Đơn giá", "Cà phê sữa đá | 12 | 45.000", "Bánh mì thịt nướng | 30 | 25.000"] {
         assert!(texts.contains(&row.to_string()), "the table row {row}: {texts:#?}");
     }
     let all = texts.join("\n");
@@ -223,7 +223,7 @@ async fn a_pdf_chosen_in_the_window_is_read_in_place_and_left_as_it_was() {
     let (status, job) = engine.post_json("/api/local-import", json!({"handle": id, "title": "Từ cửa sổ"})).await;
     assert_eq!(status, 201, "{job}");
     let source = engine.source_of(&job);
-    assert!(texts(&source).contains(&"Cà phê sữa đá 12 45.000".to_string()));
+    assert!(texts(&source).contains(&"Cà phê sữa đá | 12 | 45.000".to_string()));
     assert_eq!(source["metadata"]["filename"], "Báo cáo tháng 12.pdf");
     assert_eq!(digest(&file), hash, "the original's bytes changed");
     let after = std::fs::metadata(&file).unwrap();
