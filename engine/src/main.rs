@@ -38,6 +38,7 @@ mod fixture_provider;
 mod html_text;
 mod figures;
 mod illustration;
+mod last_stop;
 mod metrics;
 mod model_catalog;
 mod model_profiles;
@@ -7044,6 +7045,7 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}/export", get(release_copy::export))
         .route("/api/generations/{id}/release", get(release_copy::state_get).put(release_copy::state_put))
         .route("/api/generations/{id}/reviewed", put(reviewed::set))
+        .route("/api/generations/{id}/last-stop", get(last_stop::get).put(last_stop::set))
         .route("/api/generations/{id}/details", get(generation_details))
         .route("/api/generations/{id}/slides/edit", get(slides_edit))
         .route("/api/generations/{id}/slides", put(save_slides))

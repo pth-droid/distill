@@ -267,6 +267,14 @@ async fn a_change_needs_the_page_token() {
     assert_eq!(app.raw("PUT", look, &[host, json_type], body).await.status, 403);
     assert_eq!(app.raw("PUT", look, &[host, json_type, ("x-distill", &app.state.token)], body).await.status, 404);
     assert_eq!(app.get(look, "127.0.0.1:50000").await.status, 404);
+    // The last stop of a document (change paper-profile) is written only with the token, and never for another site.
+    let stop = format!("/api/generations/{GENERATION}/last-stop");
+    let token = ("x-distill", app.state.token.as_str());
+    assert_eq!(app.raw("PUT", &stop, &[host], r#"{"stop":2}"#).await.status, 403);
+    assert_eq!(app.raw("PUT", &stop, &[host, token, ("Origin", "null")], r#"{"stop":2}"#).await.status, 403);
+    assert_eq!(app.get(&stop, "127.0.0.1:50000").await.body, r#"{"stop":null}"#);
+    assert_eq!(app.raw("PUT", &stop, &[host, token], r#"{"stop":2}"#).await.status, 200);
+    assert_eq!(app.get(&stop, "127.0.0.1:50000").await.body, r#"{"stop":2}"#);
 }
 
 #[tokio::test(flavor = "multi_thread")]

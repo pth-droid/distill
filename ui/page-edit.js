@@ -1,11 +1,24 @@
 /* Edit page: the interactive page in edit mode, in the reader's frame (change editor-finishing, M2). It uses the edit
    bar of the deck editor and nothing else of it: state.editing stays false, so the deck's handlers do nothing here.
    The frame is sandboxed; it reports its changes and its reading place, and this script makes the requests. */
-// The last stop of a document, by piece: the sandboxed page cannot keep it. The newest 200 pieces, in this browser only.
-const STOPS='distill-page-stops';
-function lastStops(){try{const list=JSON.parse(localStorage.getItem(STOPS));return Array.isArray(list)?list.filter(Array.isArray):[];}catch{return[];}}
-const lastStop=id=>lastStops().find(([piece])=>piece===id)?.[1]??null;
-function keepStop(id,stop){try{localStorage.setItem(STOPS,JSON.stringify([[id,stop],...lastStops().filter(([piece])=>piece!==id)].slice(0,200)));}catch{}}
+// The last stop of a document. The sandboxed page cannot keep it, and the app has a new address at each start, so the library
+// keeps it with the piece (last_stop.rs). While the person scrolls there is at most one write a second, with the newest stop.
+const stopWaits=new Map(),stopRoute=id=>`/api/generations/${id}/last-stop`;
+let stopWriting=false;
+const writeStop=(id,stop,more)=>json(stopRoute(id),{method:'PUT',body:JSON.stringify({stop}),...more}).catch(()=>{});  // a lost place is no reason to disturb the person
+async function keepStop(id,stop){
+  stopWaits.set(id,stop);if(stopWriting)return;stopWriting=true;
+  while(stopWaits.size){const [piece,newest]=stopWaits.entries().next().value;stopWaits.delete(piece);const pause=new Promise(done=>setTimeout(done,1000));await writeStop(piece,newest);await pause;}
+  stopWriting=false;
+}
+// The window closes: what still waits goes now.
+addEventListener('pagehide',()=>{for(const [id,stop] of stopWaits)writeStop(id,stop,{keepalive:true});stopWaits.clear();});
+// Only a page that is opened anew offers its last stop; one that is drawn again goes back to its place.
+async function offerStop(frame){
+  const id=state.readerId;let stop=null;
+  if(!pageEdit.place)stop=stopWaits.get(id)??(await json(stopRoute(id)).catch(()=>({}))).stop??null;
+  if(state.readerId===id&&!state.readerDeck)frame.postMessage({type:'distill-page-last',stop},'*');
+}
 const pageEdit={on:false,edit:null,place:null,busy:false};
 const blankPageEdit=()=>({version:'',changes:[],hidden:null,toggled:0,problem:null});
 const pageChanges=()=>pageEdit.on?pageEdit.edit.changes.length+pageEdit.edit.toggled:0;
@@ -55,8 +68,7 @@ async function stepPageEdit(step){
 }
 addEventListener('message',event=>{
   if(event.source!==$('reader-frame').contentWindow||state.readerDeck)return;const data=event.data||{};
-  // Only a page that is opened anew offers its last stop; one that is drawn again goes back to its place.
-  if(data.type==='distill-page-ready')event.source.postMessage({type:'distill-page-last',stop:pageEdit.place?null:lastStop(state.readerId)},'*');
+  if(data.type==='distill-page-ready')offerStop(event.source);
   if(data.type==='distill-page-stop'&&Number.isInteger(data.stop)&&data.stop>0&&data.stop<100)keepStop(state.readerId,data.stop);
   if(data.type==='distill-page-ready'&&pageEdit.place)event.source.postMessage({type:'distill-page-go',place:pageEdit.place},'*');
   if(data.type==='distill-page-place'&&data.place)pageEdit.place=data.place;

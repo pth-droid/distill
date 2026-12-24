@@ -102,16 +102,17 @@
 
     // ---------- Coming back ----------
     // A saved file keeps the last stop in the browser that shows it. In the app the page is in a sandbox and can keep nothing, so
-    // the app keeps it; the page speaks only after the app has asked. The start of the document is no place to come back to.
+    // the app keeps it; the page speaks only after the app has answered it. The start of the document is no place to come back to.
     const key=`distill-stop-${source.content_hash||source.source_id||''}`;
+    const tellApp=stop=>window.parent.postMessage({type:'distill-page-stop',stop},'*');
     let kept=0;
-    function remember(index){if(index<1||index===kept)return;kept=index;try{localStorage.setItem(key,String(index));}catch{}if(appKeeps)window.parent.postMessage({type:'distill-page-stop',stop:index},'*');}
+    function remember(index){if(index<1||index===kept)return;kept=index;try{localStorage.setItem(key,String(index));}catch{}if(appKeeps)tellApp(index);}
     function offer(index){
-      if(!(Number.isInteger(index)&&index>0&&index<=last)||document.querySelector('.route-resume')||root.classList.contains('editing'))return;
+      if(!(Number.isInteger(index)&&index>0&&index<=last)||document.querySelector('.route-resume')||root.classList.contains('editing'))return;kept=index;
       const chip=button(t('Continue at ','Đọc tiếp ở ')+labelWords(doc.stops[index]),()=>{chip.remove();go(index);stopNode(index).querySelector('h3').focus({preventScroll:true});},'route-resume');
       document.querySelector('#overview h1').after(chip);
     }
-    addEventListener('message',event=>{if(event.source!==window.parent||window.parent===window||event.data?.type!=='distill-page-last')return;appKeeps=true;offer(event.data.stop);});
+    addEventListener('message',event=>{if(event.source!==window.parent||window.parent===window||event.data?.type!=='distill-page-last')return;appKeeps=true;if(kept)tellApp(kept);else offer(event.data.stop);});
 
     function start(){
       draw();started=true;

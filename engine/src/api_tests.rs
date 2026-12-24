@@ -5,6 +5,8 @@ use super::*;
 
 #[path = "ask_ai_tests.rs"]
 mod ask_ai_tests;
+#[path = "last_stop_tests.rs"]
+mod last_stop_tests;
 #[path = "page_edit_tests.rs"]
 mod page_edit_tests;
 #[path = "release_copy_tests.rs"]
