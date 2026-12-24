@@ -58,3 +58,20 @@ async fn only_the_number_of_a_stop_is_kept() {
     assert_eq!(keep(&library, &gone, json!({"stop": 1})).await.0, StatusCode::NOT_FOUND);
     assert_eq!(kept(&library, &gone).await.0, StatusCode::NOT_FOUND);
 }
+
+/// T8: the reading level of a paper stands beside the last stop; one is written without the other.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_reading_level_is_kept_beside_the_stop() {
+    let library = library().await;
+    let (id, _) = saved(&library, &piece()).await;
+    assert_eq!(keep(&library, &id, json!({"level": "detail"})).await, (StatusCode::OK, json!({"level": "detail"})));
+    assert_eq!(kept(&library, &id).await.1, json!({"stop": null, "level": "detail"}));
+    keep(&library, &id, json!({"stop": 4})).await;
+    assert_eq!(kept(&library, &id).await.1, json!({"stop": 4, "level": "detail"}));
+    keep(&library, &id, json!({"level": "essence"})).await;
+    assert_eq!(kept(&library, &id).await.1, json!({"stop": 4, "level": "essence"}));
+    for body in [json!({"level": "all"}), json!({"level": null}), json!({"level": 2}), json!({"stop": 100, "level": "main"}), json!({"stop": 1, "level": "Main"})] {
+        assert_eq!(keep(&library, &id, body.clone()).await.0, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+    assert_eq!(kept(&library, &id).await.1, json!({"stop": 4, "level": "essence"}));
+}

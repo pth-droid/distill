@@ -16,9 +16,14 @@ addEventListener('pagehide',()=>{for(const [id,stop] of stopWaits)writeStop(id,s
 // Only a page that is opened anew offers its last stop; one that is drawn again goes back to its place.
 async function offerStop(frame){
   const id=state.readerId;let stop=null;
-  if(!pageEdit.place)stop=stopWaits.get(id)??(await json(stopRoute(id)).catch(()=>({}))).stop??null;
-  if(state.readerId===id&&!state.readerDeck)frame.postMessage({type:'distill-page-last',stop},'*');
+  const kept=await json(stopRoute(id)).catch(()=>({})),level=levelKept.get(id)??kept.level??null;
+  if(!pageEdit.place)stop=stopWaits.get(id)??kept.stop??null;
+  if(state.readerId===id&&!state.readerDeck)frame.postMessage({type:'distill-page-last',stop,...(level?{level}:{})},'*');
 }
+// The reading level of a paper with a digest is kept beside the last stop. The newest choice also stands here, for a page that
+// is drawn again before it is written.
+const levelKept=new Map();
+function keepLevel(id,level){levelKept.set(id,level);json(stopRoute(id),{method:'PUT',body:JSON.stringify({level}),keepalive:true}).catch(()=>{});}
 const pageEdit={on:false,edit:null,place:null,busy:false};
 const blankPageEdit=()=>({version:'',changes:[],hidden:null,toggled:0,problem:null});
 const pageChanges=()=>pageEdit.on?pageEdit.edit.changes.length+pageEdit.edit.toggled:0;
@@ -70,6 +75,7 @@ addEventListener('message',event=>{
   if(event.source!==$('reader-frame').contentWindow||state.readerDeck)return;const data=event.data||{};
   if(data.type==='distill-page-ready')offerStop(event.source);
   if(data.type==='distill-page-stop'&&Number.isInteger(data.stop)&&data.stop>0&&data.stop<100)keepStop(state.readerId,data.stop);
+  if(data.type==='distill-page-level'&&['essence','main','detail'].includes(data.level))keepLevel(state.readerId,data.level);
   if(data.type==='distill-page-ready'&&pageEdit.place)event.source.postMessage({type:'distill-page-go',place:pageEdit.place},'*');
   if(data.type==='distill-page-place'&&data.place)pageEdit.place=data.place;
   if(!pageEdit.on)return;
