@@ -3696,7 +3696,9 @@ pub fn validate_grounding(
     units: &[Value],
     relationships: &[Value],
 ) -> Result<(), String> {
-    let snippets = array(object(source)?, "snippets")?;
+    // What a document sets aside is not there for the AI: it cannot be cited, and it does not part its neighbours.
+    array(object(source)?, "snippets")?;
+    let snippets = crate::sections::read_by_ai(source);
     let mut positions = std::collections::HashMap::new();
     let mut texts = std::collections::HashMap::new();
     for (index, snippet) in snippets.iter().enumerate() {
@@ -3785,7 +3787,8 @@ pub fn validate_bundle(source: &Value, knowledge: &Value, presentation: &Value) 
     if source_id != knowledge_id {
         return Err("Knowledge belongs to a different source".into());
     }
-    let snippets = array(object(source)?, "snippets")?;
+    array(object(source)?, "snippets")?;
+    let snippets = crate::sections::read_by_ai(source);
     let valid_snippets: std::collections::HashSet<&str> = snippets
         .iter()
         .filter_map(|snippet| snippet.get("id").and_then(Value::as_str))

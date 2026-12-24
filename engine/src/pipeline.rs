@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use serde_json::{json, Map, Value};
 
-use crate::chapters::{chapter_plan, chapter_profile, detail_level, py_round_digits, assign_units};
+use crate::chapters::{chapter_plan, cut_at_stops, document_plan, chapter_profile, detail_level, py_round_digits, assign_units};
 use crate::metrics::display_metrics;
 use crate::model_profiles::ModelProfile;
 use crate::models::{self, SCHEMA_VERSION};
@@ -377,7 +377,8 @@ impl Pipeline {
         neighbors: usize,
         allowed: Option<&HashSet<String>>,
     ) -> Vec<Value> {
-        let snippets = array(source, "snippets");
+        // What a document sets aside is no neighbour of a passage: it never goes to the AI.
+        let snippets = crate::sections::read_by_ai(source);
         let positions: HashMap<String, usize> = snippets
             .iter()
             .enumerate()
@@ -1707,8 +1708,15 @@ impl Pipeline {
             "Connecting ideas across the complete source",
             json!({"completed": total_windows, "total": total_windows}),
         )?;
-        // The author's chapters when the video has them (Y2), else today's computed split.
-        let (chapter_sections, author_titles) = chapter_plan(&source, &sections);
+        // The stops of a document (change paper-profile), the author's chapters when the video has them (Y2), else today's
+        // computed split.
+        let (chapter_sections, author_titles) = match crate::sections::chapters(&source, language == "vi") {
+            Some(stops) => {
+                sections = cut_at_stops(&source, &sections, &all_units, &stops);
+                document_plan(&source, &sections, &stops)
+            }
+            None => chapter_plan(&source, &sections),
+        };
         let chapter_units = assign_units(&source, &chapter_sections, &all_units);
         let mut chapter_key_ideas: Vec<Vec<String>> = vec![Vec::new(); chapter_sections.len()];
         let mut chapter_titles: Vec<String> = vec![String::new(); chapter_sections.len()];
@@ -2900,7 +2908,7 @@ pub fn source_windows(source: &Value, budget: usize) -> Result<Vec<Vec<Value>>, 
         )
         .into());
     }
-    let snippets = array(source, "snippets");
+    let snippets = crate::sections::read_by_ai(source);
     let mut windows = Vec::new();
     let mut start = 0usize;
     while start < snippets.len() {
@@ -2948,7 +2956,7 @@ pub fn analysis_fingerprint(
             )
         })
         .collect();
-    let value = json!({
+    let mut value = json!({
         "source": source.get("content_hash").cloned().unwrap_or(Value::Null),
         "preferences": preferences,
         "provider": provider.name,
@@ -2961,6 +2969,10 @@ pub fn analysis_fingerprint(
         "skill_digest": skills::SKILL_DIGEST,
         "window_plan": window_plan,
     });
+    // The stops of a document decide which ideas a request joins. Another source has none, and its fingerprint stays.
+    if let Some(stops) = crate::sections::chapters(source, false) {
+        value["document_stops"] = json!(stops.iter().map(|stop| json!([stop.start, stop.title])).collect::<Vec<_>>());
+    }
     crate::hash_text(&pyjson::dumps_sorted_ascii(&value))
 }
 
@@ -4109,6 +4121,77 @@ mod tests {
         pipeline.run(source, &json!({"language": "en", "output_format": output_format})).await.unwrap();
         let prompts = prompts.lock().unwrap().clone();
         prompts
+    }
+
+    /// A document as the engine makes it a source: read, cut into passages, its sections beside them.
+    fn document_source(name: &str, bytes: &[u8]) -> Value {
+        let read = crate::documents::read_upload(bytes, name).unwrap();
+        let meta = json!({"title": "Coffee", "document_kind": read.kind}).as_object().unwrap().clone();
+        let mut source = crate::parse_import(read.text.as_bytes(), name, meta).unwrap();
+        crate::sections::attach(&mut source, &read.paragraphs, &read.outline);
+        source
+    }
+
+    const PAPER: &str = "# Coffee and heat\n\nWhat this text is about, in a few words that are long enough to be an overview of the whole: \
+        how heat changes a bean of coffee, how much water it loses on the way, and what a person who roasts at home can take from it. It says no more here.\n\n\
+        ## Introduction\nHeat changes the bean.\n\n## Results\n\nThe bean loses water.\n\nThe bean turns brown.\n\n## Conclusions\n\nHeat matters.\n\n\
+        ## Acknowledgements\n\nWe thank zqthanks for the beans.\n\n## References\n\n1. Zqreference, A. Heat and beans. 2014.\n";
+
+    /// AC-P5 and AC-P6: the chapters of a document are its sections, with its own headings, also when the AI makes one section
+    /// of the whole text; the thanks and the references are in the source and on the page, and in no request.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_document_follows_its_sections_and_its_references_go_to_no_request() {
+        let source = document_source("coffee.md", PAPER.as_bytes());
+        let titles = ["Overview", "Introduction", "Results", "Conclusions"];
+        let titles_of = |output: &FixtureOutput| -> Vec<String> { chapter_summary(&output.read("knowledge.json")).into_iter().map(|(title, _)| title).collect() };
+        for output_format in ["page", "lecture"] {
+            let (output, prompts) = run_per_caption(&source, output_format).await;
+            assert_eq!(titles_of(&output), titles, "{output_format}");
+            let one_section = run_logged(&source, output_format).await;
+            for prompt in prompts.iter().chain(one_section.iter().map(|(_, prompt)| prompt)) {
+                for word in ["zqthanks", "Zqreference", "Acknowledgements", "References"] {
+                    assert!(!prompt.contains(word), "{output_format}: {word} is in a request");
+                }
+            }
+            assert!(prompts.iter().any(|prompt| prompt.contains("The bean turns brown.")));
+            assert_eq!(array(&output.read("source.json"), "snippets").len(), array(&source, "snippets").len());
+        }
+        let (output, page) = run_fixture(&source, "page").await;
+        assert_eq!(titles_of(&output), titles, "one section of the AI is cut at the headings");
+        let knowledge = output.read("knowledge.json");
+        assert_eq!(array(&knowledge, "sections").iter().map(|section| section["title"].as_str().unwrap().to_string()).collect::<Vec<_>>(), ["Source section", "Introduction", "Results", "Conclusions"]);
+        assert_eq!(array(&knowledge, "sections")[0]["unit_ids"].as_array().unwrap().len(), 1);
+        let page = String::from_utf8(page).unwrap();
+        assert!(page.contains("zqthanks") && page.contains("Zqreference"), "the full text is on the page");
+    }
+
+    /// The stops of a document are part of the fingerprint; a source without them has the fingerprint of before.
+    #[test]
+    fn the_stops_of_a_document_change_the_fingerprint() {
+        let provider = Provider::fixture(fixture_response);
+        let profile = provider.profile(None).unwrap();
+        let source = document_source("coffee.md", PAPER.as_bytes());
+        let print = |source: &Value| analysis_fingerprint(source, &json!({}), &provider, &profile, &[]);
+        let mut other = source.clone();
+        other["metadata"][crate::sections::FIELD]["stops"].as_array_mut().unwrap().pop();
+        assert_ne!(print(&source), print(&other));
+        let mut none = source.clone();
+        none["metadata"].as_object_mut().unwrap().shift_remove(crate::sections::FIELD);
+        let mut noted = none.clone();
+        noted["metadata"]["document_note"] = json!("A note.");
+        assert_eq!(print(&none), print(&noted));
+    }
+
+    /// A passage that is set aside cannot be cited, and it does not part the passages beside it.
+    #[test]
+    fn what_is_set_aside_cannot_be_cited() {
+        let mut source = json!({"snippets": [{"id": "a", "text": "One."}, {"id": "b", "text": "Two."}, {"id": "c", "text": "Three."}], "metadata": {}});
+        let unit = |ids: Value, quote: &str| json!({"id": "u", "evidence": [{"snippet_ids": ids, "quote": quote}]});
+        let across = unit(json!(["a", "c"]), "One. Three.");
+        assert!(models::validate_grounding(&source, &[across.clone()], &[]).is_err());
+        source["metadata"][crate::sections::FIELD] = json!({"version": 1, "aside": {"b": "references"}});
+        assert_eq!(models::validate_grounding(&source, &[across], &[]), Ok(()));
+        assert!(models::validate_grounding(&source, &[unit(json!(["b"]), "Two.")], &[]).is_err());
     }
 
     /// Y6: the extraction request of a YouTube source without author chapters is byte for byte
