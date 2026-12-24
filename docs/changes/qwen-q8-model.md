@@ -92,3 +92,10 @@ Authority: the owner's words in chat "hãy duyệt pr and merge". Two conflicts 
 - The download of the model is now `speech/model.rs`; it says the message of this change (size, and the earlier Q4_K_M file when it is there).
 - The run names the processor as master does, and still names no language (D3). The language error of `speech-language-hint` was removed, on the owner's answer "Không gửi".
 - Settings shows the model size in decimal units, so that it reads 2.2 GB like every other text (it would have read 2.0 GB).
+
+Checks on `a35b6e1`, logs in `.git\agent-workflow-state\two-merges-2026-12-24\qwen\`:
+
+- Four builds exit 0. `cargo test` 1138 passed, with `test-fixtures` 1183 passed, `src-tauri` 10 passed, 0 failed. Both process checks exit 0.
+- Playwright: 577 passed, 1 skipped, 1 failed: the model row test still gave the size of the old file. Fixed in `2476cd2` (test only); that file and the engine settings tests again: 10 passed.
+- Real run through `transcribe_file` with the Q8_0 file and the engine of the installer (0.6.0), two synthetic clips: the English clip stayed English with the caption language set to `vi` (180 words, 32 s); the Vietnamese clip came out Vietnamese (183 words, 29 s). Nobody compared them word for word with the audio.
+- Not run: a job through the app window, a first download of the model, the installer test.
