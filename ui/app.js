@@ -445,6 +445,10 @@ function ffmpegText(s){if(s.installing)return'Installing FFmpeg…';if(s.ready)r
 async function ffmpegStatus(){try{const s=await json('/api/tools/ffmpeg');$('ffmpeg-status').textContent=ffmpegText(s);$('ffmpeg-install').hidden=s.ready||s.installing;}catch(error){$('ffmpeg-status').textContent=error.message;}}
 $('ffmpeg-install').addEventListener('click',async()=>{const button=$('ffmpeg-install');button.disabled=true;$('ffmpeg-status').textContent='Downloading and installing FFmpeg. This can take a few minutes.';try{await json('/api/tools/ffmpeg/install',{method:'POST'});notice('FFmpeg installed.');}catch(error){notice(error.message,true);}finally{button.disabled=false;await ffmpegStatus();}});
 ffmpegStatus();
+// Which copy of Distill this is (change app-version): the release number, the build mark and the build day that the engine reports, so a person can tell an upgrade from the copy before it. A window from another release than the engine gets a warning.
+function appVersionText(a){return`Distill ${a.version} · ${a.build&&a.build!=='dev'?`build ${a.build}`:'development build'}${a.built?` · ${a.built}`:''}`;}
+async function appVersion(){const line=$('app-version'),problem=$('app-version-problem');problem.hidden=true;try{const a=(await json('/api/health')).app;if(!a||typeof a.version!=='string')throw new Error('no version');line.textContent=appVersionText(a);if(a.shell&&a.shell!==a.version){problem.textContent=`The window is release ${a.shell} and the engine is release ${a.version}. Install Distill again, so that both parts are the same release.`;problem.hidden=false;}}catch{line.textContent='The version of this copy could not be read.';}}
+appVersion();
 // The local speech engine (change speech-engine-updates). GitHub is asked only when the person clicks.
 const speechControls=['speech-check','speech-update','speech-previous','speech-card'];
 let speechNewer=null,speechBusy=false;
