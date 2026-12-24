@@ -891,6 +891,7 @@ pub fn normalize_knowledge(value: &mut Value) -> Result<(), String> {
             "learning_goal",
             "knowledge_level",
             crate::screen_additions::ADDITIONS_FIELD,
+            crate::document_digest::FIELD,
         ],
     )?;
     // The screen pass (video-analysis F4) may add one field at the end. It exists only when it holds
@@ -899,6 +900,13 @@ pub fn normalize_knowledge(value: &mut Value) -> Result<(), String> {
     if let Some(additions) = screen_additions.as_mut() {
         if !crate::screen_additions::normalize_stored(additions)? {
             screen_additions = None;
+        }
+    }
+    // The digest of a document (paper-profile T7) is such a field too.
+    let mut digest = map.shift_remove(crate::document_digest::FIELD);
+    if let Some(stored) = digest.as_ref() {
+        if !crate::document_digest::normalize_stored(stored)? {
+            digest = None;
         }
     }
     default_text(map, "schema_version", SCHEMA_VERSION);
@@ -992,6 +1000,9 @@ pub fn normalize_knowledge(value: &mut Value) -> Result<(), String> {
     *object_mut(value)? = rebuilt;
     if let Some(additions) = screen_additions {
         object_mut(value)?.insert(crate::screen_additions::ADDITIONS_FIELD.into(), additions);
+    }
+    if let Some(digest) = digest {
+        object_mut(value)?.insert(crate::document_digest::FIELD.into(), digest);
     }
     validate_knowledge_references(value)
 }
@@ -3802,6 +3813,7 @@ pub fn validate_bundle(source: &Value, knowledge: &Value, presentation: &Value) 
     let relationships = array(object(knowledge)?, "relationships")?;
     validate_grounding(source, units, relationships)?;
     crate::screen_additions::check_stored(source, knowledge)?;
+    crate::document_digest::check_stored(source, knowledge)?;
     let conclusion_evidence = knowledge
         .get("main_conclusion_evidence")
         .and_then(Value::as_array)

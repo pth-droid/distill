@@ -15,6 +15,7 @@
   <script src="/static/app.js" defer></script>
   <script src="/static/looks.js" defer></script>
   <script src="/static/page-edit.js" defer></script>
+  <script src="/static/original.js" defer></script>
   <script src="/static/ask-ai.js" defer></script>
   <script src="/static/release.js" defer></script>
 </head>
@@ -254,6 +255,16 @@
             <div class="button-row"><a id="video-save" class="button primary" href="#"><svg aria-hidden="true"><use href="#i-download"/></svg><span data-vt="save">Save video</span></a></div></div>
           <p id="video-outdated" class="callout" data-vt="outdatedWarn" hidden></p>
           <div id="video-more" class="button-row video-more"><button id="video-add-voice" type="button" class="button secondary" data-vt="addVoice" aria-haspopup="dialog">Add voice</button><button id="video-another" type="button" class="button quiet" aria-haspopup="dialog">Make another video</button><button id="video-rewrite" type="button" class="button quiet" data-vt="rewrite" aria-haspopup="dialog">Write a new script</button></div>
+        </aside>
+        <!-- A page of the original PDF of this piece, with the passage marked, in the app window only (change paper-profile; original.js). -->
+        <aside id="original-panel" class="sheet original-panel" aria-labelledby="original-title" hidden>
+          <header><button id="original-back" type="button" class="button quiet"><svg aria-hidden="true"><use href="#i-arrow-left"/></svg><span id="original-back-text">Back to the page</span></button><h2 id="original-title" tabindex="-1">Original</h2>
+            <div id="original-steps" class="original-steps" hidden><button id="original-previous" type="button" class="button quiet" aria-label="Previous page"><svg aria-hidden="true"><use href="#i-arrow-left"/></svg></button><button id="original-next" type="button" class="button quiet" aria-label="Next page"><svg aria-hidden="true"><use href="#i-arrow-right"/></svg></button></div>
+            <button id="original-close" type="button" class="button quiet" aria-label="Close the original"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+          <p id="original-problem" class="callout" role="alert" hidden></p>
+          <p id="original-status" class="hint" role="status"></p>
+          <div class="original-quote" tabindex="0" role="group" aria-labelledby="original-title"><p id="original-saved" class="hint" hidden></p><div id="original-passages"></div></div>
+          <div id="original-sheet" class="original-sheet" tabindex="0" role="group" aria-labelledby="original-title" hidden><div id="original-paper" class="original-paper"></div></div>
         </aside><div class="frame-wrap"><iframe id="reader-frame" title="Interactive learning page" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" allow="fullscreen" referrerpolicy="no-referrer"></iframe></div></div></section>
 
       <section id="view-settings" class="view settings-view" aria-labelledby="settings-title" hidden>

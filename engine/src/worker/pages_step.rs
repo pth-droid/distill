@@ -219,8 +219,17 @@ impl Worker {
         crate::sections::attach(&mut source, &paragraphs, &[]);
         checkpoint(pool, job_id, &self.owner, "source", &source).await.map_err(|_| Failure::cancelled())?;
         crate::write_job_json(&self.state.storage(), job_id, "source.json", &source);
-        // The source is saved: the copy of the PDF is no longer needed.
-        let _ = std::fs::remove_file(work_dir.join(pdf_pages::COPY));
+        // The source is saved: the copy for the drawing goes, and the piece keeps its original (change paper-profile, T5).
+        let copy = work_dir.join(pdf_pages::COPY);
+        match crate::local_files::read_record(work_dir) {
+            Some(place) => crate::originals::keep(work_dir, &record.name, crate::originals::Origin::Place(place)),
+            None => {
+                if let Ok(bytes) = std::fs::read(&copy) {
+                    crate::originals::keep(work_dir, &record.name, crate::originals::Origin::Upload(&bytes));
+                }
+            }
+        }
+        let _ = std::fs::remove_file(copy);
         Ok(source)
     }
 }

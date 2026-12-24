@@ -1,0 +1,318 @@
+//! What the reader of a document sees as caveats and limits (change `paper-profile`, R1 and R4).
+//!
+//! The AI writes notes in every step: some are limits of the study, most are notes to itself ("the passages provided have no
+//! Table 4", "cite the heading of the table too"). A real run gave 83 lines, another 98. Code cleans them:
+//!
+//! 1. A sentence that speaks of the input of the AI, or says that the document lacks something it has, is taken out
+//!    (`absence`). So is a sentence about citations and checks, which no reader can use.
+//! 2. An idea whose number stands nowhere in the document in this form keeps its text, becomes "uncertain", and says which
+//!    number it is. Nothing is deleted for a false alarm, and no wrong number passes as checked.
+//! 3. Of the limits at most eight are shown. The lines of the app always stay: pages that could not be read, figures that
+//!    were not read, and what the content was checked against. The others come in this order: the document disagrees with
+//!    itself; the study covers only some material; the authors or a cited work say it, and nobody tested it; the rest. In one group a
+//!    line that more steps found comes first, then the shorter one. Lines that say the same thing are shown once.
+//!
+//! Everything that is taken out goes into the record of the run (`generation.json`, `document_checks`).
+
+use serde_json::{json, Value};
+
+use super::absence::{sentences, Document, Refusal};
+use super::numbers::Fault;
+use super::{list, text};
+
+/// The most lines of limits that a reader sees.
+pub const MOST_LIMITS: usize = 8;
+
+/// Notes about citing and checking, not about the document. The English words stand in Vietnamese notes only as field names.
+const BOOKKEEPING_VI: [&str; 40] = [
+    "trích dẫn thêm", "cần trích", "cần dẫn", "cần bổ sung", "bổ sung trích", "chưa được dẫn", "dẫn chứng cho", "lưu ý nói", "lưu ý rằng tỷ lệ", "caveat", "evidence", "đối chiếu được", "được đối chiếu", "đối chiếu với", "chưa đối chiếu", "không đối chiếu",
+    "kiểm tra được", "không thể kiểm", "không xác minh", "kiểm chứng được", "mục con", "bản ghi con", "đơn vị con", "đơn vị tri thức", "danh mục tài liệu", "nhãn quan hệ", "quan hệ r", "mối nối", "phần tổng hợp",
+    "tóm tắt nêu", "phần giải thích", "giải thích nói", "summary", "explanation", "citation", "được trích dẫn chi tiết", "nhãn cột", "tiêu đề cột", "tôi không", "item",
+];
+const BOOKKEEPING_EN: [&str; 14] = [
+    "should cite", "needs a citation", "add a citation", "is not cited", "are not cited", "could not be checked", "cannot be checked", "cannot be verified", "could not be verified", "the cited evidence", "child idea", "this item", "the summary says", "the explanation says",
+];
+/// A line about a part of the document that one step saw: "this chapter only begins …".
+const PARTIAL: [&str; 21] = [
+    "phần này chỉ", "chương này chỉ", "nhóm này chỉ", "mục này chỉ", "chỉ gồm giới thiệu", "chỉ dựa trên phần", "phần này không", "chỉ có một phần", "chỉ gồm phần", "trong phần này", "ở phần này",
+    "this section only", "this part only", "this chapter only", "only the introduction", "only part of", "based only on", "in this section", "this group", "in this part", "this chapter",
+];
+
+const DISAGREES: [&str; 22] = [
+    "mâu thuẫn", "không khớp", "chưa khớp", "không nhất quán", "trong khi", "nhưng bảng", "khác với bảng", "không thống nhất", "trái với", "lệch với",
+    "contradict", "inconsistent", "disagree", "does not match", "do not match", "conflicts with", "whereas", "while the table", "but the table", "differs from the", "at odds", "discrepan",
+];
+const SCOPE: [&str; 37] = [
+    "chỉ một", "chỉ có một loại", "một loại", "một giống", "suy rộng", "khái quát", "chỉ áp dụng", "áp dụng cho", "phạm vi", "mẫu nhỏ", "cỡ mẫu", "mẫu chỉ", "chỉ gồm", "chỉ được", "quy mô", "chưa chắc", "không đo", "không thử",
+    "only one", "one variety", "one type", "single", "small sample", "sample size", "generali", "applies only", "apply only", "limited to", "scope", "may differ", "short period", "no control group", "were not measured", "was not measured", "not tested", "observational", "self-reported",
+];
+const UNTESTED: [&str; 25] = [
+    "giả thuyết", "suy luận", "gợi ý", "phỏng đoán", "đề xuất", "tài liệu được trích dẫn", "tài liệu được dẫn", "tài liệu khác", "nghiên cứu khác", "khả năng", "là của tác giả", "chưa được chứng minh", "cơ chế",
+    "hypothes", "assum", "suggest", "speculat", "cited work", "cited stud", "other stud", "inferred", "not proven", "correlation", "causal", "mechanism",
+];
+/// Every line of this kind says what the last line of the app says.
+const SAID_BY_THE_APP: [&str; 7] = ["kiểm chứng độc lập", "phát biểu của tác giả", "nhận định là của tác giả", "independently verified", "externally fact-checked", "not checked against other", "claims of the authors"];
+
+/// The code of a review note that opens a line: `s01g0000_p_method: `.
+fn opens_with_an_id(line: &str) -> bool {
+    line.split_once(": ").is_some_and(|(id, _)| id.contains('_') && !id.contains(' ') && id.is_ascii())
+}
+
+fn useless(sentence: &str) -> bool {
+    let small = sentence.to_lowercase();
+    let names_an_id = small.split(|character: char| !character.is_ascii_alphanumeric()).any(|word| word.len() == 7 && word.starts_with('s') && word[1..].bytes().all(|byte| byte.is_ascii_digit()));
+    names_an_id || opens_with_an_id(sentence) || BOOKKEEPING_EN.iter().any(|words| small.contains(words)) || !sentence.is_ascii() && BOOKKEEPING_VI.iter().any(|words| small.contains(words))
+}
+
+/// A text without the sentences that `refused` takes out, and those sentences. `None` when nothing was taken out.
+fn without(text: &str, taken: &mut Vec<String>, refused: impl Fn(&str) -> bool) -> Option<String> {
+    let parts = sentences(text);
+    let kept: Vec<&str> = parts.iter().copied().filter(|part| !refused(part)).collect();
+    if kept.len() == parts.len() {
+        return None;
+    }
+    taken.extend(parts.iter().filter(|part| refused(part)).map(|part| part.trim().to_string()));
+    // What is left begins and ends as sentences do: "a; b. c" without b is "a. C".
+    let mut left = String::new();
+    for part in kept {
+        let begins = left.trim_end().ends_with(['.', '!', '?']) || left.is_empty() && !text.starts_with(part);
+        let small = part.chars().next().is_some_and(char::is_lowercase);
+        if begins && small {
+            left.extend(part.chars().next().into_iter().flat_map(char::to_uppercase));
+            left.push_str(&part[part.chars().next().map_or(0, char::len_utf8)..]);
+        } else {
+            if left.trim_end().ends_with(';') && !small && part.chars().next().is_some_and(char::is_uppercase) {
+                left = format!("{}. ", left.trim_end().trim_end_matches(';'));
+            }
+            left.push_str(part);
+        }
+    }
+    let left = left.trim();
+    Some(match left.strip_suffix(';') {
+        Some(left) => format!("{left}."),
+        None => left.to_string(),
+    })
+}
+
+/// A part in brackets that is refused goes alone: "3–4 mg of fat (the pressure is not in the passages provided)".
+fn without_brackets(text: &str, taken: &mut Vec<String>, refused: &impl Fn(&str) -> bool) -> String {
+    let mut left = text.to_string();
+    let mut from = 0;
+    while let Some(open) = left[from..].find('(').map(|at| from + at) {
+        let Some(close) = left[open..].find(')').map(|at| open + at) else { break };
+        let inside = left[open + 1..close].to_string();
+        if inside.split_whitespace().count() > 3 && refused(&inside) {
+            taken.push(inside);
+            let before = left[..open].trim_end().len();
+            left.replace_range(before..=close, "");
+            from = before;
+        } else {
+            from = close;
+        }
+    }
+    left
+}
+
+fn number_note(numbers: &[String], vi: bool) -> String {
+    let names = numbers.join(", ");
+    match (vi, numbers.len()) {
+        (true, _) => format!("Tài liệu không ghi {names} đúng như viết ở đây (có thể đã làm tròn hoặc chép sai); hãy xem đoạn gốc."),
+        (false, 1) => format!("The number {names} does not stand in the document in this form (it may be rounded or copied wrongly); see the original passage."),
+        (false, _) => format!("The numbers {names} do not stand in the document in this form (they may be rounded or copied wrongly); see the original passage."),
+    }
+}
+
+/// Cleans the ideas, the connections and the conclusion of a document, and returns what was done.
+pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
+    let vi = text(knowledge, "language") == "vi";
+    let output = text(knowledge, "language").to_string();
+    let refused = |sentence: &str| document.refusal(sentence).is_some();
+    // A note may not bring a number that nobody finds in the document, such as one that the AI calculated.
+    let refused_note = |sentence: &str| refused(sentence) || document.numbers().alarms(sentence, &output).iter().any(|alarm| alarm.fault != Fault::Label);
+    let (mut taken_out, mut wrong, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
+    for list_name in ["units", "relationships"] {
+        for item in knowledge.get_mut(list_name).and_then(Value::as_array_mut).into_iter().flatten() {
+            let id = text(item, "id").to_string();
+            let mut taken = Vec::new();
+            for field in ["summary", "explanation"] {
+                let before = text(item, field).to_string();
+                let open = without_brackets(&before, &mut taken, &refused);
+                let mut after = without(&open, &mut taken, refused).unwrap_or(open);
+                if after.is_empty() && field == "summary" {
+                    // A summary is needed: the title says what the idea is about.
+                    after = text(item, "title").to_string();
+                }
+                if after != before && !before.is_empty() {
+                    item[field] = json!(after);
+                }
+            }
+            clean_notes(item, "caveats", &mut taken, &refused_note);
+            if list(item, "evidence").is_empty() {
+                taken_out.extend(taken.into_iter().map(|sentence| json!({"id": id, "text": sentence})));
+                continue;
+            }
+            let mut numbers: Vec<String> = Vec::new();
+            for alarm in ["title", "label", "summary", "explanation"].iter().flat_map(|field| document.numbers().alarms(text(item, field), &output)) {
+                if !numbers.contains(&alarm.printed) && alarm.fault != Fault::Label {
+                    numbers.push(alarm.printed);
+                }
+            }
+            if numbers.is_empty() {
+                let cited = document.cited(item);
+                let alarms: Vec<String> = ["title", "label", "summary", "explanation"].iter().flat_map(|field| cited.alarms(text(item, field), &output)).map(|alarm| alarm.printed).collect();
+                if !alarms.is_empty() {
+                    elsewhere.push(json!({"id": id, "numbers": alarms}));
+                }
+            } else {
+                if item["status"] == "source" {
+                    item["status"] = json!("uncertain");
+                }
+                if let Some(notes) = item.get_mut("caveats").and_then(Value::as_array_mut) {
+                    notes.insert(0, json!(number_note(&numbers, vi)));
+                }
+                wrong.push(json!({"id": id, "numbers": numbers}));
+            }
+            taken_out.extend(taken.into_iter().map(|sentence| json!({"id": id, "text": sentence})));
+        }
+    }
+    let mut taken = Vec::new();
+    clean_notes(knowledge, "main_conclusion_caveats", &mut taken, &refused_note);
+    let numbers: Vec<String> = document.numbers().alarms(text(knowledge, "main_conclusion"), &output).into_iter().map(|alarm| alarm.printed).collect();
+    if !numbers.is_empty() {
+        if let Some(notes) = knowledge.get_mut("main_conclusion_caveats").and_then(Value::as_array_mut) {
+            notes.insert(0, json!(number_note(&numbers, vi)));
+        }
+        knowledge["main_conclusion_status"] = json!("uncertain");
+        wrong.push(json!({"id": "main_conclusion", "numbers": numbers}));
+    }
+    taken_out.extend(taken.into_iter().map(|sentence| json!({"id": "main_conclusion", "text": sentence})));
+    json!({"sentences_taken_out": taken_out, "numbers_not_in_the_document": wrong, "numbers_of_another_passage": elsewhere})
+}
+
+fn clean_notes(item: &mut Value, field: &str, taken: &mut Vec<String>, refused: &impl Fn(&str) -> bool) {
+    let Some(notes) = item.get_mut(field).and_then(Value::as_array_mut) else { return };
+    let drop = |sentence: &str| refused(sentence) || useless(sentence);
+    let review = |note: &str| ["Source review: ", "Kiểm tra nguồn: "].iter().any(|prefix| note.trim_start().starts_with(prefix));
+    notes.retain_mut(|note| {
+        let before = note.as_str().unwrap_or_default().to_string();
+        let open = without_brackets(&before, taken, &drop);
+        let after = without(&open, taken, drop).unwrap_or(open);
+        // The rest of a review note says nothing without its first half ("In fact, the table has …").
+        if review(&before) && after != before {
+            taken.push(after);
+            return false;
+        }
+        let empty = !after.chars().any(char::is_alphabetic);
+        *note = json!(after);
+        !empty
+    });
+}
+
+/// The words of a line that carry its meaning, to see two lines that say the same.
+fn content(line: &str) -> Vec<String> {
+    line.to_lowercase().split(|character: char| !character.is_alphanumeric()).filter(|word| word.chars().count() > 2).map(str::to_string).collect()
+}
+
+/// Two lines say the same when most words of the shorter one stand in the other.
+fn alike(one: &[String], other: &[String]) -> bool {
+    let (short, long) = if one.len() <= other.len() { (one, other) } else { (other, one) };
+    let shared = short.iter().filter(|word| long.contains(word)).count();
+    short.is_empty() || shared * 10 >= short.len() * 6
+}
+
+fn group(line: &str) -> usize {
+    let small = line.to_lowercase();
+    [&DISAGREES[..], &SCOPE[..], &UNTESTED[..]].iter().position(|words| words.iter().any(|word| small.contains(word))).unwrap_or(3)
+}
+
+/// The figures of the document, which nobody read: only their captions and what the text says about them.
+fn figures_line(document: &Document, vi: bool) -> Option<String> {
+    let figures = document.figures();
+    let names = match figures {
+        [] => return None,
+        [one] => one.to_string(),
+        [first, .., last] if (*last - *first) as usize + 1 == figures.len() && figures.len() > 2 => format!("{first}–{last}"),
+        _ => figures.iter().map(u32::to_string).collect::<Vec<_>>().join(", "),
+    };
+    Some(if vi { format!("AI không xem hình vẽ: những gì chỉ có trong Hình {names} thì không có ở đây.") } else { format!("The AI did not look at the pictures: what is only in Figure {names} is not here.") })
+}
+
+/// Chooses the limits that the reader sees. `own` are the lines of the app, the last of which stays last. Returns every line
+/// that is not shown, with the reason.
+pub fn choose(document: &Document, knowledge: &mut Value, own: &[String]) -> Value {
+    let vi = text(knowledge, "language") == "vi";
+    let all: Vec<String> = list(knowledge, "limitations").iter().filter_map(Value::as_str).filter(|line| !own.iter().any(|own| own == line)).map(str::to_string).collect();
+    let mut own: Vec<String> = own.to_vec();
+    if let Some(line) = figures_line(document, vi) {
+        own.insert(own.len().saturating_sub(1), line);
+    }
+    let mut left_out = Vec::new();
+    // (group, how often it was said, line, its words)
+    let mut found: Vec<(usize, usize, String, Vec<String>)> = Vec::new();
+    for line in &all {
+        let small = line.to_lowercase();
+        let why = if opens_with_an_id(line) {
+            Some("review_note")
+        } else if PARTIAL.iter().any(|words| small.contains(words)) {
+            Some("part_of_the_document")
+        } else if SAID_BY_THE_APP.iter().any(|words| small.contains(words)) {
+            Some("said_by_the_app")
+        } else {
+            None
+        };
+        if let Some(why) = why {
+            left_out.push(json!({"text": line, "why": why}));
+            continue;
+        }
+        let mut taken = Vec::new();
+        let kept = without(line, &mut taken, |sentence| document.refusal(sentence).is_some() || useless(sentence)).unwrap_or_else(|| line.clone());
+        if kept.is_empty() {
+            let why = match document.refused(line) {
+                Some(Refusal::Input) => "speaks_of_the_input",
+                Some(Refusal::Found(_)) => "the_document_has_it",
+                Some(Refusal::Unchecked) => "cannot_be_checked",
+                None => "about_citing",
+            };
+            left_out.push(json!({"text": line, "why": why}));
+            continue;
+        }
+        if !document.numbers().alarms(&kept, text(knowledge, "language")).is_empty() {
+            left_out.push(json!({"text": line, "why": "a_number_is_not_in_the_document"}));
+            continue;
+        }
+        let words = content(&kept);
+        let kind = group(&kept);
+        match found.iter_mut().find(|(other_kind, _, _, other)| *other_kind == kind && alike(&words, other)) {
+            Some((_, count, _, _)) => {
+                *count += 1;
+                left_out.push(json!({"text": line, "why": "said_already"}));
+            }
+            None => found.push((kind, 1, kept, words)),
+        }
+    }
+    found.sort_by(|one, other| one.0.cmp(&other.0).then(other.1.cmp(&one.1)));
+    let room = MOST_LIMITS.saturating_sub(own.len());
+    left_out.extend(found.iter().skip(room).map(|(_, _, line, _)| json!({"text": line, "why": "more_than_eight"})));
+    let of_the_app = own.len();
+    let last = own.pop();
+    let shown: Vec<String> = found.into_iter().take(room).map(|(_, _, line, _)| line).chain(own).chain(last).collect();
+    knowledge["limitations"] = json!(shown);
+    json!({"written": all.len(), "shown": shown.len(), "of_the_app": of_the_app, "left_out": left_out})
+}
+
+/// One more line of the app for a document, before the last line. The list stays at eight: the last line of the AI gives way.
+/// `own` is the number of lines of the app, which stand behind the ones of the AI.
+pub fn add_line(limitations: &mut Vec<Value>, line: &str, own: &mut usize) {
+    if limitations.iter().any(|known| known == line) {
+        return;
+    }
+    limitations.insert(limitations.len().saturating_sub(1), json!(line));
+    *own += 1;
+    if limitations.len() > MOST_LIMITS && limitations.len() > *own {
+        limitations.remove(limitations.len() - *own - 1);
+    }
+}
+
+#[cfg(test)]
+#[path = "limit_tests.rs"]
+mod tests;

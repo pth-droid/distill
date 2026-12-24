@@ -1,0 +1,1180 @@
+{
+ "source": {
+  "schema_version": "1.1",
+  "source_id": "invented-mango",
+  "title": "Slow Drying Keeps the Colour of Mango Slices",
+  "language": "en",
+  "origin": "import",
+  "snippets": [
+   {
+    "id": "s000001",
+    "text": "Slow Drying Keeps the Colour of Mango Slices",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000002",
+    "text": "Lan Tran, Peter Holm",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000003",
+    "text": "Received: 2 March 2031. https://doi.org/10.0000/invented.2031.17",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000004",
+    "text": "Abstract",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000005",
+    "text": "Dried mango often turns brown. We dried mango slices at 45, 55 and 65 °C and measured their colour, their water activity and their glass transition temperature (Tg). Slices dried at 45 °C kept 91.4% of their yellow colour, against 62.8% at 65 °C. The taste was not tested.",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000006",
+    "text": "1. Introduction",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000007",
+    "text": "Mango is sold dried in many countries [1]. Earlier work on apple slices found that browning doubles for each 10 °C of drying heat [2]. For mango the size of this effect is not known. We asked how far a lower drying temperature protects the colour.",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000008",
+    "text": "2. Methods",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000009",
+    "text": "Ripe mangoes of one variety were cut into slices of 5 mm. Three batches of 2.5 kg each were dried in a cabinet with an air speed of 1.2 m s⁻¹ until the water content fell below 15%. Colour was read with a colour meter. Tg was measured by differential scanning calorimetry (DSC), a method that follows the heat flow into a sample while it is warmed, from −40 to 60 °C at 10 °C per min.",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000010",
+    "text": "3. Results and Discussion",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000011",
+    "text": "Table 1. Drying time, colour kept, water activity and midpoint of Tg.",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000012",
+    "text": "Drying temperature (°C) | Time (h) | Colour kept (%) | Water activity | Tg (°C)",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000013",
+    "text": "45 | 18.5 | 91.4 | 0.52 | −12.6",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000014",
+    "text": "55 | 11.0 | 80.3 | 0.47 | −9.8",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000015",
+    "text": "65 | 7.5 | 62.8 | 0.41 | −7.1",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000016",
+    "text": "The colour loss followed a first-order reaction with a rate factor of 3.2·10⁻³ at 45 °C and 1.1·10⁻² at 65 °C. Drying at 45 °C took 18.5 h, more than twice the 7.5 h at 65 °C. Figure 1 shows the colour curves. Holm et al. [3] reported a Tg of −15.0 °C for papaya, which is lower than any of our values. We think that the sugar of the fruit explains the difference.",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000017",
+    "text": "Figure 1. Colour of the slices during drying.",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000018",
+    "text": "4. Conclusions",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000019",
+    "text": "Drying at 45 °C keeps most of the colour of mango slices but needs more than twice the time. Only one variety was dried, so the result may differ for other mangoes.",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000020",
+    "text": "References",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000021",
+    "text": "1. Mango Board. Yearly report, 2029.",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000022",
+    "text": "2. Reed, A. Browning of apple slices. J. Inv. Food 2027, 4, 11.",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   },
+   {
+    "id": "s000023",
+    "text": "3. Holm, P.; Dahl, K. Glass transition of papaya. J. Inv. Food 2028, 5, 21.",
+    "start": null,
+    "end": null,
+    "duration": null,
+    "timing_basis": "unknown",
+    "speaker": null
+   }
+  ],
+  "metadata": {
+   "title": "Slow Drying Keeps the Colour of Mango Slices",
+   "language": "en",
+   "document_kind": "pdf",
+   "timing_note": "Plain text has no verified timestamps.",
+   "filename": "mango.pdf",
+   "document_sections": {
+    "version": 1,
+    "step": "outline",
+    "sections": [
+     {
+      "title": "Abstract",
+      "level": 1,
+      "page": 1,
+      "from": "s000004"
+     },
+     {
+      "title": "1. Introduction",
+      "level": 1,
+      "page": 1,
+      "from": "s000006"
+     },
+     {
+      "title": "2. Methods",
+      "level": 1,
+      "page": 2,
+      "from": "s000008"
+     },
+     {
+      "title": "3. Results and Discussion",
+      "level": 1,
+      "page": 2,
+      "from": "s000010"
+     },
+     {
+      "title": "4. Conclusions",
+      "level": 1,
+      "page": 3,
+      "from": "s000018"
+     },
+     {
+      "title": "References",
+      "level": 1,
+      "page": 4,
+      "from": "s000020"
+     }
+    ],
+    "stops": [
+     {
+      "kind": "overview",
+      "page": 1,
+      "last_page": 1,
+      "from": "s000001",
+      "sections": [
+       0
+      ]
+     },
+     {
+      "kind": "section",
+      "page": 1,
+      "last_page": 1,
+      "from": "s000006",
+      "sections": [
+       1
+      ],
+      "title": "1. Introduction"
+     },
+     {
+      "kind": "section",
+      "page": 2,
+      "last_page": 2,
+      "from": "s000008",
+      "sections": [
+       2
+      ],
+      "title": "2. Methods"
+     },
+     {
+      "kind": "section",
+      "page": 2,
+      "last_page": 3,
+      "from": "s000010",
+      "sections": [
+       3
+      ],
+      "title": "3. Results and Discussion"
+     },
+     {
+      "kind": "section",
+      "page": 3,
+      "last_page": 3,
+      "from": "s000018",
+      "sections": [
+       4
+      ],
+      "title": "4. Conclusions"
+     }
+    ],
+    "aside": {
+     "s000002": "title_page",
+     "s000003": "title_page",
+     "s000020": "references",
+     "s000021": "references",
+     "s000022": "references",
+     "s000023": "references"
+    },
+    "places": {
+     "s000001": [
+      [
+       1,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000002": [
+      [
+       1,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000003": [
+      [
+       1,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000004": [
+      [
+       1,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000005": [
+      [
+       1,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000006": [
+      [
+       1,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000007": [
+      [
+       1,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000008": [
+      [
+       2,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000009": [
+      [
+       2,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000010": [
+      [
+       2,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000011": [
+      [
+       2,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000012": [
+      [
+       2,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000013": [
+      [
+       2,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000014": [
+      [
+       2,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000015": [
+      [
+       2,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000016": [
+      [
+       3,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000017": [
+      [
+       3,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000018": [
+      [
+       3,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000019": [
+      [
+       3,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000020": [
+      [
+       4,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000021": [
+      [
+       4,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000022": [
+      [
+       4,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ],
+     "s000023": [
+      [
+       4,
+       72.0,
+       100.0,
+       520.0,
+       120.0
+      ]
+     ]
+    }
+   }
+  },
+  "retrieved_at": "2026-12-24T00:00:00+00:00"
+ },
+ "knowledge": {
+  "schema_version": "1.1",
+  "source_id": "invented-mango",
+  "language": "vi",
+  "main_question": "Sấy chậm có giữ được màu xoài không?",
+  "main_conclusion": "Sấy ở 45 °C giữ 91,4% màu vàng của lát xoài, so với 62,8% ở 65 °C.",
+  "main_conclusion_status": "source",
+  "main_conclusion_caveats": [],
+  "main_conclusion_evidence": [
+   {
+    "snippet_ids": [
+     "s000005"
+    ],
+    "quote": "Slices dried at 45 °C kept 91.4% of their yellow colour, against 62.8% at 65 °C."
+   }
+  ],
+  "overview_ids": [
+   "u_colour",
+   "u_end"
+  ],
+  "units": [
+   {
+    "id": "u_goal",
+    "title": "Sấy chậm có giữ được màu xoài không?",
+    "summary": "Nghiên cứu sấy lát xoài ở 45, 55 và 65 °C rồi đo màu, hoạt độ nước và Tg.",
+    "explanation": "",
+    "kind": "concept",
+    "status": "source",
+    "evidence": [
+     {
+      "snippet_ids": [
+       "s000005"
+      ],
+      "quote": "We dried mango slices at 45, 55 and 65 °C and measured their colour, their water activity and their glass transition temperature (Tg)."
+     }
+    ],
+    "caveats": [],
+    "technical_terms": [],
+    "child_ids": [],
+    "needs_visual": false
+   },
+   {
+    "id": "u_apple",
+    "title": "Táo sấy hóa nâu nhanh gấp đôi",
+    "summary": "Theo một nghiên cứu trước về táo [2], mức hóa nâu tăng gấp đôi khi nhiệt độ sấy tăng 10 °C.",
+    "explanation": "",
+    "kind": "claim",
+    "status": "source",
+    "evidence": [
+     {
+      "snippet_ids": [
+       "s000007"
+      ],
+      "quote": "Earlier work on apple slices found that browning doubles for each 10 °C of drying heat [2]."
+     }
+    ],
+    "caveats": [],
+    "technical_terms": [],
+    "child_ids": [],
+    "needs_visual": false
+   },
+   {
+    "id": "u_method",
+    "title": "Sấy trong tủ, đo màu và Tg",
+    "summary": "Lát dày 5 mm được sấy trong tủ với tốc độ gió 1,2 m/s.",
+    "explanation": "Tg được đo bằng DSC từ −40 đến 60 °C, 10 °C mỗi phút.",
+    "kind": "step",
+    "status": "source",
+    "evidence": [
+     {
+      "snippet_ids": [
+       "s000009"
+      ],
+      "quote": "Ripe mangoes of one variety were cut into slices of 5 mm. Three batches of 2.5 kg each were dried in a cabinet with an air speed of 1.2 m s⁻¹ until the water content fell below 15%."
+     },
+     {
+      "snippet_ids": [
+       "s000009"
+      ],
+      "quote": "Tg was measured by differential scanning calorimetry (DSC)"
+     }
+    ],
+    "caveats": [],
+    "technical_terms": [],
+    "child_ids": [],
+    "needs_visual": false
+   },
+   {
+    "id": "u_colour",
+    "title": "Nhiệt thấp giữ được nhiều màu hơn",
+    "summary": "Ở 45 °C, lát xoài giữ 91,4% màu; ở 65 °C chỉ còn 62,8%.",
+    "explanation": "",
+    "kind": "evidence",
+    "status": "source",
+    "evidence": [
+     {
+      "snippet_ids": [
+       "s000005"
+      ],
+      "quote": "Slices dried at 45 °C kept 91.4% of their yellow colour, against 62.8% at 65 °C."
+     }
+    ],
+    "caveats": [],
+    "technical_terms": [],
+    "child_ids": [],
+    "needs_visual": false
+   },
+   {
+    "id": "u_rate",
+    "title": "Màu mất theo phản ứng bậc nhất",
+    "summary": "Hệ số tốc độ là 3,2·10⁻³ ở 45 °C và 1,1·10⁻² ở 65 °C.",
+    "explanation": "",
+    "kind": "mechanism",
+    "status": "source",
+    "evidence": [
+     {
+      "snippet_ids": [
+       "s000016"
+      ],
+      "quote": "The colour loss followed a first-order reaction with a rate factor of 3.2·10⁻³ at 45 °C and 1.1·10⁻² at 65 °C."
+     }
+    ],
+    "caveats": [],
+    "technical_terms": [],
+    "child_ids": [],
+    "needs_visual": false
+   },
+   {
+    "id": "u_papaya",
+    "title": "Đu đủ có Tg thấp hơn",
+    "summary": "Holm và cộng sự [3] ghi Tg −15,0 °C cho đu đủ.",
+    "explanation": "",
+    "kind": "claim",
+    "status": "source",
+    "evidence": [
+     {
+      "snippet_ids": [
+       "s000016"
+      ],
+      "quote": "Holm et al. [3] reported a Tg of −15.0 °C for papaya, which is lower than any of our values."
+     }
+    ],
+    "caveats": [],
+    "technical_terms": [],
+    "child_ids": [],
+    "needs_visual": false
+   },
+   {
+    "id": "u_sugar",
+    "title": "Đường của quả có thể là lý do",
+    "summary": "Tác giả cho rằng đường của quả giải thích sự khác nhau này.",
+    "explanation": "",
+    "kind": "claim",
+    "status": "source",
+    "evidence": [
+     {
+      "snippet_ids": [
+       "s000016"
+      ],
+      "quote": "We think that the sugar of the fruit explains the difference."
+     }
+    ],
+    "caveats": [],
+    "technical_terms": [],
+    "child_ids": [],
+    "needs_visual": false
+   },
+   {
+    "id": "u_end",
+    "title": "Đổi thời gian lấy màu",
+    "summary": "Sấy ở 45 °C giữ phần lớn màu nhưng cần hơn hai lần thời gian.",
+    "explanation": "",
+    "kind": "claim",
+    "status": "source",
+    "evidence": [
+     {
+      "snippet_ids": [
+       "s000019"
+      ],
+      "quote": "Drying at 45 °C keeps most of the colour of mango slices but needs more than twice the time."
+     }
+    ],
+    "caveats": [
+     "Chỉ một giống xoài được sấy."
+    ],
+    "technical_terms": [],
+    "child_ids": [],
+    "needs_visual": false
+   },
+   {
+    "id": "u_tip",
+    "title": "Bảo quản nơi khô",
+    "summary": "Thực phẩm sấy nên để nơi khô, kín.",
+    "explanation": "",
+    "kind": "concept",
+    "status": "background",
+    "evidence": [],
+    "caveats": [],
+    "technical_terms": [],
+    "child_ids": [],
+    "needs_visual": false
+   }
+  ],
+  "relationships": [],
+  "sections": [
+   {
+    "id": "sec_1",
+    "title": "Tổng quan",
+    "snippet_ids": [
+     "s000001",
+     "s000004",
+     "s000005"
+    ],
+    "unit_ids": [
+     "u_goal",
+     "u_colour"
+    ],
+    "role": "substantive",
+    "depth": "intermediate"
+   },
+   {
+    "id": "sec_2",
+    "title": "1. Introduction",
+    "snippet_ids": [
+     "s000006",
+     "s000007"
+    ],
+    "unit_ids": [
+     "u_apple"
+    ],
+    "role": "substantive",
+    "depth": "intermediate"
+   },
+   {
+    "id": "sec_3",
+    "title": "2. Methods",
+    "snippet_ids": [
+     "s000008",
+     "s000009"
+    ],
+    "unit_ids": [
+     "u_method"
+    ],
+    "role": "substantive",
+    "depth": "intermediate"
+   },
+   {
+    "id": "sec_4",
+    "title": "3. Results and Discussion",
+    "snippet_ids": [
+     "s000010",
+     "s000011",
+     "s000012",
+     "s000013",
+     "s000014",
+     "s000015",
+     "s000016",
+     "s000017"
+    ],
+    "unit_ids": [
+     "u_rate",
+     "u_papaya",
+     "u_sugar"
+    ],
+    "role": "substantive",
+    "depth": "intermediate"
+   },
+   {
+    "id": "sec_5",
+    "title": "4. Conclusions",
+    "snippet_ids": [
+     "s000018",
+     "s000019"
+    ],
+    "unit_ids": [
+     "u_end",
+     "u_tip"
+    ],
+    "role": "substantive",
+    "depth": "intermediate"
+   }
+  ],
+  "chapters": [
+   {
+    "id": "chapter_01",
+    "title": "Tổng quan",
+    "section_ids": [
+     "sec_1"
+    ],
+    "unit_ids": [
+     "u_goal",
+     "u_colour"
+    ],
+    "depth": "intermediate",
+    "substantive_share": 1.0,
+    "detail": "standard"
+   },
+   {
+    "id": "chapter_02",
+    "title": "1. Introduction",
+    "section_ids": [
+     "sec_2"
+    ],
+    "unit_ids": [
+     "u_apple"
+    ],
+    "depth": "intermediate",
+    "substantive_share": 1.0,
+    "detail": "standard"
+   },
+   {
+    "id": "chapter_03",
+    "title": "2. Methods",
+    "section_ids": [
+     "sec_3"
+    ],
+    "unit_ids": [
+     "u_method"
+    ],
+    "depth": "intermediate",
+    "substantive_share": 1.0,
+    "detail": "standard"
+   },
+   {
+    "id": "chapter_04",
+    "title": "3. Results and Discussion",
+    "section_ids": [
+     "sec_4"
+    ],
+    "unit_ids": [
+     "u_rate",
+     "u_papaya",
+     "u_sugar"
+    ],
+    "depth": "intermediate",
+    "substantive_share": 1.0,
+    "detail": "standard"
+   },
+   {
+    "id": "chapter_05",
+    "title": "4. Conclusions",
+    "section_ids": [
+     "sec_5"
+    ],
+    "unit_ids": [
+     "u_end",
+     "u_tip"
+    ],
+    "depth": "intermediate",
+    "substantive_share": 1.0,
+    "detail": "standard"
+   }
+  ],
+  "source_coverage": [
+   "s000001",
+   "s000004",
+   "s000005",
+   "s000006",
+   "s000007",
+   "s000008",
+   "s000009",
+   "s000010",
+   "s000011",
+   "s000012",
+   "s000013",
+   "s000014",
+   "s000015",
+   "s000016",
+   "s000017",
+   "s000018",
+   "s000019"
+  ],
+  "limitations": [
+   "Chỉ một giống xoài được sấy.",
+   "Nội dung đã được đối chiếu với chính tài liệu; những điều tác giả nêu chưa được kiểm chứng bằng nguồn bên ngoài."
+  ],
+  "learning_goal": "",
+  "knowledge_level": "balanced",
+  "document_digest": {
+   "version": 1,
+   "profile": "research",
+   "card": [
+    {
+     "field": "study_type",
+     "state": "stated",
+     "text": "Thí nghiệm sấy trong tủ, ba mẻ",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s000009"
+       ],
+       "quote": "Three batches of 2.5 kg each were dried in a cabinet"
+      }
+     ]
+    },
+    {
+     "field": "asked",
+     "state": "stated",
+     "text": "Nhiệt độ sấy thấp hơn bảo vệ màu xoài đến mức nào?",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s000007"
+       ],
+       "quote": "We asked how far a lower drying temperature protects the colour."
+      }
+     ]
+    },
+    {
+     "field": "studied",
+     "state": "stated",
+     "text": "Lát xoài chín dày 5 mm, một giống",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s000009"
+       ],
+       "quote": "Ripe mangoes of one variety were cut into slices of 5 mm."
+      }
+     ]
+    },
+    {
+     "field": "how",
+     "state": "stated",
+     "text": "Sấy ở 45, 55 và 65 °C, rồi đo màu, hoạt độ nước và Tg",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s000005"
+       ],
+       "quote": "We dried mango slices at 45, 55 and 65 °C and measured their colour, their water activity and their glass transition temperature (Tg)."
+      }
+     ]
+    },
+    {
+     "field": "found",
+     "state": "stated",
+     "text": "Lát sấy ở 45 °C giữ 91,4% màu vàng, lát sấy ở 65 °C giữ 62,8%",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s000005"
+       ],
+       "quote": "Slices dried at 45 °C kept 91.4% of their yellow colour, against 62.8% at 65 °C."
+      }
+     ]
+    },
+    {
+     "field": "concluded",
+     "state": "stated",
+     "text": "Sấy ở 45 °C giữ phần lớn màu nhưng cần hơn hai lần thời gian",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s000019"
+       ],
+       "quote": "Drying at 45 °C keeps most of the colour of mango slices but needs more than twice the time."
+      }
+     ]
+    },
+    {
+     "field": "limits",
+     "state": "stated",
+     "text": "Chỉ một giống xoài được sấy, nên giống khác có thể cho kết quả khác",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s000019"
+       ],
+       "quote": "Only one variety was dried, so the result may differ for other mangoes."
+      }
+     ]
+    }
+   ],
+   "stops": [
+    {
+     "chapter_id": "chapter_01",
+     "question": "Sấy chậm có giữ được màu xoài không?",
+     "result": "yes",
+     "answer": "Có. Lát sấy ở 45 °C giữ 91,4% màu vàng, lát sấy ở 65 °C chỉ giữ 62,8%.",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s000005"
+       ],
+       "quote": "Slices dried at 45 °C kept 91.4% of their yellow colour, against 62.8% at 65 °C."
+      }
+     ],
+     "idea_ids": [
+      "u_goal",
+      "u_colour"
+     ]
+    },
+    {
+     "chapter_id": "chapter_02",
+     "question": "Vì sao cần nghiên cứu này?",
+     "result": null,
+     "answer": "Một nghiên cứu trước về táo [2] thấy nhiệt làm quả hóa nâu nhanh hơn, còn với xoài thì mức ảnh hưởng chưa được biết.",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s000007"
+       ],
+       "quote": "Earlier work on apple slices found that browning doubles for each 10 °C of drying heat [2]. For mango the size of this effect is not known."
+      }
+     ],
+     "idea_ids": [
+      "u_apple"
+     ]
+    },
+    {
+     "chapter_id": "chapter_03",
+     "question": "Xoài được sấy và đo như thế nào?",
+     "result": null,
+     "answer": "Lát dày 5 mm được sấy trong tủ với gió 1,2 m/s đến khi hàm lượng nước dưới 15%, rồi đo màu và Tg.",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s000009"
+       ],
+       "quote": "Ripe mangoes of one variety were cut into slices of 5 mm. Three batches of 2.5 kg each were dried in a cabinet with an air speed of 1.2 m s⁻¹ until the water content fell below 15%. Colour was read with a colour meter."
+      }
+     ],
+     "idea_ids": [
+      "u_method"
+     ]
+    },
+    {
+     "chapter_id": "chapter_04",
+     "question": "",
+     "result": null,
+     "answer": "",
+     "evidence": [],
+     "idea_ids": [
+      "u_rate",
+      "u_papaya",
+      "u_sugar"
+     ]
+    },
+    {
+     "chapter_id": "chapter_05",
+     "question": "Có nên sấy ở 45 °C?",
+     "result": "partly",
+     "answer": "Nên, nếu màu quan trọng hơn thời gian: cách này giữ phần lớn màu nhưng cần hơn hai lần thời gian.",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s000019"
+       ],
+       "quote": "Drying at 45 °C keeps most of the colour of mango slices but needs more than twice the time."
+      }
+     ],
+     "idea_ids": [
+      "u_end"
+     ]
+    }
+   ],
+   "claims": {
+    "u_goal": {
+     "owner": "this_study",
+     "citations": []
+    },
+    "u_apple": {
+     "owner": "other_study",
+     "citations": [
+      "[2]"
+     ]
+    },
+    "u_method": {
+     "owner": "this_study",
+     "citations": []
+    },
+    "u_colour": {
+     "owner": "this_study",
+     "citations": []
+    },
+    "u_rate": {
+     "owner": "this_study",
+     "citations": []
+    },
+    "u_papaya": {
+     "owner": "other_study",
+     "citations": [
+      "[3]"
+     ]
+    },
+    "u_sugar": {
+     "owner": "authors_reading",
+     "citations": []
+    },
+    "u_end": {
+     "owner": "unclear",
+     "citations": []
+    },
+    "u_tip": {
+     "owner": "distill",
+     "citations": []
+    }
+   },
+   "terms": [
+    {
+     "term": "DSC",
+     "meaning": "Cách đo dòng nhiệt đi vào mẫu khi mẫu được làm nóng dần.",
+     "source": "document",
+     "evidence": [
+      {
+       "snippet_ids": [
+        "s000009"
+       ],
+       "quote": "differential scanning calorimetry (DSC), a method that follows the heat flow into a sample while it is warmed"
+      }
+     ]
+    },
+    {
+     "term": "Tg",
+     "meaning": "Nhiệt độ mà chất rắn cứng, giòn bắt đầu mềm ra.",
+     "source": "distill",
+     "evidence": []
+    }
+   ],
+   "failed": null
+  }
+ },
+ "presentation": {
+  "schema_version": "1.1",
+  "visuals": [
+   {
+    "id": "overview",
+    "type": "concept_map",
+    "title": "Các ý chính",
+    "reader_question": "Các ý nối với nhau thế nào?",
+    "rationale": "Toàn cảnh",
+    "node_ids": [
+     "u_colour",
+     "u_end"
+    ],
+    "relationship_ids": [],
+    "section_ids": []
+   }
+  ],
+  "reading_order": [
+   "overview"
+  ]
+ }
+}

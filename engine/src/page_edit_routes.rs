@@ -90,7 +90,7 @@ pub async fn page_reading(State(state): State<AppState>, RoutePath(id): RoutePat
         return missing(StatusCode::SERVICE_UNAVAILABLE);
     };
     match saved_page(&pool, &state.storage(), &id).await {
-        Ok((page, _)) => ([(header::CONTENT_SECURITY_POLICY, READER_POLICY)], Html(renderer::with_reading_place(&page))).into_response(),
+        Ok((page, _)) => ([(header::CONTENT_SECURITY_POLICY, READER_POLICY)], Html(renderer::for_reading(&page))).into_response(),
         Err(status) => missing(status),
     }
 }

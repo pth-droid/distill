@@ -19,6 +19,8 @@ const VISUAL_SELECTION: &str =
     include_str!("../../skills/visual-synthesis/references/visual-selection.md");
 const LECTURE_SKILL: &str = include_str!("../../skills/lecture-slides/SKILL.md");
 const FIGURE_SKILL: &str = include_str!("../../skills/process-figures/SKILL.md");
+/// The digest of a document (paper-profile T7). No other source uses it.
+const PAPER_DIGEST_SKILL: &str = include_str!("../../skills/paper-digest/SKILL.md");
 
 pub fn instructions(stage: &str) -> String {
     // The screen pass (video-analysis F4) has its own short instruction (`screen_additions::INSTRUCTION`)
@@ -26,6 +28,9 @@ pub fn instructions(stage: &str) -> String {
     // So has a rewrite of a few texts (`ask_ai::INSTRUCTION`).
     if stage == "screen" || stage == "ask" {
         return String::new();
+    }
+    if stage == "digest" {
+        return PAPER_DIGEST_SKILL.replace("\r\n", "\n");
     }
     if stage == "lecture" || stage == "added" {
         return [LECTURE_SKILL, SOURCE_GROUNDING, LEARNING_DEPTH]

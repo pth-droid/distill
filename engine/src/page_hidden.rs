@@ -319,6 +319,8 @@ pub fn leave_out(source: &mut Value, knowledge: &mut Value, presentation: &mut V
         });
     }
 
+    crate::document_digest::keep_known(knowledge);
+
     // The screen additions of a hidden idea, those a person hid, and the frames only they used.
     let hidden_screens = marked(marks, "screen");
     let field = crate::screen_additions::ADDITIONS_FIELD;

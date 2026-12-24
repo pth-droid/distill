@@ -953,6 +953,39 @@ pub fn set_aside<'a>(source: &'a Value, id: &str) -> Option<&'a str> {
     record(source)?.get("aside")?.get(whole_id(id))?.as_str()
 }
 
+/// The headings of a document with their levels. Empty for a document without any, which is divided by its figures or into parts.
+pub fn headings(source: &Value) -> Vec<(&str, u64)> {
+    let Some(record) = record(source).filter(|record| !matches!(record["step"].as_str(), Some("figures" | "parts"))) else { return Vec::new() };
+    record["sections"].as_array().into_iter().flatten().filter_map(|section| Some((section["title"].as_str()?, section["level"].as_u64().unwrap_or(1)))).collect()
+}
+
+/// What a common heading names, as one word: "methods", "references". Empty for a heading of its own.
+pub fn common_name(title: &str) -> &'static str {
+    match kind_of(title) {
+        Kind::Front => "front",
+        Kind::Introduction => "introduction",
+        Kind::Background => "background",
+        Kind::Methods => "methods",
+        Kind::Body => "body",
+        Kind::References => "references",
+        Kind::Contents | Kind::Author | Kind::Other => "",
+    }
+}
+
+/// The figures of a document that it has a caption for, in order.
+pub fn drawn_figures(source: &Value) -> Vec<u32> {
+    let captions = read_by_ai(source).into_iter().filter_map(|snippet| Some(snippet["text"].as_str()?.to_string())).filter(|text| is_caption(text));
+    let mut figures: Vec<u32> = captions.filter_map(|text| figures_in(&text.split_whitespace().take(3).collect::<Vec<_>>().join(" ")).first().copied()).collect();
+    figures.sort_unstable();
+    figures.dedup();
+    figures
+}
+
+/// The last page of a passage, counted from 1.
+pub fn last_page(source: &Value, id: &str) -> Option<u64> {
+    record(source)?.get("places")?.get(whole_id(id))?.as_array()?.iter().filter_map(|place| place.get(0)?.as_u64()).max()
+}
+
 /// The passages that go to the AI, in order: all of them, for a source without sections.
 pub fn read_by_ai(source: &Value) -> Vec<Value> {
     let snippets = source.get("snippets").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
@@ -1014,7 +1047,7 @@ mod places;
 #[cfg(test)]
 use places::divided_by_distill;
 use places::TextGroup;
-pub use places::{full_text, is_document, page_data, Places};
+pub use places::{full_text, is_document, page_data, shown_passages, Places};
 
 #[path = "sections/route.rs"]
 mod route;

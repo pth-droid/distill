@@ -203,6 +203,9 @@ impl Worker {
         } else {
             source
         };
+        if crate::is_document_job(job) {
+            crate::originals::restore(&work_dir);
+        }
         // The text of a document is saved with its job (change paper-profile): there are no captions to look for.
         if source.is_none() && crate::is_document_job(job) {
             return Err(Failure::new("storage", "The saved text of this document cannot be read. Import the document again."));
@@ -863,6 +866,7 @@ impl Worker {
             if cancelled {
                 if let Some(folder) = crate::artifact_dir(&self.state.storage(), job_id) {
                     crate::pdf_pages::forget_files(&folder);
+                    crate::originals::forget(&folder);
                 }
             }
             update_job(
@@ -1493,7 +1497,7 @@ fn folder_files(folder: &Path) -> Vec<PathBuf> {
         .unwrap_or_default()
 }
 
-async fn cleanup_audio(pool: &SqlitePool, storage: &Path, older_than_seconds: f64) -> usize {
+pub(crate) async fn cleanup_audio(pool: &SqlitePool, storage: &Path, older_than_seconds: f64) -> usize {
     let cutoff = unix_now() - older_than_seconds;
     let rows = sqlx::query(
         "SELECT id,input,updated_at FROM jobs WHERE state IN ('failed','cancelled') AND lease_owner IS NULL",
@@ -1509,14 +1513,11 @@ async fn cleanup_audio(pool: &SqlitePool, storage: &Path, older_than_seconds: f6
         let Ok(input) = serde_json::from_str::<Value>(&raw) else {
             continue;
         };
-        if input
+        let retain_audio = input
             .get("preferences")
             .and_then(|value| value.get("retain_audio"))
             .and_then(Value::as_bool)
-            == Some(true)
-        {
-            continue;
-        }
+            == Some(true);
         let stamp: String = row.try_get("updated_at").unwrap_or_default();
         let updated = chrono::DateTime::parse_from_rfc3339(&stamp)
             .map(|value| value.timestamp() as f64)
@@ -1530,6 +1531,11 @@ async fn cleanup_audio(pool: &SqlitePool, storage: &Path, older_than_seconds: f6
         let Some(folder) = crate::artifact_dir(storage, &id) else {
             continue;
         };
+        // The copy of a PDF waits for a retry as the audio does (change paper-profile, T5).
+        crate::originals::forget(&folder);
+        if retain_audio {
+            continue;
+        }
         let mut candidates: Vec<PathBuf> = folder_files(&folder)
             .into_iter()
             .filter(|path| {
