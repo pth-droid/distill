@@ -1,7 +1,7 @@
 // Change summary-video, task T4: a finished piece. The dialog, the progress, a failure and its ways out, the player, a new
 // script, and the video job in Processing.
 const {readFileSync} = require('node:fs');
-const {VIETNAMESE, test, expect, MP4, call, steer, answers, voiceRequests, setKey, videoOf, waitFor, openStart, chooseFile, makePiece, makeVideo, openPiece, prefer, language} = require('./summary-video-tools.js');
+const {VIETNAMESE, test, expect, MP4, call, steer, answers, voiceRequests, setKey, setSonioxKey, videoOf, waitFor, openStart, chooseFile, makePiece, makeVideo, openPiece, prefer, language} = require('./summary-video-tools.js');
 
 const panel = page => page.getByRole('complementary', {name: 'Summary video'});
 const dialog = page => page.getByRole('dialog');
@@ -342,6 +342,35 @@ test('AC-V29: Processing asks the yes for the voice again before a new try', asy
   expect(sent.map(item => item.body)).toEqual([{paid_usage_approved: true, voice_service: 'gemini'}]);
 });
 
+// The reason that the service gives decides what the person is told to do. Its own code is there for a person who helps.
+for (const [status, code, service, words] of [
+  [429, 'rate_limit_exceeded', 'gemini', 'Gemini says that it got too many requests in a short time. Wait a minute, then try again.'],
+  [429, 'quota_exceeded', 'gemini', 'Gemini says that the limit of your account for today is used up. Try again tomorrow, or change to a paid or higher plan at Gemini.'],
+  [402, 'organization_balance_exhausted', 'soniox', 'Soniox says that your account has no credit left, or that its budget is used up. Add credit or check the billing at Soniox, then try again.'],
+  [403, 'permission_denied', 'gemini', 'Gemini does not allow this use for your account. Check the billing and the permissions of the key at Gemini, then try again.'],
+]) test(`AC-V29: a refusal with ${code} says what to do about it`, async ({page}) => {
+  const name = title('Refusal');
+  const id = await makePiece(page, name);
+  await setKey(page);
+  await setSonioxKey(page);
+  await answers(page, [{status, body: service === 'soniox' ? {error_type: code, error_message: 'SERVICE WORDS'} : {error: {code, message: 'SERVICE WORDS'}}}]);
+  await call(page, `/api/generations/${id}/video`, 'POST', {format: 'upright', voice: true, voice_service: service, paid_usage_approved: true});
+  await waitFor(page, id, 'failed');
+  await openPiece(page, name);
+  await expect(panel(page)).toContainText(words);
+  await expect(button(page, 'Make without voice')).toBeVisible();
+  await expect(panel(page).getByText('Replace the key')).toHaveCount(0);
+  await page.locator('.nav-item[data-view="jobs"]').click();
+  await page.locator('.job-item').filter({hasText: name}).first().click();
+  const detail = page.locator('#job-detail');
+  await expect(detail).toContainText(words);
+  await expect(detail.locator('.stop.wait')).toHaveText('Voice');
+  await detail.getByText('Technical details').click();
+  await expect(detail.locator('.diagnostic-log')).toBeVisible();
+  expect(JSON.parse(await detail.locator('.diagnostic-log').innerText())).toEqual({service: service === 'soniox' ? 'Soniox' : 'Gemini', status, code});
+  expect(await detail.innerText()).not.toContain('SERVICE WORDS');
+});
+
 test('AC-V29: with a paid text AI the words of the dialog name both, and "Make without voice" still asks for the text AI', async ({page}) => {
   const name = title('Paid text AI');
   const id = await makePiece(page, name);
@@ -367,7 +396,7 @@ test('AC-V18: every word is there in Vietnamese and in English, for every code o
     return {en: flat(VIDEO_TEXT.en), vi: flat(VIDEO_TEXT.vi), errors: Object.keys(VIDEO_TEXT.vi.errors), ai: Object.keys(AI_CODES)};
   });
   expect(texts.vi.map(([key]) => key)).toEqual(texts.en.map(([key]) => key));
-  const codes = ['cancelled', 'too_few_ideas', 'script_refused', 'voice_not_set_up', 'voice_key_refused', 'voice_limit', 'voice_failed', 'voice_unknown', 'voice_bad_clip', 'paid_approval', 'browser_missing', 'browser_old', 'browser_lacks_feature', 'text_does_not_fit', 'drawing_stopped', 'drawing_still', 'drawing_wrong_length', 'too_large', 'ffmpeg_missing', 'sound_bad', 'storage', 'running'];
+  const codes = ['cancelled', 'too_few_ideas', 'script_refused', 'voice_not_set_up', 'voice_key_refused', 'voice_not_allowed', 'voice_limit', 'voice_limit_short', 'voice_limit_day', 'voice_no_credit', 'voice_failed', 'voice_unknown', 'voice_bad_clip', 'paid_approval', 'browser_missing', 'browser_old', 'browser_lacks_feature', 'text_does_not_fit', 'drawing_stopped', 'drawing_still', 'drawing_wrong_length', 'too_large', 'ffmpeg_missing', 'sound_bad', 'storage', 'running'];
   for (const code of codes) expect(texts.errors, code).toContain(code);
   for (const code of ['authentication', 'budget', 'configuration', 'invalid_output', 'missing_dependency', 'provider_failed', 'timeout', 'quota', 'rate_limit', 'temporary', 'processing_failed', 'answer_too_large']) expect(texts.ai, code).toContain(code);
   const same = new Set(['.off']);

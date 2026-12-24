@@ -293,8 +293,9 @@ async fn the_record_of_a_clip_holds_numbers_and_names_of_the_app_only() {
 }
 
 fn names_nothing_secret(error: &VideoError) {
+    assert!(!error.message.contains("said_by_the_service"), "{}", error.message);
     let text = format!("{error:?}");
-    for word in [KEY, "SERVICE", "said_by_the_service", "127.0.0.1", "http", ONE] {
+    for word in [KEY, "SERVICE", "127.0.0.1", "http", ONE] {
         assert!(!text.contains(word), "{word} is in {text}");
     }
 }
@@ -324,6 +325,137 @@ async fn a_refusal_stops_the_run_and_the_next_run_asks_only_for_the_missing_clip
             assert_eq!(run(&service, &piece, &script).await.unwrap().len(), 3);
             let asked: Vec<_> = service.seen().iter().map(|seen| seen.words().to_string()).collect();
             assert_eq!(asked, [ONE, TWO, TWO, "Ba"], "{status}");
+        }
+    }
+}
+
+fn body_of(value: Value) -> Vec<u8> {
+    value.to_string().into_bytes()
+}
+
+/// The service says which limit it is, and the person is told what to do about that one. The names are those of the error
+/// pages of both services (read 2026-12-24). The answer is a refusal, so nothing was paid and nothing is asked again.
+#[tokio::test]
+async fn a_refusal_says_which_limit_it_is() {
+    let gemini = |code: &str| json!({"error": {"code": code, "message": format!("SERVICE WORDS {KEY}")}});
+    let soniox = |status: u16, kind: &str| json!({"error_code": status, "error_type": kind, "error_message": format!("SERVICE WORDS {KEY}"), "more_info": "http://x", "request_id": "SERVICE ID"});
+    use Service::{Gemini, Soniox};
+    for (which, status, body, code) in [
+        (Gemini, 429, gemini("rate_limit_exceeded"), "voice_limit_short"),
+        (Gemini, 429, gemini("too_many_requests"), "voice_limit_short"),
+        (Gemini, 429, gemini("quota_exceeded"), "voice_limit_day"),
+        (Gemini, 402, gemini("payment_required"), "voice_no_credit"),
+        (Gemini, 403, gemini("permission_denied"), "voice_not_allowed"),
+        (Gemini, 403, gemini("payment_required"), "voice_no_credit"),
+        // Without the wrapping, and in the older form.
+        (Gemini, 429, json!({"code": "quota_exceeded", "message": "SERVICE WORDS"}), "voice_limit_day"),
+        (Gemini, 429, json!({"error": {"code": 429, "message": "SERVICE WORDS", "status": "RESOURCE_EXHAUSTED"}}), "voice_limit"),
+        (Gemini, 403, json!({"error": {"code": 403, "message": "SERVICE WORDS", "status": "PERMISSION_DENIED"}}), "voice_not_allowed"),
+        (Gemini, 429, gemini("a_new_limit"), "voice_limit"),
+        (Gemini, 403, gemini("a_new_reason"), "voice_key_refused"),
+        (Gemini, 401, gemini("authentication"), "voice_key_refused"),
+        (Gemini, 401, gemini("permission_denied"), "voice_key_refused"),
+        (Gemini, 500, gemini("quota_exceeded"), "voice_failed"),
+        (Soniox, 429, soniox(429, "limit_exceeded"), "voice_limit_short"),
+        (Soniox, 402, soniox(402, "organization_balance_exhausted"), "voice_no_credit"),
+        (Soniox, 402, soniox(402, "organization_monthly_budget_exhausted"), "voice_no_credit"),
+        (Soniox, 402, soniox(402, "project_monthly_budget_exhausted"), "voice_no_credit"),
+        (Soniox, 403, soniox(403, "permission_denied"), "voice_not_allowed"),
+        (Soniox, 403, soniox(403, "temp_api_key_session_expired"), "voice_key_refused"),
+        (Soniox, 401, soniox(401, "unauthenticated"), "voice_key_refused"),
+    ] {
+        let (service, piece, script) = (VoiceStandIn::start(), Piece::of(which), script_of(&[ONE]));
+        service.answer_next([Answer::Refusal(status, body_of(body.clone()))]);
+        let error = run(&service, &piece, &script).await.unwrap_err();
+        assert_eq!(error.code, code, "{status} {body}");
+        names_nothing_secret(&error);
+        if code.starts_with("voice_limit_") || matches!(code, "voice_no_credit" | "voice_not_allowed") {
+            assert!(error.message.contains(which.name()), "{}", error.message);
+        }
+        assert_eq!((service.seen().len(), piece.files("").len()), (1, 0), "{status} {body}");
+    }
+}
+
+/// A body that is missing, cut, huge or odd changes nothing: the status alone says what it said before.
+#[tokio::test]
+async fn an_odd_body_of_a_refusal_changes_nothing() {
+    let named = |code: &str| body_of(json!({"error": {"code": code}}));
+    let huge = body_of(json!({"error": {"code": "quota_exceeded", "message": "x".repeat(80 * 1024)}}));
+    let good = String::from_utf8(named("quota_exceeded")).unwrap();
+    for (status, code) in [(429, "voice_limit"), (402, "voice_limit"), (403, "voice_key_refused")] {
+        let head = |length: usize| format!("HTTP/1.1 {status} No\r\nContent-Length: {length}\r\n\r\n");
+        for (name, answer) in [
+            ("nothing", Answer::Refusal(status, Vec::new())),
+            ("no JSON", Answer::Refusal(status, b"<html>quota_exceeded</html>".to_vec())),
+            ("no UTF-8", Answer::Refusal(status, vec![0xff; 100])),
+            ("a list", Answer::Refusal(status, b"[\"quota_exceeded\"]".to_vec())),
+            ("a text", Answer::Refusal(status, b"\"quota_exceeded\"".to_vec())),
+            ("a number", Answer::Refusal(status, body_of(json!({"error": {"code": 7}})))),
+            ("huge", Answer::Refusal(status, huge.clone())),
+            ("cut", Answer::Raw(format!("{}{good}", head(good.len() + 5)).into_bytes())),
+            ("other marks", Answer::Refusal(status, named("quota exceeded"))),
+            ("a tag", Answer::Refusal(status, named("<b>quota_exceeded</b>"))),
+            ("too long", Answer::Refusal(status, named(&"q".repeat(65)))),
+            ("empty", Answer::Refusal(status, named(""))),
+        ] {
+            let (service, piece) = (VoiceStandIn::start(), Piece::new());
+            service.answer_next([answer]);
+            let error = run(&service, &piece, &script_of(&[ONE])).await.unwrap_err();
+            assert_eq!(error.code, code, "{status} {name}");
+            assert!(!format!("{error:?}").contains("quota"), "{name}: {error:?}");
+            assert_eq!((service.seen().len(), piece.files("").len()), (1, 0), "{status} {name}");
+        }
+    }
+}
+
+/// A body that does not come ends after a few seconds, or at the time limit when that is sooner. It stays a refusal, which
+/// was not paid. A cancel ends the wait at once, and it is not a cancel of paid work: no mark stays.
+#[tokio::test]
+async fn a_late_body_of_a_refusal_is_not_waited_for() {
+    let head = b"HTTP/1.1 429 No\r\nContent-Length: 100\r\n\r\n{\"error\"".to_vec();
+    let late = |limit: Option<u64>| {
+        let head = head.clone();
+        async move {
+            let (service, piece) = (VoiceStandIn::start(), Piece::new());
+            service.answer_next([Answer::Stall(head)]);
+            let mut voice = VoiceService::at(piece.service, &service.address, Some(KEY));
+            if let Some(seconds) = limit {
+                voice = voice.with_time_limit(Duration::from_secs(seconds));
+            }
+            let start = std::time::Instant::now();
+            let error = clips(&voice, &reading(&piece, &script_of(&[ONE]), Ask::ByTheApp)).await.unwrap_err();
+            assert_eq!((error.code, piece.files("").len()), ("voice_limit", 0));
+            start.elapsed()
+        }
+    };
+    let cancel = async {
+        let (service, piece, script) = (VoiceStandIn::start(), Piece::new(), script_of(&[ONE]));
+        service.answer_next([Answer::Stall(head.clone())]);
+        let start = std::time::Instant::now();
+        let mut asked = reading(&piece, &script, Ask::ByTheApp);
+        asked.cancelled = Some(Arc::new(move || start.elapsed() > Duration::from_secs(1)));
+        let error = clips(&VoiceService::at(piece.service, &service.address, Some(KEY)), &asked).await.unwrap_err();
+        assert_eq!((error.code, piece.files("").len()), ("cancelled", 0));
+        assert!(start.elapsed() < Duration::from_secs(3), "{:?}", start.elapsed());
+        assert!(run(&service, &piece, &script).await.is_ok());
+    };
+    let (alone, limited, ()) = tokio::join!(late(None), late(Some(2)), cancel);
+    assert!(alone < Duration::from_secs(9), "{alone:?}");
+    assert!(limited < Duration::from_secs(4), "{limited:?}");
+}
+
+/// A service that writes the key or the words where its code should be.
+#[tokio::test]
+async fn a_code_that_is_the_key_or_the_words_is_not_kept() {
+    for which in BOTH {
+        let (service, piece) = (VoiceStandIn::start(), Piece::of(which));
+        let key = "AIzaTESTkey_0123456789";
+        service.answer_next(["AIzaTESTkey_0123456789", "xAIzaTESTkey_0123456789", "Hello"].map(|code| Answer::Refusal(429, body_of(json!({"error": {"code": code}})))));
+        for _ in 0..3 {
+            let voice = VoiceService::at(which, &service.address, Some(key));
+            let error = clips(&voice, &reading(&piece, &script_of(&["Hello"]), Ask::ByTheApp)).await.unwrap_err();
+            let text = format!("{error:?}");
+            assert!(error.code == "voice_limit" && !text.contains(key) && !text.contains("Hello"), "{text}");
         }
     }
 }

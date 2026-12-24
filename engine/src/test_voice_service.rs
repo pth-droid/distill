@@ -32,6 +32,10 @@ pub enum Answer {
     Short,
     /// An error with this status. Its text repeats the key, so that a test sees if any of it comes out.
     Status(u16),
+    /// An error with this status and exactly these bytes as its body.
+    Refusal(u16, Vec<u8>),
+    /// Sends these bytes and then nothing, with the connection left open.
+    Stall(Vec<u8>),
     /// Sends the client on to another address.
     Redirect(String),
     /// Never answers.
@@ -152,6 +156,13 @@ fn serve(mut stream: TcpStream, state: &Mutex<State>) -> std::io::Result<()> {
             };
             send(&mut stream, status, "Retry-After: 1\r\n", body.to_string().as_bytes())
         }
+        Answer::Refusal(status, body) => send(&mut stream, status, "", &body),
+        Answer::Stall(bytes) => {
+            stream.write_all(&bytes)?;
+            // Until the client goes away.
+            let _ = stream.read(&mut [0; 1]);
+            Ok(())
+        }
         Answer::Redirect(address) => send(&mut stream, 307, &format!("Location: {address}\r\n"), b""),
         Answer::Hang => {
             // Until the client goes away.
@@ -249,7 +260,8 @@ pub fn of_the_app() -> &'static VoiceStandIn {
 }
 
 /// `POST /api/_test/voice {"answers": ["tone", "silent", "short", "hang", "drop", "cut", 429]}`: what the stand-in of the
-/// app does with the next requests, whichever service they are for (a number is a status). After them each answer is a tone.
+/// app does with the next requests, whichever service they are for (a number is a status, and `{"status", "body"}` is one with
+/// this body). After them each answer is a tone.
 #[cfg(feature = "test-fixtures")]
 pub async fn steer(axum::Json(body): axum::Json<Value>) -> axum::response::Response {
     use axum::{http::StatusCode, response::IntoResponse};
@@ -266,6 +278,9 @@ pub async fn steer(axum::Json(body): axum::Json<Value>) -> axum::response::Respo
 fn named(name: &Value) -> Option<Answer> {
     if let Some(status) = name.as_u64() {
         return (400..600).contains(&status).then_some(Answer::Status(status as u16));
+    }
+    if let Some(status) = name["status"].as_u64() {
+        return (400..600).contains(&status).then(|| Answer::Refusal(status as u16, name["body"].to_string().into_bytes()));
     }
     Some(match name.as_str()? {
         "tone" => Answer::Tone,

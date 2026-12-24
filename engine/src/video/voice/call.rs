@@ -7,8 +7,9 @@
 //! - The key goes in one header only (`x-goog-api-key`, or `Authorization` for Soniox), and a redirect is not followed,
 //!   so it reaches no other host.
 //! - One request, with nothing that repeats it: neither this file nor the client below it.
-//! - Nothing of what the service writes comes out, apart from the sound and two numbers.
+//! - Nothing of what the service writes comes out, apart from the sound, two numbers and, of a refusal, its short code.
 
+use std::future::Future;
 use std::time::Duration;
 
 use reqwest::header::HeaderValue;
@@ -47,6 +48,9 @@ const SONIOX_RATE: u32 = 24_000;
 const SONIOX_CUT_BYTES: usize = SONIOX_RATE as usize * 2 * 119;
 /// The most bytes of an answer. A clip of 30 words is about 0.8 MB in base64; this is room for about three minutes.
 const MOST_BYTES: usize = 12 * 1024 * 1024;
+/// The most bytes of a refusal that are read for its code, and the longest wait for them. The refusal itself is known by then.
+const MOST_REASON_BYTES: usize = 64 * 1024;
+const REASON_WAIT: Duration = Duration::from_secs(5);
 
 /// What the service sent for the words: a sound that is not checked yet.
 pub struct Sound {
@@ -55,12 +59,12 @@ pub struct Sound {
 }
 
 /// How a request ended without a sound. The difference is what the app knows of the money.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trouble {
     /// The request never left: nothing was paid.
     NotSent,
-    /// The service answered with this status and made no sound.
-    Refused(u16),
+    /// The service answered with this status and made no sound. `code` is the service's own name for the reason.
+    Refused { status: u16, code: Option<String> },
     /// A whole answer came, and it holds no sound that can be used. It counts as paid for.
     Unusable,
     /// No answer, or a part of one. Nobody here knows if the service did the work.
@@ -109,10 +113,27 @@ fn body(request: &Request) -> Value {
 
 /// Sends the request and waits for the answer, for the time limit at most, or until the job is cancelled.
 pub async fn ask(address: &str, key: &HeaderValue, request: &Request<'_>, limit: Duration, cancelled: Option<&Cancelled>) -> Result<Sound, Trouble> {
+    let response = or_cancelled(send(address, key, request, limit), cancelled).await?;
+    let status = response.status().as_u16();
+    if response.status().is_success() {
+        return or_cancelled(read(request.service, response), cancelled).await;
+    }
+    // These three come from a server on the way that lost touch with the service, or stopped waiting for it.
+    if matches!(status, 408 | 502 | 504) {
+        return Err(Trouble::Unknown);
+    }
+    // A cancel ends this wait too. The answer stays a refusal, which was not paid.
+    let code = or_cancelled(async { Ok(refusal_code(response).await) }, cancelled).await.ok().flatten();
+    // A name that is the key or a part of the words is not one of the service.
+    let ours = |code: &String| key.to_str().is_ok_and(|key| key.contains(code.as_str()) || code.contains(key.trim_start_matches("Bearer "))) || request.words.contains(code.as_str());
+    Err(Trouble::Refused { status, code: code.filter(|code| !ours(code)) })
+}
+
+async fn or_cancelled<T>(work: impl Future<Output = Result<T, Trouble>>, cancelled: Option<&Cancelled>) -> Result<T, Trouble> {
     tokio::select! {
         // An answer that is there already is taken, also when a cancel comes at the same moment: it is paid for.
         biased;
-        answer = exchange(address, key, request, limit) => answer,
+        answer = work => answer,
         () = until(cancelled) => Err(Trouble::Cancelled),
     }
 }
@@ -139,22 +160,42 @@ fn client(address: &str, limit: Duration) -> Result<reqwest::Client, Trouble> {
     client.build().map_err(|_| Trouble::NotSent)
 }
 
-async fn exchange(address: &str, key: &HeaderValue, request: &Request<'_>, limit: Duration) -> Result<Sound, Trouble> {
+async fn send(address: &str, key: &HeaderValue, request: &Request<'_>, limit: Duration) -> Result<reqwest::Response, Trouble> {
     let service = request.service;
     let key_name = match service {
         Service::Gemini => "x-goog-api-key",
         Service::Soniox => "authorization",
     };
     let post = client(address, limit)?.post(format!("{address}{}", path(service))).header(key_name, key.clone()).json(&body(request));
-    let mut response = post.send().await.map_err(|error| {
+    post.send().await.map_err(|error| {
         // A connection that could not start carried nothing. A time limit while it starts is of this kind too.
         if error.is_connect() || error.is_builder() { Trouble::NotSent } else { Trouble::Unknown }
-    })?;
-    let status = response.status();
-    if !status.is_success() {
-        // These three come from a server on the way that lost touch with the service, or stopped waiting for it.
-        return Err(if matches!(status.as_u16(), 408 | 502 | 504) { Trouble::Unknown } else { Trouble::Refused(status.as_u16()) });
-    }
+    })
+}
+
+/// The service's own name for a refusal: `error.code` of Gemini (its older form has a number there and the name in
+/// `status`), `error_type` of Soniox. `None` for a body that is missing, late, large or odd, and for a name that is not
+/// made of a few letters, digits and `_`.
+async fn refusal_code(mut response: reqwest::Response) -> Option<String> {
+    let body = tokio::time::timeout(REASON_WAIT, async {
+        let mut body = Vec::new();
+        while let Some(part) = response.chunk().await.ok()? {
+            if body.len() + part.len() > MOST_REASON_BYTES {
+                return None;
+            }
+            body.extend_from_slice(&part);
+        }
+        Some(body)
+    });
+    let body: Value = serde_json::from_slice(&body.await.ok()??).ok()?;
+    let error = if body["error"].is_object() { &body["error"] } else { &body };
+    let name = ["code", "status", "error_type"].iter().find_map(|field| error[*field].as_str())?;
+    let plain = (1..=64).contains(&name.len()) && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+    plain.then(|| name.to_string())
+}
+
+/// The sound of an answer with a good status.
+async fn read(service: Service, mut response: reqwest::Response) -> Result<Sound, Trouble> {
     if service == Service::Soniox && !(is_bare_sound(&response) && names_its_end(&response)) {
         return Err(Trouble::Unusable);
     }

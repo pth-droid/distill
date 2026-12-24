@@ -80,7 +80,10 @@ impl From<ProviderError> for Failure {
 /// None of the codes of a video is one that `handle_error` tries again by itself: a paid call is never repeated.
 impl From<crate::video::VideoError> for Failure {
     fn from(error: crate::video::VideoError) -> Self {
-        if error.code == "cancelled" { Self::cancelled() } else { Self::new(error.code, &error.message) }
+        if error.code == "cancelled" {
+            return Self::cancelled();
+        }
+        Self { diagnostics: error.details, ..Self::new(error.code, &error.message) }
     }
 }
 
