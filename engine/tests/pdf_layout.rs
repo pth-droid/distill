@@ -162,8 +162,14 @@ async fn two_columns_are_read_one_after_the_other() {
     let in_order: Vec<Styled> = left.iter().chain(&right).cloned().collect();
     let in_turns: Vec<Styled> = left.iter().zip(&right).flat_map(|(left, right)| [left.clone(), right.clone()]).collect();
     for (name, runs) in [("columns", in_order), ("turns", in_turns)] {
-        let (texts, _) = passages(name, &[PageSpec::styled(runs)]).await;
+        let (texts, reading) = passages(name, &[PageSpec::styled(runs)]).await;
         assert_eq!(texts, expected, "{name}");
+        // The passage has a box of its own in each column (T5): one box over both would mark the text beside it.
+        let [on_the_left, on_the_right] = reading.passages[0].places[..] else { panic!("{name}: {:?}", reading.passages[0].places) };
+        assert!(on_the_left.page == 0 && on_the_left.left < 51.0 && on_the_left.right < 310.0, "{name}: {on_the_left:?}");
+        assert!(on_the_left.top > 745.0 && on_the_left.bottom < 700.0, "{name}: {on_the_left:?}");
+        assert!(on_the_right.page == 0 && on_the_right.left > 310.0 && on_the_right.bottom > 710.0, "{name}: {on_the_right:?}");
+        assert_eq!(reading.passages[0].parts.len(), 1, "{name}: the text itself has one part for each page");
     }
 }
 

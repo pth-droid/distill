@@ -835,7 +835,8 @@ pub struct Passage {
     pub text: String,
     /// Where the text of each page begins in `text`: more than one when it goes on over a page break.
     pub parts: Vec<(usize, usize)>,
-    /// One place for each part. Empty for a page that was read by the old rule.
+    /// Its boxes: at least one for each part, one for each column or for each side of a figure between its lines. Empty for a
+    /// page that was read by the old rule.
     pub places: Vec<Place>,
     /// Its size as a share of the size of the body text of this document (1.0 is the body), and its font.
     pub relative_size: f32,
@@ -1420,12 +1421,16 @@ impl<'a> Reader<'a> {
             }
             if parts.last().is_none_or(|(page, _)| *page != seen.page) {
                 parts.push((seen.page, text.len()));
-                places.push(Place { page: seen.page, left: line.left, bottom: line.base - 0.25 * line.size, right: line.right, top: line.base + 0.75 * line.size });
-            } else if let Some(place) = places.last_mut() {
-                place.left = place.left.min(line.left);
-                place.right = place.right.max(line.right);
-                place.bottom = place.bottom.min(line.base - 0.25 * line.size);
-                place.top = place.top.max(line.base + 0.75 * line.size);
+            }
+            let here = Place { page: seen.page, left: line.left, bottom: line.base - 0.25 * line.size, right: line.right, top: line.base + 0.75 * line.size };
+            match places.last_mut() {
+                Some(place) if goes_on_below(place, &here, line.size) => {
+                    place.left = place.left.min(here.left);
+                    place.right = place.right.max(here.right);
+                    place.bottom = place.bottom.min(here.bottom);
+                    place.top = place.top.max(here.top);
+                }
+                _ => places.push(here),
             }
             text.push_str(&words);
             *fonts.entry(line.font).or_default() += words.len();
@@ -1468,6 +1473,12 @@ impl<'a> Reader<'a> {
         }
         !head.chars().last().is_some_and(char::is_alphabetic) || !next.chars().next().is_some_and(char::is_lowercase)
     }
+}
+
+/// Whether a line stands under the box of the lines before it. It does not at the head of the next column or page, and not
+/// past a figure: one box over both would also mark what stands between them (T5).
+fn goes_on_below(before: &Place, line: &Place, size: f32) -> bool {
+    line.page == before.page && line.left < before.right && line.right > before.left && line.top <= before.bottom + 1.5 * size && line.top > before.bottom - 3.0 * size
 }
 
 /// A place among upright lines as a place on the page itself, which holds them turned.
