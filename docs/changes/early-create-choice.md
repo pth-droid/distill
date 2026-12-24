@@ -38,10 +38,29 @@ In `ui/app.js`, the early choices are noted (`earlyPage`) and `applyDefaults` pu
 | Whole browser suite, four parts in separate copies | not run here | 467 passed, 0 failed, 1 skipped |
 | `chart-review.spec.js:121`, 15 times | not run here | 14 passed, 1 failed (next section) |
 
+## Second repair: a file chosen too early (commit `c7e5fac`, approved by the owner on 2026-12-24)
+
+A file chosen in an ordinary browser before the answer of `GET /api/formats` was refused with "This kind of file is not supported. Choose one of these: ." (an empty list). Older than this branch: the page of `aaf936a` does the same with a held answer. The Distill window does not use this path: there the engine names the kind of the file.
+
+- AC-3. Such a file is judged when the list arrives: a supported kind is chosen, another kind is refused with the full list.
+
+Repair: `chooseUpload` in `ui/app.js` waits for the list when it is not there yet.
+
+| Check | Before | After |
+|---|---|---|
+| Two new tests for AC-3 (`local-sources.spec.js`) | 2 of 2 failed | passed |
+| `chart-review.spec.js:121` | 14 of 15 passed | 60 of 60 passed, on six fresh servers |
+| Whole browser suite, six parts at the same time | 467 passed, 1 skipped (`5ace926`) | 467 passed, 2 failed, 1 skipped |
+
+The two failures, each 8 of 8 passed when repeated on a quiet computer:
+
+- `ask-ai-deck.spec.js:44`: the deck was not made within the 20 s of the test. The page showed the job moving through its stages; six builds and servers ran at that moment.
+- `release-copy.spec.js:207`: the Reviewed button lost the keyboard focus. Probable cause: the fault in the next section. The failed run itself was not traced.
+
 `cargo test` was not run: no Rust file is changed.
 
 ## Found, not changed
 
-A file chosen in an ordinary browser before the answer of `GET /api/formats` is refused with "This kind of file is not supported. Choose one of these: ." (an empty list). In the one failed run above the format stayed "Lecture slides", but the file was gone ("Choose a source file."). The page does the same with a held answer on `aaf936a` and on this branch, so it is older than this repair; that this is what happened in the failed run is inferred, not traced. The Distill window does not use this path: there the engine names the kind of the file. `chart-review.spec.js:121` can still fail now and then because of it.
+On the Library page, `poll` in `ui/app.js` calls `loadLibrary` every 2.5 s when a finished job exists, and `loadLibrary` draws all cards again (`innerHTML`). A focused control on a card loses the keyboard focus each time. Shown with a probe: the focus on the Reviewed button went to the page body at the first redraw. The code is the same on `aaf936a`.
 
 Not verified: the installed desktop app (WebView2) and the owner's library.
