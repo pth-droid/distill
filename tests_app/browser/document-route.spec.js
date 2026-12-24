@@ -413,3 +413,111 @@ test('the print has the ideas and leaves out the closed text on purpose', async 
   const [column, body] = await page.evaluate(() => ['.route-column', 'body'].map(part => document.querySelector(part).getBoundingClientRect().width));
   expect(column).toBeGreaterThan(body * .9);
 });
+
+const PLACES = [
+  '# Heat in beans', '## 1. Introduction to the heat of a dry bean', long('A dry bean', 10), '## 2. Results',
+  '### 2.1. Determination of Glass Transition Temperature', 'Table 1. Heat of three beans.', 'Green | 20 | 0.48', 'Light | 21 | 0.39', 'Dark | 22 | 0.38', long('A warm bean', 24),
+  '### 2.2. Loss of water of a brown bean in the drum', long('A brown bean', 24), '## 3. Conclusions on the loss of water in all beans', 'A bean loses water in a warm drum.',
+].join('\n\n');
+
+for (const width of [1280, 375]) test(`the name of the stop in view shows as much as before, at ${width} px`, async ({page}) => {
+  await page.setViewportSize({width, height: 900});
+  const id = await make(page, {text: PLACES});
+  await page.goto(pageOf(id));
+  const open = async () => { if (width <= 1100) await page.locator('.route-bar').click(); };
+  const sizes = () => page.locator('.route-link').evaluateAll(links => links.map(link => [link.offsetHeight, link.querySelector('.route-name').scrollHeight, link.querySelector('.route-name').clientHeight]));
+  await open();
+  const before = await sizes(), count = before.length;
+  expect(count).toBeGreaterThan(3);
+  for (let at = 0; at < count; at++) {
+    await page.locator('.route-link').nth(at).click();
+    await expect(stops(page).nth(at)).toHaveClass(/here/);
+    // The thin bar holds the whole name too, and keeps its height.
+    if (width <= 1100) {
+      const [below, aside, height] = await page.locator('.route-now').evaluate(node => [node.scrollHeight - node.clientHeight, node.scrollWidth - node.clientWidth, node.closest('.route-bar').offsetHeight]);
+      expect(Math.max(below, aside)).toBeLessThanOrEqual(2);
+      expect(height).toBe(52);
+    }
+    await open();
+    expect((await sizes())[at]).toEqual(before[at]);
+  }
+});
+
+/** Shows the page of a piece with other quotes under its first idea: the test provider gives each idea one quote only. */
+async function quote(page, address, choose) {
+  await page.route(address, async route => {
+    const answer = await route.fetch(), html = await answer.text();
+    const body = html.replace(/(id="learning-data">)([\s\S]*?)(<\/script>)/, (_, start, text, end) => {
+      const data = JSON.parse(text), snippets = data.source.snippets;
+      const evidence = choose(words => { const found = snippets.find(snippet => snippet.text.startsWith(words)); return {snippet_ids: [found.id], quote: found.text}; }, data);
+      data.knowledge.units.forEach(unit => { unit.evidence = evidence; });
+      return start + JSON.stringify(data).replace(/</g, '\\u003c') + end;
+    });
+    await route.fulfill({response: answer, body});
+  });
+}
+const rows = pick => [pick('Table 1.'), pick('Green'), pick('Light'), pick('A brown bean'), pick('Dark')];
+
+test('neighbouring quotes of one place stand together, with one place and one button', async ({page}) => {
+  const errors = watch(page), id = await make(page, {text: PLACES});
+  await quote(page, `**${pageOf(id)}`, rows);
+  await page.goto(pageOf(id));
+  const box = page.locator('.note-quotes').first();
+  await box.locator('summary').first().click();
+  // Every quote stays, in the order of the idea.
+  await expect(box.locator('blockquote')).toHaveText([/^Table 1/, /^Green/, /^Light/, /^A brown bean/, /^Dark/]);
+  for (let at = 0; at < 5; at++) await expect(box.locator('blockquote').nth(at)).toBeVisible();
+  await expect(box.locator('[data-place-ids]')).toHaveText(['section 2.1', 'section 2.2', 'section 2.1']);
+  await expect(box.getByRole('button', {name: 'Show in the full text'})).toHaveCount(3);
+  await expect(box.locator('.source-context')).toHaveCount(3);
+  const ids = (await box.locator('[data-place-ids]').first().getAttribute('data-place-ids')).split(' ');
+  expect(new Set(ids).size).toBe(3);
+  // The one button shows all the passages of the group.
+  await box.getByRole('button', {name: 'Show in the full text'}).first().click();
+  for (const one of ids) await expect(page.locator(`#source-${one}`)).toHaveClass(/highlight/);
+  await expect(page.locator('.source-row.highlight')).toHaveCount(3);
+  await expect(page.locator(`#source-${ids[0]}`)).toBeInViewport();
+  // The context names each passage once.
+  await box.locator('.source-context summary').first().click();
+  const words = await box.locator('.source-context').first().locator('p').allTextContents();
+  expect(new Set(words).size).toBe(words.length);
+  expect(words.filter(text => /^(Table 1|Green|Light)/.test(text))).toHaveLength(3);
+  // The panel of the idea shows its evidence in the same way.
+  await page.locator('.chapter-note .note-idea-title').first().click();
+  await expect(page.locator('#detail-panel blockquote')).toHaveCount(5);
+  await expect(page.locator('#detail-panel .evidence-block [data-place-ids]')).toHaveCount(3);
+  expect(errors).toEqual([]);
+});
+
+test('each quote of a group keeps its own eye in the editor, and a page without its full text keeps the group', async ({page}) => {
+  const errors = watch(page);
+  await page.setViewportSize({width: 1700, height: 900});
+  const id = await make(page, {text: PLACES}), frame = page.frameLocator('#reader-frame'), box = frame.locator('.note-quotes').first();
+  await quote(page, new RegExp(`/api/generations/${id}/page/(edit|reading)`), rows);
+  await page.evaluate(id => openPage(id), id);
+  await page.locator('#page-edit').click();
+  await box.locator('summary').first().click();
+  await expect(box.locator('.edit-hide')).toHaveCount(5);
+  await box.locator('.edit-hide').nth(1).click();
+  await expect(box.locator('.evidence-entry').nth(1)).toHaveClass(/part-hidden/);
+  await expect(box.locator('.evidence-entry.part-hidden')).toHaveCount(1);
+  await expect(box.locator('[data-place-ids]')).toHaveCount(3);
+  await box.locator('.edit-hide').nth(1).click();
+  await frame.locator('.edit-part-row', {hasText: 'also left out of the full text'}).locator('.edit-hide').click();
+  await page.unroute(new RegExp(`/api/generations/${id}/page/(edit|reading)`));
+  await page.locator('#edit-save').click();
+  await expect(page.locator('#edit-bar')).toBeHidden();
+  // The saved page now holds only the passages that its ideas cite, and the test provider cites one: two more stand beside it here.
+  await quote(page, new RegExp(`/api/generations/${id}/page/reading`), (_, data) => {
+    const [first] = data.source.snippets, [section] = data.document.places[first.id];
+    [['more1', section], ['more2', 'section 9']].forEach(([id, place]) => { data.source.snippets.push({...first, id, text: `Words of ${id}`}); data.document.places[id] = [place, null, null]; });
+    return data.source.snippets.map(({id, text}) => ({snippet_ids: [id], quote: text}));
+  });
+  await page.evaluate(id => openPage(id), id);
+  await box.locator('summary').first().click();
+  await expect(box.locator('blockquote')).toHaveCount(3);
+  await expect(box.locator('[data-place-ids]')).toHaveCount(2);
+  await expect(box.getByRole('button', {name: 'Show in the full text'})).toHaveCount(0);
+  await expect(box.locator('.source-context').first().locator('p')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});

@@ -75,6 +75,10 @@ const SCRIPT: [(&str, &str); 20] = [
     ("'note-idea-title'),citedText('p','note-summary',u.summary,u));", "'note-idea-title'),citedText('p','note-summary',u.summary,u),quotesOf(u));"),
     ("article.append(ideas);list.append(article);});}", "article.append(ideas);list.append(article);});drawStops(list);}"),
 ];
+/// The last step before the page of a document is drawn, after the editor or the left-out parts have taken their place: quotes of one
+/// place stand together (reader-document.js).
+pub const JOIN: &str = "  {const draw=evidenceBlock;evidenceBlock=(item,targetId)=>joinPlaces(draw(item,targetId),item);}\n";
+
 /// The same for the script of the editor of the page.
 const EDIT_SCRIPT: [(&str, &str); 3] = [
     ("transcript:['transcript','bản chép lời']", "transcript:['full text','toàn văn']"),

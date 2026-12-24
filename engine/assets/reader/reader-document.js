@@ -74,6 +74,25 @@
     load.textContent=t('Show more passages','Hiển thị thêm đoạn');load.classList.toggle('hidden',shown>=found.length);
   };
 
+  // Neighbouring quotes of one place, such as the rows of a table, stand under each other with one place, one button and one
+  // context. The renderer calls this for each block of evidence, after the editor has put its eye on every single quote.
+  function joinPlaces(block,item){
+    const groups=[];
+    block.querySelectorAll('.evidence-entry').forEach((box,at)=>{const ids=item.evidence[at].snippet_ids,place=placeOf(ids),last=groups[groups.length-1];
+      if(last?.place===place){last.boxes.push(box);last.ids.push(...ids);}else groups.push({place,boxes:[box],ids:[...ids]});});
+    groups.filter(({boxes})=>boxes.length>1).forEach(({place,boxes,ids:all})=>{
+      const ids=[...new Set(all)],group=el('div','evidence-group'),foot=el('div','evidence-foot'),context=boxes[0].querySelector('.source-context'),shown=new Set();
+      // A page that leaves out the full text has no button, and only the cited passages.
+      const whole=boxes[0].querySelector(':scope>button.source-link'),beside=whole?1:0;
+      const show=whole&&button(t('Show in the full text','Xem trong toàn văn'),()=>jumpSource(ids),'source-link');
+      // The context is each cited passage with its neighbours, once and in the order of the document.
+      ids.map(id=>snippets.get(id).index).forEach(at=>{for(let near=at-beside;near<=at+beside;near++)if(source.snippets[near])shown.add(near);});
+      context.replaceChildren(context.querySelector('summary'),...[...shown].sort((a,b)=>a-b).map(at=>el('p','',source.snippets[at].text)));
+      boxes[0].before(group);boxes.forEach(box=>box.querySelectorAll(':scope>.source-link,:scope>.source-context').forEach(node=>node.remove()));
+      foot.append(placeMark(ids,place),...(show?[show]:[]),context);group.append(...boxes,foot);});
+    return block;
+  }
+
   // ---------- The stops ----------
   // The quotes of an idea stand under it; the renderer puts the call into chapterNotes.
   function quotesOf(unit){

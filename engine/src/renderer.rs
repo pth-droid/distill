@@ -295,6 +295,7 @@ fn draw_study_page(
         Some(_) => crate::document_words::script(&reader_js).replacen(READER_BOOT, &format!("{READER_DOCUMENT_JS}\n{READER_ROUTE_JS}\n{READER_BOOT}"), 1),
         None => reader_js,
     };
+    let boot = if document.is_some() { format!("{}{READER_BOOT}", crate::document_words::JOIN) } else { READER_BOOT.to_string() };
     let encoded = learning_data_json(source, knowledge, presentation, &replayed_sections, left_out, document.as_ref());
 
     let mut fallback = String::new();
@@ -345,11 +346,11 @@ fn draw_study_page(
             css.push_str(ASK_CSS);
             let edit_js = if document.is_some() { crate::document_words::script(READER_EDIT_JS) } else { READER_EDIT_JS.to_string() };
             let marks = pyjson::dumps(marks).replace('<', "\\u003c");
-            let reader = reader_js.replacen(READER_BOOT, &format!("{edit_js}\n{READER_BOOT}\nstartEditing();"), 1);
+            let reader = reader_js.replacen(READER_BOOT, &format!("{edit_js}\n{boot}\nstartEditing();"), 1);
             format!(r#"<script type="application/json" id="distill-page-edit">{marks}</script><script>{ASK_JS}</script><script>{reader}</script>"#)
         }
-        None if left_out.is_some() => format!("<script>{}</script>", reader_js.replacen(READER_BOOT, &format!("{READER_CUT_JS}\n{READER_BOOT}"), 1)),
-        None => format!("<script>{reader_js}</script>"),
+        None if left_out.is_some() => format!("<script>{}</script>", reader_js.replacen(READER_BOOT, &format!("{READER_CUT_JS}\n{boot}"), 1)),
+        None => format!("<script>{}</script>", reader_js.replacen(READER_BOOT, &boot, 1)),
     };
     if document.is_some() {
         css.push('\n');
