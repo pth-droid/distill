@@ -173,7 +173,9 @@ try {
     # -SkipBuild). The engine answers "<release> <build mark> <build day>"; the build mark goes into the name of the
     # installer, so two installers of one release never share a name.
     $about = @(((($null | & (Join-Path $OutDir 'distill-engine.exe') --version --exit-on-stdin-close) -join ' ').Trim()) -split '\s+')
-    if ($about[0] -ne $version) { throw "The staged distill-engine.exe is release '$($about[0])'; src-tauri\tauri.conf.json has $version. Build again without -SkipBuild." }
+    # An engine from before release 0.2.0 does not know the switch: it starts its server and prints its port line.
+    $staged = if ($about[0] -match '^\d+\.\d+\.\d+$') { "release $($about[0])" } else { 'older than release 0.2.0 (it does not answer --version)' }
+    if ($about[0] -ne $version) { throw "The staged distill-engine.exe is $staged; src-tauri\tauri.conf.json has $version. Build again without -SkipBuild." }
     $build = if ($about.Count -gt 1 -and $about[1] -match '^[0-9A-Za-z.+-]{1,40}$') { $about[1] } else { 'dev' }
     $windowVersion = (Get-Item -LiteralPath (Join-Path $OutDir 'Distill.exe')).VersionInfo.ProductVersion
     if ($windowVersion -ne $version) { throw "The staged Distill.exe is release '$windowVersion'; src-tauri\tauri.conf.json has $version. Build again without -SkipBuild." }
