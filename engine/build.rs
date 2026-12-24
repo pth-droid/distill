@@ -9,7 +9,21 @@ mod kit_check;
 const MAP: &str = "src/video/video_map.json";
 const TEMPLATES: &str = "assets/video/templates";
 
+/// The build mark and the build day of a package (change app-version). `package.ps1` sets both for its build; any
+/// other build is "dev" with no day. Only letters, digits, dots, `-` and `+` are let in, because Settings shows them.
+fn build_marks() {
+    for (name, fallback) in [("DISTILL_BUILD", "dev"), ("DISTILL_BUILT", "")] {
+        println!("cargo:rerun-if-env-changed={name}");
+        let value = env::var(name).ok().map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+        let value = value.unwrap_or_else(|| fallback.to_string());
+        let plain = value.len() <= 40 && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || b".-+".contains(&byte));
+        assert!(plain, "{name} is {value:?}: use letters, digits, dots, '-' and '+' only, 40 at most.");
+        println!("cargo:rustc-env={name}={value}");
+    }
+}
+
 fn main() {
+    build_marks();
     for path in ["build.rs", "src/video/kit_check.rs", MAP, TEMPLATES] {
         println!("cargo:rerun-if-changed={path}");
     }

@@ -1046,3 +1046,5 @@ mod job_cancel;
 mod pdf_pages;
 
 mod speech_settings;
+
+mod app_version;

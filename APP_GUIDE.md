@@ -2,7 +2,7 @@
 
 ## Open the app
 
-Install Distill with `Distill-Setup-<version>.exe`, then open **Distill** from the Start menu. The app opens in its own window. Leave the window open while pages are being made. Closing the window stops processing; saved work resumes after the next launch. An interrupted job may need up to 90 seconds to become available again.
+Install Distill with `Distill-Setup-<release>-<build>.exe`, then open **Distill** from the Start menu. To see which copy you have, open **Settings → Library and tools → This copy of Distill**: it shows the release number, the build and the build day. The app opens in its own window. Leave the window open while pages are being made. Closing the window stops processing; saved work resumes after the next launch. An interrupted job may need up to 90 seconds to become available again.
 
 The app needs no Python. It finds your library and settings in the same places as before, so pages made by the earlier Python version open as they are. Back up the library (see below) before you first open an older library.
 
