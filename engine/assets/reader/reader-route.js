@@ -56,8 +56,8 @@
     // The app hides its frame when another page of the app comes into view: nothing has a size then, and nobody reads.
     const hiddenFrame=()=>!document.querySelector('.route-column')?.getClientRects().length;
     // The stop that reaches this line is the one being read. When the end of the page leaves no room to bring the last stop up
-    // to it, the line goes down to that stop on the last part of the way.
-    function readingLine(lastTop){const line=top()+132,rest=Math.max(0,root.scrollHeight-innerHeight-scrollY),zone=innerHeight*.7,end=Math.max(line,lastTop-rest+1);return rest>=zone?line:line+(end-line)*(1-rest/zone);}
+    // to it, the line goes down to that stop on the last part of the way. On a page that cannot scroll it stays where it is.
+    function readingLine(lastTop){const line=top()+132,whole=root.scrollHeight-innerHeight,rest=Math.max(0,whole-scrollY),zone=Math.min(innerHeight*.7,whole),end=Math.max(line,lastTop-rest+1);return rest>=zone?line:line+(end-line)*(1-rest/zone);}
     const dot=index=>links[index].offsetTop+(narrow.matches?22:19);
     function mark(index,after){
       current=index;past=after;

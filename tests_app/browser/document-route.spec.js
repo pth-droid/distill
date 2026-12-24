@@ -139,6 +139,20 @@ test('a short last stop at the end of the page is marked too', async ({page}) =>
   await expect(stops(page).nth(5)).toHaveClass(/here/);
 });
 
+test('in a window that shows the whole document the first stop is marked, and a chosen stop keeps its mark', async ({page}) => {
+  const id = await make(page);
+  await page.goto(pageOf(id));
+  await page.evaluate(() => { for (const part of ['.learning-layout', '#view-nav', '#source-browser', 'footer']) document.querySelector(part).remove(); });
+  await page.setViewportSize({width: 1280, height: await page.evaluate(() => document.documentElement.scrollHeight) + 200});
+  await expect(stops(page).nth(0)).toHaveClass(/here/);
+  // Nothing can scroll, so only the choice can move the mark.
+  for (const at of [3, 1, 5]) {
+    await page.locator('.route-link').nth(at).click();
+    await page.waitForTimeout(700);
+    await expect(stops(page).nth(at)).toHaveClass(/here/);
+  }
+});
+
 test('the arrow keys move one stop while the route has the focus', async ({page}) => {
   const id = await make(page);
   await page.goto(pageOf(id));
