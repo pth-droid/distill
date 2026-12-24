@@ -1013,7 +1013,7 @@ fn title_of(stop: &Value, vi: bool) -> String {
 mod places;
 #[cfg(test)]
 use places::divided_by_distill;
-pub use places::{full_text, is_document, page_data, Places};
+pub use places::{full_text, is_document, page_data, shown_passages, Places};
 
 #[path = "sections/title.rs"]
 mod title;

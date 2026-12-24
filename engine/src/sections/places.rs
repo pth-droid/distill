@@ -266,3 +266,34 @@ pub fn page_data(source: &Value, whole: &Value, knowledge: &Value, vi: bool) -> 
     };
     Some(json!({"kind": kind, "divided": divided_by_distill(whole), "groups": groups, "places": places.to_value(), "chapters": chapters}))
 }
+
+/// A passage for the panel of the original (T5): its words, its place in words, and its boxes on the pages (from 1): left,
+/// bottom, right, top in points; `None` when only the page is known.
+pub struct ShownPassage {
+    pub id: String,
+    pub text: String,
+    pub place: Option<String>,
+    pub boxes: Vec<(usize, Option<[f64; 4]>)>,
+}
+
+/// The wanted passages that the source has, in the order of the document. A piece made before has no places.
+pub fn shown_passages(source: &Value, ids: &[String], vi: bool) -> Vec<ShownPassage> {
+    let places = Places::new(source, vi);
+    let wanted: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
+    let mut boxed = std::collections::HashSet::new();
+    let snippets = source.get("snippets").and_then(Value::as_array).into_iter().flatten();
+    snippets
+        .filter(|snippet| wanted.contains(id_of(snippet)) || wanted.contains(whole_id(id_of(snippet))))
+        .map(|snippet| {
+            let id = id_of(snippet);
+            // The parts of one passage have the boxes of the whole.
+            let list = record(source).filter(|_| boxed.insert(whole_id(id))).and_then(|record| record["places"][whole_id(id)].as_array());
+            let boxes = list.into_iter().flatten().filter_map(|place| {
+                let at = |index: usize| place[index].as_f64();
+                let bounds = (|| Some([at(1)?, at(2)?, at(3)?, at(4)?]))();
+                Some((place[0].as_u64()? as usize, bounds))
+            });
+            ShownPassage { id: id.to_string(), text: snippet["text"].as_str().unwrap_or_default().to_string(), place: places.as_ref().and_then(|places| places.of([id])), boxes: boxes.collect() }
+        })
+        .collect()
+}

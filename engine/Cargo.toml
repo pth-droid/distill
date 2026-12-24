@@ -15,6 +15,13 @@ name = "pdf_pages"
 path = "tests/pdf_pages.rs"
 required-features = ["test-fixtures"]
 
+# "Open the original" through the real engine with its worker on, the fixture provider and the real PDFium (change
+# paper-profile, T5).
+[[test]]
+name = "originals"
+path = "tests/originals.rs"
+required-features = ["test-fixtures"]
+
 # Starts the engine binary built with `test-fixtures` and checks that it refuses to start without its two
 # isolated folders (change small-fixes, item D). Without the feature there is no such binary, so it is not built.
 [[test]]

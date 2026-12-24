@@ -324,11 +324,11 @@ pub const MAX_PAGES: usize = 2000;
 pub const DRAW_SWITCH: &str = "--pdf-pages";
 /// The width of a page picture in pixels (about 150 dpi on A4; measured in T0) and the most it may be high.
 pub const PICTURE_WIDTH: u32 = 1240;
-const PICTURE_MAX_HEIGHT: u32 = 3200;
+pub const PICTURE_MAX_HEIGHT: u32 = 3200;
 
 /// `pdfium.dll`: the file named by `DISTILL_PDFIUM` (when that variable is set, only that file counts), otherwise
 /// the one next to this executable.
-fn pdfium_library() -> Option<std::path::PathBuf> {
+pub(crate) fn pdfium_library() -> Option<std::path::PathBuf> {
     let named = std::env::var_os(PDFIUM_VARIABLE).filter(|value| !value.is_empty());
     let path = match named {
         Some(value) => std::path::PathBuf::from(value),
@@ -356,6 +356,8 @@ pub fn run_worker_if_requested() {
             }
             _ => json!({"status": "unreadable"}),
         }
+    } else if switch.as_deref() == Some(std::ffi::OsStr::new(crate::originals::page::SWITCH)) {
+        crate::originals::page::picture_of(args)
     } else {
         return;
     };
@@ -548,7 +550,7 @@ fn run_worker_with_lines(worker: &Worker, file: &std::path::Path, limit: std::ti
 
 /// Starts the child with these arguments after its own, waits for it (at most `limit`) and returns its answer when
 /// the status is `ok`; any other status is the reason (`password`, `reader_missing`, ...).
-fn run_child(worker: &Worker, extra: &[&std::ffi::OsStr], limit: std::time::Duration) -> Result<Value, PdfError> {
+pub(crate) fn run_child(worker: &Worker, extra: &[&std::ffi::OsStr], limit: std::time::Duration) -> Result<Value, PdfError> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     let mut command = Command::new(&worker.program);
