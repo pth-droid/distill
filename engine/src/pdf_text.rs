@@ -164,6 +164,12 @@ pub fn paragraphs(lines: &[String]) -> Vec<String> {
     paragraphs
 }
 
+/// `clean_page` for the text that the child gives of what a person can see: a sign without a name that is still there is printed
+/// on the page, so it stays.
+fn clean_visible(raw: &str) -> String {
+    raw.split('\u{FFFD}').map(clean_page).collect::<Vec<_>>().join("\u{FFFD}")
+}
+
 /// The text of one page without the signs that PDFium adds for its own use (a mark for a hyphen at the end of a
 /// line, other control characters), with one `\n` between lines.
 fn clean_page(raw: &str) -> String {
@@ -215,7 +221,7 @@ pub fn analyse_with(pages: &[String], layout: Option<&Layout>) -> Result<PdfText
     }
     let good_pages: Vec<usize> = (0..cleaned.len()).filter(|index| !detection.failed.iter().any(|(bad, _)| bad == index)).collect();
     // Which pages are good is decided on the whole text; what is read from them is only what a person can see there.
-    let visible = |index: usize| layout.and_then(|layout| layout.pages.get(index)?.as_ref()?.visible.as_deref()).map(clean_page);
+    let visible = |index: usize| layout.and_then(|layout| layout.pages.get(index)?.as_ref()?.visible.as_deref()).map(clean_visible);
     let mut lines: Vec<Vec<String>> = good_pages.iter().map(|index| lines_of(visible(*index).as_ref().unwrap_or(&cleaned[*index]))).collect();
     strip_repeated(&mut lines);
     // The paragraphs of each good page, with its page number: the text of the file when the pages fail in the
@@ -227,11 +233,11 @@ pub fn analyse_with(pages: &[String], layout: Option<&Layout>) -> Result<PdfText
         .filter(|(_, paragraphs)| !paragraphs.is_empty())
         .collect();
     // A file whose text is all hidden has pages with text and nothing to read; pictures of its pages would not help.
-    let all_hidden = good_pages.iter().any(|page| visible(*page).is_some());
+    let all_hidden = good_pages.iter().any(|page| layout.and_then(|layout| layout.pages.get(*page)?.as_ref()).is_some_and(|page| !page.hidden.is_empty()));
     if detection.mostly_failed() || good.is_empty() && !all_hidden {
         return Err(PdfError::NoReadableText(Unreadable { detection, good, title: None }));
     }
-    let passages = passages_of(&good, &good_pages, &cleaned, layout);
+    let passages = passages_of(&good, &good_pages, pages, layout);
     let text = passages.iter().map(|passage| passage.text.as_str()).collect::<Vec<_>>().join("\n\n");
     let note = match detection.failed.len() {
         0 => None,
@@ -244,6 +250,7 @@ pub fn analyse_with(pages: &[String], layout: Option<&Layout>) -> Result<PdfText
 /// The passages of the good pages: by geometry, and by the paragraphs of the older rule (`good`) for a page that has no lines
 /// or whose letters are not all there. When the geometry finds nothing, or more than a source may hold, the older rule
 /// counts for the whole file.
+/// `texts` is the text of the pages as PDFium gives it.
 fn passages_of(good: &[(usize, Vec<String>)], good_pages: &[usize], texts: &[String], layout: Option<&Layout>) -> Vec<Passage> {
     let by_length = |wanted: &dyn Fn(usize) -> bool| -> Vec<Passage> {
         good.iter()
@@ -324,11 +331,11 @@ pub const MAX_PAGES: usize = 2000;
 pub const DRAW_SWITCH: &str = "--pdf-pages";
 /// The width of a page picture in pixels (about 150 dpi on A4; measured in T0) and the most it may be high.
 pub const PICTURE_WIDTH: u32 = 1240;
-const PICTURE_MAX_HEIGHT: u32 = 3200;
+pub const PICTURE_MAX_HEIGHT: u32 = 3200;
 
 /// `pdfium.dll`: the file named by `DISTILL_PDFIUM` (when that variable is set, only that file counts), otherwise
 /// the one next to this executable.
-fn pdfium_library() -> Option<std::path::PathBuf> {
+pub(crate) fn pdfium_library() -> Option<std::path::PathBuf> {
     let named = std::env::var_os(PDFIUM_VARIABLE).filter(|value| !value.is_empty());
     let path = match named {
         Some(value) => std::path::PathBuf::from(value),
@@ -356,6 +363,8 @@ pub fn run_worker_if_requested() {
             }
             _ => json!({"status": "unreadable"}),
         }
+    } else if switch.as_deref() == Some(std::ffi::OsStr::new(crate::originals::page::SWITCH)) {
+        crate::originals::page::picture_of(args)
     } else {
         return;
     };
@@ -435,7 +444,7 @@ fn pages_of(path: &std::path::Path) -> Value {
             .pages()
             .get(index as u16)
             .ok()
-            .and_then(|page| page.text().ok().map(|text| text.all()))
+            .and_then(|page| page.text().ok().map(|text| text.inside_rect(pdf_layout::shown_part(&page))))
             .unwrap_or_default();
         total += text.len();
         if total > crate::IMPORT_LIMIT {
@@ -548,7 +557,7 @@ fn run_worker_with_lines(worker: &Worker, file: &std::path::Path, limit: std::ti
 
 /// Starts the child with these arguments after its own, waits for it (at most `limit`) and returns its answer when
 /// the status is `ok`; any other status is the reason (`password`, `reader_missing`, ...).
-fn run_child(worker: &Worker, extra: &[&std::ffi::OsStr], limit: std::time::Duration) -> Result<Value, PdfError> {
+pub(crate) fn run_child(worker: &Worker, extra: &[&std::ffi::OsStr], limit: std::time::Duration) -> Result<Value, PdfError> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     let mut command = Command::new(&worker.program);
@@ -883,7 +892,7 @@ mod tests {
     /// pages fail, the note and the decision about the file are the same with and without the lines (change `paper-profile`).
     #[test]
     fn the_lines_of_the_pages_change_the_paragraphs_and_nothing_else() {
-        let row = |base: f32, cells: Value, width: f32| json!([cells, 50.0, 50.0 + width, base, 10.0, 0, true, 20.0, ""]);
+        let row = |base: f32, cells: Value, width: f32| json!([cells, 50.0, 50.0 + width, base, 10.0, 0, true, 20.0, "", [0]]);
         let table = "Bảng giá tháng này của quán cà phê ở phố cổ Hà Nội\nCà phê sữa đá 45.000 và cà phê đen đá 35.000 cho một ly\nPhở bò 60.000";
         let lines = json!({"w": 600.0, "h": 800.0, "turned": [], "hidden": [], "turn": 0, "sides": [], "lines": [
             row(600.0, json!(["Bảng giá tháng này của quán cà phê ở phố cổ Hà Nội"]), 300.0),
@@ -913,6 +922,12 @@ mod tests {
         };
         assert_eq!(hidden(&of_length(120)), of_length(120).trim());
         assert_eq!(hidden(""), "");
+        // A sign that the file cannot name stays when the child says that a person sees it (F6). It does not count for the
+        // choice of the page: a page of such signs has no text, whatever the child says.
+        assert_eq!(hidden(&format!("\u{FFFD}4 {}", of_length(120))), format!("\u{FFFD}4 {}", of_length(120).trim()));
+        let signs_only = "\u{FFFD}".repeat(300);
+        let answer = json!({"layout": [seen(&signs_only)], "fonts": [["Body", false]]});
+        assert!(matches!(analyse_with(&[signs_only], Layout::from_answer(&answer, 1).as_ref()), Err(PdfError::NoReadableText(_))));
         // More than half failed: the same answer, so the pictures of the pages go between the same paragraphs.
         let pages = vec![signs.clone(), table.to_string(), signs, String::new()];
         assert_eq!(analyse_with(&pages, layout.as_ref()), analyse(&pages));

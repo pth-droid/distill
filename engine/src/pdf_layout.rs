@@ -14,6 +14,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde_json::{json, Value};
 
+#[path = "pdf_layout/drawn_sign.rs"]
+mod drawn_sign;
+
 /// The mark that a line ends with a hyphen that may only divide a word. It never reaches the text of a passage.
 const DIVIDED: char = '\u{2}';
 /// The most fonts of a document that are told apart.
@@ -28,6 +31,15 @@ const PICTURE_TIME: std::time::Duration = std::time::Duration::from_secs(20);
 const FAINT: u8 = 12;
 /// Between the cells of a table row, as for a Word table.
 const CELL: &str = " | ";
+/// What PDFium gives for a sign that the file cannot name. A reader of the page sees the sign ("≥4 cups" without it says "4
+/// cups"), so it stays in the text as this one.
+const UNNAMED: char = '\u{FFFD}';
+/// The signs that get their name from their shape.
+const NAMED: [char; 2] = ['≥', '≤'];
+/// More signs without a name after each other are text in a font that cannot be read: one of them stands for all.
+const UNNAMED_RUN: usize = 3;
+/// How many signs of one page are looked at for a name: each one is drawn.
+const NAMES: usize = 100;
 
 // ---------------------------------------------------------------------------------------------------------------
 // The child's half: letters become lines
@@ -63,6 +75,8 @@ pub struct Line {
     /// The font of most of its letters, and whether nearly all of them have it.
     pub font: usize,
     pub pure: bool,
+    /// All fonts of its letters and digits.
+    pub fonts: Vec<usize>,
     /// The width of its first word: whether it would have fitted on the line before.
     pub first_word: f32,
     /// Letters that were written as a sign: a raised `o` that is a degree sign.
@@ -91,6 +105,12 @@ pub struct Page {
     pub turn: u8,
     /// Text at another quarter turn that is more than a label (a table printed sideways): a page of its own lines.
     pub sides: Vec<Page>,
+    /// What became of each sign of the page that the file cannot name, in the order of the file: the sign itself, or a space
+    /// when it was taken out.
+    pub signs: String,
+    /// Where the part of the sheet that the page shows begins: from the left and from the foot of the sheet. The places of the
+    /// lines count from there.
+    pub start: [f32; 2],
 }
 
 /// A font of the document.
@@ -152,15 +172,55 @@ impl Fonts {
     }
 }
 
+/// The part of the sheet that the page shows, as places on the sheet. It can begin anywhere, and it does not turn with the
+/// page (`page_size` of PDFium begins at zero and turns).
+pub fn shown_part(page: &pdfium_render::prelude::PdfPage) -> pdfium_render::prelude::PdfRect {
+    page.boundaries().bounding().map(|part| part.bounds).unwrap_or_else(|_| page.page_size())
+}
+
+/// The page as it is drawn, without drawing it: where a place on the sheet comes to stand. This way knows nothing of
+/// `shown_part`, so the check of the letters sees when one of the two is wrong.
+struct Drawing {
+    map: [[f32; 3]; 2],
+    size: [f32; 2],
+}
+
+impl Drawing {
+    fn of(page: &pdfium_render::prelude::PdfPage) -> Option<Drawing> {
+        use pdfium_render::prelude::{PdfPoints, PdfRenderConfig};
+        let size = [page.width().value, page.height().value];
+        // PDFium answers in whole points of the picture: a picture a hundred times as large, and places far apart.
+        const LARGE: f32 = 100.0;
+        const FAR: f32 = 1000.0;
+        let config = PdfRenderConfig::new().set_target_width((size[0] * LARGE) as i32);
+        let at = |x: f32, y: f32| page.points_to_pixels(PdfPoints::new(x), PdfPoints::new(y), &config).ok().map(|(x, y)| [x as f32 / LARGE, y as f32 / LARGE]);
+        let (zero, right, up) = (at(0.0, 0.0)?, at(FAR, 0.0)?, at(0.0, FAR)?);
+        Some(Drawing { map: [0, 1].map(|axis| [zero[axis], (right[axis] - zero[axis]) / FAR, (up[axis] - zero[axis]) / FAR]), size })
+    }
+
+    /// Whether a part of the box is on the drawn page.
+    fn shows(&self, bounds: &pdfium_render::prelude::PdfRect) -> bool {
+        (0..2).all(|axis| {
+            let at = |x: f32, y: f32| self.map[axis][0] + self.map[axis][1] * x + self.map[axis][2] * y;
+            let (one, other) = (at(bounds.left().value, bounds.bottom().value), at(bounds.right().value, bounds.top().value));
+            one.min(other) < self.size[axis] && one.max(other) > 0.0
+        })
+    }
+}
+
 /// The lines of one page. `None` when the time is over.
 pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until: std::time::Instant) -> Option<Page> {
-    let (width, height) = (page.width().value, page.height().value);
     let text = page.text().ok()?;
-    let picture = Picture::of(page, width, height, until);
+    let picture = Picture::of(page, page.width().value, page.height().value, until);
+    let (part, drawing) = (shown_part(page), Drawing::of(page)?);
+    let start = [part.left().value, part.bottom().value];
+    let (width, height) = (part.width().value, part.height().value);
     let mut glyphs = Vec::new();
     // For each letter that is not a space: whether the drawn page shows anything at its place, when that is known.
     let mut inks: Vec<Ink> = Vec::new();
     let mut run = (0, None);
+    // The signs without a name that the drawn page shows: where each one stands.
+    let mut marks: HashMap<usize, (pdfium_render::prelude::PdfRect, Option<u8>)> = HashMap::new();
     for (index, letter) in text.chars().iter().enumerate() {
         if index > MAX_LETTERS || (index % 256 == 0 && std::time::Instant::now() > until) {
             return None;
@@ -171,16 +231,16 @@ pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until:
             code => char::from_u32(code).unwrap_or('\0'),
         };
         let added = letter.is_generated().unwrap_or(false);
-        let (left, right) = letter.loose_bounds().map(|bounds| (bounds.left().value, bounds.right().value)).unwrap_or((0.0, 0.0));
+        // From here on places count from the start of the part that the page shows.
+        let (left, right) = letter.loose_bounds().map(|bounds| (bounds.left().value - start[0], bounds.right().value - start[0])).unwrap_or((0.0, 0.0));
         // Letters outside of the page are not seen by a reader, and the plain text of PDFium does not have them.
-        let seen = letter.loose_bounds().is_ok_and(|bounds| bounds.left().value < width && bounds.right().value > 0.0 && bounds.bottom().value < height && bounds.top().value > 0.0);
-        if !added && !seen {
+        if !added && !letter.loose_bounds().is_ok_and(|bounds| drawing.shows(&bounds)) {
             continue;
         }
         let angle = letter.angle_degrees().unwrap_or(0.0).rem_euclid(360.0);
         let turn = (0..=4u8).find(|turn| (angle - f32::from(*turn) * 90.0).abs() < 3.0).map(|turn| turn % 4);
-        let (x, y) = letter.origin().map(|(x, y)| (x.value, y.value)).unwrap_or((0.0, 0.0));
-        let (low, high) = letter.loose_bounds().map(|bounds| (bounds.bottom().value, bounds.top().value)).unwrap_or((0.0, 0.0));
+        let (x, y) = letter.origin().map(|(x, y)| (x.value - start[0], y.value - start[1])).unwrap_or((0.0, 0.0));
+        let (low, high) = letter.loose_bounds().map(|bounds| (bounds.bottom().value - start[1], bounds.top().value - start[1])).unwrap_or((0.0, 0.0));
         // The box and the baseline as they are when the page is held so that the letter stands upright. PDFium gives 270
         // degrees for a line that runs up the page and 90 degrees for one that runs down.
         let (left, right, base) = match turn {
@@ -195,6 +255,11 @@ pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until:
         };
         if !added && !ch.is_whitespace() {
             let ink = picture.as_ref().filter(|_| ch.is_alphanumeric()).and_then(|picture| letter.tight_bounds().ok().and_then(|bounds| picture.has_ink(&bounds)));
+            if let (UNNAMED, Some(picture), Ok(bounds)) = (ch, &picture, letter.tight_bounds()) {
+                if picture.has_ink(&bounds) == Some(true) {
+                    marks.insert(glyphs.len(), (bounds, turn));
+                }
+            }
             let unseen = letter.render_mode().is_ok_and(|mode| mode == pdfium_render::prelude::PdfPageTextRenderMode::Invisible);
             let look = Some((fonts.place(letter.font_name()), base.round() as i32, turn, letter.fill_color().ok().map(|color| (color.red(), color.green(), color.blue(), color.alpha()))));
             if run.1 != look {
@@ -207,8 +272,51 @@ pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until:
     for index in hidden_letters(&inks) {
         glyphs[index].hidden = true;
     }
+    let signs = signs_of(&mut glyphs, &marks, |(bounds, turn)| drawn_sign::name_of(page, bounds, *turn, until));
     // A page without letters (a scan) has no lines to send.
-    glyphs.iter().any(|glyph| !glyph.ch.is_whitespace()).then(|| lines_of(&glyphs, width, height))
+    glyphs.iter().any(|glyph| !glyph.ch.is_whitespace()).then(|| {
+        let mut page = lines_of(&glyphs, width, height);
+        if page.visible.is_none() && !signs.trim().is_empty() {
+            page.visible = Some(glyphs.iter().map(|glyph| glyph.ch).collect());
+        }
+        page.sides.iter_mut().for_each(|side| side.start = start);
+        Page { signs, start, ..page }
+    })
+}
+
+/// Takes out the signs without a name that the page does not show (`shown` has the others, by the index of the letter), and all
+/// but the first of a long run. The others get the name that `name` finds, for the first `NAMES` of them. Gives what became of
+/// each one.
+fn signs_of<T>(glyphs: &mut Vec<Glyph>, shown: &HashMap<usize, T>, name: impl Fn(&T) -> Option<char>) -> String {
+    let without: Vec<bool> = glyphs.iter().map(|glyph| glyph.ch == UNNAMED).collect();
+    let mut kept: Vec<bool> = glyphs.iter().enumerate().map(|(index, glyph)| !without[index] || glyph.hidden || shown.contains_key(&index)).collect();
+    let mut single: Vec<usize> = Vec::new();
+    let mut run: Vec<usize> = Vec::new();
+    for index in 0..=glyphs.len() {
+        match glyphs.get(index) {
+            Some(glyph) if glyph.added || glyph.ch.is_whitespace() || !kept[index] => {}
+            Some(glyph) if glyph.ch == UNNAMED && !glyph.hidden => run.push(index),
+            _ => {
+                if run.len() > UNNAMED_RUN {
+                    run.iter().skip(1).for_each(|index| kept[*index] = false);
+                    // The one that stands for all is as wide as all of them on the line, so that they leave no gap.
+                    let line = |index: &&usize| glyphs[**index].turn == glyphs[run[0]].turn && (glyphs[**index].base - glyphs[run[0]].base).abs() < 0.1;
+                    let right = run.iter().take_while(line).map(|index| glyphs[*index].right).fold(f32::MIN, f32::max);
+                    glyphs[run[0]].right = right;
+                } else {
+                    single.extend(&run);
+                }
+                run.clear();
+            }
+        }
+    }
+    for index in single.into_iter().take(NAMES) {
+        glyphs[index].ch = shown.get(&index).and_then(&name).unwrap_or(UNNAMED);
+    }
+    let signs = (0..glyphs.len()).filter(|index| without[*index]).map(|index| if kept[index] { glyphs[index].ch } else { ' ' }).collect();
+    let mut kept = kept.iter();
+    glyphs.retain(|_| *kept.next().unwrap_or(&true));
+    signs
 }
 
 /// The page as it is drawn, small: to see whether a letter can be seen.
@@ -493,7 +601,7 @@ pub fn lines_of(glyphs: &[Glyph], width: f32, height: f32) -> Page {
     let visible = (!hidden.is_empty()).then(|| glyphs.iter().filter(|glyph| !glyph.hidden).map(|glyph| glyph.ch).collect());
     let lines = parts.get(&Some(own)).map(|letters| upright(letters, size(own).0, &under)).unwrap_or_default();
     let (width, height) = size(own);
-    Page { width, height, lines, turned, hidden, visible, turn: own, sides }
+    Page { width, height, lines, turned, hidden, visible, turn: own, sides, signs: String::new(), start: [0.0; 2] }
 }
 
 /// Lines at another quarter turn than the page: those of a table or of prose, and the labels. At least three lines under
@@ -539,7 +647,7 @@ fn upright(glyphs: &[&Glyph], width: f32, under: &[f32]) -> Vec<Line> {
             }
             continue;
         }
-        if (glyph.ch.is_control() && glyph.ch != DIVIDED) || glyph.ch == '\u{FFFD}' {
+        if glyph.ch.is_control() && glyph.ch != DIVIDED {
             continue;
         }
         let mut turned_back = false;
@@ -672,6 +780,7 @@ fn line_of(row: Row) -> Option<Line> {
     let mut cells: Vec<String> = Vec::new();
     let mut as_sign = String::new();
     let mut fonts: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut words: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
     let mut before: Option<f32> = None;
     let mut first_word: Option<f32> = None;
     for piece in &pieces {
@@ -697,6 +806,9 @@ fn line_of(row: Row) -> Option<Line> {
             if !glyph.ch.is_whitespace() {
                 *fonts.entry(glyph.font).or_default() += 1;
             }
+            if glyph.ch.is_alphanumeric() {
+                words.insert(glyph.font);
+            }
         }
         before = Some(before.unwrap_or(f32::MIN).max(piece.right));
         first_word.get_or_insert(piece.right - left);
@@ -721,7 +833,8 @@ fn line_of(row: Row) -> Option<Line> {
         }
     }
     cells.retain(|cell| !cell.is_empty());
-    if cells.len() == 2 && is_marker(&cells[0]) {
+    // A sign without a name before a wide gap is a bullet as a rule.
+    if cells.len() == 2 && (is_marker(&cells[0]) || cells[0].chars().eq([UNNAMED])) {
         cells = vec![cells.join(" ")];
     }
     if cells.len() > 1 {
@@ -731,7 +844,7 @@ fn line_of(row: Row) -> Option<Line> {
     }
     let letters: usize = fonts.values().sum();
     let (font, most) = fonts.into_iter().max_by_key(|(_, count)| *count)?;
-    (!cells.is_empty()).then_some(Line { cells, left, right, base, size, font, pure: most * 20 >= letters * 19, first_word: first_word.unwrap_or(0.0), as_sign })
+    (!cells.is_empty()).then_some(Line { cells, left, right, base, size, font, pure: most * 20 >= letters * 19, fonts: words.into_iter().collect(), first_word: first_word.unwrap_or(0.0), as_sign })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -747,13 +860,15 @@ pub fn page_to_value(page: &Page) -> Value {
         "w": short(page.width),
         "h": short(page.height),
         "lines": page.lines.iter().map(|line| json!([
-            line.cells, short(line.left), short(line.right), short(line.base), short(line.size), line.font, line.pure, short(line.first_word), line.as_sign,
+            line.cells, short(line.left), short(line.right), short(line.base), short(line.size), line.font, line.pure, short(line.first_word), line.as_sign, line.fonts,
         ])).collect::<Vec<_>>(),
         "turned": page.turned,
         "hidden": page.hidden,
         "visible": page.visible,
         "turn": page.turn,
         "sides": page.sides.iter().map(page_to_value).collect::<Vec<_>>(),
+        "signs": page.signs,
+        "start": page.start.map(short),
     })
 }
 
@@ -774,6 +889,7 @@ pub fn page_from_value(value: &Value) -> Option<Page> {
                 pure: line[6].as_bool()?,
                 first_word: number(&line[7])?,
                 as_sign: line[8].as_str()?.to_string(),
+                fonts: line[9].as_array()?.iter().map(|font| font.as_u64().map(|font| font as usize)).collect::<Option<_>>()?,
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -786,6 +902,8 @@ pub fn page_from_value(value: &Value) -> Option<Page> {
         visible: value["visible"].as_str().map(str::to_string),
         turn: value["turn"].as_u64().filter(|turn| *turn < 4)? as u8,
         sides: value["sides"].as_array()?.iter().map(page_from_value).collect::<Option<_>>()?,
+        signs: value["signs"].as_str().unwrap_or_default().to_string(),
+        start: [0, 1].map(|axis| value["start"][axis].as_f64().unwrap_or(0.0) as f32),
     })
 }
 
@@ -835,7 +953,8 @@ pub struct Passage {
     pub text: String,
     /// Where the text of each page begins in `text`: more than one when it goes on over a page break.
     pub parts: Vec<(usize, usize)>,
-    /// One place for each part. Empty for a page that was read by the old rule.
+    /// Its boxes: at least one for each part, one for each column or for each side of a figure between its lines. Empty for a
+    /// page that was read by the old rule.
     pub places: Vec<Place>,
     /// Its size as a share of the size of the body text of this document (1.0 is the body), and its font.
     pub relative_size: f32,
@@ -857,6 +976,8 @@ pub enum Why {
     LooseAccent,
     /// A letter that was written as a sign (a raised `o` as a degree sign).
     AsSign,
+    /// A sign that the file cannot name: it shows nothing, stands alone on its line, or is one of many.
+    Unnamed,
 }
 
 /// A line that was taken out.
@@ -909,7 +1030,7 @@ fn read_with(layout: &Layout, texts: &[String], wanted: &[usize], between: &dyn 
         // After the upright text of its page.
         reading.passages.sort_by_key(|passage| passage.page);
         between(&mut reading.passages);
-        let lost = pages_that_differ(&reading, texts, &pages);
+        let lost = pages_that_differ(&reading, layout, texts, &pages);
         if lost.is_empty() {
             old.sort_unstable();
             reading.old = old;
@@ -924,16 +1045,23 @@ fn read_with(layout: &Layout, texts: &[String], wanted: &[usize], between: &dyn 
 type Count = HashMap<char, i64>;
 
 fn count(into: &mut Count, text: &str, step: i64) {
-    for ch in text.chars().map(lowered).filter(|ch| ch.is_alphanumeric()) {
+    for ch in text.chars().map(lowered).filter(|ch| ch.is_alphanumeric() || *ch == UNNAMED || NAMED.contains(ch)) {
         *into.entry(ch).or_default() += step;
     }
 }
 
-/// The pages whose letters and digits are not all, and only once, in a passage or in the list of removed lines.
-fn pages_that_differ(reading: &Reading, texts: &[String], pages: &[usize]) -> Vec<usize> {
+/// The pages whose letters, digits and signs without a name are not all, and only once, in a passage or in the list of removed
+/// lines.
+fn pages_that_differ(reading: &Reading, layout: &Layout, texts: &[String], pages: &[usize]) -> Vec<usize> {
     let mut counts: HashMap<usize, Count> = pages.iter().map(|page| (*page, Count::new())).collect();
     for page in pages {
-        count(counts.entry(*page).or_default(), &texts[*page], 1);
+        let own = counts.entry(*page).or_default();
+        count(own, &texts[*page], 1);
+        // A sign that has its name from its shape stands in the text as that name.
+        for name in layout.pages[*page].iter().flat_map(|page| page.signs.chars()).filter(|sign| NAMED.contains(sign)) {
+            *own.entry(UNNAMED).or_default() -= 1;
+            *own.entry(name).or_default() += 1;
+        }
     }
     for removed in &reading.removed {
         count(counts.entry(removed.page).or_default(), &removed.text, -1);
@@ -1060,6 +1188,10 @@ impl<'a> Reader<'a> {
         for page in self.pages {
             let page_lines = self.page(*page);
             removed.extend(page_lines.turned.iter().map(|text| Removed { page: *page, text: text.clone(), why: Why::Turned }));
+            let unnamed = page_lines.signs.matches(' ').count();
+            if unnamed > 0 {
+                removed.push(Removed { page: *page, text: UNNAMED.to_string().repeat(unnamed), why: Why::Unnamed });
+            }
             removed.extend(page_lines.hidden.iter().map(|text| Removed { page: *page, text: text.clone(), why: Why::Hidden }));
             removed.extend(page_lines.lines.iter().filter(|line| !line.as_sign.is_empty()).map(|line| Removed { page: *page, text: line.as_sign.clone(), why: Why::AsSign }));
         }
@@ -1073,6 +1205,7 @@ impl<'a> Reader<'a> {
             for (index, line) in self.page(*page).lines.iter().enumerate() {
                 match out.get(&(*page, index)) {
                     Some(why) => removed.push(Removed { page: *page, text: line.text().replace(DIVIDED, "-"), why: *why }),
+                    None if line.cells.iter().flat_map(|cell| cell.chars()).all(|ch| ch == UNNAMED || ch.is_whitespace()) => removed.push(Removed { page: *page, text: line.text(), why: Why::Unnamed }),
                     None if is_loose_accent(line) => removed.push(Removed { page: *page, text: line.text(), why: Why::LooseAccent }),
                     None => lines.push(line),
                 }
@@ -1268,10 +1401,11 @@ impl<'a> Reader<'a> {
         line.text().ends_with(DIVIDED) || line.right + 0.25 * line.size + next.first_word > edge - 0.2 * line.size
     }
 
-    /// Whether two lines have the same kind of letters: size, and font when each line has only one.
+    /// Whether two lines have the same kind of letters: size, and font. Lines with words in more than one font have one of
+    /// them in common.
     fn same_style(&self, one: &Line, other: &Line) -> bool {
         let sizes = (one.size - other.size).abs() <= 0.06 * one.size.max(other.size);
-        let fonts = !(one.pure && other.pure) || one.font == other.font;
+        let fonts = if one.pure && other.pure { one.font == other.font } else { one.font == other.font || one.fonts.iter().any(|font| other.fonts.contains(font)) };
         sizes && fonts
     }
 
@@ -1389,17 +1523,40 @@ impl<'a> Reader<'a> {
             let full = self.is_full(edge, last.line, first.line);
             let small = starts_small(&words) && !starts_an_entry(&words);
             let moved = first.page != last.page || first.line.base > last.line.base;
-            if open && small && (full || moved) {
+            let long = next.lines.len() > 1 || words.chars().count() >= 25;
+            let fits = self.stands_where_text_does(slots, index, block, next, moved);
+            if open && small && (full || moved) && fits {
                 return Some(index);
             }
-            let long = next.lines.len() > 1 || words.chars().count() >= 25;
-            if !long && self.is_body(last.line) {
+            if !long && (self.is_body(last.line) || !fits) {
                 continue;
             }
             let flush = !next.indented && !starts_an_entry(&words);
-            return (moved && full && flush && self.is_body(last.line) && (open || uses_indent && index == at + 1 && next.lines.len() > 1)).then_some(index);
+            return (moved && full && flush && fits && self.is_body(last.line) && (open || uses_indent && index == at + 1 && next.lines.len() > 1)).then_some(index);
         }
         None
+    }
+
+    /// Whether `next` begins where the text of its page does, and not somewhere in a figure: at the left edge of the text (of
+    /// its long lines, or of the paragraph `block` itself), and, at the head of a column or page (`moved`), with no long
+    /// line of the text over it in its column.
+    fn stands_where_text_does(&self, slots: &[Option<Block<'a>>], index: usize, block: &Block, next: &Block, moved: bool) -> bool {
+        let first = next.lines[0];
+        // The slots are in the order of the pages; a paragraph can come from the page before.
+        let edge = |left: f32, sizes: f32| (left - first.line.left).abs() <= sizes * first.line.size;
+        let long = |line: &Line| line.cells.len() == 1 && line.cells[0].chars().nth(24).is_some();
+        let near = |slot: &&Option<Block<'a>>| slot.as_ref().is_none_or(|other| other.lines[0].page + 1 >= first.page && other.lines[0].page <= first.page);
+        let before = slots[..index].iter().rev().take_while(near);
+        let text: Vec<&Line> = before
+            .chain(slots[index..].iter().take_while(near))
+            .flatten()
+            .flat_map(|other| &other.lines)
+            .chain(&block.lines)
+            .filter(|seen| seen.page == first.page && edge(seen.line.left, 3.0) && long(seen.line) && self.same_style(seen.line, first.line))
+            .map(|seen| seen.line)
+            .collect();
+        let at_the_edge = text.iter().any(|line| edge(line.left, 0.8)) || block.lines.iter().any(|seen| edge(seen.line.left, 0.8));
+        at_the_edge && !(moved && text.iter().any(|line| line.base > first.line.base + 0.5 * line.size))
     }
 
     fn passage(&self, block: &Block) -> Passage {
@@ -1420,12 +1577,16 @@ impl<'a> Reader<'a> {
             }
             if parts.last().is_none_or(|(page, _)| *page != seen.page) {
                 parts.push((seen.page, text.len()));
-                places.push(Place { page: seen.page, left: line.left, bottom: line.base - 0.25 * line.size, right: line.right, top: line.base + 0.75 * line.size });
-            } else if let Some(place) = places.last_mut() {
-                place.left = place.left.min(line.left);
-                place.right = place.right.max(line.right);
-                place.bottom = place.bottom.min(line.base - 0.25 * line.size);
-                place.top = place.top.max(line.base + 0.75 * line.size);
+            }
+            let here = Place { page: seen.page, left: line.left, bottom: line.base - 0.25 * line.size, right: line.right, top: line.base + 0.75 * line.size };
+            match places.last_mut() {
+                Some(place) if goes_on_below(place, &here, line.size) => {
+                    place.left = place.left.min(here.left);
+                    place.right = place.right.max(here.right);
+                    place.bottom = place.bottom.min(here.bottom);
+                    place.top = place.top.max(here.top);
+                }
+                _ => places.push(here),
             }
             text.push_str(&words);
             *fonts.entry(line.font).or_default() += words.len();
@@ -1470,7 +1631,13 @@ impl<'a> Reader<'a> {
     }
 }
 
-/// A place among upright lines as a place on the page itself, which holds them turned.
+/// Whether a line stands under the box of the lines before it. It does not at the head of the next column or page, and not
+/// past a figure: one box over both would also mark what stands between them (T5).
+fn goes_on_below(before: &Place, line: &Place, size: f32) -> bool {
+    line.page == before.page && line.left < before.right && line.right > before.left && line.top <= before.bottom + 1.5 * size && line.top > before.bottom - 3.0 * size
+}
+
+/// A place among upright lines as a place on the sheet itself, which holds them turned and can begin before the page.
 fn on_the_page(place: Place, page: &Page) -> Place {
     let Place { left, bottom, right, top, .. } = place;
     let (left, bottom, right, top) = match page.turn {
@@ -1479,7 +1646,8 @@ fn on_the_page(place: Place, page: &Page) -> Place {
         3 => (page.height - top, left, page.height - bottom, right),
         _ => (left, bottom, right, top),
     };
-    Place { left, bottom, right, top, ..place }
+    let [x, y] = page.start;
+    Place { left: left + x, bottom: bottom + y, right: right + x, top: top + y, ..place }
 }
 
 fn is_loose_accent(line: &Line) -> bool {
@@ -1518,7 +1686,7 @@ mod tests {
     fn line(left: f32, base: f32, text: &str) -> Line {
         let wide = |text: &str| text.chars().count() as f32 * 5.0;
         let first_word = wide(text.split(' ').next().unwrap());
-        Line { cells: text.split(CELL).map(str::to_string).collect(), left, right: left + wide(text), base, size: 10.0, font: 0, pure: true, first_word, as_sign: String::new() }
+        Line { cells: text.split(CELL).map(str::to_string).collect(), left, right: left + wide(text), base, size: 10.0, font: 0, pure: true, fonts: vec![0], first_word, as_sign: String::new() }
     }
 
     fn page(lines: Vec<Line>) -> Option<Page> {
@@ -1564,10 +1732,12 @@ mod tests {
             passages.extend(again);
         });
         assert_eq!(twice.old, [2]);
-        // One digit is enough.
-        let mut other = texts.clone();
-        other[0].push('7');
-        assert_eq!(read(&layout, &other, &[0, 1, 2]).old, [0]);
+        // One digit is enough, and so is one sign that the file cannot name.
+        for sign in ['7', UNNAMED] {
+            let mut other = texts.clone();
+            other[0].push(sign);
+            assert_eq!(read(&layout, &other, &[0, 1, 2]).old, [0], "{sign}");
+        }
     }
 
     /// A page without lines is left to the old rule, and a paragraph does not go on across it. When the check never holds,

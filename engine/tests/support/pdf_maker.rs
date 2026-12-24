@@ -42,6 +42,66 @@ pub fn styled(x: f32, y: f32, size: f32, font: &'static str, text: &str) -> Styl
     Styled { x, y, size, font, up: false, text: text.to_string(), mode: 0, gray: 0.0 }
 }
 
+/// A font of drawn signs that its own `ToUnicode` map calls U+FFFD, as the sign fonts of some publishers do (change
+/// `paper-profile`, F6): the letters of a run in this font are the names in `DRAWN`.
+pub const SIGNS: &str = "Signs";
+
+/// Each sign: its name, and how it is drawn in a square of 800 (lines 60 wide). A space is a sign that shows nothing.
+const DRAWN: [(char, &str); 18] = [
+    ('g', "80 680 m 700 420 l 80 160 l S 80 40 m 700 40 l S"),
+    ('l', "700 680 m 80 420 l 700 160 l S 80 40 m 700 40 l S"),
+    // The bar goes along the lower arm.
+    ('G', "80 720 m 700 480 l 80 240 l S 80 60 m 700 300 l S"),
+    ('L', "700 720 m 80 480 l 700 240 l S 700 60 m 80 300 l S"),
+    ('>', "80 680 m 700 420 l 80 160 l S"),
+    ('<', "700 680 m 80 420 l 700 160 l S"),
+    ('=', "80 480 m 700 480 l S 80 240 m 700 240 l S"),
+    ('+', "80 440 m 700 440 l S 390 720 m 390 160 l S 80 40 m 700 40 l S"),
+    // Over a wave; with two bars; struck out; closed; bent; with a dot in it; twice.
+    ('~', "80 700 m 700 480 l 80 260 l S 80 60 m 250 200 500 -80 700 80 c S"),
+    ('2', "80 720 m 700 500 l 80 280 l S 80 160 m 700 160 l S 80 40 m 700 40 l S"),
+    ('/', "80 680 m 700 420 l 80 160 l S 80 40 m 700 40 l S 250 0 m 550 720 l S"),
+    ('t', "80 680 m 700 420 l 80 160 l h S 80 40 m 700 40 l S"),
+    ('u', "80 680 m 420 680 l 790 680 790 160 420 160 c 80 160 l S 80 40 m 700 40 l S"),
+    ('b', "80 680 m 250 555 l 450 525 l 700 420 l 450 315 l 250 285 l 80 160 l S 80 40 m 700 40 l S"),
+    ('c', "80 700 m 200 480 400 430 700 420 c 400 410 200 360 80 140 c S 80 40 m 700 40 l S"),
+    ('.', "80 680 m 700 420 l 80 160 l S 80 40 m 700 40 l S 150 380 80 80 re f"),
+    ('m', "80 680 m 400 420 l 80 160 l S 380 680 m 700 420 l 380 160 l S 80 40 m 700 40 l S"),
+    (' ', ""),
+];
+
+fn signs_font(doc: &mut Document) -> Object {
+    let mut procs = Dictionary::new();
+    let (mut differences, mut widths, mut last) = (Vec::new(), Vec::new(), 0);
+    let mut cmap = String::from("/CIDInit /ProcSet findresource begin 12 dict begin begincmap\n/CMapName /Adobe-Identity-UCS def /CMapType 2 def\n1 begincodespacerange <00> <FF> endcodespacerange\n");
+    cmap.push_str(&format!("{} beginbfchar\n", DRAWN.len()));
+    let mut signs = DRAWN.to_vec();
+    signs.sort_unstable();
+    for (name, drawing) in signs {
+        let code = name as i64;
+        while last != 0 && last + 1 < code {
+            widths.push(Object::Integer(0));
+            last += 1;
+        }
+        let id = doc.add_object(Stream::new(dictionary! {}, format!("800 0 50 0 730 760 d1 60 w\n{drawing}\n").into_bytes()));
+        procs.set(format!("s{code}"), id);
+        differences.extend([Object::Integer(code), Object::Name(format!("s{code}").into_bytes())]);
+        widths.push(Object::Integer(800));
+        cmap.push_str(&format!("<{code:02X}> <FFFD>\n"));
+        last = code;
+    }
+    cmap.push_str("endbfchar\nendcmap CMapName currentdict /CMap defineresource pop end end\n");
+    let to_unicode = doc.add_object(Stream::new(dictionary! {}, cmap.into_bytes()));
+    Object::Dictionary(dictionary! {
+        "Type" => "Font", "Subtype" => "Type3",
+        "FontBBox" => vec![0.into(), 0.into(), 800.into(), 800.into()],
+        "FontMatrix" => vec![0.001.into(), 0.into(), 0.into(), 0.001.into(), 0.into(), 0.into()],
+        "CharProcs" => procs,
+        "Encoding" => dictionary! { "Type" => "Encoding", "Differences" => differences },
+        "FirstChar" => 32, "LastChar" => last, "Widths" => widths, "ToUnicode" => to_unicode,
+    })
+}
+
 /// One page: text runs placed on it (`x`, `y` in points from the bottom left), thin rules, and an optional picture
 /// that covers the page (a scan).
 #[derive(Clone)]
@@ -226,6 +286,10 @@ pub fn document(pages: &[PageSpec]) -> Document {
     let mut standard: BTreeMap<&str, lopdf::ObjectId> = BTreeMap::new();
     for run in pages.iter().flat_map(|page| &page.styled) {
         standard.entry(run.font).or_insert_with(|| {
+            if run.font == SIGNS {
+                let font = signs_font(&mut doc);
+                return doc.add_object(font);
+            }
             doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => run.font, "Encoding" => "WinAnsiEncoding" })
         });
     }
@@ -253,6 +317,14 @@ pub fn document(pages: &[PageSpec]) -> Document {
     let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => pages_id });
     doc.trailer.set("Root", catalog);
     doc
+}
+
+/// Sets how a page (from 0) is shown: the part of the sheet (left, bottom, right, top) and the turn in degrees.
+pub fn show_as(doc: &mut Document, page: usize, part: [i64; 4], turn: i64) {
+    let id = *doc.get_pages().get(&(page as u32 + 1)).expect("the page is there");
+    let page = doc.get_object_mut(id).and_then(Object::as_dict_mut).expect("a page is a dictionary");
+    page.set("CropBox", part.map(Object::Integer).to_vec());
+    page.set("Rotate", turn);
 }
 
 pub fn bytes_of(mut doc: Document) -> Vec<u8> {

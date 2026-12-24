@@ -29,6 +29,8 @@ const READER_DOCUMENT_JS: &str = include_str!("../assets/reader/reader-document.
 const READER_DOCUMENT_CSS: &str = include_str!("../assets/reader/reader-document.css");
 /// Tells the app where the person is reading, and goes back there. Never in a saved or exported page.
 const READER_PLACE_JS: &str = include_str!("../assets/reader/reader-place.js");
+const READER_ORIGINAL_JS: &str = include_str!("../assets/reader/reader-original.js");
+const READER_ORIGINAL_CSS: &str = include_str!("../assets/reader/reader-original.css");
 /// The line of reader.js that draws the page. The code of a changed page goes in before it, inside the same function.
 pub(crate) const READER_BOOT: &str = "showLimitations();renderViews();placeFigures();chapterNotes();emptyDetail();renderSource();";
 const THEME_JS: &str = include_str!("../../ui/theme.js");
@@ -237,6 +239,19 @@ pub fn with_reading_place(page: &str) -> String {
     match page.rfind("</body>") {
         Some(at) => format!("{}<script>{READER_PLACE_JS}</script>{}", &page[..at], &page[at..]),
         None => page.to_string(),
+    }
+}
+
+/// The page as the app's reader shows it. A piece made from a PDF also gets the script of "Open the original" (change
+/// `paper-profile`, T5); every other page is the same as before. In its data a quote inside a text is escaped, so only the
+/// record of the document itself reads like this.
+pub fn for_reading(page: &str) -> String {
+    let page = with_reading_place(page);
+    match page.rfind("</body>") {
+        Some(at) if page.contains(r#""document": {"kind": "PDF""#) => {
+            format!("{}<style>{READER_ORIGINAL_CSS}</style><script>{READER_ORIGINAL_JS}</script>{}", &page[..at], &page[at..])
+        }
+        _ => page,
     }
 }
 

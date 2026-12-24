@@ -200,7 +200,8 @@ async fn a_password_pdf_a_damaged_pdf_and_a_missing_reader_each_give_their_messa
 }
 
 /// AC-D8 (PDF): in the Distill window the original is read where it is: after the import it has the same bytes and
-/// the same time of last change, also when it is marked read-only; no copy of it is in the library.
+/// the same time of last change, also when it is marked read-only. The library has one copy of it, in the folder of the job
+/// (change `paper-profile`, T5, decision D1 = A), which can be deleted: it is not marked read-only.
 #[tokio::test]
 async fn a_pdf_chosen_in_the_window_is_read_in_place_and_left_as_it_was() {
     use sha2::Digest as _;
@@ -231,7 +232,9 @@ async fn a_pdf_chosen_in_the_window_is_read_in_place_and_left_as_it_was() {
     assert!(after.permissions().readonly(), "the original is still read-only");
     assert!(!job.to_string().contains("Báo cáo tháng 12.pdf") || job["job"]["input"]["title"] == "Từ cửa sổ", "{job}");
     let copies: Vec<_> = walk(&engine.library).into_iter().filter(|(_, length)| *length == std::fs::metadata(&file).unwrap().len()).collect();
-    assert!(copies.is_empty(), "a copy of the original in the library: {copies:?}");
+    let [(copy, _)] = &copies[..] else { panic!("one copy of the original in the library: {copies:?}") };
+    assert!(copy.ends_with(std::path::Path::new(job["job"]["id"].as_str().unwrap()).join("original.pdf")), "{copy:?}");
+    assert!(!std::fs::metadata(copy).unwrap().permissions().readonly());
     let (status, again) = engine.post_json("/api/local-import", json!({"handle": id})).await;
     assert_eq!(status, 404, "a used handle: {again}");
 }

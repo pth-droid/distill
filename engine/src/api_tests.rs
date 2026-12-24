@@ -1041,6 +1041,8 @@ mod local_sources;
 
 mod documents;
 
+mod originals;
+
 mod job_cancel;
 
 mod pdf_pages;
