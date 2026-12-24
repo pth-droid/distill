@@ -152,7 +152,13 @@ impl Record {
 
     /// The paragraphs of the whole file in page order: the text of each good page, and the text read from the picture
     /// of each failed page.
+    #[cfg(test)]
     pub fn paragraphs(&self) -> Vec<String> {
+        self.placed_paragraphs().into_iter().map(|(_, text)| text).collect()
+    }
+
+    /// The same, each with its page.
+    pub fn placed_paragraphs(&self) -> Vec<(usize, String)> {
         let mut pages: BTreeMap<usize, &Vec<String>> = BTreeMap::new();
         for (page, paragraphs) in &self.good {
             pages.insert(*page, paragraphs);
@@ -160,7 +166,7 @@ impl Record {
         for (page, paragraphs) in &self.read {
             pages.insert(*page, paragraphs);
         }
-        pages.values().flat_map(|paragraphs| paragraphs.iter().cloned()).collect()
+        pages.into_iter().flat_map(|(page, paragraphs)| paragraphs.iter().map(move |text| (page, text.clone()))).collect()
     }
 
     /// How many pictures gave text.

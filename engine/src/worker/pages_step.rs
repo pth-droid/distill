@@ -204,7 +204,10 @@ impl Worker {
             let _ = checkpoint(pool, job_id, &self.owner, pdf_pages::RECORD, &cleared.to_value()).await;
             return Err(failure("unreadable", UNREADABLE));
         }
-        let text = record.paragraphs().join("\n\n");
+        // The pictures give the text of a page and no style: its sections come from its words, its figures or even parts.
+        let paragraphs: Vec<crate::sections::Paragraph> =
+            record.placed_paragraphs().into_iter().map(|(page, text)| crate::sections::Paragraph { text, pages: vec![page], ..Default::default() }).collect();
+        let text = paragraphs.iter().map(|paragraph| paragraph.text.as_str()).collect::<Vec<_>>().join("\n\n");
         let by = record.read_by.clone().unwrap_or_default();
         let note = format!("{} read from pictures by {by}; the text may have reading mistakes", pdf_pages::pages_word(record.pages_with_text()));
         let mut meta = Map::new();
@@ -212,7 +215,8 @@ impl Worker {
         meta.insert("language".into(), json!("unknown"));
         meta.insert("document_kind".into(), json!("pdf"));
         meta.insert("document_note".into(), json!(note));
-        let source = crate::parse_import(text.as_bytes(), &record.name, meta).map_err(|_| failure("unreadable", UNREADABLE))?;
+        let mut source = crate::parse_import(text.as_bytes(), &record.name, meta).map_err(|_| failure("unreadable", UNREADABLE))?;
+        crate::sections::attach(&mut source, &paragraphs, &[]);
         checkpoint(pool, job_id, &self.owner, "source", &source).await.map_err(|_| Failure::cancelled())?;
         crate::write_job_json(&self.state.storage(), job_id, "source.json", &source);
         // The source is saved: the copy of the PDF is no longer needed.

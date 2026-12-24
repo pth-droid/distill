@@ -71,6 +71,7 @@ mod screen_frames;
 mod screen_slides;
 mod screen_job;
 mod screen_read;
+mod sections;
 mod share;
 mod skills;
 mod slide_export;
@@ -3229,7 +3230,8 @@ fn transcript_from_body(body: &Map<String, Value>, now: &str) -> Result<Value, (
     let _schema = string_field("schema_version", "1.1")?;
     let metadata = match body.get("metadata") {
         None => Map::new(),
-        Some(Value::Object(value)) => value.clone(),
+        // Only the reader of a document makes the list of its sections; a file cannot bring one.
+        Some(Value::Object(value)) => value.iter().filter(|(key, _)| key.as_str() != sections::FIELD).map(|(key, value)| (key.clone(), value.clone())).collect(),
         _ => return Err(()),
     };
     let retrieved = match body.get("retrieved_at") {
@@ -3583,7 +3585,16 @@ async fn document_job(
         Ok(source) => source,
         Err(_) => return Err(refusal_response(&documents::Refusal::Unreadable)),
     };
-    Ok(import_job(state, pool, fields, paid_usage_approved, source, Some(extracted.kind)).await)
+    // The sections, the places and what the AI does not read stand beside the passages (change `paper-profile`).
+    let kind = extracted.kind;
+    let attached = tokio::task::spawn_blocking(move || {
+        let mut source = source;
+        sections::attach(&mut source, &extracted.paragraphs, &extracted.outline);
+        source
+    })
+    .await;
+    let Ok(source) = attached else { return Ok(server_error()) };
+    Ok(import_job(state, pool, fields, paid_usage_approved, source, Some(kind)).await)
 }
 
 /// The job of a PDF whose pages mostly have no usable text (T4): the good pages and the failed pages are kept in its

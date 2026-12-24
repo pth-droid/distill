@@ -108,11 +108,9 @@ pub struct Unreadable {
 pub struct PdfText {
     /// The paragraphs of the good pages, in order, separated by an empty line.
     pub text: String,
-    /// The same paragraphs, each with its pages, its places there and its style (for the sections: `paper-profile`, T2).
-    #[allow(dead_code)]
+    /// The same paragraphs, each with its pages, its places there and its style (for the sections).
     pub passages: Vec<Passage>,
     /// The outline of the file, as it is written there.
-    #[allow(dead_code)]
     pub outline: Vec<Entry>,
     /// "N pages had no readable text" when some pages failed.
     pub note: Option<String>,

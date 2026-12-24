@@ -33,7 +33,10 @@ struct Row {
 
 #[derive(Default)]
 struct Reader {
-    blocks: Vec<String>,
+    /// The finished paragraphs, each with its level when it is a heading (`h1` is 1).
+    blocks: Vec<(String, Option<usize>)>,
+    /// Inside a heading: its level.
+    heading: Option<usize>,
     /// The paragraph being read; "\n" in it is a line break.
     current: String,
     /// The rows of the tables being read, the innermost last.
@@ -42,6 +45,11 @@ struct Reader {
     in_pre: usize,
     /// Inside `<main>` or `<article>`: the header and footer there belong to the text.
     in_article: usize,
+}
+
+/// The level of the element `h1` to `h6`.
+fn level_of(name: &str) -> Option<usize> {
+    name.strip_prefix('h')?.parse().ok().filter(|level| (1..=6).contains(level))
 }
 
 /// The paragraph as lines: each trimmed, runs of spaces folded, empty lines dropped.
@@ -64,7 +72,7 @@ impl Reader {
         }
         let text = tidy(&std::mem::take(&mut self.current));
         if !text.is_empty() {
-            self.blocks.push(text);
+            self.blocks.push((text, self.heading));
         }
     }
 
@@ -136,7 +144,10 @@ impl Reader {
                 self.flush();
                 self.in_article += 1;
             }
-            _ if BLOCKS.contains(&name) => self.flush(),
+            _ if BLOCKS.contains(&name) => {
+                self.flush();
+                self.heading = level_of(name).or(self.heading);
+            }
             _ => {}
         }
         true
@@ -151,7 +162,7 @@ impl Reader {
                 if row.cells.iter().any(|cell| !cell.is_empty()) {
                     let text = row.cells.join(" | ");
                     if self.rows.is_empty() {
-                        self.blocks.push(text);
+                        self.blocks.push((text, None));
                     } else {
                         // A table inside a cell: its row is part of that cell.
                         self.current.push_str(&text);
@@ -168,7 +179,12 @@ impl Reader {
                 self.flush();
                 self.in_article = self.in_article.saturating_sub(1);
             }
-            _ if BLOCKS.contains(&name) => self.flush(),
+            _ if BLOCKS.contains(&name) => {
+                self.flush();
+                if level_of(name).is_some() {
+                    self.heading = None;
+                }
+            }
             _ => {}
         }
     }
@@ -257,7 +273,13 @@ fn too_deep(html: &str) -> bool {
 }
 
 /// The text of a page, paragraphs separated by an empty line.
+#[cfg(test)]
 pub fn read(html: &str) -> Result<String, TooDeep> {
+    Ok(paragraphs(html)?.into_iter().map(|(text, _)| text).collect::<Vec<_>>().join("\n\n"))
+}
+
+/// The paragraphs of a page, each with its level when it is a heading.
+pub fn paragraphs(html: &str) -> Result<Vec<(String, Option<usize>)>, TooDeep> {
     if too_deep(html) {
         return Err(TooDeep);
     }
@@ -329,7 +351,7 @@ pub fn read(html: &str) -> Result<String, TooDeep> {
     }
     reader.finish_cell();
     reader.flush();
-    Ok(reader.blocks.join("\n\n"))
+    Ok(reader.blocks)
 }
 
 #[cfg(test)]
