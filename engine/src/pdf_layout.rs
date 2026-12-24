@@ -483,8 +483,7 @@ pub fn lines_of(glyphs: &[Glyph], width: f32, height: f32) -> Page {
             continue;
         };
         let (width, height) = size(*turn);
-        let (lines, labels) = (Vec::new(), upright(letters, width, &[]));
-        let _ = height;
+        let (lines, labels) = tables_and_labels(upright(letters, width, &[]), height);
         turned.extend(labels.iter().map(|line| format!("{}{}", line.text().replace(DIVIDED, "-"), line.as_sign)));
         if !lines.is_empty() {
             sides.push(Page { width, height, lines, turn: *turn, ..Page::default() });
@@ -495,6 +494,31 @@ pub fn lines_of(glyphs: &[Glyph], width: f32, height: f32) -> Page {
     let lines = parts.get(&Some(own)).map(|letters| upright(letters, size(own).0, &under)).unwrap_or_default();
     let (width, height) = size(own);
     Page { width, height, lines, turned, hidden, visible, turn: own, sides }
+}
+
+/// Lines at another quarter turn than the page: those of a table or of prose, and the labels. At least three lines under
+/// each other (each at most four sizes below the one before), two of them with cells or with 40 characters, that do not all
+/// stand in the outer tenth of the page, are a table or prose. In the four papers of the change every label is one line
+/// alone, of at most 23 characters; the stamp of a publisher is one to three lines in the margin.
+fn tables_and_labels(lines: Vec<Line>, height: f32) -> (Vec<Line>, Vec<Line>) {
+    let mut order: Vec<usize> = (0..lines.len()).collect();
+    order.sort_by(|one, other| lines[*other].base.total_cmp(&lines[*one].base));
+    let near = |pair: &usize, next: &usize| lines[*pair].base - lines[*next].base <= 4.0 * lines[*pair].size.max(lines[*next].size);
+    let mut table: HashSet<usize> = HashSet::new();
+    for block in order.chunk_by(near) {
+        let mut bases: Vec<f32> = block.iter().map(|index| lines[*index].base).collect();
+        bases.dedup_by(|one, other| (*one - *other).abs() < 2.0);
+        let rich = block.iter().filter(|index| lines[**index].cells.len() > 1 || lines[**index].text().chars().count() >= 40).count();
+        let margin = block.iter().all(|index| lines[*index].base < 0.1 * height) || block.iter().all(|index| lines[*index].base > 0.9 * height);
+        if bases.len() >= 3 && rich >= 2 && !margin {
+            table.extend(block);
+        }
+    }
+    let (mut rows, mut labels) = (Vec::new(), Vec::new());
+    for (index, line) in lines.into_iter().enumerate() {
+        if table.contains(&index) { rows.push(line) } else { labels.push(line) }
+    }
+    (rows, labels)
 }
 
 /// The lines from letters that all stand upright. Two columns whose lines come in turns are put one after the other.

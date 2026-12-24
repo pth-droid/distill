@@ -280,6 +280,26 @@ async fn white_letters_on_a_dark_box_stay() {
     assert_eq!(texts, ["Samples and values of the test".to_string(), whole("amber")]);
 }
 
+/// A table that is printed sideways on an upright page is read after the upright text of its page, row by row; its place is a
+/// place on the page as it is. The label of an axis beside it stays out.
+#[tokio::test]
+async fn a_table_printed_sideways_is_read_after_the_text_of_its_page() {
+    let mut runs = Vec::new();
+    for (row, cells) in [["Sample", "Water, %", "Fat, %"], ["Green", "11.24", "9.8"], ["Dark roasted", "1.69", "10.9"]].iter().enumerate() {
+        for (column, cell) in cells.iter().enumerate() {
+            runs.push(Styled { up: true, ..styled(200.0 + 11.0 * row as f32, 100.0 + 110.0 * column as f32, 9.0, BODY, cell) });
+        }
+    }
+    runs.push(Styled { up: true, ..styled(500.0, 300.0, 9.0, BODY, "Weight, %") });
+    runs.extend(paragraph(60.0, 740.0, "amber"));
+    runs.extend(paragraph(60.0, 680.0, "brown"));
+    let (texts, reading) = passages("sideways", &[PageSpec::styled(runs)]).await;
+    assert_eq!(texts, [whole("amber"), whole("brown"), "Sample | Water, % | Fat, %".into(), "Green | 11.24 | 9.8".into(), "Dark roasted | 1.69 | 10.9".into()]);
+    let place = reading.passages[2].places[0];
+    assert!(place.left > 190.0 && place.right < 205.0 && place.bottom > 95.0 && place.top < 370.0 && place.top > 330.0, "{place:?}");
+    assert_eq!(reading.removed.iter().map(|line| (line.text.as_str(), line.why)).collect::<Vec<_>>(), [("Weight, %", Why::Turned)]);
+}
+
 /// The child also gives the outline of the file, as it is written there, and an answer for a file without one has none.
 #[test]
 fn the_child_gives_the_lines_the_fonts_and_the_outline() {
