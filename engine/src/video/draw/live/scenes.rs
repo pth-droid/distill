@@ -153,11 +153,26 @@ struct Picture {
 
 impl Picture {
     fn of(video: &Path, frame: u64, show: &Value) -> Self {
-        let filter = format!("select=eq(n\\,{frame}),scale=in_color_matrix=bt709:in_range=tv:out_range=full:flags=accurate_rnd+full_chroma_int,format=gbrp,format=rgb24");
-        let bytes = tool("ffmpeg", &["-i", video.to_str().unwrap(), "-vf", &filter, "-frames:v", "1", "-f", "rawvideo", "-"]);
+        Self::several(video, &[frame], show).remove(0)
+    }
+
+    /// Some pictures of a video, from one pass through the file. `frames` go up.
+    fn several(video: &Path, frames: &[u64], show: &Value) -> Vec<Self> {
+        let chosen = frames.iter().map(|frame| format!("eq(n\\,{frame})")).collect::<Vec<_>>().join("+");
+        let count = frames.len().to_string();
+        let filter = format!("select={chosen},scale=in_color_matrix=bt709:in_range=tv:out_range=full:flags=accurate_rnd+full_chroma_int,format=gbrp,format=rgb24");
+        let bytes = tool("ffmpeg", &["-i", video.to_str().unwrap(), "-vf", &filter, "-fps_mode", "passthrough", "-frames:v", &count, "-f", "rawvideo", "-"]);
         let (width, height) = (show["width"].as_u64().unwrap() as usize, show["height"].as_u64().unwrap() as usize);
-        assert_eq!(bytes.len(), width * height * 3);
-        Self { width, bytes }
+        assert_eq!(bytes.len(), width * height * 3 * frames.len());
+        bytes.chunks(width * height * 3).map(|bytes| Self { width, bytes: bytes.to_vec() }).collect()
+    }
+
+    /// The largest difference of one colour part to another picture, in steps of 255, and the number of pixels that differ.
+    fn largest_difference(&self, other: &Self) -> (u8, usize) {
+        assert_eq!((self.width, self.bytes.len()), (other.width, other.bytes.len()));
+        let pixels = self.bytes.chunks(3).zip(other.bytes.chunks(3));
+        let steps = pixels.map(|(a, b)| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap());
+        steps.fold((0, 0), |(largest, count), step| (largest.max(step), count + usize::from(step > 0)))
     }
 
     /// The mean of 7 x 7 pixels round a point.
@@ -395,12 +410,23 @@ async fn the_real_scenes_move_and_a_still_one_is_found_live() {
     }
 }
 
-/// AC-V24: the same show drawn twice on the way of the app gives the same pictures.
+#[test]
+fn the_largest_difference_and_the_pixels_that_differ_are_counted() {
+    let picture = |bytes: [u8; 12]| Picture { width: 2, bytes: bytes.to_vec() };
+    let one = picture([10, 10, 10, 0, 0, 0, 255, 255, 255, 7, 7, 7]);
+    let other = picture([10, 12, 11, 0, 0, 0, 255, 250, 255, 7, 7, 7]);
+    assert_eq!(one.largest_difference(&other), (5, 2));
+    assert_eq!(other.largest_difference(&one), (5, 2));
+    assert_eq!(one.largest_difference(&one), (0, 0));
+}
+
+/// AC-V24: the same show drawn twice on the way of the app gives the same pictures. When it does not, both films stay in
+/// `DISTILL_TEST_PICTURES` (or in the temporary folder), and each picture that differs is printed with its numbers.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "runs the installed Edge or Chrome and FFmpeg"]
 async fn the_same_show_gives_the_same_pictures_live() {
     let show = show_of(&film("usual"), "vi", "upright", "maroon", json!({}), 90);
-    let mut sums = Vec::new();
+    let (mut sums, mut studios) = (Vec::new(), Vec::new());
     for _ in 0..2 {
         let studio = Studio::new("").await;
         studio.by_the_app(&show).await.unwrap();
@@ -408,8 +434,27 @@ async fn the_same_show_gives_the_same_pictures_live() {
         let lines: Vec<String> = String::from_utf8(printed).unwrap().lines().filter(|line| !line.starts_with('#')).map(|line| line.rsplit(',').next().unwrap().trim().to_string()).collect();
         assert_eq!(lines.len(), 810);
         sums.push(lines);
+        studios.push(studio);
     }
-    let different = sums[0].iter().zip(&sums[1]).filter(|(a, b)| a != b).count();
-    println!("live {different} of 810 decoded pictures differ between two drawings");
-    assert_eq!(different, 0);
+    let different: Vec<u64> = (0..810).filter(|frame| sums[0][*frame as usize] != sums[1][*frame as usize]).collect();
+    println!("live {} of 810 decoded pictures differ between two drawings", different.len());
+    if !different.is_empty() {
+        let parent = std::env::var_os("DISTILL_TEST_PICTURES").map_or_else(std::env::temp_dir, PathBuf::from);
+        let folder = parent.join(format!("same-show-{}", crate::random_hex(4)));
+        std::fs::create_dir_all(&folder).unwrap();
+        let films = [0, 1].map(|at| folder.join(format!("drawing-{}.h264", at + 1)));
+        for (studio, film) in studios.iter().zip(&films) {
+            std::fs::copy(studio.work("pictures.h264"), film).unwrap();
+        }
+        println!("live both films are in {}", folder.display());
+        // A few at a time: a picture is 6 MB.
+        for frames in different.chunks(20) {
+            let [one, other] = films.each_ref().map(|film| Picture::several(film, frames, &show));
+            for ((frame, one), other) in frames.iter().zip(&one).zip(&other) {
+                let (largest, pixels) = one.largest_difference(other);
+                println!("live picture {frame}, scene {}: the largest difference is {largest} of 255, {pixels} pixels differ", frame / 90 + 1);
+            }
+        }
+    }
+    assert!(different.is_empty(), "{} of 810 pictures differ", different.len());
 }
