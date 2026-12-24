@@ -12,8 +12,8 @@ use super::*;
 /// The most ideas in one request: each needs its owner in the answer.
 const MOST_IDEAS_IN_A_GROUP: usize = 45;
 
-pub const WRITE: &str = "Write the digest of the supplied stops, as the guidance says: one entry in stops for each supplied stop, one entry in claims for each supplied idea (an empty list when claims_wanted is false), the terms of these stops (an empty list when terms_wanted is false), and one entry in card for each field in card_fields (an empty list when there is none). Read every passage first. A stop with \"part\" is one part of a long section: answer for the whole section so far; earlier holds what was written for the parts before, and its evidence may be used again. Write all texts in the output language named in language. A field of the card that these passages do not support has text null. Return only the JSON object.";
-pub const REPAIR: &str = "Some texts of a digest were sent back. For each entry in sent_back, write the text again so that no reason stands any more, with the same id, in the same list of the answer (stops, card, terms or claims). Copy numbers, signs and units from the passages and cite the passage that has them. When the passages do not support a right text, leave question and answer empty, or give null as the text of a card field, or leave the term out, or give the owner unclear. Return only the entries that were sent back; every other list is empty. Write in the output language named in language.";
+pub const WRITE: &str = "Write the digest of the supplied stops, as the guidance says: one entry in stops for each supplied stop, one entry in claims for each supplied idea (an empty list when claims_wanted is false), the terms of these stops (an empty list when terms_wanted is false), and one entry in card for each field in card_fields (an empty list when there is none). Read every passage first. A stop with \"part\" is one part of a long section: answer for the whole section so far; earlier holds what was written for the parts before, and its evidence may be used again. card_so_far holds the lines of the card that rest on the parts of the document before these stops. For each of these fields, answer for the whole document so far: keep what is still a main point, add what these passages add, and cite the passages of both; give the line unchanged when these passages add no main point. Write all texts in the output language named in language. A field of the card that these passages do not support has text null. Return only the JSON object.";
+pub const REPAIR: &str = "Some texts of a digest were sent back. For each entry in sent_back, write the text again so that no reason stands any more, with the same id, in the same list of the answer (stops, card, terms or claims). Copy numbers, signs and units from the passages and cite the passage that has them. When the passages do not support a right text, leave question and answer empty, or give null as the text of a card field (the line named earlier, which was right, then stays), or leave the term out, or give the owner unclear. Return only the entries that were sent back; every other list is empty. Write in the output language named in language.";
 pub const REVIEW: &str = "Review the supplied texts of a digest against the original passages, as the part Review of the guidance says. Report only a fault that you can name, by item_id. Return an empty list when every text is right.";
 
 pub fn draft_schema() -> Value {
@@ -109,6 +109,9 @@ pub struct Part {
     passages: Vec<Value>,
     ideas: Vec<Value>,
 }
+
+/// The lines of the card, the ones that a reader needs most first.
+const CARD_BY_WEIGHT: [&str; 7] = ["found", "concluded", "asked", "how", "studied", "limits", "study_type"];
 
 /// The stops that go into one request.
 pub type Group = Vec<Part>;
@@ -264,8 +267,9 @@ impl<'a> Writer<'a> {
         body
     }
 
-    /// The request for the texts of a group. `written` holds the texts of the groups before.
-    pub fn write_body(&self, group: &[Part], written: &Texts) -> Value {
+    /// The request for the texts of a group. `written` holds the texts of the groups before: their lines of the card go along,
+    /// so that a line can rest on the whole document. A line that does not fit into `room` is not asked for again.
+    pub fn write_body(&self, group: &[Part], written: &Texts, room: usize) -> Value {
         let stops: Vec<Value> = group.iter().map(|part| {
             let mut stop = json!({"stop_id": part.chapter, "title": part.title, "passages": part.passages.iter().map(|passage| passage["id"].clone()).collect::<Vec<_>>(),
                 "ideas": part.ideas});
@@ -284,7 +288,26 @@ impl<'a> Writer<'a> {
         body.insert("terms_wanted".into(), json!(marks));
         body.insert("known_terms".into(), json!(written.iter().filter(|(id, _)| id.starts_with("term:")).map(|(_, term)| term["term"].clone()).collect::<Vec<_>>()));
         body.insert("stops".into(), json!(stops));
-        body.insert("original_passages".into(), json!(self.passages(group, stops_evidence(&stops))));
+        let evidence = stops_evidence(&stops);
+        body.insert("original_passages".into(), json!(self.passages(group, evidence.clone())));
+        let earlier: Vec<&Value> = CARD_BY_WEIGHT.iter().filter_map(|field| written.get(&format!("card:{field}"))).collect();
+        if marks && !earlier.is_empty() {
+            let (mut sent, mut evidence, mut fields): (Vec<&Value>, _, Vec<&str>) = (Vec::new(), evidence, card_fields(self.profile));
+            for line in earlier {
+                let mut more = evidence.clone();
+                more.extend(stops_evidence(std::slice::from_ref(line)));
+                let mut fuller = body.clone();
+                fuller.insert("card_so_far".into(), json!(sent.iter().copied().chain([line]).collect::<Vec<_>>()));
+                fuller.insert("original_passages".into(), json!(self.passages(group, more.clone())));
+                if size(&Value::Object(fuller.clone())) <= room {
+                    sent.push(line);
+                    (body, evidence) = (fuller, more);
+                } else {
+                    fields.retain(|field| *field != text(line, "field"));
+                }
+            }
+            body.insert("card_fields".into(), json!(fields));
+        }
         Value::Object(body)
     }
 
@@ -459,12 +482,15 @@ impl<'a> Writer<'a> {
     }
 
     /// The requests that send texts back, with every reason. Each one has all the passages of the group and as many texts as
-    /// fit into `room`.
-    pub fn repair_bodies(&self, group: &[Part], texts: &Texts, reasons: &BTreeMap<String, Vec<String>>, room: usize) -> Vec<Value> {
+    /// fit into `room`. A line of the card has the line of the requests before beside it.
+    pub fn repair_bodies(&self, group: &[Part], texts: &Texts, written: &Texts, reasons: &BTreeMap<String, Vec<String>>, room: usize) -> Vec<Value> {
         let sent_back: Vec<Value> = reasons.iter().filter_map(|(id, reasons)| {
             let mut entry = json!({"id": id, "text": texts.get(id)?, "reasons": reasons});
             if let Some(unit) = id.strip_prefix("claim:").and_then(|id| self.units.get(id)) {
                 entry["idea"] = idea_for_the_ai(unit);
+            }
+            if let Some(line) = written.get(id).filter(|_| id.starts_with("card:")) {
+                entry["earlier"] = json!({"text": line["text"], "evidence": line["evidence"]});
             }
             Some(entry)
         }).collect();
@@ -489,7 +515,19 @@ impl<'a> Writer<'a> {
         bodies
     }
 
-    pub fn review_body(&self, group: &[Part], texts: &Texts) -> Value {
+    /// The requests that review texts. Texts that do not fit into one are divided.
+    pub fn review_bodies(&self, group: &[Part], texts: &Texts, room: usize) -> Vec<Value> {
+        let body = self.review_body(group, texts);
+        if size(&body) <= room || texts.len() < 2 {
+            return vec![body];
+        }
+        let mut first = texts.clone();
+        let middle = texts.keys().nth(texts.len() / 2).cloned().unwrap_or_default();
+        let second = first.split_off(&middle);
+        [first, second].iter().flat_map(|half| self.review_bodies(group, half, room)).collect()
+    }
+
+    fn review_body(&self, group: &[Part], texts: &Texts) -> Value {
         let items: Vec<Value> = texts.iter().map(|(id, item)| {
             let mut entry = json!({"item_id": id});
             for (key, value) in item.as_object().into_iter().flatten().filter(|(key, value)| !matches!(key.as_str(), "stop_id" | "idea_id" | "idea_ids" | "field" | "evidence") && !value.is_null()) {
@@ -617,11 +655,11 @@ pub fn bare_stops(knowledge: &Value) -> Vec<Value> {
     }).collect()
 }
 
-/// Adds the texts of a group. A card field that more than one group wrote keeps the better line: the first group has the
-/// abstract and the introduction, the last one the conclusion and the limits. The next part of a stop answers for all of it.
+/// Adds the texts of a group. A later line of the card was written with the earlier one beside it, and the next part of a stop
+/// with the answer for the parts before: both speak for all of the document so far, so the later text stands.
 pub fn join(texts: &mut Texts, new: Texts) {
     for (id, item) in new {
-        let later = matches!(id.as_str(), "card:concluded" | "card:limits") || id.starts_with("stop:") && !text(&item, "answer").is_empty();
+        let later = id.starts_with("card:") || id.starts_with("stop:") && !text(&item, "answer").is_empty();
         if later || !texts.contains_key(&id) {
             texts.insert(id, item);
         }

@@ -95,3 +95,62 @@ fn a_later_line_of_the_app_takes_the_place_of_a_line_of_the_ai() {
     assert_eq!((lines.len(), own), (MOST_LIMITS, 3));
     assert_eq!(lines[MOST_LIMITS - 3..], [json!("line 6"), json!("a chart was left out"), json!("line 7")]);
 }
+
+/// F13 of the live run: an idea may not be uncertain without a reason that a reader sees. The app gives one when the only
+/// reason was a note about citing. A second pass over the same record changes nothing.
+#[test]
+fn an_uncertain_idea_always_has_a_reason() {
+    for (language, note, words) in [
+        ("vi", "Source review: Cần dẫn thêm đoạn nêu mục tiêu ở cuối phần Giới thiệu.", "Các đoạn được trích chưa chứng minh"),
+        ("en", "Source review: This item should cite the passage with the objective.", "The quoted passages do not prove"),
+    ] {
+        let (source, mut knowledge, _) = piece();
+        knowledge["language"] = json!(language);
+        for unit in 0..4 {
+            knowledge["units"][unit]["status"] = json!("uncertain");
+            knowledge["units"][unit]["caveats"] = json!([note]);
+        }
+        knowledge["units"][1]["caveats"] = json!([note, "Only one variety: xoài."]);
+        knowledge["units"][2]["status"] = json!("inference");
+        knowledge["units"][3]["evidence"] = json!([]);
+        let evidence = knowledge["units"][0]["evidence"].clone();
+        knowledge["relationships"] = json!([{"id": "r_1", "label": "leads to", "explanation": "", "status": "uncertain", "caveats": [], "evidence": evidence}]);
+        knowledge["main_conclusion_status"] = json!("uncertain");
+        knowledge["main_conclusion_caveats"] = json!([note]);
+        let document = Document::new(&source, &knowledge);
+        let record = clean_ideas(&document, &mut knowledge);
+        let notes = |item: &Value, field: &str| list(item, field).iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>();
+        let units = list(&knowledge, "units");
+        assert!(matches!(&notes(&units[0], "caveats")[..], [one] if one.starts_with(words)), "{:?}", units[0]["caveats"]);
+        assert_eq!(notes(&units[1], "caveats"), ["Only one variety: xoài."], "a reason of the document is enough");
+        assert_eq!(notes(&units[2], "caveats"), Vec::<String>::new(), "an inference says by its name what it is");
+        assert!(matches!(&notes(&units[3], "caveats")[..], [one] if !one.starts_with(words)), "it has no quoted passage: {:?}", units[3]["caveats"]);
+        assert!(matches!(&notes(&knowledge["relationships"][0], "caveats")[..], [one] if one.starts_with(words)));
+        assert!(matches!(&notes(&knowledge, "main_conclusion_caveats")[..], [one] if one.starts_with(words)));
+        assert!(units[..2].iter().all(|unit| unit["status"] == "uncertain"));
+        assert_eq!(list(&record, "reasons_added").len(), 4, "{record}");
+        assert!(!list(&record, "sentences_taken_out").iter().any(|entry| text(entry, "text").is_empty()));
+        let first = knowledge.clone();
+        let again = clean_ideas(&document, &mut knowledge);
+        assert_eq!(knowledge, first, "{language}: a second pass adds nothing");
+        assert!(list(&again, "reasons_added").is_empty() && list(&again, "sentences_taken_out").is_empty(), "{again}");
+    }
+}
+
+/// The note about a wrong number and the lines of the app in the limits come once, however often the pass runs.
+#[test]
+fn a_second_pass_adds_no_note_and_no_limit_twice() {
+    let (source, mut knowledge, _) = piece();
+    knowledge["units"][0]["explanation"] = json!("Lát giữ 94,1% màu.");
+    knowledge["limitations"] = json!(["Chỉ một giống xoài được sấy.", LAST]);
+    let document = Document::new(&source, &knowledge);
+    let run = |knowledge: &mut Value| {
+        clean_ideas(&document, knowledge);
+        choose(&document, knowledge, &[LAST.to_string()]);
+    };
+    run(&mut knowledge);
+    assert_eq!(list(&knowledge["units"][0], "caveats").len(), 1);
+    let first = knowledge.clone();
+    run(&mut knowledge);
+    assert_eq!(knowledge, first);
+}

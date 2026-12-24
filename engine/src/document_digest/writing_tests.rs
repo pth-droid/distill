@@ -165,7 +165,7 @@ fn a_long_document_is_written_in_groups_that_hold_every_passage() {
     let writer = Writer::new(&source, &knowledge, "research");
     let texts = writer.texts(&groups(&source, &knowledge, 100_000)[0], &answer_of(&knowledge[FIELD]));
     let second = small.iter().find(|group| group[0].of.is_some_and(|(number, _)| number == 2)).unwrap();
-    assert_eq!(writer.write_body(second, &texts)["stops"][0]["earlier"]["question"], texts[&format!("stop:{}", second[0].chapter)]["question"]);
+    assert_eq!(writer.write_body(second, &texts, 100_000)["stops"][0]["earlier"]["question"], texts[&format!("stop:{}", second[0].chapter)]["question"]);
 }
 
 /// Many texts that go back at once make several requests: none is larger than the room, and no text is lost.
@@ -173,12 +173,47 @@ fn a_long_document_is_written_in_groups_that_hold_every_passage() {
 fn many_texts_go_back_in_requests_that_fit() {
     with_writer(|writer, groups, texts, _| {
         let reasons: BTreeMap<String, Vec<String>> = texts.keys().map(|id| (id.clone(), vec!["the number 5 is not in the cited passages".into()])).collect();
-        let whole = writer.repair_bodies(&groups[0], texts, &reasons, 1_000_000);
+        let whole = writer.repair_bodies(&groups[0], texts, &Texts::new(), &reasons, 1_000_000);
         assert_eq!(whole.len(), 1);
         let room = size(&whole[0]) - 1500;
-        let parts = writer.repair_bodies(&groups[0], texts, &reasons, room);
+        let parts = writer.repair_bodies(&groups[0], texts, &Texts::new(), &reasons, room);
         assert!(parts.len() > 1 && parts.iter().all(|body| size(body) <= room + 2 && body["original_passages"] == whole[0]["original_passages"]));
         assert_eq!(parts.iter().map(|body| list(body, "sent_back").len()).sum::<usize>(), texts.len());
+    });
+}
+
+/// The card so far goes along only when it fits. A line that does not fit is not asked for again, so it stays as it is.
+#[test]
+fn a_card_line_without_room_is_not_asked_for_again() {
+    with_writer(|writer, _, texts, _| {
+        let small = groups(writer.source, writer.knowledge, 1500);
+        let last = small.last().unwrap();
+        let all = writer.write_body(last, texts, 100_000);
+        assert_eq!(list(&all, "card_so_far").len(), texts.keys().filter(|id| id.starts_with("card:")).count());
+        assert_eq!(list(&all, "card_fields").len(), CARD_FIELDS.len());
+        assert_eq!(all["card_so_far"][0]["field"], "found", "the most important line comes first");
+        let room = size(&all) - 200;
+        let tight = writer.write_body(last, texts, room);
+        assert!(size(&tight) <= room + 2);
+        let sent: Vec<&str> = list(&tight, "card_so_far").iter().map(|line| text(line, "field")).collect();
+        assert!(!sent.is_empty() && sent.len() < list(&all, "card_so_far").len());
+        for field in CARD_FIELDS {
+            let asked = list(&tight, "card_fields").contains(&json!(field));
+            assert_eq!(asked, sent.contains(&field) || !texts.contains_key(&format!("card:{field}")), "{field}");
+        }
+    });
+}
+
+/// A review with much text is split, and each text is in one of its requests.
+#[test]
+fn a_large_review_is_split() {
+    with_writer(|writer, groups, texts, _| {
+        let whole = writer.review_bodies(&groups[0], texts, 1_000_000);
+        assert_eq!(whole.len(), 1);
+        let room = size(&whole[0]) - 1000;
+        let parts = writer.review_bodies(&groups[0], texts, room);
+        assert!(parts.len() > 1 && parts.iter().all(|body| size(body) <= room));
+        assert_eq!(parts.iter().map(|body| list(body, "items").len()).sum::<usize>(), texts.len());
     });
 }
 
@@ -187,7 +222,7 @@ fn a_document_of_another_kind_is_asked_for_questions_only() {
     let (source, knowledge, _) = piece();
     let writer = Writer::new(&source, &knowledge, "other");
     let groups = groups(&source, &knowledge, 100_000);
-    let body = writer.write_body(&groups[0], &Texts::new());
+    let body = writer.write_body(&groups[0], &Texts::new(), 100_000);
     assert_eq!((&body["card_fields"], &body["claims_wanted"], &body["terms_wanted"]), (&json!([]), &json!(false), &json!(false)));
     let texts = writer.texts(&groups[0], &answer_of(&knowledge[FIELD]));
     assert!(texts.keys().all(|id| id.starts_with("stop:")));
@@ -195,7 +230,7 @@ fn a_document_of_another_kind_is_asked_for_questions_only() {
     assert_eq!((&record["card"], &record["claims"], &record["terms"]), (&Value::Null, &json!({}), &json!([])));
     assert!(normalize_stored(&record).unwrap());
     let review = Writer::new(&source, &knowledge, "review");
-    assert!(!list(&review.write_body(&groups[0], &Texts::new()), "card_fields").contains(&json!("how")));
+    assert!(!list(&review.write_body(&groups[0], &Texts::new(), 100_000), "card_fields").contains(&json!("how")));
 }
 
 /// The filled example of the guidance keeps the shape that the app asks for.

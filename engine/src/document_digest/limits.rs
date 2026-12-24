@@ -122,6 +122,40 @@ fn number_note(numbers: &[String], vi: bool) -> String {
     }
 }
 
+/// Why something is uncertain when no other reason is left: what the app says of an idea, a connection and the conclusion, and
+/// of each of them without a quoted passage.
+const REASONS_VI: [&str; 4] = [
+    "Các đoạn được trích chưa chứng minh được toàn bộ ý này.", "Các đoạn được trích chưa chứng minh được toàn bộ mối liên hệ này.", "Các đoạn được trích chưa chứng minh được toàn bộ kết luận này.", "Chưa có đoạn trích nào của tài liệu chứng minh điều này.",
+];
+const REASONS_EN: [&str; 4] = [
+    "The quoted passages do not prove the whole of this idea.", "The quoted passages do not prove the whole of this connection.", "The quoted passages do not prove the whole of this conclusion.", "No passage of the document is quoted for this.",
+];
+
+/// A note that this pass wrote itself. It stays when the pass runs again.
+fn of_the_app(note: &str) -> bool {
+    let number = ["Tài liệu không ghi ", "The number ", "The numbers "].iter().any(|start| note.starts_with(start)) && ["hãy xem đoạn gốc.", "see the original passage."].iter().any(|end| note.ends_with(end));
+    number || REASONS_VI.contains(&note) || REASONS_EN.contains(&note)
+}
+
+/// Nothing is uncertain without a reason that a reader sees: gives one when no other is there. True when it did.
+fn give_a_reason(item: &mut Value, status: &str, field: &str, quoted: bool, kind: usize, vi: bool) -> bool {
+    if item[status] != "uncertain" || !list(item, field).is_empty() {
+        return false;
+    }
+    let reasons = if vi { REASONS_VI } else { REASONS_EN };
+    item[field] = json!([reasons[if quoted { kind } else { 3 }]]);
+    true
+}
+
+/// Puts a note first, once.
+fn note_first(item: &mut Value, field: &str, note: String) {
+    if let Some(notes) = item.get_mut(field).and_then(Value::as_array_mut) {
+        if !notes.iter().any(|known| *known == note) {
+            notes.insert(0, json!(note));
+        }
+    }
+}
+
 /// Cleans the ideas, the connections and the conclusion of a document, and returns what was done.
 pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
     let vi = text(knowledge, "language") == "vi";
@@ -129,8 +163,8 @@ pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
     let refused = |sentence: &str| document.refusal(sentence).is_some();
     // A note may not bring a number that nobody finds in the document, such as one that the AI calculated.
     let refused_note = |sentence: &str| refused(sentence) || document.numbers().alarms(sentence, &output).iter().any(|alarm| alarm.fault != Fault::Label);
-    let (mut taken_out, mut wrong, mut elsewhere) = (Vec::new(), Vec::new(), Vec::new());
-    for list_name in ["units", "relationships"] {
+    let (mut taken_out, mut wrong, mut elsewhere, mut reasons) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for (kind, list_name) in ["units", "relationships"].into_iter().enumerate() {
         for item in knowledge.get_mut(list_name).and_then(Value::as_array_mut).into_iter().flatten() {
             let id = text(item, "id").to_string();
             let mut taken = Vec::new();
@@ -148,6 +182,9 @@ pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
             }
             clean_notes(item, "caveats", &mut taken, &refused_note);
             if list(item, "evidence").is_empty() {
+                if give_a_reason(item, "status", "caveats", false, kind, vi) {
+                    reasons.push(json!(id));
+                }
                 taken_out.extend(taken.into_iter().map(|sentence| json!({"id": id, "text": sentence})));
                 continue;
             }
@@ -167,10 +204,11 @@ pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
                 if item["status"] == "source" {
                     item["status"] = json!("uncertain");
                 }
-                if let Some(notes) = item.get_mut("caveats").and_then(Value::as_array_mut) {
-                    notes.insert(0, json!(number_note(&numbers, vi)));
-                }
+                note_first(item, "caveats", number_note(&numbers, vi));
                 wrong.push(json!({"id": id, "numbers": numbers}));
+            }
+            if give_a_reason(item, "status", "caveats", true, kind, vi) {
+                reasons.push(json!(id));
             }
             taken_out.extend(taken.into_iter().map(|sentence| json!({"id": id, "text": sentence})));
         }
@@ -179,14 +217,16 @@ pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
     clean_notes(knowledge, "main_conclusion_caveats", &mut taken, &refused_note);
     let numbers: Vec<String> = document.numbers().alarms(text(knowledge, "main_conclusion"), &output).into_iter().map(|alarm| alarm.printed).collect();
     if !numbers.is_empty() {
-        if let Some(notes) = knowledge.get_mut("main_conclusion_caveats").and_then(Value::as_array_mut) {
-            notes.insert(0, json!(number_note(&numbers, vi)));
-        }
+        note_first(knowledge, "main_conclusion_caveats", number_note(&numbers, vi));
         knowledge["main_conclusion_status"] = json!("uncertain");
         wrong.push(json!({"id": "main_conclusion", "numbers": numbers}));
     }
+    let quoted = !list(knowledge, "main_conclusion_evidence").is_empty();
+    if give_a_reason(knowledge, "main_conclusion_status", "main_conclusion_caveats", quoted, 2, vi) {
+        reasons.push(json!("main_conclusion"));
+    }
     taken_out.extend(taken.into_iter().map(|sentence| json!({"id": "main_conclusion", "text": sentence})));
-    json!({"sentences_taken_out": taken_out, "numbers_not_in_the_document": wrong, "numbers_of_another_passage": elsewhere})
+    json!({"sentences_taken_out": taken_out, "numbers_not_in_the_document": wrong, "numbers_of_another_passage": elsewhere, "reasons_added": reasons})
 }
 
 fn clean_notes(item: &mut Value, field: &str, taken: &mut Vec<String>, refused: &impl Fn(&str) -> bool) {
@@ -195,11 +235,16 @@ fn clean_notes(item: &mut Value, field: &str, taken: &mut Vec<String>, refused: 
     let review = |note: &str| ["Source review: ", "Kiểm tra nguồn: "].iter().any(|prefix| note.trim_start().starts_with(prefix));
     notes.retain_mut(|note| {
         let before = note.as_str().unwrap_or_default().to_string();
+        if of_the_app(&before) {
+            return true;
+        }
         let open = without_brackets(&before, taken, &drop);
         let after = without(&open, taken, drop).unwrap_or(open);
         // The rest of a review note says nothing without its first half ("In fact, the table has …").
         if review(&before) && after != before {
-            taken.push(after);
+            if !after.is_empty() {
+                taken.push(after);
+            }
             return false;
         }
         let empty = !after.chars().any(char::is_alphabetic);
@@ -241,11 +286,11 @@ fn figures_line(document: &Document, vi: bool) -> Option<String> {
 /// that is not shown, with the reason.
 pub fn choose(document: &Document, knowledge: &mut Value, own: &[String]) -> Value {
     let vi = text(knowledge, "language") == "vi";
-    let all: Vec<String> = list(knowledge, "limitations").iter().filter_map(Value::as_str).filter(|line| !own.iter().any(|own| own == line)).map(str::to_string).collect();
     let mut own: Vec<String> = own.to_vec();
     if let Some(line) = figures_line(document, vi) {
         own.insert(own.len().saturating_sub(1), line);
     }
+    let all: Vec<String> = list(knowledge, "limitations").iter().filter_map(Value::as_str).filter(|line| !own.iter().any(|own| own == line)).map(str::to_string).collect();
     let mut left_out = Vec::new();
     // (group, how often it was said, line, its words)
     let mut found: Vec<(usize, usize, String, Vec<String>)> = Vec::new();

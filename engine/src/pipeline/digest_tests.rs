@@ -265,6 +265,95 @@ async fn a_text_with_a_doubt_stands_after_a_second_look() {
     stop_of(&folder.read("knowledge.json")[FIELD], "sold dried in many countries");
 }
 
+/// The digest of the invented paper in requests with little room, so that its results come after the first request.
+async fn in_small_requests(script: impl Fn(&str, &Value, Value) -> Value + Send + Sync + 'static) -> (Outcome, Value, Asked) {
+    let (source, knowledge, _) = piece();
+    let folder = Folder::new();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let provider = Provider::fixture(move |prompt: &str, schema: &Value| {
+        let (title, body) = (schema["title"].as_str().unwrap().to_string(), fixture_body(prompt));
+        let answer = script(&title, &body, semantic_response(prompt, schema).unwrap());
+        seen.lock().unwrap().push((title, body));
+        answer
+    });
+    let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &folder.0);
+    let writer = writing::Writer::new(&source, &knowledge, "research");
+    let outcome = write(&pipeline, &writer, 4_500, &folder.0).await.unwrap();
+    let record = writer.record(&outcome.texts, &outcome.left_out);
+    let asked = asked.lock().unwrap().clone();
+    (outcome, record, asked)
+}
+
+fn card_line(field: &str, text: &str, evidence: Value) -> Value {
+    json!({"field": field, "text": text, "evidence": evidence})
+}
+
+fn line_of<'v>(record: &'v Value, field: &str) -> &'v Value {
+    list(record, "card").iter().find(|line| line["field"] == field).unwrap()
+}
+
+const EARLY: &str = "Slices dried at 45 °C kept 91.4% of their colour";
+const WHOLE: &str = "Slices dried at 45 °C kept 91.4% of their colour, and drying took 18.5 h";
+
+/// The line `found` of the first request, and the longer one of the request with the table and its text.
+fn found_by_parts(title: &str, body: &Value, mut answer: Value, later: &str) -> Value {
+    if title != "DigestDraft" {
+        return answer;
+    }
+    let early = json!({"snippet_ids": ["s000005"], "quote": "Slices dried at 45 °C kept 91.4%"});
+    let late = json!({"snippet_ids": ["s000016"], "quote": "Drying at 45 °C took 18.5 h"});
+    let has = |id: &str| list(body, "original_passages").iter().any(|passage| passage["id"] == id);
+    if body.get("sent_back").is_some() {
+        return repaired(body, |_, _| {});
+    }
+    answer["card"] = json!([]);
+    if has("s000016") {
+        answer["card"] = json!([card_line("found", later, json!([early, late]))]);
+    } else if has("s000005") {
+        answer["card"] = json!([card_line("found", EARLY, json!([early]))]);
+    }
+    answer
+}
+
+/// F12 of the live run: the card tells what the whole document found, not what its first pages found.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_card_of_a_long_document_rests_on_all_of_its_requests() {
+    let (outcome, record, asked) = in_small_requests(|title, body, answer| found_by_parts(title, body, answer, WHOLE)).await;
+    let writes: Vec<&Value> = asked.iter().filter(|(title, body)| title == "DigestDraft" && body.get("sent_back").is_none()).map(|(_, body)| body).collect();
+    assert!(writes.len() > 1, "{}", writes.len());
+    assert!(writes[0].get("card_so_far").is_none());
+    // A later request has the line so far, its evidence, and the passages of this evidence.
+    let later = writes.iter().find(|body| body["card_so_far"][0]["field"] == "found").expect("no request has the line so far");
+    assert_eq!((&later["card_so_far"][0]["text"], &later["card_so_far"][0]["evidence"][0]["snippet_ids"]), (&json!(EARLY), &json!(["s000005"])));
+    assert!(list(later, "original_passages").iter().any(|passage| passage["id"] == "s000005"));
+    let found = line_of(&record, "found");
+    assert_eq!((&found["state"], &found["text"]), (&json!("stated"), &json!(WHOLE)));
+    assert_eq!(list(found, "evidence").len(), 2);
+    assert_eq!(outcome.replaced["card:found"], [EARLY]);
+}
+
+/// A later line that fails the checks twice does not take away the earlier one, which passed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_later_card_line_that_fails_leaves_the_earlier_one() {
+    let (outcome, record, asked) = in_small_requests(|title, body, answer| found_by_parts(title, body, answer, "Slices dried at 45 °C kept 91.4% of their colour, and drying took 19 h")).await;
+    let sent_back = asked.iter().flat_map(|(_, body)| list(body, "sent_back")).find(|entry| entry["id"] == "card:found").unwrap();
+    assert_eq!(sent_back["earlier"]["text"], EARLY, "the writer sees the line that stays");
+    let found = line_of(&record, "found");
+    assert_eq!((&found["state"], &found["text"]), (&json!("stated"), &json!(EARLY)));
+    assert!(!outcome.left_out.contains("card:found") && !outcome.dropped.contains_key("card:found"));
+    assert!(outcome.kept["card:found"][0].contains("19 h"), "{:?}", outcome.kept);
+}
+
+/// A line that comes back the same is not read again, so it cannot be lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unchanged_card_line_is_not_reviewed_again() {
+    let (_, record, asked) = in_small_requests(|title, body, answer| found_by_parts(title, body, answer, EARLY)).await;
+    assert_eq!(line_of(&record, "found")["text"], EARLY);
+    let reviewed = asked.iter().filter(|(title, _)| title == "DigestReview").flat_map(|(_, body)| list(body, "items")).filter(|item| item["item_id"] == "card:found").count();
+    assert_eq!(reviewed, 1);
+}
+
 /// AC-P18: the digest fails and the piece is there, with all that it had without a digest, and the reason in a word.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_digest_that_fails_leaves_the_piece_and_says_why() {
