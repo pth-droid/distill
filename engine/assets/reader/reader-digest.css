@@ -60,6 +60,7 @@
 .idea-more{margin:8px 0 4px;padding-left:14px;border-left:2px solid var(--line)}
 .idea-more>p{margin:0 0 8px}
 .idea-more>.note-explanation{white-space:pre-line;font-size:.92rem}
+.idea-more>.technical-terms{font-size:.82rem;color:var(--muted)}
 .idea-more>button{min-height:32px;margin:0 8px 0 0;padding:4px 11px;font-size:.82rem}
 .stop-more{margin:26px 0 -12px;font-size:1rem}
 

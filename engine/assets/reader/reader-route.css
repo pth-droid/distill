@@ -66,15 +66,16 @@ main.has-route{display:grid;grid-template-columns:248px minmax(0,1fr);gap:0 clam
 
 /* The document's own words */
 .stop-texts{margin-top:22px;border-bottom:1px solid var(--line)}
-.source-text{border-top:1px solid var(--line)}
-.source-text>summary{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:11px 2px;cursor:pointer;font-size:.9rem;list-style:none;border-radius:6px}
-.source-text>summary::-webkit-details-marker{display:none}
-.source-text>summary::before{content:"";flex:none;width:7px;height:7px;border:solid var(--accent);border-width:0 2px 2px 0;transform:rotate(-45deg) translateY(-2px)}
-.source-text[open]>summary::before{transform:rotate(45deg) translateY(-2px)}
+:is(.source-text,.source-texts){border-top:1px solid var(--line)}
+:is(.source-text,.source-texts)>summary{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;padding:11px 2px;cursor:pointer;font-size:.9rem;list-style:none;border-radius:6px}
+:is(.source-text,.source-texts)>summary::-webkit-details-marker{display:none}
+:is(.source-text,.source-texts)>summary::before{content:"";flex:none;width:7px;height:7px;border:solid var(--accent);border-width:0 2px 2px 0;transform:rotate(-45deg) translateY(-2px)}
+:is(.source-text,.source-texts)[open]>summary::before{transform:rotate(45deg) translateY(-2px)}
 .source-text-lead{font-weight:650;color:var(--accent);overflow-wrap:anywhere}
 .source-text-title{flex:1 1 0;min-width:0;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .source-text-pages{margin-left:auto;color:var(--muted);font-size:.82rem;white-space:nowrap}
 .source-text>:last-child{margin-bottom:18px}
+.source-texts>:not(summary){margin-left:14px}
 .source-head{margin:0;padding:11px 2px;border-top:1px solid var(--line);font-size:.9rem;font-weight:650;overflow-wrap:anywhere}
 :is(.source-text>summary,.source-head,.source-row).highlight{background:var(--tint)}
 .source-row p{overflow-wrap:anywhere;white-space:pre-line;max-width:72ch}
@@ -112,7 +113,7 @@ main.has-route{display:grid;grid-template-columns:248px minmax(0,1fr);gap:0 clam
 }
 /* On paper: the ideas, their evidence and the figures. The document's own words stay out unless the person opened them. */
 @media print{
-  .route,.route-resume,.source-text:not([open]),.source-head,#source-browser,.note-quotes:not([open]),.note-quotes button{display:none!important}
+  .route,.route-resume,.source-text:not([open]),.source-texts:not([open]),.source-texts>summary,.source-head,#source-browser,.note-quotes:not([open]),.note-quotes button{display:none!important}
   main.has-route{display:block}
   .print-text-note{display:block;font-size:.85rem}
   #chapter-notes,.stop-figures>.visual-section{break-inside:auto;max-width:none}

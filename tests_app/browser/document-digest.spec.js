@@ -336,6 +336,57 @@ test('the page reads at each width in both themes, with clear marks and room for
   expect(errors).toEqual([]);
 });
 
+// F24: a stop with many sections shows one closed box for all of them, also without a digest and at each level.
+test('many sections of a stop stand in one closed box that every way in opens, at each level and without a digest', async ({page}) => {
+  const errors = watch(page), change = {};
+  await page.route('**/api/generations/*/page', async route => {
+    const answer = await route.fetch(), html = await answer.text();
+    const body = html.replace(/(id="learning-data">)([\s\S]*?)(<\/script>)/, (_, start, text, end) => {
+      const data = JSON.parse(text);
+      data.document.groups.filter(group => !group.aside).forEach(group => { group.stop = 2; });
+      change.count = data.document.groups.filter(group => !group.aside && group.ids.length).length;
+      data.knowledge.units.forEach(unit => { unit.technical_terms = ['water activity']; });
+      return start + JSON.stringify(data).replace(/</g, '\\u003c') + end;
+    });
+    await route.fulfill({response: answer, body});
+  });
+  for (const digest of ['whole', 'none']) {
+    await page.goto(pageOf(await piece(page, digest)));
+    const box = stop(page, 2).locator('.source-texts'), rows = box.locator('.source-text');
+    expect(change.count).toBeGreaterThan(2);
+    for (const name of digest === 'whole' ? LEVELS : [null]) {
+      if (name) await level(page, name).click();
+      await expect(page.locator('.source-texts')).toHaveCount(1);
+      await expect(box.locator('>summary')).toHaveText(new RegExp(`^Đọc nguyên văn \\(${change.count} phần\\)trang \\d`));
+      await expect(rows).toHaveCount(change.count);
+      await expect(page.locator('.source-text:visible')).toHaveCount(0);
+      expect(await noSideways(page)).toBe(0);
+    }
+    if (digest === 'whole') {
+      // F26: the terms of an idea are a small line, not larger than the explanation above them.
+      const sizes = await page.locator('.note-idea[data-idea="u_colour"]').evaluate(idea => ['.technical-terms', '.digest-meta', '.note-explanation'].map(part => parseFloat(getComputedStyle(idea.querySelector(part)).fontSize)));
+      expect(sizes[0]).toBe(sizes[1]);
+      expect(sizes[0]).toBeLessThan(sizes[2]);
+    }
+    // A search result, then the evidence of an idea.
+    await page.locator('#source-browser').evaluate(node => { node.open = true; });
+    await page.locator('#source-search').fill('browning doubles');
+    await page.locator('.source-found').click();
+    await expect(box).toHaveAttribute('open', '');
+    await expect(box.locator('.source-row.highlight')).toBeFocused();
+    await expect(box.locator('.source-row.highlight')).toBeInViewport();
+    // An opened box stays open at another level.
+    if (digest === 'whole') { await level(page, LEVELS[0]).click(); await expect(box).toHaveAttribute('open', ''); await level(page, LEVELS[1]).click(); }
+    await box.evaluate(node => { node.open = false; node.querySelectorAll('.source-text').forEach(row => { row.open = false; }); });
+    const colour = page.locator('.note-idea[data-idea="u_colour"]');
+    if (digest === 'whole') await colour.locator('.quotes-button').click();
+    else await page.locator('.chapter-list .note-quotes').first().locator('summary').first().click();
+    await page.locator('.chapter-list').getByRole('button', {name: 'Xem trong toàn văn'}).first().click();
+    await expect(box.locator('.source-text[open] .source-row.highlight').first()).toBeInViewport();
+  }
+  expect(errors).toEqual([]);
+});
+
 // F14: "Open the original" puts its button on every place that names its passages.
 test('the place of a stop and of a search result name their passages, with a digest and without', async ({page}) => {
   for (const digest of ['whole', 'none']) {

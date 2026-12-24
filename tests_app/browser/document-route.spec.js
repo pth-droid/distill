@@ -177,6 +177,10 @@ test('the words of a section stand in their stop, and the stop in view opens its
   const methods = page.locator('.chapter-note').nth(2);
   await expect(methods.locator('.source-text')).toHaveCount(3);
   await expect(methods.locator('.source-text[open]')).toHaveCount(0);
+  // More than two sections stand in one closed box; one or two stand by themselves.
+  await expect(page.locator('.source-texts')).toHaveCount(1);
+  await expect(methods.locator('.source-texts>summary')).toHaveText('Read the original text (3 parts)');
+  await expect(methods.locator('.source-text:visible')).toHaveCount(0);
   await expect(methods.locator('.source-text summary').nth(1)).toContainText('Read the original text of section 2.1');
   // Only the stop in view shows its sub-sections.
   await expect(page.locator('.route-subs:visible')).toHaveCount(1);
@@ -186,6 +190,9 @@ test('the words of a section stand in their stop, and the stop in view opens its
   await sub.nth(0).click();
   await expect(methods.locator('.source-text').nth(1)).toHaveAttribute('open', '');
   await expect(methods.locator('.source-text').nth(1)).toContainText('A green bean 1 loses water');
+  await expect(methods.locator('.source-text').nth(1).locator('summary')).toBeFocused();
+  await expect(methods.locator('.source-text').nth(1).locator('summary')).toBeInViewport();
+  await expect(methods.locator('.source-text:visible')).toHaveCount(3);
   await expect(stops(page).nth(2)).toHaveClass(/here/);
   // Each passage once on the page; only what the AI did not read stays at the end.
   const ids = await page.locator('[data-snippet-id]').evaluateAll(nodes => nodes.map(node => node.dataset.snippetId));
@@ -225,6 +232,34 @@ test('the search and an idea open the stop that holds the passage', async ({page
   await quotes.getByRole('button', {name: 'Show in the full text'}).first().click();
   await expect(page.locator('.chapter-note .highlight').first()).toBeInViewport();
   await expect(page.locator('.chapter-note .source-text[open]')).not.toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+// F24: each way into a text opens the box of the stop and the box of the section.
+test('a link with "#", also in a saved file, opens both boxes and lands on the passage', async ({page, browser}, testInfo) => {
+  const errors = watch(page), id = await make(page);
+  await page.goto(pageOf(id));
+  const wanted = await page.locator('.source-row', {hasText: 'A turning bean 1 loses'}).getAttribute('id');
+  const heading = await page.locator('.source-texts .source-text>summary').nth(1).getAttribute('id');
+  const lands = async (view, name) => {
+    const node = view.locator(`#${name}`);
+    await expect(node).toBeInViewport();
+    await expect(view.locator('.source-texts')).toHaveAttribute('open', '');
+    await expect(view.locator('.route-stop').nth(2)).toHaveClass(/here/);
+    // Under the thin bar or the top of the window, not behind it.
+    expect(await node.evaluate(item => item.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0);
+  };
+  await page.evaluate(name => { location.hash = name; }, wanted);
+  await lands(page, wanted);
+  await page.goto('about:blank');
+  await page.goto(`${pageOf(id)}#${heading}`);
+  await lands(page, heading);
+  const file = testInfo.outputPath('linked.html');
+  fs.writeFileSync(file, await (await page.request.get(`/api/generations/${id}/export`)).text());
+  const context = await browser.newContext({viewport: {width: 375, height: 800}}), saved = await context.newPage();
+  await saved.goto(`file:///${file.replace(/\\/g, '/')}#${wanted}`);
+  await lands(saved, wanted);
+  await context.close();
   expect(errors).toEqual([]);
 });
 
@@ -302,6 +337,7 @@ test('opening the page again in the app offers the last stop and does not jump',
   await page.waitForTimeout(400);
   await open();
   await expect(frame.locator('.route-resume')).toHaveText('Continue at 3.1 Loss of water');
+  await expect(frame.locator('.source-texts')).not.toHaveAttribute('open', '');
   await page.waitForTimeout(500);
   await expect(frame.locator('.route-stop').first()).toHaveClass(/here/);
   await frame.locator('.route-resume').click();
@@ -345,6 +381,11 @@ test('the page editor of a document edits, hides and undoes, with the route besi
   // The bar of the editor does not cover the route.
   const [bar, first] = [await frame.locator('.edit-tools').boundingBox(), await frame.locator('.route-stop').first().boundingBox()];
   expect(first.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
+  // The box of many sections works in the editor too, with all its rows.
+  await frame.locator('.route-stop.here .route-subs a').nth(1).click();
+  await expect(frame.locator('.source-texts .source-text:visible')).toHaveCount(3);
+  await expect(frame.locator('.source-text[open] .source-row p')).toContainText('A turning bean 1 loses');
+  await expect(frame.locator('.source-text[open]')).toBeInViewport();
   const question = frame.locator('.main-question [data-field]');
   await question.fill('What does a warm drum do to a bean?');
   // The quote of an idea can be hidden where it stands in the stop.
@@ -408,6 +449,14 @@ test('the print has the ideas and leaves out the closed text on purpose', async 
   await page.evaluate(() => dispatchEvent(new Event('beforeprint')));
   await expect(page.locator('.route')).toBeHidden();
   await expect(page.locator('.print-text-note')).toContainText('not printed');
+  await expect(page.locator('.source-text:visible')).toHaveCount(1);
+  await expect(page.locator('.source-texts')).toBeHidden();
+  // An open section in an open box is printed without the line of the box; a closed box prints nothing.
+  await page.locator('.source-texts').evaluate(box => { box.open = true; box.querySelectorAll('.source-text')[1].open = true; });
+  await expect(page.locator('.source-text:visible')).toHaveCount(2);
+  await expect(page.locator('.source-texts>summary')).toBeHidden();
+  await expect(page.locator('.source-text:visible').last()).toContainText('A green bean 1 loses');
+  await page.locator('.source-texts').evaluate(box => { box.open = false; });
   await expect(page.locator('.source-text:visible')).toHaveCount(1);
   await expect(page.locator('.chapter-note').first()).toBeVisible();
   await expect(page.locator('#print-reference')).toBeVisible();

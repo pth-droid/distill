@@ -28,6 +28,16 @@
     const place=doc.places[id],row=markPassage(el('div','source-row'),id),where=el('div','source-place');
     where.append(placeMark([id],place&&place[1]!==null?pagesWord(place[1],place[2]):''));row.append(where,el('p','',snippets.get(id).text));return row;
   }
+  // Many sections would outweigh the answer of their stop: more than two stand in one closed box.
+  const MOST_BOXES=2;
+  function boxedTexts(stop,texts){
+    const count=texts.querySelectorAll(':scope>.source-text').length;if(count<=MOST_BOXES)return;
+    const box=el('details','source-texts'),line=el('summary');
+    line.append(el('span','source-text-lead',t(`Read the original text (${count} parts)`,`Đọc nguyên văn (${count} phần)`)));
+    if(stop.page)line.append(el('span','source-text-pages',pagesWord(stop.page,stop.last_page||stop.page)));
+    box.append(line,...texts.childNodes);texts.append(box);
+  }
+  function openAround(node){for(let box=node.closest('details');box;box=box.parentElement.closest('details'))box.open=true;}
   function sectionText(group){
     const name=!group.heading?t('this part','phần này'):group.number?t(`section ${group.number}`,`mục ${group.number}`):`“${group.words}”`;
     // A heading with nothing under it but other sections has no text to open.
@@ -44,14 +54,14 @@
   function keptParts(index){
     if(kept[index])return kept[index];
     const figures=el('div','stop-figures'),texts=el('div','stop-texts');
-    doc.groups.forEach((group,at)=>{if(group.stop===index)texts.append(textNodes[at]=sectionText(group));});
+    doc.groups.forEach((group,at)=>{if(group.stop===index)texts.append(textNodes[at]=sectionText(group));});boxedTexts(doc.stops[index],texts);
     return kept[index]={figures,texts};
   }
   jumpSource=ids=>{
     sourceHighlight=new Set(ids);document.getElementById('source-search').value='';renderSource();
     document.querySelectorAll('[data-snippet-id]').forEach(node=>node.classList.toggle('highlight',sourceHighlight.has(node.dataset.snippetId)));
     const found=ids.map(id=>document.getElementById(`source-${id}`)).filter(Boolean);
-    found.forEach(node=>{for(let box=node.closest('details');box;box=box.parentElement.closest('details'))box.open=true;});
+    found.forEach(openAround);
     const first=found[0];if(!first)return;
     route.hold(doc.stops.findIndex((_,index)=>stopNode(index)?.contains(first)));bring(first,'center');first.focus({preventScroll:true});
     announce(t('Showing the passage in the full text','Đang hiển thị đoạn trong toàn văn'));

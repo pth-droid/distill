@@ -217,6 +217,29 @@ test('AC-P11: a place that is drawn later has a button too, and in a place that 
   await oneButtonEach(frame);
 });
 
+test('F24: in the one box of many sections each row keeps its button', async ({page}) => {
+  await appWindow(page);
+  const {id, frame} = await piece(page);
+  await page.route('**/page/reading*', async route => {
+    const answer = await route.fetch(), html = await answer.text();
+    const body = html.replace(/(id="learning-data">)([\s\S]*?)(<\/script>)/, (_, start, text, end) => {
+      const data = JSON.parse(text);
+      data.document.groups = data.document.groups.flatMap(group => group.aside ? [group] : group.ids.map((one, at) => ({...group, head: at ? null : group.head, ids: [one]})));
+      return start + JSON.stringify(data).replace(/</g, '\\u003c') + end;
+    });
+    await route.fulfill({response: answer, body});
+  });
+  await page.evaluate(id => openPage(id), id);
+  const box = frame.locator('.source-texts');
+  await expect(box.locator('>summary')).toHaveText(/^Read the original text \(5 parts\)/);
+  await expect(box.locator('.source-row .open-original')).toHaveCount(5);
+  await oneButtonEach(frame);
+  await box.locator('>summary').click();
+  await box.locator('.source-text', {hasText: 'The white sample'}).locator('summary').click();
+  await button(frame, 'The white sample').click();
+  await expect(page.locator('#original-passages')).toContainText('The white sample was dried');
+});
+
 test('AC-P11: in the rows of the full text the place itself is the button, and it can be seen, named and pressed', async ({page}) => {
   await appWindow(page);
   const {frame} = await piece(page), place = row(frame, 'The green sample').locator('.source-link'), press = button(frame, 'The green sample');

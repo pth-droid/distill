@@ -13,7 +13,7 @@
       if(item.title&&(item.words!==item.name||item.name.length>34))link.title=item.title;  // its own heading, or the end of a long one
       link.addEventListener('click',event=>{event.preventDefault();go();});return link;
     }
-    function openText(at){const box=textNodes[at],index=doc.groups[at].stop;menu(false);if(box.tagName==='DETAILS')box.open=true;hold(index);bring(box);(box.querySelector('summary')||box).focus({preventScroll:true});}
+    function openText(at){const box=textNodes[at],index=doc.groups[at].stop;menu(false);openAround(box);hold(index);bring(box);(box.querySelector('summary')||box).focus({preventScroll:true});}
     const groupHref=at=>{const group=doc.groups[at];return `#source-${group.head||group.ids[0]}`;};
     function draw(){
       nav.setAttribute('aria-label',t('Route of the document','Tuyến của tài liệu'));bar.setAttribute('aria-expanded','false');bar.setAttribute('aria-controls','route-body');body.id='route-body';
