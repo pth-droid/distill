@@ -37,7 +37,7 @@
       if(note)title.append(el('span','source-group-note',note));
       box.append(title);if(head)shown+=1;
       ids.slice(0,sourceLimit-shown).forEach(id=>{const place=doc.places[id],row=mark(el('div','source-row'),id);
-        row.append(el('span','source-link',place&&place[1]!==null?pagesWord(place[1],place[2]):''),el('p','',snippets.get(id).text));box.append(row);shown+=1;});
+        row.append(el('span','source-link',place&&place[1]!==null?pagesWord(place[1],place[2]):''),el('p','',snippets.get(id).text));row.firstChild.dataset.placeIds=id;box.append(row);shown+=1;});
       list.append(box);
     });
     document.getElementById('source-result-count').textContent=t(`${matched} passages · showing ${shown}`,`${matched} đoạn · đang hiển thị ${shown}`);

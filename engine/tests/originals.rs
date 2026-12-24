@@ -262,3 +262,53 @@ async fn a_cancelled_job_leaves_no_copy_and_other_documents_keep_nothing() {
     let folder = engine.library.join("jobs").join(answer["job"]["id"].as_str().unwrap());
     assert!(folder.join("source.json").is_file() && !folder.join("original.pdf").exists() && !folder.join("original.json").exists());
 }
+
+/// Not a check of its own: for a real paper, what the panel gets for five passages (`DISTILL_TEST_PAPER` is the file,
+/// `DISTILL_TEST_OUT` a folder outside the repository), so that a person can look at the marks. The paper is only read.
+#[tokio::test]
+#[ignore = "needs a real paper"]
+async fn five_passages_of_a_real_paper_are_drawn() {
+    let (paper, out) = (PathBuf::from(std::env::var("DISTILL_TEST_PAPER").unwrap()), PathBuf::from(std::env::var("DISTILL_TEST_OUT").unwrap()));
+    std::fs::create_dir_all(&out).unwrap();
+    let scratch = Scratch::new("real");
+    let engine = Engine::start_with(&scratch, true, Some(&pdfium_for_tests::dll()), true).await;
+    let (id, _, source) = piece(&engine, engine.upload("paper.pdf", std::fs::read(&paper).unwrap(), &[]).await).await;
+    let record = &source["metadata"]["document_sections"];
+    let places = record["places"].as_object().unwrap();
+    println!("passages {}, places {} bytes, whole record {} bytes, source {} bytes", places.len(), record["places"].to_string().len(), record.to_string().len(), source.to_string().len());
+    let pages = |place: &Value| place.as_array().unwrap().iter().map(|entry| entry[0].as_u64().unwrap()).collect::<Vec<_>>();
+    let long = |id: &str| source["snippets"].as_array().unwrap().iter().any(|item| item["id"] == id && item["text"].as_str().unwrap().len() > 300);
+    let find = |from: usize, wanted: &dyn Fn(&str, &Value) -> bool| places.iter().skip(places.len() * from / 100).find(|(id, place)| wanted(id, place)).map(|(id, _)| id.clone());
+    let one = |id: &str, place: &Value| long(id) && place.as_array().unwrap().len() == 1;
+    let over_a_break = |_: &str, place: &Value| pages(place).windows(2).any(|two| two[0] != two[1]);
+    let in_two_columns = |_: &str, place: &Value| pages(place).windows(2).any(|two| two[0] == two[1]);
+    let chosen: Vec<String> = [find(20, &one), find(10, &over_a_break), find(15, &in_two_columns), find(45, &one), find(65, &one), find(30, &one), find(75, &one)].into_iter().flatten().take(5).collect();
+    for (index, passage) in chosen.iter().enumerate() {
+        for page in pages(&places[passage]).into_iter().collect::<std::collections::BTreeSet<_>>() {
+            let (status, answer) = engine.get(&format!("/api/generations/{id}/original?ids={passage}&page={page}")).await;
+            assert_eq!((status, answer["state"].as_str()), (200, Some("ready")));
+            std::fs::write(out.join(format!("{}-{passage}-page-{page}.json", index + 1)), answer.to_string()).unwrap();
+        }
+    }
+}
+
+/// AC-P12: what leaves the library has the place as text, and neither the script of the button nor the file.
+#[tokio::test]
+async fn an_exported_page_has_no_button_and_no_file() {
+    let scratch = Scratch::new("export");
+    let engine = Engine::start_with(&scratch, false, Some(&pdfium_for_tests::dll()), true).await;
+    let (id, folder, _) = piece(&engine, engine.upload("paper.pdf", paper(), &[]).await).await;
+    let page = |path: &str| {
+        let path = format!("/api/generations/{id}/{path}");
+        let engine = &engine;
+        async move { engine.get(&path).await.1.as_str().unwrap().to_string() }
+    };
+    let reading = page("page/reading").await;
+    assert!(reading.contains("distill-original"), "the app's reader has the script");
+    for path in ["page", "export"] {
+        let text = page(path).await;
+        assert!(text.contains("page 1") || text.contains("trang 1") || text.contains("\"places\""), "{path}: the places are there");
+        assert!(!text.contains("distill-original") && !text.contains("original.pdf") && !text.contains("JVBERi0"), "{path}");
+    }
+    assert!(!std::fs::read_to_string(folder.join("source.json")).unwrap().contains("original.pdf"));
+}

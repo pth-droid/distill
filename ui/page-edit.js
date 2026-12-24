@@ -6,9 +6,9 @@ const blankPageEdit=()=>({version:'',changes:[],hidden:null,toggled:0,problem:nu
 const pageChanges=()=>pageEdit.on?pageEdit.edit.changes.length+pageEdit.edit.toggled:0;
 const pageRoute=part=>`/api/generations/${state.readerId}/page/${part}`;
 // app.js calls this when it opens a saved page or deck.
-function pageOpened(){leaveAsk();pageEdit.on=false;pageEdit.edit=null;pageEdit.place=null;$('page-edit').hidden=Boolean(state.readerDeck);}
+function pageOpened(){closeOriginal(false);leaveAsk();pageEdit.on=false;pageEdit.edit=null;pageEdit.place=null;$('page-edit').hidden=Boolean(state.readerDeck);}
 function pageEditMode(on){
-  leaveAsk();pageEdit.on=on;pageEdit.edit=blankPageEdit();state.edit=blankEdit(1);
+  closeOriginal(false);leaveAsk();pageEdit.on=on;pageEdit.edit=blankPageEdit();state.edit=blankEdit(1);
   $('edit-bar').hidden=!on;$('edit-add-stop').hidden=true;$('page-edit').hidden=on;$('reader-export').hidden=on;reviewedShown(!on);paintVideoPanel();if(!on)loadPieceVideo();
   $('reader-frame').src=`${pageRoute(on?'edit':'reading')}?r=${Date.now()}`;pageEditStatus();
 }

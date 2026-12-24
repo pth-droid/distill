@@ -577,6 +577,31 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .video-ready{display:grid;justify-items:center;gap:12px;margin-top:14px}
 .video-ready>.hint{margin:0;text-align:center}
 .video-ready .button-row{margin:0}
+/* A page of the original PDF beside the page (original.js); where the window is narrow it covers it. */
+.reader-body.with-original{grid-template-columns:minmax(0,1fr) minmax(410px,42%)}
+.reader-body.with-original .frame-wrap{grid-column:1;grid-row:1}
+.original-panel{grid-column:2;grid-row:1;display:flex;flex-direction:column;height:calc(100dvh - 132px);min-height:520px;overflow:hidden;border-radius:24px}
+.reader-body>.original-panel{padding:0}
+.original-panel[hidden]{display:none}
+.original-panel>header{display:flex;align-items:center;gap:4px;padding:10px 10px 10px 20px;border-bottom:1px solid var(--line)}
+.original-panel h2{flex:1;margin:0;font-size:1.0625rem}
+.original-panel h2:focus{outline:none}
+.original-panel>header .button{min-width:40px;min-height:40px;padding:0 11px}
+#original-back{display:none}
+.original-steps{display:flex}
+.original-steps[hidden]{display:none}
+.original-steps .button[aria-disabled=true]{opacity:.45}
+.original-panel>.callout{margin:14px 20px 0}
+.original-panel>.hint{margin:10px 20px 0}
+.original-panel>.hint:empty{display:none}
+.original-quote{max-height:24%;margin-top:10px;padding:0 20px 12px;overflow-y:auto;font-size:.875rem;line-height:1.55}
+.original-panel:has(.original-sheet[hidden]) .original-quote{max-height:none;flex:1}
+.original-quote .hint{margin:0 0 4px}
+.original-quote blockquote{margin:0 0 10px;overflow-wrap:anywhere;white-space:pre-line}
+.original-sheet{flex:1;min-height:0;overflow:auto;border-top:1px solid var(--line);background:var(--sheet-2);overscroll-behavior:contain}
+.original-paper{position:relative;width:138%}
+.original-paper img{display:block;width:100%;height:auto;background:#fff}
+.original-mark{position:absolute;border-radius:2px;background:#ffd84d;mix-blend-mode:multiply;opacity:.6}
 /* The box has the shape of the video before the video is there, so nothing jumps. */
 #video-player{display:block;max-width:100%;border-radius:16px;background:#0d1214;object-fit:contain}
 #video-player.upright{aspect-ratio:9/16;height:clamp(260px,100dvh - 440px,480px)}
@@ -879,6 +904,13 @@ input[type=color]::-moz-color-swatch{border:0;border-radius:50%}
 }
 @media(max-width:1100px){
   .reader-body.with-video{grid-template-columns:minmax(0,1fr)}
+  .reader-body.with-original{grid-template-columns:minmax(0,1fr)}
+  .reader-body>.original-panel{position:fixed;inset:0;z-index:50;height:auto;min-height:0;border:0;border-radius:0}
+  .original-panel>header{flex-wrap:wrap;justify-content:space-between;padding:8px 10px 12px}
+  .original-panel h2{order:1;flex-basis:100%;padding:0 10px}
+  #original-back{display:inline-flex}
+  #original-close{display:none}
+  body.original-open{overflow:hidden}
   .reader-body.with-video .frame-wrap{grid-row:2}
   .video-panel{grid-column:1;height:auto;min-height:0}
   .settings-layout{grid-template-columns:minmax(0,1fr);gap:16px}

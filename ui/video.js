@@ -295,7 +295,7 @@ function videoSize(bytes){return`${(bytes/1048576).toLocaleString(videoLanguage(
 // The video stands aside while a saved page or deck is edited. `pageEdit` is of a script that loads after this one.
 const videoAway=()=>Boolean(state.editing||(typeof pageEdit!=='undefined'&&pageEdit.on));
 function paintVideoPanel(){const words=videoWords(),status=video.status,id=state.readerId,job=status?.job,running=runs(job),made=videoRank.filter(name=>status?.videos[name]);
-  const has=made.length>0||Boolean(job),can=Boolean(status?.available),open=has&&(video.open.get(id)??true)&&!videoAway();
+  const has=made.length>0||Boolean(job),can=Boolean(status?.available),open=has&&(video.open.get(id)??true)&&!videoAway()&&!(typeof originalShown!=='undefined'&&originalShown());
   const why=video.lost?words.lost:status&&!can?words.unavailable[status.reason]||words.unavailable.other:'';
   // The action in the bar: it makes the first video, and then it opens and closes the panel.
   const action=$('reader-video');action.hidden=videoAway();action.lang=videoLanguage();$('reader-video-text').textContent=has?words.name:words.make;$('reader-video-why').textContent=has?'':why;
