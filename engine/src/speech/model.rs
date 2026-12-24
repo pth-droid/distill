@@ -1,4 +1,4 @@
-//! The local speech model (AC-15): one file of 1.2 GB, downloaded once, by a job or by Settings, never by both at
+//! The local speech model (AC-15): one file of 2.2 GB, downloaded once, by a job or by Settings, never by both at
 //! the same time.
 
 use std::io::Read;
@@ -53,18 +53,6 @@ impl Drop for Running {
     }
 }
 
-/// Unit tests only: a job test names the size of its small stand-in for the model.
-#[cfg(test)]
-pub(crate) const TEST_SIZE: &str = "DISTILL_TEST_MODEL_SIZE";
-
-fn size() -> u64 {
-    #[cfg(test)]
-    if let Some(size) = std::env::var(TEST_SIZE).ok().and_then(|size| size.parse().ok()) {
-        return size;
-    }
-    crate::audio::MODEL_SIZE
-}
-
 #[derive(Clone)]
 pub struct Model {
     pub(super) path: PathBuf,
@@ -84,7 +72,7 @@ impl Model {
         Self {
             path: crate::audio::model_path(),
             url: (!cfg!(any(test, feature = "test-fixtures"))).then(|| crate::audio::MODEL_URL.to_string()),
-            size: size(),
+            size: crate::audio::MODEL_SIZE,
             sha256: crate::audio::MODEL_SHA256.to_string(),
             own: std::env::var_os("DISTILL_MODEL_DIR").is_none(),
             shared: SHARED.get_or_init(Default::default).clone(),
@@ -159,7 +147,7 @@ impl Model {
         std::fs::create_dir_all(folder).map_err(|_| missing("The local speech model folder could not be created."))?;
         let partial = self.partial();
         let _ = std::fs::remove_file(&partial);
-        say("Downloading the local speech model (1.2 GB)".into());
+        say(crate::audio::download_message(crate::audio::legacy_model_path().as_deref()));
         let network = |_| temporary("The local speech model could not be downloaded. Check the connection and retry.");
         let mut response = reqwest::Client::new()
             .get(url)

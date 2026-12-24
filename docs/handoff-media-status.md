@@ -29,7 +29,7 @@ There is no tab for images, PDFs, Word files or web pages.
 3. The worker (`worker.rs`) calls `audio::transcribe_file`. Services (`audio.rs`, `transcribe_audio`):
    - **Soniox** (default for meeting, lecture and YouTube-without-captions): one upload of 16 kHz mono FLAC, async job, speaker labels. Limits: 300 minutes, 500 MB upload. The uploaded file and transcript are deleted at Soniox after success. A saved request id lets a retry resume without a second upload.
    - **Groq Whisper** (`whisper-large-v3-turbo`, `whisper-large-v3`): chunks of 600 s with 3 s overlap, each at most 24 MB, merged by text similarity. No speaker labels. Free quota can pause the job (`waiting_for_quota`).
-   - **Local Qwen3-ASR** (`transcribe-cli.exe` plus a 1.3 GB model, downloaded on first use to `%LOCALAPPDATA%\VisualLearningConfig\models`, hash checked): chunks of 20 to 40 s cut at silences. No speaker labels. Free, nothing leaves the computer.
+   - **Local Qwen3-ASR** (`transcribe-cli.exe` plus a 2.2 GB model, the Q8_0 build `Qwen3-ASR-1.7B-Q8_0.gguf`, downloaded on first use to `%LOCALAPPDATA%\VisualLearningConfig\models`, hash checked): chunks of 20 to 40 s cut at silences. No speaker labels. Free, nothing leaves the computer.
 4. The result becomes `source.json` (snippets with timing), then the normal pipeline makes the page or slides.
 5. After success the audio copy is deleted unless `retain_audio` is on. After failure or cancel, `source-audio.*` temp files become eligible for cleanup after 24 hours (`cleanup_temporary_audio`).
 
