@@ -4226,7 +4226,8 @@ mod tests {
         for name in ["transcript-heading", "transcript-list", "leftout.transcript", "part:'transcript'", "transcript:[", "source-speaker", "s.speaker", "\"speaker\""] {
             words = words.replace(name, "");
         }
-        words
+        // The mark of an idea that the authors read out of their results: "diễn giải" (to interpret) starts like "diễn giả" (a speaker).
+        words.replace("tác giả diễn giải", "")
     }
 
     /// AC-P7 and AC-P5: a piece made from a document has the words of a document, in both languages, on the page, in its release copy, in its editor
