@@ -102,6 +102,7 @@ mod test_seed;
 mod test_video;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod test_voice_service;
+mod version;
 mod video;
 mod worker;
 #[cfg(test)]
@@ -502,6 +503,8 @@ async fn health(State(state): State<AppState>) -> impl IntoResponse {
         // Same words as Python: "external" when this process runs no worker.
         "worker": if WORKER_ON.load(std::sync::atomic::Ordering::Relaxed) { "running" } else { "external" },
         "storage": state.storage().display().to_string(),
+        // Which copy this is (change app-version); Settings shows it.
+        "app": version::info(version::shell().as_deref()),
     }))
 }
 
@@ -7118,6 +7121,7 @@ async fn main() {
     // The PDF reader child process (change local-sources-r2): it opens no library, so it runs before everything else.
     pdf_text::run_worker_if_requested();
     speech::print_version_if_requested();
+    version::print_if_requested();
     // First of all, before any folder or database is opened or created: a test build never runs on a real library.
     #[cfg(feature = "test-fixtures")]
     test_guard::enforce();
