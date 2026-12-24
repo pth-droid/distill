@@ -220,7 +220,7 @@ Owner decisions of 2026-12-23 after the first trial: "Chốt cả hai" (the new 
 
 ## 11. Tasks (R1)
 
-State on 2026-12-24: all tasks T0 to T13 are done, reviewed and merged. The branch holds master `5ea44ac` with the repairs of old unstable tests (PR 32 and PR 33, merged on 2026-12-24 on the owner's yes). It also holds master `aaf936a` (PR 34 and PR 35: page editor, Ask AI, release copy, library move). The owner accepted the screens in the app window on `857aaa6` on 2026-12-24; no video was made in that trial. The owner accepted the scenes (AC-V22). On the owner's PC a video of 89 seconds with sound is made in 40.9 to 49.8 seconds (three runs in each format on `058e060`, with other programs open; 38.4 to 42.7 seconds on `bcaaaf5`; AC-V16). Open: the live check of the voice, one Vietnamese and one English video (AC-V30; the owner said yes on 2026-12-24), and the owner's word on these two videos (AC-V14).
+State on 2026-12-24: tasks T0 to T14 are done, reviewed and merged. The branch holds master `5ea44ac` with the repairs of old unstable tests (PR 32 and PR 33, merged on 2026-12-24 on the owner's yes). It also holds master `aaf936a` (PR 34 and PR 35: page editor, Ask AI, release copy, library move). The owner accepted the screens in the app window on `857aaa6` on 2026-12-24; no video was made in that trial. The owner accepted the scenes (AC-V22). On the owner's PC a video of 89 seconds with sound is made in 40.9 to 49.8 seconds (three runs in each format on `058e060`, with other programs open; 38.4 to 42.7 seconds on `bcaaaf5`; AC-V16). The live check of the voice (AC-V30) ran on 2026-12-24 on `a9cd68e`, in the real window, with page and script by the owner's Codex plan. Gemini refused the first request with 402 or 429 and made no sound, so the owner chose Soniox (`tts-rt-v2`, voice Adrian). One Vietnamese video (60 seconds, 8 clips) and one English video (76 seconds, 9 clips) were made with no refusal and no repeated request. Both play, move to another time and have sound in the window. The owner listened to both and accepted the voice. The check found two faults: T14 and T15. Open: T15, the full checks on the last commit, and the saved file in the Windows player (AC-V14).
 
 | ID | Outcome | AC | Needs | Evidence runs |
 | --- | --- | --- | --- | --- |
@@ -237,6 +237,8 @@ State on 2026-12-24: all tasks T0 to T13 are done, reviewed and merged. The bran
 | T11 | A hidden part of a page is not in its video | V37 (engine) | Master with PR 34 | Rust API tests with the fixture provider |
 | T12 | The video stands aside while a page is edited; the reader header with the new buttons | V37 (screen) | Master with PR 34 | Playwright headless |
 | T13 | A refusal of the voice service names its limit: a short one, the day, no credit, or not allowed | V30, V35 | First live request of 2026-12-24, refused with 402 or 429 | Rust tests with the fixture voice service; Playwright headless |
+| T14 | After a refusal by the voice service, the page offers the other service, with a yes of its own | V35 | Live check of 2026-12-24 | Playwright headless |
+| T15 | A long heading keeps a clear space above the text below it | V21, V22 | Live check of 2026-12-24 | Kit checks and live drawing tests on the dev machine |
 
 Order that allows parallel work (the build lead decides): fix the map file first; then T0 (templates), T1 and T5 touch different files and can run at the same time; then T2; then T3 and T6; then T4.
 
@@ -247,7 +249,7 @@ Process checks: T2 starts a new kind of child process, so `verify-lifecycle` (`t
 - HTML-in-Canvas is new (stable since October 2026) and exists only in Chrome and Edge. A later browser version can change it. The app checks before the wait (point 3) and at the drawing; a slower path is in R3.
 - The measurement used a made-up scene in the upright format. Real templates, the wide format and the looks' type are not measured.
 - On this PC the integrated graphics card is the limit; more browsers do not help. Other computers are not measured.
-- The Gemini voice: its model name, request shape, sound format, limits and price for this use are not checked; the builder reads the service's own documentation first. The owner's notes say a film costs a few cents; not verified. Its quality for Distill's Vietnamese text is not checked; the owner judges it by ear (AC-V30).
+- The Gemini voice was never heard: the only live request was refused (402 or 429). Its request shape follows the service's documentation; a sound answer from the real service is not checked. The Soniox voice is checked live and accepted by the owner in both languages. The real price of a video is not measured for either service.
 - The app cannot check that the voice said the right words in R1. A silent or too-short clip is caught; a wrong word is not.
 - Whether the pinned FFmpeg "essentials" build has the AAC encoder and the loudness filter is not checked. If not, the pinned build or the method must change, and that is reported to the owner.
 - Script quality is the largest product risk. The grounding check stops wrong quotes and numbers; it does not judge whether the summary is good. The owner check judges that on real pieces.
