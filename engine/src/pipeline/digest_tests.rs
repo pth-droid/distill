@@ -354,6 +354,30 @@ async fn an_unchanged_card_line_is_not_reviewed_again() {
     assert_eq!(reviewed, 1);
 }
 
+/// F20: a Vietnamese page of a document tells in Vietnamese that a chart was left out. Other sources keep the English line
+/// (`list_style_ideas_get_their_charts_and_a_dropped_chart_is_recorded`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_document_says_in_its_output_language_that_a_chart_was_left_out() {
+    let (source, _, _) = piece();
+    for (language, line) in [("vi", "1 biểu đồ đã bị bỏ vì không khớp được số liệu của nó với tài liệu."), ("en", "1 chart was left out because its numbers could not be matched to the source.")] {
+        let folder = Folder::new();
+        let (made, _) = run_in(&folder, &source, json!({"language": language}), |title, body, answer| {
+            if title != "FigureSet" {
+                return answer;
+            }
+            let idea = &body["units"][0]["id"];
+            let values: Vec<Value> = [901.0, 902.0, 903.0].iter().map(|value| json!({"value": value, "origin": "source", "unit_ids": [idea]})).collect();
+            json!({"figures": [{"id": "made-up", "type": "chart", "title": "Numbers", "reader_question": "Which one is largest?", "unit_ids": [idea],
+                "chart": {"form": "ranked_bar", "axis": "names", "finding": "C is largest.", "unit": "kg", "categories": ["A", "B", "C"], "series": [{"label": "Value", "values": values}]}}]})
+        }).await;
+        made.unwrap();
+        let knowledge = folder.read("knowledge.json");
+        let limits = list(&knowledge, "limitations");
+        assert_eq!(limits.iter().filter(|shown| shown.as_str().unwrap() == line).count(), 1, "{limits:?}");
+        assert_eq!(limits.iter().filter(|shown| { let shown = shown.as_str().unwrap(); shown.contains("chart") || shown.contains("biểu đồ") }).count(), 1, "{limits:?}");
+    }
+}
+
 /// AC-P18: the digest fails and the piece is there, with all that it had without a digest, and the reason in a word.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_digest_that_fails_leaves_the_piece_and_says_why() {

@@ -319,6 +319,13 @@ fn the_shown_line_keeps_the_number_and_the_contradiction() {
     assert!(text(said, "said_by").starts_with("65 người"), "the record says which line stands for it: {record:#}");
 }
 
+/// F22: "45 to 65 °C" in a Vietnamese line.
+#[test]
+fn a_shown_limit_has_the_words_of_the_output_language() {
+    let (shown, _) = shown(vec!["Chỉ sấy ở 45 to 65 °C.".into()]);
+    assert_eq!(shown[0], "Chỉ sấy ở 45 đến 65 °C.");
+}
+
 /// Two limits with a common number or many common words stay two.
 #[test]
 fn two_limits_stay_two_lines() {

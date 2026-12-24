@@ -572,6 +572,7 @@ pub fn choose(document: &Document, knowledge: &mut Value, own: &[String]) -> Val
             left_out.push(json!({"text": line, "why": "a_number_is_not_in_the_document"}));
             continue;
         }
+        let kept = super::wording::tidy(&kept, "", text(knowledge, "language"));
         let meaning = Meaning::of(&kept, text(knowledge, "language"));
         // The app says itself that nobody looked at the figures; a line that says which figure has what may stand last.
         let of_figures = meaning.topics == [FIGURES];
