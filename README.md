@@ -6,7 +6,7 @@ Read the [app guide](APP_GUIDE.md) to use it. [PROVIDER_CONNECTIONS.md](PROVIDER
 
 ## Install
 
-Run `Distill-Setup-<version>.exe`. It installs for the current user in `%LOCALAPPDATA%\Programs\Distill` with a Start menu shortcut. Uninstalling removes the program files and keeps your library. WebView2 (part of Windows 11) is required. The Visual C++ runtime files that the app needs are included.
+Run `Distill-Setup-<release>-<build>.exe`. **Settings → Library and tools → This copy of Distill** shows the release number and the build of the copy that runs. It installs for the current user in `%LOCALAPPDATA%\Programs\Distill` with a Start menu shortcut. Uninstalling removes the program files and keeps your library. WebView2 (part of Windows 11) is required. The Visual C++ runtime files that the app needs are included.
 
 ## Repository layout
 
@@ -34,7 +34,9 @@ Build the local speech engine once, before the first package. It needs Git and t
 .\package.ps1
 ```
 
-The script builds the engine and the shell in release mode, stages the app in `dist\Distill` with yt-dlp (downloaded, or `-YtDlp <path>`) and the local speech engine (`C:\bv\bdl`, or `-Transcribe <path>` or `DISTILL_TRANSCRIBE`), checks that the engine starts, and writes `dist\Distill-Setup-<version>.exe`. `-SkipInstaller` stages only; `-OutDir` stages elsewhere. Set `CARGO_TARGET_DIR` to build on another drive.
+The script builds the engine and the shell in release mode, stages the app in `dist\Distill` with yt-dlp (downloaded, or `-YtDlp <path>`) and the local speech engine (`C:\bv\bdl`, or `-Transcribe <path>` or `DISTILL_TRANSCRIBE`), checks that the engine starts, and writes `dist\Distill-Setup-<release>-<build>.exe`. `-SkipInstaller` stages only; `-OutDir` stages elsewhere. Set `CARGO_TARGET_DIR` to build on another drive.
+
+The release number is in three files, which must carry the same one: `engine\Cargo.toml`, `src-tauri\Cargo.toml` and `src-tauri\tauri.conf.json`. For a release, raise it in all three: the middle number for a new feature, the last number for fixes only. The script stops when the files differ, or when a staged program is another release. The build is the commit that the script built, with `-changed` when a tracked file differed from it; a build that the script did not make is `dev`.
 
 ## Test
 

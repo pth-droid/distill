@@ -34,13 +34,44 @@ function Resolve-Tool([string]$override, [string]$envName, [string[]]$candidates
     return $null
 }
 
+# One release number for the window, the engine and the installer (change app-version). The installer takes its
+# number from tauri.conf.json; the two Cargo manifests must carry the same one, or Settings would show another
+# number than the installer's name. To release, raise the number in all three files.
+function Get-ManifestVersion([string]$path) {
+    $package = ((Get-Content -LiteralPath $path -Raw) -split '\[package\]', 2)[1]
+    if ($package -and ($package -split "`n\[", 2)[0] -match '(?m)^\s*version\s*=\s*"([^"]+)"') { return $Matches[1] }
+    throw "No version in the [package] table of $path."
+}
+$version = [string](Get-Content -LiteralPath (Join-Path $PSScriptRoot 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json).version
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Bad version in src-tauri\tauri.conf.json: $version" }
+foreach ($manifest in @('engine\Cargo.toml', 'src-tauri\Cargo.toml')) {
+    $found = Get-ManifestVersion (Join-Path $PSScriptRoot $manifest)
+    if ($found -ne $version) { throw "$manifest has version $found; src-tauri\tauri.conf.json has $version. Use one number in engine\Cargo.toml, src-tauri\Cargo.toml and src-tauri\tauri.conf.json." }
+}
+
 if (-not $SkipBuild) {
-    Write-Host 'Building engine'
-    cargo build --release --manifest-path engine\Cargo.toml
-    if ($LASTEXITCODE -ne 0) { throw 'Engine build failed.' }
-    Write-Host 'Building app shell'
-    cargo build --release --manifest-path src-tauri\Cargo.toml
-    if ($LASTEXITCODE -ne 0) { throw 'App build failed.' }
+    # The build mark that Settings shows: the commit of this checkout, with "-changed" when a tracked file differs
+    # from that commit. The engine's build script reads both values (engine\build.rs).
+    $commit = 'unknown'
+    if (Get-Command git -ErrorAction SilentlyContinue) {
+        $head = & git rev-parse --short=7 HEAD
+        if ($LASTEXITCODE -eq 0 -and $head) {
+            $commit = ([string]$head).Trim()
+            if (& git status --porcelain --untracked-files=no) { $commit += '-changed' }
+        }
+    }
+    $env:DISTILL_BUILD = $commit
+    $env:DISTILL_BUILT = (Get-Date).ToString('yyyy-MM-dd')
+    try {
+        Write-Host "Building engine $version (build $commit)"
+        cargo build --release --manifest-path engine\Cargo.toml
+        if ($LASTEXITCODE -ne 0) { throw 'Engine build failed.' }
+        Write-Host 'Building app shell'
+        cargo build --release --manifest-path src-tauri\Cargo.toml
+        if ($LASTEXITCODE -ne 0) { throw 'App build failed.' }
+    } finally {
+        Remove-Item Env:DISTILL_BUILD, Env:DISTILL_BUILT -ErrorAction SilentlyContinue
+    }
 }
 foreach ($required in @($engineExe, $shellExe)) {
     if (-not (Test-Path -LiteralPath $required)) { throw "Missing build output: $required" }
@@ -138,6 +169,15 @@ try {
     $expected = (($null | & (Join-Path $OutDir 'distill-engine.exe') --speech-version --exit-on-stdin-close) -join "`n").Trim()
     if ($expected -ne $speechVersion) { throw "The speech engine is $speechVersion; distill-engine.exe expects '$expected'. Change tools\transcribe\build.ps1 or BUILT_IN_VERSION in engine\src\speech.rs." }
 
+    # The staged programs must be the release that the installer will be named after (they can be older with
+    # -SkipBuild). The engine answers "<release> <build mark> <build day>"; the build mark goes into the name of the
+    # installer, so two installers of one release never share a name.
+    $about = @(((($null | & (Join-Path $OutDir 'distill-engine.exe') --version --exit-on-stdin-close) -join ' ').Trim()) -split '\s+')
+    if ($about[0] -ne $version) { throw "The staged distill-engine.exe is release '$($about[0])'; src-tauri\tauri.conf.json has $version. Build again without -SkipBuild." }
+    $build = if ($about.Count -gt 1 -and $about[1] -match '^[0-9A-Za-z.+-]{1,40}$') { $about[1] } else { 'dev' }
+    $windowVersion = (Get-Item -LiteralPath (Join-Path $OutDir 'Distill.exe')).VersionInfo.ProductVersion
+    if ($windowVersion -ne $version) { throw "The staged Distill.exe is release '$windowVersion'; src-tauri\tauri.conf.json has $version. Build again without -SkipBuild." }
+
     $info = New-Object System.Diagnostics.ProcessStartInfo
     $info.FileName = Join-Path $OutDir 'distill-engine.exe'
     $info.Arguments = '--ui "' + (Join-Path $OutDir 'ui') + '" --exit-on-stdin-close'
@@ -168,18 +208,15 @@ try {
 }
 
 $size = (Get-ChildItem -LiteralPath $OutDir -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
-Write-Host ("Packaged to {0} ({1:N1} MB). Run Distill.exe." -f $OutDir, $size)
+Write-Host ("Packaged Distill {0} (build {1}) to {2} ({3:N1} MB). Run Distill.exe." -f $version, $build, $OutDir, $size)
 
 if (-not $SkipInstaller) {
-    $config = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'src-tauri\tauri.conf.json') -Raw | ConvertFrom-Json
-    $version = [string]$config.version
-    if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Bad version in tauri.conf.json: $version" }
     if (-not $Makensis) {
         $Makensis = Join-Path $env:LOCALAPPDATA 'tauri\NSIS\Bin\makensis.exe'
         if (-not (Test-Path -LiteralPath $Makensis)) { $Makensis = (Get-Command makensis.exe -ErrorAction SilentlyContinue | Select-Object -First 1).Source }
     }
     if (-not $Makensis -or -not (Test-Path -LiteralPath $Makensis)) { throw 'makensis.exe was not found. Pass -Makensis.' }
-    $setup = Join-Path (Split-Path -Parent $OutDir) ("Distill-Setup-$version.exe")
+    $setup = Join-Path (Split-Path -Parent $OutDir) ("Distill-Setup-$version-$build.exe")
     if (Test-Path -LiteralPath $setup) { Remove-Item -LiteralPath $setup -Force }
     Write-Host "Building installer $setup"
     & $Makensis /V2 "/DVERSION=$version" "/DSTAGE=$OutDir" "/DOUTFILE=$setup" (Join-Path $PSScriptRoot 'installer\distill.nsi')
