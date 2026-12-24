@@ -3738,6 +3738,11 @@ async fn import_job(state: &AppState, pool: &SqlitePool, fields: &Map<String, Va
     }
 }
 
+/// Is this the job of a document? Its input names the kind of document; the job of a transcript or a recording has none.
+fn is_document_job(job: &Value) -> bool {
+    job.pointer("/input/document_kind").is_some_and(Value::is_string)
+}
+
 async fn recover_import(
     State(state): State<AppState>,
     RoutePath(id): RoutePath<String>,
@@ -3765,10 +3770,15 @@ async fn recover_import(
     if job.pointer("/input/kind").and_then(Value::as_str) == Some(ask_ai::KIND) {
         return detail_error(StatusCode::CONFLICT, "Ask AI uses no transcript. Ask again in the editor.");
     }
+    let document = is_document_job(&job);
     if ACTIVE_STATES.contains(&job_state) || job_state == "queued" || job_state == "complete" {
         return detail_error(
             StatusCode::CONFLICT,
-            "Wait for processing to stop before importing a replacement transcript.",
+            if document {
+                "Wait for processing to stop before importing the document as text."
+            } else {
+                "Wait for processing to stop before importing a replacement transcript."
+            },
         );
     }
     let (_, filename, data) = match read_transcript_form(multipart).await {
@@ -3829,7 +3839,7 @@ async fn recover_import(
     write_job_json(&state.storage(), &id, "source.json", &source);
     let progress = serde_json::to_string(&json!({
         "stage": "queued",
-        "message": "Transcript imported. Waiting for analysis.",
+        "message": if document { "Document imported as text. Waiting for analysis." } else { "Transcript imported. Waiting for analysis." },
     }))
     .unwrap_or_else(|_| "{}".into());
     let _ = sqlx::query(

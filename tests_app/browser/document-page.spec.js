@@ -29,13 +29,14 @@ function watch(page) {
   return errors;
 }
 /** Makes a piece from a document through the form, as a person does, and gives its id. */
-async function make(page, {name = 'beans.md', text = PAPER, title = '', language = 'en'} = {}) {
+async function make(page, {name = 'beans.md', text = PAPER, title = '', language = 'en', named = 'unknown'} = {}) {
   await page.goto('/#new');
   await expect(page.locator('#create-button')).toBeEnabled();
-  const id = await page.evaluate(async ({name, text, title, language}) => {
+  const id = await page.evaluate(async ({name, text, title, language, named}) => {
     const form = new FormData();
     form.append('file', new File([text], name, {type: 'text/markdown'}));
     form.append('title', title);
+    form.append('language', named);
     form.append('preference_json', JSON.stringify({language}));
     form.append('paid_usage_approved', 'true');
     const answer = await fetch('/api/import', {method: 'POST', headers: {'x-distill': token}, body: form});
@@ -49,7 +50,7 @@ async function make(page, {name = 'beans.md', text = PAPER, title = '', language
       await new Promise(done => setTimeout(done, 200));
     }
     throw new Error(`the job did not finish: ${JSON.stringify(now).slice(0, 600)}`);
-  }, {name, text, title, language});
+  }, {name, text, title, language, named});
   expect(id).toBeTruthy();
   made.push(id);
   return id;
@@ -103,6 +104,9 @@ for (const [width, scheme] of [[1280, 'light'], [1280, 'dark'], [375, 'light'], 
       return copy.textContent + labels.join(' ');
     });
     expect(words).not.toMatch(TALK);
+    // Nobody named the language of this document: there is no line for it.
+    await expect(page.locator('#source-meta')).toContainText('Document: Markdown');
+    await expect(page.locator('#source-meta')).not.toContainText('language');
     expect(errors).toEqual([]);
   });
 }
@@ -134,9 +138,17 @@ test('a Vietnamese piece has Vietnamese words, and a typed title wins', async ({
   await page.goto(`/api/generations/${id}/page`);
   await expect(page).toHaveTitle(/Hạt cà phê của tôi/);
   await page.locator('#source-browser summary').click();
+  await expect(page.locator('#source-meta')).toContainText('Tài liệu: Markdown');
+  await expect(page.locator('#source-meta')).not.toContainText('Ngôn ngữ nguồn');
   await expect(page.locator('.source-aside').last().locator('.source-group-title')).toContainText('Tài liệu tham khảo');
   await expect(page.locator('.source-aside').last().locator('.source-group-title')).toContainText('AI không đọc phần này');
   expect(await page.locator('body').innerText()).not.toMatch(TALK);
+});
+
+test('a language that was named still shows', async ({page}) => {
+  const id = await make(page, {named: 'fr'});
+  await page.goto(`/api/generations/${id}/page`);
+  await expect(page.locator('#source-meta')).toContainText('Source language: fr');
 });
 
 test('a document without headings says that Distill divided it', async ({page}) => {

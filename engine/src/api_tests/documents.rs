@@ -347,6 +347,43 @@ async fn a_reader_that_hangs_gives_its_message_and_the_engine_goes_on() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// Change paper-profile, F4: what a job writes when it fails, and what it answers to a new import, says document for a
+/// document. For a transcript the words stay as they were.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_messages_of_a_job_say_document_only_for_a_document() {
+    let library = library().await;
+    let pool = library.state.pool().unwrap();
+    for (name, lost, failed, wait, imported) in [
+        ("a.md", "The saved text of this document cannot be read. Import the document again.", "Processing could not finish. Your document and completed sections are saved. Retry, switch provider, or import the document as text.",
+         "Wait for processing to stop before importing the document as text.", "Document imported as text. Waiting for analysis."),
+        ("a.txt", "", "Processing could not finish. Your transcript and completed sections are saved. Retry, switch provider, or import a transcript.",
+         "Wait for processing to stop before importing a replacement transcript.", "Transcript imported. Waiting for analysis."),
+    ] {
+        let (status, answer) = import(&library, name, b"# Title\n\nA paragraph.\n").await;
+        assert_eq!(status, 201, "{answer}");
+        let id = answer["job"]["id"].as_str().unwrap().to_string();
+        let again = |bytes: &'static [u8]| {
+            let (content_type, body) = multipart("again.txt", bytes, &[]);
+            let (library, path) = (&library, format!("/api/jobs/{id}/import"));
+            async move { Http::start(library).send("POST", &path, &[("Content-Type", &content_type)], &body).await }
+        };
+        let (status, answer) = again(b"Plain words.").await;
+        assert_eq!((status, answer["detail"].as_str()), (409, Some(wait)), "{name}");
+        assert_eq!(crate::worker::failed_for_tests(&library.state, &pool, &id).await, failed, "{name}");
+        // A document whose saved text is lost never goes to the step that looks for captions.
+        if !lost.is_empty() {
+            clear_checkpoints(&pool, &id, &[]).await;
+            sqlx::query("UPDATE jobs SET state='queued' WHERE id=?").bind(&id).execute(&pool).await.unwrap();
+            assert!(crate::worker::run_next_job(library.state.clone()).await);
+            let job = job_row(&pool, &id).await.unwrap().unwrap();
+            assert_eq!((job["state"].as_str(), job["error"]["message"].as_str()), (Some("failed"), Some(lost)));
+            assert_eq!(crate::worker::caption_fetches(&id), 0);
+        }
+        let (status, job) = again(b"Plain words.").await;
+        assert_eq!((status, job["progress"]["message"].as_str()), (200, Some(imported)), "{name}: {job}");
+    }
+}
+
 /// The job of a document says so in its input, so that the job view names its first stop "Document" (not "Captions").
 /// A transcript, which is not a document, does not.
 #[tokio::test(flavor = "multi_thread")]

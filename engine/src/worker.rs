@@ -155,7 +155,7 @@ impl Worker {
         let result = self.process(pool, &job).await;
         heartbeat.abort();
         if let Err(failure) = result {
-            self.handle_error(pool, &job_id, failure).await;
+            self.handle_error(pool, &job_id, crate::is_document_job(&job), failure).await;
         }
         release(pool, &job_id, &self.owner).await;
         Ok(true)
@@ -199,6 +199,10 @@ impl Worker {
         } else {
             source
         };
+        // The text of a document is saved with its job (change paper-profile): there are no captions to look for.
+        if source.is_none() && crate::is_document_job(job) {
+            return Err(Failure::new("storage", "The saved text of this document cannot be read. Import the document again."));
+        }
         if source.is_none() {
             self.progress(
                 pool,
@@ -832,7 +836,7 @@ impl Worker {
         cancel_requested || owner.as_deref() != Some(self.owner.as_str())
     }
 
-    async fn handle_error(&self, pool: &SqlitePool, job_id: &str, failure: Failure) {
+    async fn handle_error(&self, pool: &SqlitePool, job_id: &str, document: bool, failure: Failure) {
         let Some((cancel_requested, owner, current_error)) = owner_state(pool, job_id).await else {
             return;
         };
@@ -947,6 +951,7 @@ impl Worker {
         let message = failure.message.unwrap_or_else(|| {
             "Processing could not finish. Your transcript and completed sections are saved. Retry, switch provider, or import a transcript.".into()
         });
+        let message = if document { crate::document_words::job_message(&message) } else { message };
         let mut record = json!({
             "code": if code.is_empty() { "processing_failed" } else { code },
             "message": message.chars().take(1000).collect::<String>(),
@@ -1570,6 +1575,18 @@ fn remove_extracted_audio(work_dir: &Path) {
 #[cfg(test)]
 pub(crate) async fn run_next_job(state: AppState) -> bool {
     run_next_job_with(state, ScreenSeams::app()).await
+}
+
+/// Stops a job as an unexpected fault does, and gives the message that a person then reads.
+#[cfg(test)]
+pub(crate) async fn failed_for_tests(state: &AppState, pool: &SqlitePool, job_id: &str) -> String {
+    let worker = Worker { state: state.clone(), owner: "test-failed".into(), lease_seconds: LEASE_SECONDS, stop: Arc::new(AtomicBool::new(false)), screen: ScreenSeams::app() };
+    sqlx::query("UPDATE jobs SET lease_owner='test-failed' WHERE id=?").bind(job_id).execute(pool).await.unwrap();
+    let job = crate::job_row(pool, job_id).await.unwrap().unwrap();
+    let fault = Failure { code: String::new(), message: None, retry_after: None, diagnostics: None, cancelled: false };
+    worker.handle_error(pool, job_id, crate::is_document_job(&job), fault).await;
+    release(pool, job_id, "test-failed").await;
+    crate::job_row(pool, job_id).await.unwrap().unwrap()["error"]["message"].as_str().unwrap().to_string()
 }
 
 /// The same, with the tools and the picture provider of the screen step (and the AI of the pipeline) that the

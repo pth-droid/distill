@@ -55,6 +55,21 @@ test('Cancel in the details keeps the focus while the progress changes', async (
   }
 });
 
+// Change paper-profile, F4: the job of a document speaks of the document; the job of another source keeps its words.
+test('the words of a stopped job name a document only for a document', async ({page}) => {
+  const stopped = (id, input) => { const made = job(id, 'failed', 'Processing stopped.'); return {...made, input: {...made.input, ...input}, error: {message: 'Fixture error', diagnostics: {rule: 'x'}}}; };
+  await openJobs(page, [stopped('a', {kind: 'import', document_kind: 'pdf'}), stopped('b', {kind: 'import'}), {...stopped('c', {kind: 'pdf_pages', document_kind: 'pdf'}), state: 'retrieving', error: null}]);
+  const detail = page.locator('#job-detail');
+  await expect(detail.locator('summary').filter({hasText: 'Import the document as text'})).toHaveCount(1);
+  await expect(detail.locator('summary').filter({hasText: '(no key or document text)'})).toHaveCount(1);
+  expect(await detail.evaluate(node => node.textContent)).not.toMatch(/transcript|speaker|timestamp|video/i);
+  await page.locator('[data-job="b"]').click();
+  await expect(detail.locator('summary').filter({hasText: 'Import a replacement transcript'})).toHaveCount(1);
+  await expect(detail.locator('summary').filter({hasText: '(no key or transcript text)'})).toHaveCount(1);
+  await expect(detail.locator('#recover-form button')).toHaveText('Use this transcript');
+  await expect(page.locator('[data-job="c"]')).toContainText('Reading the document');
+});
+
 test('a fold in the details keeps the focus and stays open while the job changes', async ({page}) => {
   const failed = message => ({...job('a', 'failed', message), error: {message: 'Fixture error', diagnostics: {rule: 'literal_error'}}});
   const shown = await openJobs(page, [failed('First')]);

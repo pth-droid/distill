@@ -47,7 +47,12 @@ pub fn instructions(text: &str) -> String {
 const ORIGIN: &str = "    const origins={generated_captions:t('Automatic captions','Phụ đề tự động'),manual_captions:t('Publisher captions','Phụ đề của tác giả'),groq:t('Audio transcription','Chép lời từ âm thanh'),import:t('Imported text','Văn bản đã nhập')};\n";
 
 /// The words and the marks of a talk in the script of the page, each with what the page of a document has there.
-const SCRIPT: [(&str, &str); 15] = [
+const SCRIPT: [(&str, &str); 16] = [
+    // A language that nobody named is not worth a line.
+    (
+        "    meta.append(el('span','',t('Source language: '",
+        "    if(!/^(unknown)?$/i.test(String(source.language??'').trim()))meta.append(el('span','',t('Source language: '",
+    ),
     (ORIGIN, ""),
     ("t('Transcript: ','Bản chép lời: ')+(origins[source.origin]||t('Saved source','Nguồn đã lưu'))", "t('Document: ','Tài liệu: ')+doc.kind"),
     ("t('Read source at ','Đọc nguồn tại ')+label", "t('Read the passage: ','Đọc đoạn gốc: ')+placeOf(e.snippet_ids)"),
@@ -74,6 +79,21 @@ const EDIT_SCRIPT: [(&str, &str); 3] = [
 /// The script of the page (or of its editor) in the words of a document.
 pub fn script(text: &str) -> String {
     SCRIPT.iter().chain(&EDIT_SCRIPT).fold(text.to_string(), |text, (talk, document)| text.replace(talk, document))
+}
+
+/// The sentences of a failed job that name the transcript, each with what a document has there.
+const JOB_MESSAGES: [(&str, &str); 3] = [
+    (
+        "Processing could not finish. Your transcript and completed sections are saved. Retry, switch provider, or import a transcript.",
+        "Processing could not finish. Your document and completed sections are saved. Retry, switch provider, or import the document as text.",
+    ),
+    ("Transcript content hash does not match its snippets", "The saved text of the document does not match its check sum"),
+    ("Source sections do not cover the complete transcript", "Source sections do not cover the complete document"),
+];
+
+/// The message of a failed job of a document. Any other message, such as the words of a provider, stays as it is.
+pub fn job_message(message: &str) -> String {
+    JOB_MESSAGES.iter().find(|(talk, _)| *talk == message).map_or(message, |(_, document)| document).to_string()
 }
 
 /// The words of the page itself around its parts.
@@ -135,6 +155,28 @@ mod tests {
         for (talk, _) in EDIT_SCRIPT {
             assert_eq!(include_str!("../assets/reader/reader-edit.js").matches(talk).count(), 1, "reader-edit.js: {talk}");
         }
+    }
+
+    /// F4: the messages of a job of a document say document, in every sentence that the app can write there.
+    #[test]
+    fn the_messages_of_a_job_of_a_document_say_document() {
+        for (talk, document) in JOB_MESSAGES {
+            let shown = job_message(talk);
+            assert_eq!(shown, document);
+            assert!(!TALK.iter().any(|word| shown.to_lowercase().contains(word)) && shown.contains("document"), "{shown}");
+        }
+        let other = "The provider refused the transcript of this request.";
+        assert_eq!(job_message(other), other, "the words of a provider stay as they are");
+        // The sentences of the model check are still written so.
+        let models = include_str!("models.rs");
+        assert!(JOB_MESSAGES[1..3].iter().all(|(talk, _)| models.contains(talk)));
+    }
+
+    /// F5: the line of the language is left out only when the language is not known.
+    #[test]
+    fn an_unknown_language_has_no_line_on_the_page_of_a_document() {
+        let reader = include_str!("../assets/reader/reader.js").replace("\r\n", "\n");
+        assert!(script(&reader).contains("if(!/^(unknown)?$/i.test(String(source.language??'').trim()))meta.append(el('span','',t('Source language: '"));
     }
 
     #[test]
