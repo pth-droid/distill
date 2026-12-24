@@ -220,7 +220,7 @@ Owner decisions of 2026-12-23 after the first trial: "Chốt cả hai" (the new 
 
 ## 11. Tasks (R1)
 
-State on 2026-12-23: all tasks T0 to T8 are done, reviewed and merged. The branch holds master `5ea44ac` with the repairs of old unstable tests (PR 32 and PR 33, merged on 2026-12-24 on the owner's yes). The owner accepted the scenes (AC-V22). On the owner's PC a video of 89 seconds with sound is made in 40.9 to 49.8 seconds (three runs in each format on `058e060`, with other programs open; 38.4 to 42.7 seconds on `bcaaaf5`; AC-V16). Open: the whole set of checks on one candidate, the owner check of the finished feature (AC-V14, AC-V32 to AC-V36), and the live check of the voice with the owner's yes (AC-V30).
+State on 2026-12-24: all tasks T0 to T12 are done, reviewed and merged. The branch holds master `5ea44ac` with the repairs of old unstable tests (PR 32 and PR 33, merged on 2026-12-24 on the owner's yes). It also holds master `aaf936a` (PR 34 and PR 35: page editor, Ask AI, release copy, library move). The owner accepted the screens in the app window on `857aaa6` on 2026-12-24; no video was made in that trial. The owner accepted the scenes (AC-V22). On the owner's PC a video of 89 seconds with sound is made in 40.9 to 49.8 seconds (three runs in each format on `058e060`, with other programs open; 38.4 to 42.7 seconds on `bcaaaf5`; AC-V16). Open: the live check of the voice, one Vietnamese and one English video (AC-V30; the owner said yes on 2026-12-24), and the owner's word on these two videos (AC-V14).
 
 | ID | Outcome | AC | Needs | Evidence runs |
 | --- | --- | --- | --- | --- |
@@ -233,6 +233,9 @@ State on 2026-12-23: all tasks T0 to T8 are done, reviewed and merged. The branc
 | T6 | The sound track: clips placed on the scene times, loudness, sound checks, the final file | V27, V06 (sound), V14 (sound) | T2, T5 | Live Rust tests on the dev machine with FFmpeg and fixture clips; one live check with the owner's yes (AC-V30) |
 | T7 | Start page: source first, nothing moves; then the choice of the voice service on the screen | V33, V34, V35 and V36 (screen) | T4; the screen part of V35 needs T8 | Playwright headless; owner check in the real window |
 | T8 | Soniox as a second voice service in the engine | V35 and V36 (engine), V27 to V31 | T5 | Rust tests with the fixture voice service; no real call |
+| T9 to T10 | The key from `GEMINI_API_KEY` and the choice of the voice service: screen (T9) and engine (T10) | V35, V36 | T7, T8 | As T7 and T8 |
+| T11 | A hidden part of a page is not in its video | V37 (engine) | Master with PR 34 | Rust API tests with the fixture provider |
+| T12 | The video stands aside while a page is edited; the reader header with the new buttons | V37 (screen) | Master with PR 34 | Playwright headless |
 
 Order that allows parallel work (the build lead decides): fix the map file first; then T0 (templates), T1 and T5 touch different files and can run at the same time; then T2; then T3 and T6; then T4.
 
