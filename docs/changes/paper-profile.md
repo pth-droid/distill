@@ -2,7 +2,7 @@
 
 Status: SPEC APPROVED by the owner, 2026-12-24 ("Duyệt cả ba": D1 = A, D2 = A, D3 = A). The build of M1 started on 2026-12-24.
 Revision 3, 2026-12-24: the owner approved V1 to V6 with V5b ("Duyệt"). They are now part of sections 4 to 6.
-Outside use so far: the baseline run of D3 only (done, section 2b). It led to five proposed additions, R1 to R5, approved with the start of M1.
+Outside use so far: the baseline run of D3 (section 2b) and its second run after M1, R5 (section 2e). Both sent the text of the public sample paper only.
 Request: owner, 2026-12-24. First: quick scanning that catches the right idea ("have to be right no making up shit"), then diving "to the smallest idea". Then: "more approachable for reader, dễ tiêu hoá hơn, đúng với tinh thần distill" and a tool to "move across section of the document". Then, on the lead's advice: "Viết spec".
 Lane: LARGE initiative (`paper-profile`), delivered in milestones. This spec is the contract of phase 1, milestones M1 to M3. Each milestone is useful alone and gets its own review, owner check and PR.
 Risk: MEDIUM. M1 changes how every PDF is read. D1 may keep a copy of a private file. M3 adds text that a reader will trust.
@@ -100,6 +100,26 @@ So the component is one, and the number, order and names of the stops come from 
 **Checked on preview 2.** Quotes and numbers: 223 quotes found in the four PDFs and 214 numbers matched with their quotes by the builder; with the deck 270 and 223. Page: 136 checks at 1600, 1280, 900 and 375 pixels, light and dark, 0 failed. Deck: 22 checks, 0 failed, with one printed page per slide. The checks found two faults that the build must avoid: a short last stop was never marked, because the page had no room left to scroll; and a stop chosen near the end lost its mark at once.
 
 **Not checked:** the meaning of the Vietnamese sentences by a second reader; printing of the page; the three new papers through a real AI step; a Word file; a thesis. The deck was not made by the app.
+
+## 2e. The same paper after T1 to T3 (R5, 2026-12-24)
+
+One run, same paper, provider, model (`sonnet`) and settings as 2b. Engine built from `fed081c`, a new temporary library. Evidence: `r5\` in the evidence folder. The lead read the ideas against the same answer key.
+
+| What was checked | Before (2b) | After T1 to T3 |
+| --- | --- | --- |
+| Invented numbers | 0 of 231 | **0 of 550.** 8 alarms: 6 are the table values -19.81 and -19.99 rounded to one decimal place, 2 stand in the paper but not in the cited passage |
+| Main points of the key (14) | 12 | **13.** GC-FID is there now. The powers of ten are right in the cited quotes, but no text of the page shows them |
+| The 6 facts that were called "not in the source" | 6 denied | **0 denied**; all six are given with their values |
+| Other false "not in the source" statements | not counted | **Still there.** One note in chapter 1 speaks of missing Tmax values. Some ideas that join chapters say that the kinetics or the fatty acids are "not in the passages provided". The app's own review corrects part of them beside the text. R1 (M3) is the repair |
+| Wrong owner of a claim | 1 (Rivera et al.) | none found; the Indonesian coffees are named as the work of Perdana et al. |
+| Contradictions inside the paper | not shown | four are pointed out, and the lead checked them in the paper: the sentence on Tg and water activity against Table 1; palmitic acid in the text against the table; "did not change" against the results; light roasted at 12.5 °C/min |
+| Chapters | by length | the 8 stops of the paper, by its own headings |
+| Charts | none | two (water activity; endpoint of Tg), values equal to Table 1 |
+| Codes, ids or gaps on the page | yes | none |
+| Lines in "Source scope and limitations" | 98 (16,879 characters) | 83 (13,163 characters): **still far too long**, R4 (M3) |
+| Cost | 797 s, 46 calls, 772,757 tokens in, 120,923 out | **1,163 s, 53 calls**, 765,555 in, **199,981 out**. One extraction call instead of 3; 58 ideas instead of 35, so more reviews |
+
+**What this says.** Clean reading did what the hypothesis said for the six known facts, and it gave more detail. It did not remove the cause: a later step still sees only some passages and says "not provided". The price is about 6 minutes more for this paper. One run each: part of the difference can be chance.
 
 ## 3. What runs today (sources)
 
@@ -270,6 +290,8 @@ Owner check for each milestone: the sample paper and two documents of the owner,
 
 **Decided 2026-12-24 ("Bắt đầu M1"): the build of M1 starts, and R1 to R5 are approved** (R5 = one more AI run of the sample at the end of M1).
 
+**Defaults set by the lead during M1, can be changed:** a start of the paper without a heading is called "Opening" / "Phần mở đầu"; stops that are joined carry "first – last" as their name; a list of abbreviations stays with the AI; when more than half of a document would be set aside, nothing is.
+
 **Still open:** the two points of 2c (needed for M3).
 
 | ID | Question | Options | Recommendation, now the decision |
@@ -288,7 +310,9 @@ Needed from the owner before T1 ends (not a decision): 5 to 10 papers and 2 thes
 - Sections 2 and 2b come from one paper. Headings and stops were measured on four papers in English (2d). Vietnamese papers, old PDFs, theses and Word files were not measured, nor were steps 4 to 6 of 4a.6 for a document without headings.
 - The prototype is a script with fixed values for this paper. It shows that the approach works; it is not code to copy.
 - The baseline is one run of one paper with one model. Another run gives other words and perhaps other errors.
-- That clean passages lower the number of false "not in the source" statements: a hypothesis until R5 is run.
+- That clean passages lower the number of false "not in the source" statements: seen in one run of one paper (2e), not proven for others.
+- Very long files: in a test with 2,000 pages (debug build) 678 pages passed the time limit and were read with the old rule.
+- Known limits of the reading: formulas arrive in pieces; some accents stand apart from their letter in PDFs that draw them so ("Brzezi ´nska").
 - How well the AI writes the questions and answers, and how often the number check refuses a good text: known only in M3.
 - Whether the backup of the library takes the kept PDF along, and how the phone copy of a deck treats places: checked in T5.
 - No reader other than the lead has tried the mockup.
