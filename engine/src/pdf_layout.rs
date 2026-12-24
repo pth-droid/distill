@@ -75,6 +75,8 @@ pub struct Line {
     /// The font of most of its letters, and whether nearly all of them have it.
     pub font: usize,
     pub pure: bool,
+    /// All fonts of its letters and digits.
+    pub fonts: Vec<usize>,
     /// The width of its first word: whether it would have fitted on the line before.
     pub first_word: f32,
     /// Letters that were written as a sign: a raised `o` that is a degree sign.
@@ -778,6 +780,7 @@ fn line_of(row: Row) -> Option<Line> {
     let mut cells: Vec<String> = Vec::new();
     let mut as_sign = String::new();
     let mut fonts: BTreeMap<usize, usize> = BTreeMap::new();
+    let mut words: std::collections::BTreeSet<usize> = std::collections::BTreeSet::new();
     let mut before: Option<f32> = None;
     let mut first_word: Option<f32> = None;
     for piece in &pieces {
@@ -802,6 +805,9 @@ fn line_of(row: Row) -> Option<Line> {
             });
             if !glyph.ch.is_whitespace() {
                 *fonts.entry(glyph.font).or_default() += 1;
+            }
+            if glyph.ch.is_alphanumeric() {
+                words.insert(glyph.font);
             }
         }
         before = Some(before.unwrap_or(f32::MIN).max(piece.right));
@@ -838,7 +844,7 @@ fn line_of(row: Row) -> Option<Line> {
     }
     let letters: usize = fonts.values().sum();
     let (font, most) = fonts.into_iter().max_by_key(|(_, count)| *count)?;
-    (!cells.is_empty()).then_some(Line { cells, left, right, base, size, font, pure: most * 20 >= letters * 19, first_word: first_word.unwrap_or(0.0), as_sign })
+    (!cells.is_empty()).then_some(Line { cells, left, right, base, size, font, pure: most * 20 >= letters * 19, fonts: words.into_iter().collect(), first_word: first_word.unwrap_or(0.0), as_sign })
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -854,7 +860,7 @@ pub fn page_to_value(page: &Page) -> Value {
         "w": short(page.width),
         "h": short(page.height),
         "lines": page.lines.iter().map(|line| json!([
-            line.cells, short(line.left), short(line.right), short(line.base), short(line.size), line.font, line.pure, short(line.first_word), line.as_sign,
+            line.cells, short(line.left), short(line.right), short(line.base), short(line.size), line.font, line.pure, short(line.first_word), line.as_sign, line.fonts,
         ])).collect::<Vec<_>>(),
         "turned": page.turned,
         "hidden": page.hidden,
@@ -883,6 +889,7 @@ pub fn page_from_value(value: &Value) -> Option<Page> {
                 pure: line[6].as_bool()?,
                 first_word: number(&line[7])?,
                 as_sign: line[8].as_str()?.to_string(),
+                fonts: line[9].as_array()?.iter().map(|font| font.as_u64().map(|font| font as usize)).collect::<Option<_>>()?,
             })
         })
         .collect::<Option<Vec<_>>>()?;
@@ -1394,10 +1401,11 @@ impl<'a> Reader<'a> {
         line.text().ends_with(DIVIDED) || line.right + 0.25 * line.size + next.first_word > edge - 0.2 * line.size
     }
 
-    /// Whether two lines have the same kind of letters: size, and font when each line has only one.
+    /// Whether two lines have the same kind of letters: size, and font. Lines with words in more than one font have one of
+    /// them in common.
     fn same_style(&self, one: &Line, other: &Line) -> bool {
         let sizes = (one.size - other.size).abs() <= 0.06 * one.size.max(other.size);
-        let fonts = !(one.pure && other.pure) || one.font == other.font;
+        let fonts = if one.pure && other.pure { one.font == other.font } else { one.font == other.font || one.fonts.iter().any(|font| other.fonts.contains(font)) };
         sizes && fonts
     }
 
@@ -1515,17 +1523,40 @@ impl<'a> Reader<'a> {
             let full = self.is_full(edge, last.line, first.line);
             let small = starts_small(&words) && !starts_an_entry(&words);
             let moved = first.page != last.page || first.line.base > last.line.base;
-            if open && small && (full || moved) {
+            let long = next.lines.len() > 1 || words.chars().count() >= 25;
+            let fits = self.stands_where_text_does(slots, index, block, next, moved);
+            if open && small && (full || moved) && fits {
                 return Some(index);
             }
-            let long = next.lines.len() > 1 || words.chars().count() >= 25;
-            if !long && self.is_body(last.line) {
+            if !long && (self.is_body(last.line) || !fits) {
                 continue;
             }
             let flush = !next.indented && !starts_an_entry(&words);
-            return (moved && full && flush && self.is_body(last.line) && (open || uses_indent && index == at + 1 && next.lines.len() > 1)).then_some(index);
+            return (moved && full && flush && fits && self.is_body(last.line) && (open || uses_indent && index == at + 1 && next.lines.len() > 1)).then_some(index);
         }
         None
+    }
+
+    /// Whether `next` begins where the text of its page does, and not somewhere in a figure: at the left edge of the text (of
+    /// its long lines, or of the paragraph `block` itself), and, at the head of a column or page (`moved`), with no long
+    /// line of the text over it in its column.
+    fn stands_where_text_does(&self, slots: &[Option<Block<'a>>], index: usize, block: &Block, next: &Block, moved: bool) -> bool {
+        let first = next.lines[0];
+        // The slots are in the order of the pages; a paragraph can come from the page before.
+        let edge = |left: f32, sizes: f32| (left - first.line.left).abs() <= sizes * first.line.size;
+        let long = |line: &Line| line.cells.len() == 1 && line.cells[0].chars().nth(24).is_some();
+        let near = |slot: &&Option<Block<'a>>| slot.as_ref().is_none_or(|other| other.lines[0].page + 1 >= first.page && other.lines[0].page <= first.page);
+        let before = slots[..index].iter().rev().take_while(near);
+        let text: Vec<&Line> = before
+            .chain(slots[index..].iter().take_while(near))
+            .flatten()
+            .flat_map(|other| &other.lines)
+            .chain(&block.lines)
+            .filter(|seen| seen.page == first.page && edge(seen.line.left, 3.0) && long(seen.line) && self.same_style(seen.line, first.line))
+            .map(|seen| seen.line)
+            .collect();
+        let at_the_edge = text.iter().any(|line| edge(line.left, 0.8)) || block.lines.iter().any(|seen| edge(seen.line.left, 0.8));
+        at_the_edge && !(moved && text.iter().any(|line| line.base > first.line.base + 0.5 * line.size))
     }
 
     fn passage(&self, block: &Block) -> Passage {
@@ -1655,7 +1686,7 @@ mod tests {
     fn line(left: f32, base: f32, text: &str) -> Line {
         let wide = |text: &str| text.chars().count() as f32 * 5.0;
         let first_word = wide(text.split(' ').next().unwrap());
-        Line { cells: text.split(CELL).map(str::to_string).collect(), left, right: left + wide(text), base, size: 10.0, font: 0, pure: true, first_word, as_sign: String::new() }
+        Line { cells: text.split(CELL).map(str::to_string).collect(), left, right: left + wide(text), base, size: 10.0, font: 0, pure: true, fonts: vec![0], first_word, as_sign: String::new() }
     }
 
     fn page(lines: Vec<Line>) -> Option<Page> {

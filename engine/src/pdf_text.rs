@@ -892,7 +892,7 @@ mod tests {
     /// pages fail, the note and the decision about the file are the same with and without the lines (change `paper-profile`).
     #[test]
     fn the_lines_of_the_pages_change_the_paragraphs_and_nothing_else() {
-        let row = |base: f32, cells: Value, width: f32| json!([cells, 50.0, 50.0 + width, base, 10.0, 0, true, 20.0, ""]);
+        let row = |base: f32, cells: Value, width: f32| json!([cells, 50.0, 50.0 + width, base, 10.0, 0, true, 20.0, "", [0]]);
         let table = "Bảng giá tháng này của quán cà phê ở phố cổ Hà Nội\nCà phê sữa đá 45.000 và cà phê đen đá 35.000 cho một ly\nPhở bò 60.000";
         let lines = json!({"w": 600.0, "h": 800.0, "turned": [], "hidden": [], "turn": 0, "sides": [], "lines": [
             row(600.0, json!(["Bảng giá tháng này của quán cà phê ở phố cổ Hà Nội"]), 300.0),

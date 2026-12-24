@@ -384,6 +384,33 @@ fn cut_sheet(part: [f32; 4], words: [&str; 2]) -> PageSpec {
     PageSpec::styled(runs)
 }
 
+/// F7: a paragraph that goes on over a column or a page goes on only into a line that fits it. The label of a figure at the
+/// head of the next column is its own passage: one in other fonts (two of them, so that no one font tells), one in the font
+/// of the text that stands where no text begins, and one at the edge of the column, but under the head of its text (the
+/// file has the figure before the text).
+#[tokio::test]
+async fn a_paragraph_does_not_go_on_into_the_label_of_a_figure() {
+    let half = |word: &str| [format!("The {word} sample was dried for two days in a"), "dark room and then it was put into a closed".into(), "glass vessel, and nevertheless a model of the".into()];
+    let rest = ["water in the air stays the same during the", "whole of the test, as the next part shows."];
+    let column = |x: f32, top: f32, text: &[String]| lines(x, top, &text.iter().map(String::as_str).collect::<Vec<_>>());
+    // The label stands in the figure over the second column, in the font of figures with a sign in its slanted form.
+    let label = |x: f32, y: f32| vec![styled(x, y, 10.2, "Helvetica-Oblique", "m/z"), styled(x + 20.0, y, 10.2, "Helvetica", "195.0883")];
+    let mut first = column(50.0, 300.0, &half("amber"));
+    first.extend(label(320.0, 700.0));
+    first.extend(lines(320.0, 325.0, &rest));
+    first.extend(column(320.0, 200.0, &half("brown")));
+    // On the next page: a label in the font of the text, away from the edge of the column.
+    let mut second = vec![styled(210.0, 740.0, 10.0, BODY, "caffeine peak")];
+    second.extend(lines(50.0, 500.0, &rest));
+    second.extend(column(50.0, 400.0, &[&half("coral")[..], &["closed glass vessel is not needed.".into()]].concat()));
+    let mut third = column(50.0, 300.0, &half("dusty"));
+    third.push(styled(320.0, 285.0, 10.0, BODY, "roasted beans"));
+    third.extend(lines(320.0, 500.0, &rest));
+    let (texts, _) = passages("label", &[PageSpec::styled(first), PageSpec::styled(second), PageSpec::styled(third)]).await;
+    let joined = |word: &str| format!("{} {}", half(word).join(" "), rest.join(" "));
+    assert_eq!(texts, [joined("amber"), "m/z 195.0883".into(), joined("brown"), "caffeine peak".into(), format!("{} closed glass vessel is not needed.", half("coral").join(" ")), joined("dusty"), "roasted beans".into()]);
+}
+
 /// F8: a page can show a part of its sheet that starts anywhere, and can be turned. PDFium was asked for the text of a part
 /// that starts at zero and has the width and height of the turned page, so the letters beyond it were lost. Every letter
 /// that a person sees is there, and none that is cut away.
@@ -438,15 +465,37 @@ fn the_child_gives_the_lines_the_fonts_and_the_outline() {
     assert_eq!(answer_of(&scratch, &pdf_maker::pdf(&[PageSpec::scan()]))["outline"], serde_json::json!([]));
 }
 
-/// A real paper: every page passes the check of the letters. Writes `<name>-engine.txt` (the passages), `-removed.txt` and a
-/// line with the counts.
+/// The passages that stand in more than one box (over a page, a column or a figure): for each step from one box to the next
+/// the last line before it and the first line after it. For papers whose pages show their whole sheet upright.
+fn joins(layout: &Layout, reading: &Reading) -> Vec<String> {
+    let mut found = Vec::new();
+    for passage in reading.passages.iter().filter(|passage| passage.places.len() > 1) {
+        let inside: Vec<Vec<String>> = passage
+            .places
+            .iter()
+            .map(|place| {
+                let lines = &layout.pages[place.page].as_ref().unwrap().lines;
+                lines.iter().filter(|line| line.base > place.bottom && line.base < place.top && line.left > place.left - 0.1 && line.right < place.right + 0.1).map(|line| format!("{:.1} {}", line.size, line.text().replace('\u{2}', "-"))).collect()
+            })
+            .collect();
+        for (at, two) in passage.places.windows(2).enumerate() {
+            let step = if two[0].page != two[1].page { "page" } else if two[1].top > two[0].bottom { "column" } else { "below" };
+            let line = |lines: &[String], last: bool| (if last { lines.last() } else { lines.first() }).cloned().unwrap_or_default();
+            found.push(format!("p{}-{} {step} | {} || {}", two[0].page + 1, two[1].page + 1, line(&inside[at], true), line(&inside[at + 1], false)));
+        }
+    }
+    found
+}
+
+/// A real paper: every page passes the check of the letters. Writes `<name>-engine.txt` (the passages), `-removed.txt`,
+/// `-joins.txt` and a line with the counts.
 #[test]
 #[ignore = "needs a paper: DISTILL_TEST_PAPER"]
 fn a_real_paper_is_read_with_nothing_lost() {
     let paper = std::path::PathBuf::from(std::env::var_os("DISTILL_TEST_PAPER").expect("DISTILL_TEST_PAPER names a PDF"));
     let scratch = Scratch::new("paper");
     let answer = answer_of(&scratch, &std::fs::read(&paper).unwrap());
-    let (_, reading) = reading_of(&answer);
+    let (layout, reading) = reading_of(&answer);
     let prose = |text: &str| text.chars().count() >= 60 && !text.contains(" | ");
     let cut = reading.passages.iter().filter(|passage| prose(&passage.text) && !pdf_layout::ends_a_sentence(&passage.text)).count();
     let counts = format!("{} pages, {} passages, {cut} of them prose that does not end a sentence, {} removed lines, pages left to the old rule: {:?}", answer["pages"].as_array().unwrap().len(), reading.passages.len(), reading.removed.len(), reading.old);
@@ -455,6 +504,7 @@ fn a_real_paper_is_read_with_nothing_lost() {
         let name = std::env::var("DISTILL_TEST_NAME").unwrap_or_else(|_| "paper".into());
         let passages: Vec<String> = reading.passages.iter().map(|passage| format!("[p{} {:.2}{}] {}", passage.page + 1, passage.relative_size, if passage.bold { " bold" } else { "" }, passage.text)).collect();
         std::fs::write(folder.join(format!("{name}-engine.txt")), format!("{counts}\n\n{}\n", passages.join("\n\n"))).unwrap();
+        std::fs::write(folder.join(format!("{name}-joins.txt")), joins(&layout, &reading).join("\n")).unwrap();
         let removed: Vec<String> = reading.removed.iter().map(|line| format!("[p{} {:?}] {}", line.page + 1, line.why, line.text)).collect();
         std::fs::write(folder.join(format!("{name}-engine-removed.txt")), removed.join("\n")).unwrap();
     }
