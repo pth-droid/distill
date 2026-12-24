@@ -87,3 +87,43 @@ test('edit slides: change text in place, keep the deck keys out of it, and save 
   await expect(page.frameLocator('#reader-frame').locator('.slide-frame').nth(3)).toContainText(before);
   expect(errors).toEqual([]);
 });
+
+test('Cancel and Edit slides pressed before the other page has loaded: the frame shows the mode of the app', async ({page}) => {
+  const title = `Fast cancel ${Date.now()}`;
+  await page.goto('/#new');
+  await expect(page.locator('#create-button')).toBeEnabled();
+  await page.getByRole('button', {name: 'Lecture slides', exact: true}).click();
+  await page.locator('[data-input="file"]').click();
+  await page.locator('#source-file').setInputFiles({name: 'fast.srt', mimeType: 'text/plain', buffer: Buffer.from(srt.replace('Heating', `Heating (${title})`))});
+  await page.locator('#import-title').fill(title);
+  await page.getByRole('button', {name: 'Create lecture slides'}).click();
+  await expect(page.locator('#job-detail')).toContainText('Your lecture slides are ready.', {timeout: 20000});
+  await page.getByRole('button', {name: 'Present lecture slides'}).click();
+  const html = page.frameLocator('#reader-frame').locator('html');
+  const edit = page.getByRole('button', {name: 'Edit slides'}), cancel = page.locator('#edit-cancel');
+  await expect(page.frameLocator('#reader-frame').locator('#counter')).toHaveText(/^1 \//);
+  // In and out once, so the frame holds the address of a slide, as after any normal use.
+  await edit.click();
+  await expect(html).toHaveClass(/editing/);
+  await cancel.click();
+  await expect(html).not.toHaveClass(/editing/);
+
+  const slow = async route => { await new Promise(done => setTimeout(done, 700)); await route.continue().catch(() => {}); };
+  await page.route(/\/slides\/edit(\?|$)/, slow);
+  await edit.click();
+  await cancel.click();
+  await page.waitForTimeout(2000);
+  await expect(html).not.toHaveClass(/editing/);
+  await expect(edit).toBeVisible();
+  await page.unroute(/\/slides\/edit(\?|$)/, slow);
+
+  // The other way round: back in edit mode before the deck has loaded.
+  await edit.click();
+  await expect(html).toHaveClass(/editing/);
+  await page.route(/\/generations\/[^/]+\/page(\?|$)/, slow);
+  await cancel.click();
+  await edit.click();
+  await page.waitForTimeout(2000);
+  await expect(html).toHaveClass(/editing/);
+  await expect(page.locator('#edit-save')).toBeVisible();
+});
