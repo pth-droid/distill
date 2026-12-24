@@ -56,3 +56,7 @@ The full engine and browser runs were made on the program code of bd0e269. The c
 
 ## Resources to remove at release housekeeping
 Build folders on drive C, made by this change: `C:\ct\app-version`, `C:\ct\app-version-shell`, `C:\ct\app-version-rel`, `C:\ct\app-version-verify`, `C:\ct\app-version-pkg` (the packaged copy for the owner's check), `C:\ct\app-version-neg`, `C:\ct\app-version-old`.
+
+## Merge and release, 2026-12-24
+
+Authority: the owner's words in chat "hãy duyệt pr and merge". Merged with master `8e5ad88` on `claude/app-version-release` (`b690f36`, no conflicts). Checks on `b690f36`: four builds; engine 1132 and 1177 (test-fixtures) passed, window 10 passed, 0 failed; both process checks exit 0; Playwright 578 passed, 1 skipped, 0 failed. The packaging and installer test were not run again on the merged tree.
