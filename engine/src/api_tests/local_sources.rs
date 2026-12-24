@@ -358,7 +358,7 @@ async fn the_page_gets_a_handle_never_a_path_and_bad_handles_and_page_paths_are_
     let (status, _) = http.send("POST", &format!("/api/local-files/{id}"), &[("X-Distill", "wrong"), ("Content-Type", "application/json")], b"{}").await;
     assert_eq!(status, 403, "the page secret is needed");
     let (status, _) = http.send("POST", &format!("/api/local-files/{id}"), &[("Host", "192.168.1.5:50000"), ("Content-Type", "application/json")], b"{}").await;
-    assert_eq!(status, 403, "a request from the network (phone sharing) is refused");
+    assert_eq!(status, 403, "a request from the network is refused");
 
     for unknown in [crate::local_files::new_id(), percent(&path.to_string_lossy())] {
         let (status, value) = http.post_json(&format!("/api/local-files/{unknown}"), json!({})).await;

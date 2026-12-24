@@ -198,24 +198,41 @@ async fn a_foreign_or_missing_host_is_refused() {
     assert_eq!(app.get("/", "evil.example").await.status, 403);
 }
 
+/// Share to phone was the one feature that let another host in. No path does that now, for any method.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_shared_phone_copy_is_the_only_foreign_host_exception() {
+async fn no_path_is_open_to_another_host() {
     let app = TestApp::start().await;
-    let share = format!("/share/{GENERATION}");
-    // GET and HEAD pass the host check and reach the route (not shared here: 404).
-    let reply = app.get(&share, "phone.tailnet.ts.net").await;
-    assert_eq!(reply.status, 404);
-    assert_eq!(reply.detail(), "These slides are not shared. Share them again from Distill.");
-    let reply = app.raw("HEAD", &share, &[("Host", "phone.tailnet.ts.net")], "").await;
-    assert_eq!(reply.status, 404);
-    // Any other method, and any other path, stays local.
-    for method in ["POST", "PUT", "DELETE", "OPTIONS"] {
-        let reply = app.raw(method, &share, &[("Host", "phone.tailnet.ts.net")], "").await;
-        assert_eq!(reply.status, 403, "{method}");
-        assert_eq!(reply.detail(), "This app accepts local requests only.", "{method}");
+    let old = format!("/share/{GENERATION}");
+    for path in [old.as_str(), "/share/x", "/shared/x", &format!("/api/generations/{GENERATION}/share/download"), "/no/such/path"] {
+        for method in ["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"] {
+            let reply = app.raw(method, path, &[("Host", "phone.tailnet.ts.net")], "").await;
+            assert_eq!(reply.status, 403, "{method} {path}");
+            assert!(method == "HEAD" || reply.detail() == "This app accepts local requests only.", "{method} {path}");
+        }
     }
-    assert_eq!(app.get("/shared/x", "phone.tailnet.ts.net").await.status, 403);
-    assert_eq!(app.get(&format!("/api/generations/{GENERATION}/share/download"), "phone.tailnet.ts.net").await.status, 403);
+}
+
+/// AC-S2, AC-S5: the routes of the share answer as a route that never was, also for a piece whose folder still holds a
+/// phone copy of an earlier version. That file stays where it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_share_routes_are_gone_and_an_old_phone_copy_is_not_served() {
+    let app = TestApp::start().await;
+    let file = app.root.join("jobs/fedcba9876543210fedcba9876543210/lecture-phone.html");
+    std::fs::write(&file, "<!doctype html><p>Old phone copy</p>").unwrap();
+    let headers = [("Host", "127.0.0.1:50000"), ("x-distill", app.state.token.as_str())];
+    for (method, path, unknown) in [
+        ("GET", format!("/share/{GENERATION}"), "/no/such/path".to_string()),
+        ("HEAD", format!("/share/{GENERATION}"), "/no/such/path".to_string()),
+        ("GET", format!("/api/generations/{GENERATION}/share/download"), format!("/api/generations/{GENERATION}/no/such")),
+        ("POST", format!("/api/generations/{GENERATION}/share"), format!("/api/generations/{GENERATION}/nothing")),
+    ] {
+        let found = app.raw(method, &path, &headers, "").await;
+        let expected = app.raw(method, &unknown, &headers, "").await;
+        assert_eq!(expected.status, 404);
+        assert_eq!((found.status, &found.body), (expected.status, &expected.body), "{method} {path}");
+        assert_eq!(found.header("content-security-policy"), expected.header("content-security-policy"));
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "<!doctype html><p>Old phone copy</p>");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -305,8 +322,6 @@ async fn html_json_static_and_missing_responses_carry_the_headers() {
     let no_route = app.get("/no/such/path", host).await;
     assert_eq!(no_route.status, 404);
     assert_security_headers(&no_route, APP_CSP);
-    let shared = app.get(&format!("/share/{GENERATION}"), "phone.tailnet.ts.net").await;
-    assert_security_headers(&shared, APP_CSP);
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -393,4 +408,92 @@ async fn a_change_during_a_library_move_is_kept() {
     // Read the active library directly: GET /api/settings would also read Credential Manager.
     let settings = load_settings(app.state.pool().as_ref()).await;
     assert_eq!(settings["learning_goal"], "written during the move", "the change went to the old library");
+}
+
+/// Whether `parent` holds a folder that a library move is copying into, with something in it.
+fn copy_in_progress(parent: &std::path::Path) -> bool {
+    std::fs::read_dir(parent)
+        .map(|entries| {
+            entries.flatten().any(|entry| {
+                entry.file_name().to_string_lossy().starts_with(".distill-copy-")
+                    && std::fs::read_dir(entry.path()).map(|mut inner| inner.next().is_some()).unwrap_or(false)
+            })
+        })
+        .unwrap_or(false)
+}
+
+/// A page that is reloaded or closed while the library moves takes its request away. The move then runs to its
+/// end all the same: the app uses the new library, the database is not left locked (the queue, a backup and a
+/// later change work), and nothing saved afterwards is lost. Before, the move was cut in the middle with its
+/// transaction open on the only connection, until the app was started again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_library_move_whose_page_goes_away_still_ends_and_leaves_the_library_usable() {
+    let app = TestApp::start().await;
+    let bulk = app.root.join("jobs").join("bulk");
+    std::fs::create_dir_all(&bulk).unwrap();
+    let block = vec![7u8; 8 * 1024 * 1024];
+    for index in 0..24 {
+        std::fs::write(bulk.join(format!("part-{index}.bin")), &block).unwrap();
+    }
+    let parent = app.folder.join("moved-away");
+    std::fs::create_dir_all(&parent).unwrap();
+    let target = parent.join("library");
+    let token = app.state.token.clone();
+    let body = serde_json::to_string(&json!({"path": target.display().to_string()})).unwrap();
+    let app = std::sync::Arc::new(app);
+    let mover = {
+        let app = app.clone();
+        let token = token.clone();
+        tokio::spawn(async move {
+            app.raw("PUT", "/api/library/location", &[("Host", "127.0.0.1:50000"), ("x-distill", &token)], &body).await
+        })
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while !copy_in_progress(&parent) {
+        assert!(std::time::Instant::now() < deadline, "the move never started copying");
+        tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+    }
+    // The page goes away: its connection closes with no answer read.
+    mover.abort();
+    let _ = mover.await;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while app.state.storage() != target {
+        assert!(std::time::Instant::now() < deadline, "the move did not end after its page went away");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(target.join("library.sqlite3").is_file());
+    assert!(!copy_in_progress(&parent), "a copy folder is left");
+    // The library answers: a change is saved, and a transaction of its own can start (the queue and a backup need one).
+    let headers = [("Host", "127.0.0.1:50000"), ("x-distill", token.as_str())];
+    let change = app.raw("PUT", "/api/settings", &headers, "{\"learning_goal\":\"written after the move\"}").await;
+    assert_eq!(change.status, 200, "{}", change.body);
+    let backup = app.raw("POST", "/api/backup", &headers, "").await;
+    assert_eq!(backup.status, 200, "the library is locked: {}", backup.body);
+    assert_eq!(load_settings(app.state.pool().as_ref()).await["learning_goal"], "written after the move");
+}
+
+/// A copy folder that an app left when it was closed in the middle of a move is removed by the next move to the
+/// same place. Only a real folder of the exact name the app makes is removed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_copy_folder_left_by_a_move_that_was_cut_is_removed_by_the_next_move() {
+    let app = TestApp::start().await;
+    let parent = app.folder.join("moved-sweep");
+    let left = parent.join(".distill-copy-0123456789abcdef");
+    std::fs::create_dir_all(left.join("jobs")).unwrap();
+    std::fs::write(left.join("jobs").join("part.bin"), b"left").unwrap();
+    let others = [".distill-copy-old", ".distill-copy-0123456789abcdeg", ".distill-copy-0123456789abcdef0", "distill-copy-0123456789abcdef"];
+    for name in others {
+        std::fs::create_dir_all(parent.join(name)).unwrap();
+    }
+    let file = parent.join(".distill-copy-fedcba9876543210");
+    std::fs::write(&file, b"a file, not a folder").unwrap();
+    let target = parent.join("library");
+    let body = serde_json::to_string(&json!({"path": target.display().to_string()})).unwrap();
+    let moved = app.raw("PUT", "/api/library/location", &[("Host", "127.0.0.1:50000"), ("x-distill", &app.state.token)], &body).await;
+    assert_eq!(moved.status, 200, "{}", moved.body);
+    assert!(!left.exists(), "the copy folder that was left is still there");
+    for name in others {
+        assert!(parent.join(name).is_dir(), "{name} is not the app's to remove");
+    }
+    assert!(file.is_file());
 }

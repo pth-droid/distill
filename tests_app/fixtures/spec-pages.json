@@ -6902,7 +6902,7 @@
   }
  ],
  "overflow": {
-  "about": "Real-length text (change slide-overflow, decision S4). Each deck takes the main question, conclusion, caveats, takeaways, title, objectives and limitations of the real piece of one live run (3, 5, 6), and the same four parts (\"parts\", added to each lecture) in every lecture layout with the real points of runs 5 and 6 or texts written at their lengths. Source and the rest of the knowledge model come from \"variants\". Rendered as a deck and a phone copy in .feasibility/overflow-fixtures/; the run 6 deck also with the layout seeds in \"rotations\", which draw its slides in other layouts.",
+  "about": "Real-length text (change slide-overflow, decision S4). Each deck takes the main question, conclusion, caveats, takeaways, title, objectives and limitations of the real piece of one live run (3, 5, 6), and the same four parts (\"parts\", added to each lecture) in every lecture layout with the real points of runs 5 and 6 or texts written at their lengths. Source and the rest of the knowledge model come from \"variants\". Rendered as a deck in .feasibility/overflow-fixtures/; the run 6 deck also with the layout seeds in \"rotations\", which draw its slides in other layouts.",
   "parts": [
    {
     "chapter_id": "heat_paths",

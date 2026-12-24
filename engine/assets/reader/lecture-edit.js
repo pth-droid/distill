@@ -9,7 +9,7 @@
   const fields = [...document.querySelectorAll('[data-field]')];
   const frames = [...document.querySelectorAll('.slide-frame')];
   const deck = document.getElementById('deck');
-  const version = document.querySelector('meta[name="distill-version"]')?.content || '';
+  let version = document.querySelector('meta[name="distill-version"]')?.content || '';
   const lines = node => node.hasAttribute('data-lines');
   // Text as saved: notes keep their paragraphs, every other text is one line. Read from the markup, not innerText,
   // which is empty on slides that are not in view.
@@ -117,6 +117,11 @@
   try { placeholders = JSON.parse(document.getElementById('distill-placeholders')?.textContent || '[]'); } catch {}
   const held = new Set(placeholders);
   for (const node of fields) if (held.has(node.dataset.field)) node.classList.add('placeholder-text');
+  // Texts the AI wrote (Ask AI) are marked until the person types in them or accepts them.
+  let written = new Set();
+  try { written = new Set(JSON.parse(document.getElementById('distill-ai-texts')?.textContent || '[]')); } catch {}
+  const typedIn = new Set();
+  const aiText = field => written.has(field) && !typedIn.has(field);
   const insertAt = (number, edge) => {
     const spotAt = points[number]?.[edge];
     if (spotAt && !adding) window.parent.postMessage({type: 'distill-insert', part: spotAt[0], at: spotAt[1], slide: shownNumber(number - 1), edge}, '*');
@@ -128,14 +133,28 @@
     insertAt(frames.indexOf(add.closest('.slide-frame')) + 1, add.closest('.insert-bar').classList.contains('insert-before') ? 'before' : 'after');
   });
   // While the AI writes slides for this deck the slides are read-only, so the edit page it reloads at loses nothing.
-  let adding = false;
-  addEventListener('message', event => {
-    if (event.source !== window.parent || event.data?.type !== 'distill-adding') return;
-    adding = Boolean(event.data.busy);
-    root.classList.toggle('adding', adding);
-    for (const node of fields) if (adding) node.contentEditable = 'false'; else editable(node);
-    for (const control of document.querySelectorAll('.insert-add, .edit-remove')) control.disabled = adding;
+  // They are read-only too while Ask AI works or shows its answer: the answer stands in the page then, and is no typing,
+  // so the work not saved yet is read before it.
+  let adding = false, frozen = null;
+  function readOnly(on) {
+    adding = on;
+    for (const node of fields) if (on) node.contentEditable = 'false'; else editable(node);
+    for (const control of document.querySelectorAll('.insert-add, .edit-remove')) control.disabled = on;
     sync();
+  }
+  function askLock(on) { frozen = on ? collect() : null; readOnly(on); report(); }
+  addEventListener('message', event => {
+    if (event.source !== window.parent) return;
+    if (event.data?.type === 'distill-adding' && !frozen) {
+      root.classList.toggle('adding', Boolean(event.data.busy));
+      readOnly(Boolean(event.data.busy));
+    }
+    if (event.data?.type === 'distill-ask' && event.data.state === 'accepted') {
+      version = event.data.version;
+      for (const field of event.data.fields) written.delete(field);
+      report();
+      dispatchEvent(new Event('distill-marks'));
+    }
   });
 
   const titled = frame => frame.querySelector('.slide h2');
@@ -171,6 +190,7 @@
   }
 
   function collect() {
+    if (frozen) return frozen;
     const changes = new Map(), problems = [];
     for (const node of fields) {
       const text = read(node), changed = text !== node.dataset.original, limit = Number(node.dataset.limit) || 0;
@@ -183,6 +203,8 @@
     // A text typed over in any of its pieces (a figure's number and unit, say) no longer holds its placeholder.
     const typed = new Set([...changes.values()].map(change => change.field));
     for (const node of fields) if (held.has(node.dataset.field)) node.classList.toggle('placeholder-text', !typed.has(node.dataset.field));
+    typedIn.clear();
+    for (const field of typed) typedIn.add(field);
     const waiting = pending();
     // Placeholder texts left, by field (one text can show in several pieces), not counting those being removed.
     const left = new Set(fields.filter(node => node.classList.contains('placeholder-text') && !node.closest('.removed')).map(node => node.dataset.field));
@@ -279,6 +301,9 @@
     const start = frames.findIndex(frame => at(frame) === opened[1]);
     if (start >= 0) jump(start + 1);
   } else if (numbered && frames.some(frame => frame.dataset.hidden)) jump(shownIndex(Number(numbered[1])) + 1);
+  // The browser tells the deck about the new address a moment later. When the page gets its size in that moment, the deck
+  // shows its first slide again and writes that address over this one, so the deck is told now.
+  dispatchEvent(new Event('hashchange'));
 
   const tools = element('div', 'edit-tools');
   tools.setAttribute('role', 'toolbar');
@@ -336,7 +361,19 @@
   });
   tool('unpicture', t('Remove picture', 'Xóa ảnh'), t('Take the picture off this slide; Undo brings it back', 'Bỏ ảnh khỏi slide này; Hoàn tác sẽ đưa ảnh trở lại'),
     () => { if (offers[at(selected())]?.has && !adding) tell({type: 'picture_clear', slide: here()}); });
+  // The texts of a slide that the AI may write again: those a person can type over, without the notes, the blocks being
+  // removed and a title that does not show.
+  const askable = root => [...root.querySelectorAll('[data-field]')].concat(root.matches('[data-field]') ? root : [])
+    .filter(node => node.closest('.slide') && !node.closest('.removed, .title-removed, .title-hidden, .notes') && read(node));
+  tool('ask', t('Ask AI', 'Hỏi AI'), t('Have the AI write the texts of this slide again: shorter, simpler, or as you ask', 'Nhờ AI viết lại chữ của slide này: ngắn hơn, đơn giản hơn, hoặc theo ý bạn'),
+    () => { if (!adding) window.distillEdit.askSlide(selected().querySelector('.slide')); });
   // The same choice as the bar on the bottom edge of the slide in view: a blank template, or slides by the AI.
+  // Parts of the slide that a person moved off their layout places (lecture-blocks.js) go back there.
+  const movedHere = () => /(^| )moved-/.test(selected().querySelector('.slide').className);
+  tool('reset', 'Reset positions', 'Put every moved block of this slide back on its layout place', () => {
+    const {slide, frame, divider} = frames[position()].dataset;
+    tell({type: 'reset', frame: slide || frame || `part-${divider}`});
+  });
   tool('add', 'Add slide', 'Add a slide after this one: a blank template or slides written by the AI', () => insertAt(position() + 1, 'after'));
   tools.append(element('span', 'tools-gap'));
   tool('undo', `Undo${history[0] ? ` (${history[0]})` : ''}`, 'Undo the last saved edit', () => tell({type: 'undo'}));
@@ -374,8 +411,8 @@
   function draw(index) {
     const copy = frames[index].querySelector('.slide-box').cloneNode(true);
     for (const control of copy.querySelectorAll('.edit-remove, .insert-bar')) control.remove();
-    for (const node of copy.querySelectorAll('[data-field], [id], [contenteditable]')) {
-      for (const name of ['data-field', 'data-span', 'data-limit', 'data-original', 'id', 'contenteditable', 'role', 'spellcheck', 'aria-invalid', 'aria-multiline']) node.removeAttribute(name);
+    for (const node of copy.querySelectorAll('[data-field], [id], [contenteditable], [data-unit]')) {
+      for (const name of ['data-field', 'data-span', 'data-limit', 'data-original', 'id', 'contenteditable', 'role', 'spellcheck', 'aria-invalid', 'aria-multiline', 'data-unit', 'tabindex']) node.removeAttribute(name);
     }
     copy.inert = true;
     copy.setAttribute('aria-hidden', 'true');
@@ -430,6 +467,8 @@
     buttons.picture.title = offer?.has ? t('Draw this slide’s picture again; Undo brings the earlier one back', 'Vẽ lại ảnh của slide này; Hoàn tác sẽ đưa ảnh cũ trở lại')
       : t('Have the AI draw a picture for this slide', 'Nhờ AI vẽ một ảnh minh họa cho slide này');
     // While the AI writes slides for this deck, no other edit can start.
+    buttons.reset.disabled = adding || !movedHere();
+    buttons.ask.disabled = adding || !askable(frame).length;
     buttons.picture.disabled = buttons.unpicture.disabled = adding;
     if (adding) for (const name of ['up', 'down', 'hide', 'title', 'duplicate', 'layout', 'delete', 'undo', 'redo']) buttons[name].disabled = true;
     else { buttons.undo.disabled = !history[0]; buttons.redo.disabled = !history[1]; }
@@ -614,4 +653,6 @@
   list.addEventListener('keyup', event => { if (event.shiftKey && event.key === ' ' && event.target.closest?.('.rail-slide')) event.preventDefault(); });
   paint();
   report();
+  // What lecture-blocks.js, loaded next, needs to arrange the blocks inside a slide.
+  window.distillEdit = {frames, deck, blocks, owners, removed, spare, noun, t, vi, tell, position, adding: () => adding, askable, askLock, aiText, written: () => [...written]};
 })();

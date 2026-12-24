@@ -15,8 +15,8 @@ fn deck(language: &str, places: &[(usize, usize)], styles: &[Style]) -> PictureD
     PictureDeck::variants(language, places, styles).expect("the fixture plan with pictures is a saved plan")
 }
 
-fn page(deck: &PictureDeck, look: &str, phone: bool, editable: bool) -> String {
-    deck.page(look, phone, editable).unwrap()
+fn page(deck: &PictureDeck, look: &str, editable: bool) -> String {
+    deck.page(look, editable).unwrap()
 }
 
 /// The text of the frame that holds the slide at `place` ("P.S").
@@ -29,7 +29,7 @@ fn frame<'a>(page: &'a str, place: &str) -> &'a str {
 #[test]
 fn a_picture_is_shown_only_through_an_img_with_its_data_and_carries_its_label() {
     let deck = deck("vi", &[(0, 0), (2, 0)], &[Style::Illustration, Style::Realistic]);
-    let page = page(&deck, "forest", false, false);
+    let page = page(&deck, "forest", false);
     let first = frame(&page, "0.0");
     assert!(first.contains(r#"class="slide kind-picture layout-picture variant-"#), "{first:.600}");
     assert!(first.contains(r#"<figure class="picture-slide-frame"><img src="data:image/svg+xml;base64,"#));
@@ -59,11 +59,11 @@ fn a_picture_is_shown_only_through_an_img_with_its_data_and_carries_its_label() 
 #[test]
 fn the_label_follows_the_language_of_the_deck() {
     let english = deck("en", &[(0, 0)], &[Style::Illustration]);
-    let page = page(&english, "forest", false, false);
+    let page = page(&english, "forest", false);
     assert!(page.contains(r#"<figcaption class="picture-label">AI-made illustration</figcaption>"#));
     assert!(!page.contains("Minh họa do AI tạo"));
     let vietnamese = deck("vi", &[(0, 0)], &[Style::Realistic]);
-    let page = self::page(&vietnamese, "forest", false, false);
+    let page = self::page(&vietnamese, "forest", false);
     assert!(page.contains("Minh họa do AI tạo") && !page.contains("AI-made illustration"));
     assert_eq!((label(true), label(false)), ("Minh họa do AI tạo", "AI-made illustration"));
 }
@@ -72,10 +72,10 @@ fn the_label_follows_the_language_of_the_deck() {
 fn every_drawing_of_the_deck_shows_the_picture_and_its_label() {
     let deck = deck("vi", &[(0, 0), (1, 0)], &[Style::Illustration, Style::Realistic]);
     for look in LOOKS {
-        for (phone, editable) in [(false, false), (true, false), (false, true)] {
-            let page = page(&deck, look, phone, editable);
+        for editable in [false, true] {
+            let page = page(&deck, look, editable);
             assert!(page.contains(&format!(r#"data-look="{look}""#)));
-            assert_eq!(page.matches(r#"<figcaption class="picture-label">Minh họa do AI tạo</figcaption>"#).count(), 2, "{look} phone={phone} edit={editable}");
+            assert_eq!(page.matches(r#"<figcaption class="picture-label">Minh họa do AI tạo</figcaption>"#).count(), 2, "{look} edit={editable}");
             assert_eq!(page.matches(r#"<figure class="picture-slide-frame"><img src="data:image/"#).count(), 2);
             assert!(page.contains(".picture-slide{"), "the style of the slide is in the page");
         }
@@ -85,7 +85,7 @@ fn every_drawing_of_the_deck_shows_the_picture_and_its_label() {
 #[test]
 fn the_points_of_a_picture_slide_are_edited_in_place_like_any_slide() {
     let deck = deck("vi", &[(0, 0)], &[Style::Illustration]);
-    let page = page(&deck, "forest", false, true);
+    let page = page(&deck, "forest", true);
     let frame = frame(&page, "0.0");
     assert!(frame.contains(r#"data-field="parts.0.slides.0.title""#));
     assert!(frame.contains(r#"data-field="parts.0.slides.0.points.0""#));
@@ -95,7 +95,7 @@ fn the_points_of_a_picture_slide_are_edited_in_place_like_any_slide() {
     let image = &frame[frame.find("<figure").unwrap()..frame.find("</figure>").unwrap()];
     assert!(!image.contains("data-field"), "{image:.200}");
     // A deck that is not being edited has no field in the slide.
-    assert!(!self::frame(&self::page(&deck, "forest", false, false), "0.0").contains("data-field"));
+    assert!(!self::frame(&self::page(&deck, "forest", false), "0.0").contains("data-field"));
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn a_slide_without_a_usable_picture_is_drawn_as_a_plain_points_slide() {
     assert_eq!(ids.len(), 2);
     // The file is gone: nothing was attached.
     deck.source.as_object_mut().unwrap().shift_remove(PICTURES_KEY);
-    let page = page(&deck, "forest", false, false);
+    let page = page(&deck, "forest", false);
     for place in ["0.0", "2.0"] {
         let slide = frame(&page, place);
         assert!(slide.contains("kind-points") && !slide.contains("kind-picture") && !slide.contains("layout-picture"), "{place}");
@@ -140,7 +140,7 @@ fn a_picture_that_does_not_look_like_what_the_app_stores_is_not_written_into_the
         let mut deck = deck("vi", &[(0, 0)], &[Style::Illustration]);
         let id = deck.source[PICTURES_KEY].as_object().unwrap().keys().next().unwrap().clone();
         deck.source[PICTURES_KEY][&id] = json!({"style": style, "uri": uri});
-        let page = page(&deck, "forest", false, false);
+        let page = page(&deck, "forest", false);
         let slide = frame(&page, "0.0");
         assert!(slide.contains("kind-points") && !slide.contains("<img"), "{style} {uri:.60}");
         assert!(!page.contains("__pwned"), "{uri:.60}");
@@ -149,7 +149,7 @@ fn a_picture_that_does_not_look_like_what_the_app_stores_is_not_written_into_the
     for odd in [json!("x"), json!([1]), json!({"pic-1": "x"}), json!({"pic-1": {"uri": 5, "style": "illustration"}}), Value::Null] {
         let mut deck = deck("vi", &[(0, 0)], &[Style::Illustration]);
         deck.source[PICTURES_KEY] = odd.clone();
-        let page = page(&deck, "forest", false, false);
+        let page = page(&deck, "forest", false);
         assert!(frame(&page, "0.0").contains("kind-points"), "{odd}");
     }
 }
@@ -160,7 +160,7 @@ fn the_ids_a_slide_names_decide_which_picture_it_shows() {
     let mut deck = deck("vi", &[(0, 0), (1, 0)], &[Style::Illustration]);
     let first = deck.lecture["parts"][0]["slides"][0]["picture"].clone();
     deck.lecture["parts"][1]["slides"][0]["picture"] = first.clone();
-    let page = page(&deck, "forest", false, false);
+    let page = page(&deck, "forest", false);
     let uri_of = |place: &str| {
         let slide = frame(&page, place);
         let at = slide.find("<img src=\"").unwrap() + 10;
@@ -171,7 +171,7 @@ fn the_ids_a_slide_names_decide_which_picture_it_shows() {
     let mut deck = self::deck("vi", &[(0, 0), (1, 0)], &[Style::Illustration]);
     deck.lecture["parts"][1]["slides"][0]["layout"] = json!("points");
     deck.lecture["parts"][1]["slides"][0].as_object_mut().unwrap().shift_remove("picture");
-    let page = self::page(&deck, "forest", false, false);
+    let page = self::page(&deck, "forest", false);
     assert_eq!(page.matches("<img src=\"data:").count(), 1);
 }
 
@@ -180,10 +180,10 @@ fn a_hidden_slide_or_one_without_its_title_keeps_its_picture() {
     let mut deck = deck("vi", &[(0, 0), (1, 0)], &[Style::Illustration]);
     deck.lecture["parts"][0]["slides"][0]["hidden"] = json!(true);
     deck.lecture["parts"][1]["slides"][0]["title_hidden"] = json!(true);
-    let shown = page(&deck, "forest", false, false);
+    let shown = page(&deck, "forest", false);
     assert!(!shown.contains(r#"data-slide="0.0""#), "a hidden slide is not in the deck");
     assert!(frame(&shown, "1.0").contains("<img") && frame(&shown, "1.0").contains(" untitled"));
-    let editor = page(&deck, "forest", false, true);
+    let editor = page(&deck, "forest", true);
     assert!(editor.contains(r#"data-slide="0.0" data-hidden="true""#), "the editor lists the hidden slide");
     assert!(frame(&editor, "0.0").contains("<img"));
     assert!(frame(&editor, "1.0").contains(r#"class="title-hidden""#));
@@ -192,12 +192,12 @@ fn a_hidden_slide_or_one_without_its_title_keeps_its_picture() {
 #[test]
 fn a_deck_with_a_picture_slide_is_the_only_one_that_carries_its_style() {
     let with = deck("vi", &[(0, 0)], &[Style::Illustration]);
-    assert!(page(&with, "forest", false, false).contains(".picture-slide{"));
+    assert!(page(&with, "forest", false).contains(".picture-slide{"));
     let mut without = deck("vi", &[(0, 0)], &[Style::Illustration]);
     without.lecture["parts"][0]["slides"][0]["layout"] = json!("points");
     without.lecture["parts"][0]["slides"][0].as_object_mut().unwrap().shift_remove("picture");
     without.source.as_object_mut().unwrap().shift_remove(PICTURES_KEY);
-    let page = page(&without, "forest", false, false);
+    let page = page(&without, "forest", false);
     assert!(!page.contains("picture-slide") && !page.contains("picture-label") && !page.contains("layout-picture"));
 }
 

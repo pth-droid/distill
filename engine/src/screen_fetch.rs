@@ -1256,7 +1256,7 @@ exit 0
     }
 
     /// The fake tools start `powershell` by name, so they need PATH as it is. A test that changes PATH (the
-    /// Tailscale test in `api_tests`) holds the environment lock while it does; a test that starts a tool must not
+    /// browser search of `slide_export`) holds the environment lock while it does; a test that starts a tool must not
     /// run meanwhile. Here a stand-in for that test keeps PATH empty for a second and the tool starts inside it.
     #[tokio::test]
     async fn a_tool_started_while_another_test_changes_path_still_runs() {

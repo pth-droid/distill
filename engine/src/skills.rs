@@ -23,7 +23,8 @@ const FIGURE_SKILL: &str = include_str!("../../skills/process-figures/SKILL.md")
 pub fn instructions(stage: &str) -> String {
     // The screen pass (video-analysis F4) has its own short instruction (`screen_additions::INSTRUCTION`)
     // and needs none of the guidance for reading a transcript.
-    if stage == "screen" {
+    // So has a rewrite of a few texts (`ask_ai::INSTRUCTION`).
+    if stage == "screen" || stage == "ask" {
         return String::new();
     }
     if stage == "lecture" || stage == "added" {

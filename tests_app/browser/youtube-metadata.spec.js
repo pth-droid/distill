@@ -15,7 +15,7 @@ const pictures = process.env.DISTILL_YOUTUBE_PICTURES;
 async function picture(locator, name) {
   if (!pictures) return;
   await fs.mkdir(pictures, {recursive: true});
-  // A scaled slide in the phone copy comes out black as an element picture; a clip of the page does not.
+  // A scaled slide comes out black as an element picture; a clip of the page does not.
   const page = locator.page(), box = await locator.boundingBox(), view = page.viewportSize();
   const file = path.join(pictures, name + '.png');
   if (box && box.y >= 0 && box.y + box.height <= view.height) await page.screenshot({path: file, clip: box, animations: 'disabled'});
@@ -145,17 +145,6 @@ test.describe('Y4 source card', () => {
     });
   }
 
-  for (const size of [{width: 375, height: 812}, {width: 320, height: 568}, {width: 812, height: 375}]) {
-    test(`the phone copy shows the card at ${size.width}x${size.height}`, async ({page}) => {
-      await open(page, 'phone', 'dark', size);
-      await expect(page.locator('html')).toHaveAttribute('data-mode', 'phone');
-      const slide = page.locator('#slide-1 .slide');
-      await expect(slide.locator('.source-card')).toBeVisible();
-      expect(await overflow(slide, '.source-card dt, .source-card dd')).toEqual([]);
-      await picture(page.locator('#slide-1 .slide-box'), `card-phone-${size.width}x${size.height}`);
-    });
-  }
-
   test('the printed deck keeps the card on the first page', async ({page}) => {
     await open(page, 'deck-0-forest', 'light', {width: 1280, height: 800});
     await page.emulateMedia({media: 'print'});
@@ -230,22 +219,6 @@ test.describe('Y4b most replayed label', () => {
           await addTimes(frame);
           expect(await footIssues(frame), 'with three times').toEqual([]);
         }
-      });
-    }
-  }
-
-  for (const size of [{width: 375, height: 812}, {width: 320, height: 568}, {width: 812, height: 375}]) {
-    for (const theme of THEMES) {
-      test(`the phone copy keeps the label on one line at ${size.width}x${size.height}, ${theme}`, async ({page}) => {
-        await open(page, 'phone', theme, size);
-        const frame = page.locator('.slide-frame').filter({has: page.locator('.slide-foot .replayed')}).first();
-        await page.goto(url('phone') + '#' + await frame.getAttribute('id'));
-        await expect(frame).toHaveClass(/is-current/);
-        await expect(frame.locator('.replayed')).toBeVisible();
-        expect(await footIssues(frame)).toEqual([]);
-        await picture(frame.locator('.slide-box'), `label-phone-${size.width}x${size.height}-${theme}`);
-        await addTimes(frame);
-        expect(await footIssues(frame), 'with three times').toEqual([]);
       });
     }
   }

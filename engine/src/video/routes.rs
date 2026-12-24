@@ -137,11 +137,7 @@ pub(crate) async fn make(State(state): State<AppState>, RoutePath(id): RoutePath
     if let Err(error) = usable {
         return refused(error);
     }
-    let made_with = match crate::made_with(&pool, &id).await {
-        Ok(preferences) => preferences,
-        Err(status) => return crate::missing(status),
-    };
-    let preferences = match crate::resolve_preferences(&state, made_with, yes).await {
+    let preferences = match crate::piece_preferences(&state, &pool, &id, yes).await {
         Ok(preferences) => preferences,
         Err(response) => return response,
     };

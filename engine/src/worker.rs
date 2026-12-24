@@ -14,6 +14,7 @@ use crate::pipeline::{Pipeline, PipelineFailure, RunResult, StageProgress};
 use crate::providers::{Cancelled, ProviderError};
 use crate::{AppState, ACTIVE_STATES};
 
+mod ask_step;
 mod pages_step;
 pub(crate) mod screen_step;
 use screen_step::ScreenSeams;
@@ -174,6 +175,9 @@ impl Worker {
         }
         if input.get("kind").and_then(Value::as_str) == Some(crate::video::job::KIND) {
             return self.make_video(pool, &job_id, &input, &work_dir).await;
+        }
+        if input.get("kind").and_then(Value::as_str) == Some(crate::ask_ai::KIND) {
+            return self.ask_text(pool, &job_id, &input, &work_dir).await;
         }
         // Task F3: a job kind that exists only in test builds with the switch on. It stands in for the later
         // screen pass, which will call `screen_read::read_frames_for_job` in the same way.

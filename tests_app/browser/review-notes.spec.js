@@ -98,16 +98,13 @@ test('deck: the speaker notes, the summary slide and the limits slide read in wo
   expect(problems).toEqual([]);
 });
 
-test('the phone copy and the editor of the deck read in words too', async ({page}) => {
-  // The phone copy draws its canvas at every width, so a text may be there more than once: it is the same text.
+test('the editor of the deck reads in words too', async ({page}) => {
   const words = async selector => [...new Set(await page.locator(selector).allTextContents())];
-  for (const name of ['deck-phone', 'deck-edit']) {
-    await page.goto(fixture(name));
-    await expect(page.locator('.slide.kind-recap .caveats li').first()).toBeAttached();
-    expect(await words('.slide.kind-recap .caveats li')).toEqual(CONCLUSION);
-    expect(await words('aside.notes ul.caveats li')).toEqual([UNIT]);
-    expect(await page.evaluate(() => document.documentElement.textContent)).not.toMatch(ID);
-  }
+  await page.goto(fixture('deck-edit'));
+  await expect(page.locator('.slide.kind-recap .caveats li').first()).toBeAttached();
+  expect(await words('.slide.kind-recap .caveats li')).toEqual(CONCLUSION);
+  expect(await words('aside.notes ul.caveats li')).toEqual([UNIT]);
+  expect(await page.evaluate(() => document.documentElement.textContent)).not.toMatch(ID);
 });
 
 test('a title that is markup stays text in the notes of the page and of the deck', async ({page, context}) => {
