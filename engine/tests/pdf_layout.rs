@@ -18,7 +18,7 @@ mod pdfium_for_tests;
 
 use engine_process::{Engine, Scratch};
 use pdf_layout::{Layout, Reading, Why};
-use pdf_maker::{styled, PageSpec, Styled};
+use pdf_maker::{styled, PageSpec, Styled, SIGNS};
 use serde_json::Value;
 
 const BODY: &str = "Times-Roman";
@@ -306,6 +306,39 @@ async fn a_table_printed_sideways_is_read_after_the_text_of_its_page() {
     assert_eq!(reading.removed.iter().map(|line| (line.text.as_str(), line.why)).collect::<Vec<_>>(), [("Weight, %", Why::Turned)]);
 }
 
+/// A line with drawn signs in it: "Adults who drank up to", the signs, and the words after them.
+fn with_signs(y: f32, signs: &str, after: &str) -> Vec<Styled> {
+    // A sign that shows nothing is small, so that the words around it stay near.
+    let size = if signs.trim().is_empty() { 4.0 } else { 10.0 };
+    let end = 160.0 + 0.8 * size * signs.chars().count() as f32;
+    vec![styled(60.0, y, 10.0, BODY, "Adults who drank up to"), styled(160.0, y, size, SIGNS, signs), styled(end + 3.0, y, 10.0, BODY, after)]
+}
+
+/// F6: a sign that the file itself calls U+FFFD was dropped, so "≥4 cups" was read as "4 cups". It stays at its place when the
+/// page shows it. A sign that shows nothing, and a run of signs in a font that cannot be read, do not fill the text; they are
+/// in the list of what was taken out.
+#[tokio::test]
+async fn a_printed_sign_without_a_name_stays_at_its_place() {
+    let mut runs = with_signs(740.0, "=", "4 cups of coffee on each day of the test.");
+    runs.extend(with_signs(700.0, " ", "5 cups of coffee on each day of the test."));
+    runs.extend(with_signs(660.0, "=+=+=+=+", "6 cups of coffee on each day of the test."));
+    runs.push(styled(60.0, 620.0, 10.0, SIGNS, "+"));
+    runs.extend(paragraph(60.0, 580.0, "amber"));
+    let (texts, reading) = passages("signs", &[PageSpec::styled(runs)]).await;
+    assert_eq!(
+        texts,
+        [
+            "Adults who drank up to \u{FFFD} 4 cups of coffee on each day of the test.".to_string(),
+            "Adults who drank up to 5 cups of coffee on each day of the test.".into(),
+            "Adults who drank up to \u{FFFD} 6 cups of coffee on each day of the test.".into(),
+            whole("amber"),
+        ]
+    );
+    let taken: Vec<(usize, Why)> = reading.removed.iter().map(|line| (line.text.matches('\u{FFFD}').count(), line.why)).collect();
+    assert_eq!(taken.iter().map(|(count, _)| count).sum::<usize>(), 9, "one shows nothing, seven of eight are too many, one stands alone: {taken:?}");
+    assert!(taken.iter().all(|(_, why)| *why == Why::Unnamed), "{taken:?}");
+}
+
 /// The child also gives the outline of the file, as it is written there, and an answer for a file without one has none.
 #[test]
 fn the_child_gives_the_lines_the_fonts_and_the_outline() {
@@ -339,4 +372,43 @@ fn a_real_paper_is_read_with_nothing_lost() {
         std::fs::write(folder.join(format!("{name}-engine-removed.txt")), removed.join("\n")).unwrap();
     }
     assert_eq!(reading.old, Vec::<usize>::new());
+}
+
+/// F6, on a real paper: every sign that the file maps to U+FFFD, drawn large with the letters around it, and a table of its
+/// place, the letters beside it and what the engine makes of it. A person looks at the pictures.
+#[test]
+#[ignore = "needs a paper: DISTILL_TEST_PAPER, DISTILL_TEST_OUT"]
+fn the_signs_without_a_name_in_a_real_paper_are_drawn() {
+    use pdfium_render::prelude::*;
+    let paper = std::path::PathBuf::from(std::env::var_os("DISTILL_TEST_PAPER").expect("DISTILL_TEST_PAPER names a PDF"));
+    let folder = std::path::PathBuf::from(std::env::var_os("DISTILL_TEST_OUT").expect("DISTILL_TEST_OUT names a folder"));
+    let pdfium = Pdfium::new(Pdfium::bind_to_library(pdfium_for_tests::dll()).unwrap());
+    let document = pdfium.load_pdf_from_file(&paper, None).unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(600);
+    let (mut table, mut count) = (vec!["no | page | font | printed around it | read".to_string()], 0);
+    for (index, page) in document.pages().iter().enumerate() {
+        let text = page.text().unwrap();
+        let chars = text.chars();
+        let letters: Vec<_> = chars.iter().collect();
+        let signs: Vec<usize> = (0..letters.len()).filter(|at| letters[*at].unicode_value() == 0xFFFD).collect();
+        if signs.is_empty() {
+            continue;
+        }
+        let read: Vec<char> = pdf_layout::page_of(&page, &mut pdf_layout::Fonts::default(), until).unwrap().signs.chars().collect();
+        assert_eq!(read.len(), signs.len(), "page {}", index + 1);
+        let config = PdfRenderConfig::new().set_target_width((page.width().value * 8.0) as i32);
+        let picture = page.render_with_config(&config).unwrap().as_image();
+        for (at, read) in signs.into_iter().zip(read) {
+            count += 1;
+            let bounds = letters[at].tight_bounds().unwrap();
+            let point = |x: f32, y: f32| page.points_to_pixels(PdfPoints::new(x), PdfPoints::new(y), &config).unwrap();
+            let ((left, top), (right, bottom)) = (point(bounds.left().value - 40.0, bounds.top().value + 8.0), point(bounds.right().value + 40.0, bounds.bottom().value - 8.0));
+            let (left, top) = (left.max(0) as u32, top.max(0) as u32);
+            picture.crop_imm(left, top, right as u32 - left, bottom as u32 - top).into_rgb8().save(folder.join(format!("sign-{count:02}-page-{}.jpg", index + 1))).unwrap();
+            let around: String = letters[at.saturating_sub(24)..(at + 16).min(letters.len())].iter().filter_map(|letter| letter.unicode_char()).map(|ch| if ch.is_control() { ' ' } else { ch }).collect();
+            table.push(format!("{count} | {} | {} | {around} | {read}", index + 1, letters[at].font_name()));
+        }
+    }
+    std::fs::write(folder.join("signs.txt"), table.join("\n")).unwrap();
+    println!("{count} signs");
 }

@@ -28,6 +28,11 @@ const PICTURE_TIME: std::time::Duration = std::time::Duration::from_secs(20);
 const FAINT: u8 = 12;
 /// Between the cells of a table row, as for a Word table.
 const CELL: &str = " | ";
+/// What PDFium gives for a sign that the file cannot name. A reader of the page sees the sign ("≥4 cups" without it says "4
+/// cups"), so it stays in the text as this one.
+const UNNAMED: char = '\u{FFFD}';
+/// More signs without a name after each other are text in a font that cannot be read: one of them stands for all.
+const UNNAMED_RUN: usize = 3;
 
 // ---------------------------------------------------------------------------------------------------------------
 // The child's half: letters become lines
@@ -91,6 +96,9 @@ pub struct Page {
     pub turn: u8,
     /// Text at another quarter turn that is more than a label (a table printed sideways): a page of its own lines.
     pub sides: Vec<Page>,
+    /// What became of each sign of the page that the file cannot name, in the order of the file: the sign itself, or a space
+    /// when it was taken out.
+    pub signs: String,
 }
 
 /// A font of the document.
@@ -161,6 +169,8 @@ pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until:
     // For each letter that is not a space: whether the drawn page shows anything at its place, when that is known.
     let mut inks: Vec<Ink> = Vec::new();
     let mut run = (0, None);
+    // For each sign without a name: whether the drawn page shows it.
+    let mut marks: HashMap<usize, bool> = HashMap::new();
     for (index, letter) in text.chars().iter().enumerate() {
         if index > MAX_LETTERS || (index % 256 == 0 && std::time::Instant::now() > until) {
             return None;
@@ -195,6 +205,9 @@ pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until:
         };
         if !added && !ch.is_whitespace() {
             let ink = picture.as_ref().filter(|_| ch.is_alphanumeric()).and_then(|picture| letter.tight_bounds().ok().and_then(|bounds| picture.has_ink(&bounds)));
+            if ch == UNNAMED {
+                marks.insert(glyphs.len(), picture.as_ref().and_then(|picture| picture.has_ink(&letter.tight_bounds().ok()?)) == Some(true));
+            }
             let unseen = letter.render_mode().is_ok_and(|mode| mode == pdfium_render::prelude::PdfPageTextRenderMode::Invisible);
             let look = Some((fonts.place(letter.font_name()), base.round() as i32, turn, letter.fill_color().ok().map(|color| (color.red(), color.green(), color.blue(), color.alpha()))));
             if run.1 != look {
@@ -207,8 +220,42 @@ pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until:
     for index in hidden_letters(&inks) {
         glyphs[index].hidden = true;
     }
+    let signs = signs_of(&mut glyphs, |index| marks.get(&index).copied().unwrap_or(false));
     // A page without letters (a scan) has no lines to send.
-    glyphs.iter().any(|glyph| !glyph.ch.is_whitespace()).then(|| lines_of(&glyphs, width, height))
+    glyphs.iter().any(|glyph| !glyph.ch.is_whitespace()).then(|| {
+        let mut page = lines_of(&glyphs, width, height);
+        if page.visible.is_none() && !signs.trim().is_empty() {
+            page.visible = Some(glyphs.iter().map(|glyph| glyph.ch).collect());
+        }
+        Page { signs, ..page }
+    })
+}
+
+/// Takes out the signs without a name that the page does not show (`shown`, by the index of the letter), and all but the first
+/// of a long run. Gives what became of each one.
+fn signs_of(glyphs: &mut Vec<Glyph>, shown: impl Fn(usize) -> bool) -> String {
+    let mut kept: Vec<bool> = glyphs.iter().enumerate().map(|(index, glyph)| glyph.ch != UNNAMED || glyph.hidden || shown(index)).collect();
+    let mut run: Vec<usize> = Vec::new();
+    for index in 0..=glyphs.len() {
+        match glyphs.get(index) {
+            Some(glyph) if glyph.added || glyph.ch.is_whitespace() || !kept[index] => {}
+            Some(glyph) if glyph.ch == UNNAMED && !glyph.hidden => run.push(index),
+            _ => {
+                if run.len() > UNNAMED_RUN {
+                    run.iter().skip(1).for_each(|index| kept[*index] = false);
+                    // The one that stands for all is as wide as all of them on the line, so that they leave no gap.
+                    let line = |index: &&usize| glyphs[**index].turn == glyphs[run[0]].turn && (glyphs[**index].base - glyphs[run[0]].base).abs() < 0.1;
+                    let right = run.iter().take_while(line).map(|index| glyphs[*index].right).fold(f32::MIN, f32::max);
+                    glyphs[run[0]].right = right;
+                }
+                run.clear();
+            }
+        }
+    }
+    let signs = glyphs.iter().zip(&kept).filter(|(glyph, _)| glyph.ch == UNNAMED).map(|(_, kept)| if *kept { UNNAMED } else { ' ' }).collect();
+    let mut kept = kept.iter();
+    glyphs.retain(|_| *kept.next().unwrap_or(&true));
+    signs
 }
 
 /// The page as it is drawn, small: to see whether a letter can be seen.
@@ -493,7 +540,7 @@ pub fn lines_of(glyphs: &[Glyph], width: f32, height: f32) -> Page {
     let visible = (!hidden.is_empty()).then(|| glyphs.iter().filter(|glyph| !glyph.hidden).map(|glyph| glyph.ch).collect());
     let lines = parts.get(&Some(own)).map(|letters| upright(letters, size(own).0, &under)).unwrap_or_default();
     let (width, height) = size(own);
-    Page { width, height, lines, turned, hidden, visible, turn: own, sides }
+    Page { width, height, lines, turned, hidden, visible, turn: own, sides, signs: String::new() }
 }
 
 /// Lines at another quarter turn than the page: those of a table or of prose, and the labels. At least three lines under
@@ -539,7 +586,7 @@ fn upright(glyphs: &[&Glyph], width: f32, under: &[f32]) -> Vec<Line> {
             }
             continue;
         }
-        if (glyph.ch.is_control() && glyph.ch != DIVIDED) || glyph.ch == '\u{FFFD}' {
+        if glyph.ch.is_control() && glyph.ch != DIVIDED {
             continue;
         }
         let mut turned_back = false;
@@ -721,7 +768,8 @@ fn line_of(row: Row) -> Option<Line> {
         }
     }
     cells.retain(|cell| !cell.is_empty());
-    if cells.len() == 2 && is_marker(&cells[0]) {
+    // A sign without a name before a wide gap is a bullet as a rule.
+    if cells.len() == 2 && (is_marker(&cells[0]) || cells[0].chars().eq([UNNAMED])) {
         cells = vec![cells.join(" ")];
     }
     if cells.len() > 1 {
@@ -754,6 +802,7 @@ pub fn page_to_value(page: &Page) -> Value {
         "visible": page.visible,
         "turn": page.turn,
         "sides": page.sides.iter().map(page_to_value).collect::<Vec<_>>(),
+        "signs": page.signs,
     })
 }
 
@@ -786,6 +835,7 @@ pub fn page_from_value(value: &Value) -> Option<Page> {
         visible: value["visible"].as_str().map(str::to_string),
         turn: value["turn"].as_u64().filter(|turn| *turn < 4)? as u8,
         sides: value["sides"].as_array()?.iter().map(page_from_value).collect::<Option<_>>()?,
+        signs: value["signs"].as_str().unwrap_or_default().to_string(),
     })
 }
 
@@ -858,6 +908,8 @@ pub enum Why {
     LooseAccent,
     /// A letter that was written as a sign (a raised `o` as a degree sign).
     AsSign,
+    /// A sign that the file cannot name: it shows nothing, stands alone on its line, or is one of many.
+    Unnamed,
 }
 
 /// A line that was taken out.
@@ -925,12 +977,13 @@ fn read_with(layout: &Layout, texts: &[String], wanted: &[usize], between: &dyn 
 type Count = HashMap<char, i64>;
 
 fn count(into: &mut Count, text: &str, step: i64) {
-    for ch in text.chars().map(lowered).filter(|ch| ch.is_alphanumeric()) {
+    for ch in text.chars().map(lowered).filter(|ch| ch.is_alphanumeric() || *ch == UNNAMED) {
         *into.entry(ch).or_default() += step;
     }
 }
 
-/// The pages whose letters and digits are not all, and only once, in a passage or in the list of removed lines.
+/// The pages whose letters, digits and signs without a name are not all, and only once, in a passage or in the list of removed
+/// lines.
 fn pages_that_differ(reading: &Reading, texts: &[String], pages: &[usize]) -> Vec<usize> {
     let mut counts: HashMap<usize, Count> = pages.iter().map(|page| (*page, Count::new())).collect();
     for page in pages {
@@ -1061,6 +1114,10 @@ impl<'a> Reader<'a> {
         for page in self.pages {
             let page_lines = self.page(*page);
             removed.extend(page_lines.turned.iter().map(|text| Removed { page: *page, text: text.clone(), why: Why::Turned }));
+            let unnamed = page_lines.signs.matches(' ').count();
+            if unnamed > 0 {
+                removed.push(Removed { page: *page, text: UNNAMED.to_string().repeat(unnamed), why: Why::Unnamed });
+            }
             removed.extend(page_lines.hidden.iter().map(|text| Removed { page: *page, text: text.clone(), why: Why::Hidden }));
             removed.extend(page_lines.lines.iter().filter(|line| !line.as_sign.is_empty()).map(|line| Removed { page: *page, text: line.as_sign.clone(), why: Why::AsSign }));
         }
@@ -1074,6 +1131,7 @@ impl<'a> Reader<'a> {
             for (index, line) in self.page(*page).lines.iter().enumerate() {
                 match out.get(&(*page, index)) {
                     Some(why) => removed.push(Removed { page: *page, text: line.text().replace(DIVIDED, "-"), why: *why }),
+                    None if line.cells.iter().flat_map(|cell| cell.chars()).all(|ch| ch == UNNAMED || ch.is_whitespace()) => removed.push(Removed { page: *page, text: line.text(), why: Why::Unnamed }),
                     None if is_loose_accent(line) => removed.push(Removed { page: *page, text: line.text(), why: Why::LooseAccent }),
                     None => lines.push(line),
                 }
@@ -1575,10 +1633,12 @@ mod tests {
             passages.extend(again);
         });
         assert_eq!(twice.old, [2]);
-        // One digit is enough.
-        let mut other = texts.clone();
-        other[0].push('7');
-        assert_eq!(read(&layout, &other, &[0, 1, 2]).old, [0]);
+        // One digit is enough, and so is one sign that the file cannot name.
+        for sign in ['7', UNNAMED] {
+            let mut other = texts.clone();
+            other[0].push(sign);
+            assert_eq!(read(&layout, &other, &[0, 1, 2]).old, [0], "{sign}");
+        }
     }
 
     /// A page without lines is left to the old rule, and a paragraph does not go on across it. When the check never holds,
