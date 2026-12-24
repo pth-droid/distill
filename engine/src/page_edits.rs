@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 use crate::ask_ai::{Selection, Text};
 use crate::deck_edits::{DeckFailure, EditError, AI_TEXTS, HISTORY, HISTORY_STEPS};
-use crate::{figures, models, note_labels, page_hidden, pipeline, renderer};
+use crate::{digest_page, figures, models, note_labels, page_hidden, pipeline, renderer};
 
 /// The key of a saved presentation that holds what a person set on the page.
 pub const EDITS: &str = "page_edits";
@@ -222,6 +222,8 @@ impl Records {
         } else if let Some(rest) = field.strip_prefix("connection.") {
             let (id, index) = rest.rsplit_once(".caveat.")?;
             item(knowledge.get_mut("relationships")?, id)?.get_mut("caveats")?.get_mut(at(index)?)
+        } else if let Some(rest) = field.strip_prefix("digest.") {
+            digest_page::slot(knowledge, rest)
         } else {
             let id = field.strip_prefix("view.")?.strip_suffix(".title")?;
             item(self.presentation.get_mut("visuals")?, id)?.get_mut("title")
@@ -278,6 +280,9 @@ fn limit(field: &str) -> usize {
             return *limit;
         }
     }
+    if let Some(rest) = field.strip_prefix("digest.") {
+        return digest_page::limit(rest);
+    }
     TEXT_LIMIT
 }
 
@@ -305,7 +310,7 @@ pub fn edit_page(page: &Path) -> Result<String, DeckFailure> {
     let limits: Map<String, Value> = IDEA_LIMITS.iter().map(|(name, limit)| (name.to_string(), json!(limit))).collect();
     let plan = figures::figure_plan_for_render(&records.knowledge, &records.source, records.figures.as_ref()).map_err(DeckFailure::Read)?;
     let figures = plan.as_ref().and_then(|plan| plan["figures"].as_array().cloned()).unwrap_or_default();
-    let marks = json!({
+    let mut marks = json!({
         "version": version,
         "history": [steps(&history, "undo"), steps(&history, "redo")],
         "hidden": marks(&records.edits()),
@@ -314,6 +319,9 @@ pub fn edit_page(page: &Path) -> Result<String, DeckFailure> {
         "ai": records.edits()[AI_TEXTS].as_array().cloned().unwrap_or_default(),
         "limits": {"title": TITLE_LIMIT, "text": TEXT_LIMIT, "idea": limits},
     });
+    if digest_page::page_data(&records.knowledge).is_some() {
+        marks["limits"]["digest"] = digest_page::limits();
+    }
     let page = renderer::study_page_for_edit(&records.source, &records.knowledge, &records.presentation, records.figures.as_ref(), &marks)
         .map_err(DeckFailure::Read)?;
     Ok(renderer::with_reading_place(&page))

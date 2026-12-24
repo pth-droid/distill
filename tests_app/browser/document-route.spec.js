@@ -219,8 +219,8 @@ test('the search and an idea open the stop that holds the passage', async ({page
   await page.locator('.source-found').click();
   await expect(page.locator('.source-aside .source-row.highlight')).toBeFocused();
   // From the quote of an idea to its passage.
-  const quotes = page.locator('.note-quotes').first();
-  await quotes.locator('summary').first().click();
+  const idea = page.locator('.note-idea').first(), quotes = idea.locator('.note-quotes');
+  await idea.locator('.quotes-button').click();
   await expect(quotes.locator('blockquote').first()).toBeVisible();
   await quotes.getByRole('button', {name: 'Show in the full text'}).first().click();
   await expect(page.locator('.chapter-note .highlight').first()).toBeInViewport();
@@ -228,10 +228,12 @@ test('the search and an idea open the stop that holds the passage', async ({page
   expect(errors).toEqual([]);
 });
 
-test('an idea of a stop opens in the panel below, and the panel leads back', async ({page}) => {
+test('the links of an idea of a stop open in the panel below, and the panel leads back', async ({page}) => {
   const id = await make(page);
   await page.goto(pageOf(id));
-  const idea = page.locator('.chapter-note .note-idea-title').first(), stop = await page.locator('.chapter-note').evaluateAll(nodes => nodes.findIndex(node => node.querySelector('.note-idea-title')));
+  // An idea opens in its place (document-digest.spec.js); from there its links are one step away.
+  await page.locator('.chapter-note .note-idea-title').first().click();
+  const idea = page.locator('.chapter-note .idea-panel').first(), stop = await page.locator('.chapter-note').evaluateAll(nodes => nodes.findIndex(node => node.querySelector('.note-idea-title')));
   await idea.click();
   await expect(page.locator('#detail-panel')).toBeInViewport();
   await expect(stops(page).nth(stop)).toHaveClass(/here/);
@@ -304,7 +306,7 @@ test('opening the page again in the app offers the last stop and does not jump',
   await expect(frame.locator('.route-stop').first()).toHaveClass(/here/);
   await frame.locator('.route-resume').click();
   await expect(frame.locator('.route-stop').nth(3)).toHaveClass(/here/);
-  await expect(frame.locator('.chapter-note').nth(3).locator('h3')).toBeInViewport();
+  await expect(frame.locator('.chapter-note').nth(3).locator('.chapter-head h3')).toBeInViewport();
   expect(errors).toEqual([]);
 });
 
@@ -339,15 +341,15 @@ test('the page editor of a document edits, hides and undoes, with the route besi
   await expect(frame.locator('.route-resume')).toHaveCount(0);
   await frame.locator('.route-link').nth(2).click();
   await expect(frame.locator('.route-stop').nth(2)).toHaveClass(/here/);
-  await expect(frame.locator('.chapter-note').nth(2).locator('h3')).toBeInViewport();
+  await expect(frame.locator('.chapter-note').nth(2).locator('.chapter-head h3')).toBeInViewport();
   // The bar of the editor does not cover the route.
   const [bar, first] = [await frame.locator('.edit-tools').boundingBox(), await frame.locator('.route-stop').first().boundingBox()];
   expect(first.y).toBeGreaterThanOrEqual(bar.y + bar.height - 1);
   const question = frame.locator('.main-question [data-field]');
   await question.fill('What does a warm drum do to a bean?');
   // The quote of an idea can be hidden where it stands in the stop.
-  const quotes = frame.locator('.note-quotes').first();
-  await quotes.locator('summary').first().click();
+  const idea = frame.locator('.note-idea').first(), quotes = idea.locator('.note-quotes');
+  await idea.locator('.quotes-button').click();
   await quotes.locator('.evidence-entry .edit-hide').first().click();
   await expect(quotes.locator('.evidence-entry').first()).toHaveClass(/part-hidden/);
   await expect(page.locator('#edit-status')).toContainText('2 changes');
@@ -467,8 +469,8 @@ test('neighbouring quotes of one place stand together, with one place and one bu
   const errors = watch(page), id = await make(page, {text: PLACES});
   await quote(page, `**${pageOf(id)}`, rows);
   await page.goto(pageOf(id));
-  const box = page.locator('.note-quotes').first();
-  await box.locator('summary').first().click();
+  const idea = page.locator('.note-idea').first(), box = idea.locator('.note-quotes');
+  await idea.locator('.quotes-button').click();
   // Every quote stays, in the order of the idea.
   await expect(box.locator('blockquote')).toHaveText([/^Table 1/, /^Green/, /^Light/, /^A brown bean/, /^Dark/]);
   for (let at = 0; at < 5; at++) await expect(box.locator('blockquote').nth(at)).toBeVisible();
@@ -488,7 +490,8 @@ test('neighbouring quotes of one place stand together, with one place and one bu
   expect(new Set(words).size).toBe(words.length);
   expect(words.filter(text => /^(Table 1|Green|Light)/.test(text))).toHaveLength(3);
   // The panel of the idea shows its evidence in the same way.
-  await page.locator('.chapter-note .note-idea-title').first().click();
+  await idea.locator('.note-idea-title').click();
+  await idea.locator('.idea-panel').click();
   await expect(page.locator('#detail-panel blockquote')).toHaveCount(5);
   await expect(page.locator('#detail-panel .evidence-block [data-place-ids]')).toHaveCount(3);
   expect(errors).toEqual([]);
@@ -497,11 +500,11 @@ test('neighbouring quotes of one place stand together, with one place and one bu
 test('each quote of a group keeps its own eye in the editor, and a page without its full text keeps the group', async ({page}) => {
   const errors = watch(page);
   await page.setViewportSize({width: 1700, height: 900});
-  const id = await make(page, {text: PLACES}), frame = page.frameLocator('#reader-frame'), box = frame.locator('.note-quotes').first();
+  const id = await make(page, {text: PLACES}), frame = page.frameLocator('#reader-frame'), idea = frame.locator('.note-idea').first(), box = idea.locator('.note-quotes');
   await quote(page, new RegExp(`/api/generations/${id}/page/(edit|reading)`), rows);
   await page.evaluate(id => openPage(id), id);
   await page.locator('#page-edit').click();
-  await box.locator('summary').first().click();
+  await idea.locator('.quotes-button').click();
   await expect(box.locator('.edit-hide')).toHaveCount(5);
   await box.locator('.edit-hide').nth(1).click();
   await expect(box.locator('.evidence-entry').nth(1)).toHaveClass(/part-hidden/);
@@ -512,14 +515,14 @@ test('each quote of a group keeps its own eye in the editor, and a page without 
   await page.unroute(new RegExp(`/api/generations/${id}/page/(edit|reading)`));
   await page.locator('#edit-save').click();
   await expect(page.locator('#edit-bar')).toBeHidden();
-  // The saved page now holds only the passages that its ideas cite, and the test provider cites one: two more stand beside it here.
+  // The saved page now holds only the passages that its ideas and answers cite; the test takes the first of them: two more stand beside it here.
   await quote(page, new RegExp(`/api/generations/${id}/page/reading`), (_, data) => {
     const [first] = data.source.snippets, [section] = data.document.places[first.id];
     [['more1', section], ['more2', 'section 9']].forEach(([id, place]) => { data.source.snippets.push({...first, id, text: `Words of ${id}`}); data.document.places[id] = [place, null, null]; });
-    return data.source.snippets.map(({id, text}) => ({snippet_ids: [id], quote: text}));
+    return [first, ...data.source.snippets.slice(-2)].map(({id, text}) => ({snippet_ids: [id], quote: text}));
   });
   await page.evaluate(id => openPage(id), id);
-  await box.locator('summary').first().click();
+  await idea.locator('.quotes-button').click();
   await expect(box.locator('blockquote')).toHaveCount(3);
   await expect(box.locator('[data-place-ids]')).toHaveCount(2);
   await expect(box.getByRole('button', {name: 'Show in the full text'})).toHaveCount(0);

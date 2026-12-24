@@ -68,7 +68,7 @@
       count.textContent='';load.classList.add('hidden');return;
     }
     const order=doc.groups.flatMap(group=>[...(group.head?[group.head]:[]),...group.ids]),found=order.filter(id=>snippets.get(id)?.text.toLocaleLowerCase().includes(query));
-    found.slice(0,sourceLimit).forEach(id=>{const row=button('',()=>jumpSource([id]),'source-found');row.append(el('span','source-found-place',placeOf([id])),el('span','source-found-text',snippets.get(id).text));list.append(row);});
+    found.slice(0,sourceLimit).forEach(id=>{const row=button('',()=>jumpSource([id]),'source-found');const place=placeMark([id]);place.className='source-found-place';row.append(place,el('span','source-found-text',snippets.get(id).text));list.append(row);});
     const shown=Math.min(sourceLimit,found.length);
     count.textContent=t(`${found.length} passages · showing ${shown}`,`${found.length} đoạn · đang hiển thị ${shown}`);
     load.textContent=t('Show more passages','Hiển thị thêm đoạn');load.classList.toggle('hidden',shown>=found.length);
@@ -99,6 +99,11 @@
     const ids=[...new Set((unit.evidence||[]).flatMap(entry=>entry.snippet_ids))];if(!ids.length)return '';
     const box=el('details','note-quotes');box.append(el('summary','',t('Evidence: ','Bằng chứng: ')+placeOf(ids)),evidenceBlock(unit,`quotes-${unit.id}`));return box;
   }
+  // The place under the name of a stop leads to its heading, or to its first passage when it has none.
+  function stopMark(stop,index){
+    const groups=doc.groups.filter(group=>group.stop===index),group=groups.find(item=>item.own)||groups[0],id=group&&(group.head||group.ids[0]);
+    const mark=placeMark(id?[id]:[],stopPlace(stop));mark.className='stop-place';return mark;
+  }
   function chapterPlace(chapter){const stop=doc.stops.find(item=>item.chapter===chapter.id);return stop?stopPlace(stop):'';}
   function stopPlace(stop){
     const pages=stop.page?pagesWord(stop.page,stop.last_page||stop.page):null;
@@ -110,7 +115,7 @@
       let article=chapterIndex(stop)<0?null:[...list.children].find(node=>node.id===stopId(index));
       if(!article){article=el('article','chapter-note');article.id=stopId(index);const head=el('header','chapter-head');head.append(el('span','source-link',stopPlace(stop)),el('h3'));article.append(head,el('p','subtle',t('No substantive ideas in this part.','Phần này không có ý tưởng thực chất.')));}
       const head=article.querySelector('.chapter-head'),title=head.querySelector('h3'),{figures,texts}=keptParts(index);
-      title.replaceChildren(labelNode(stop.above&&stop.by_figures?{number:null,name:`${labelWords(stop.above)}, ${stop.name}`}:stop));title.tabIndex=-1;head.prepend(title);head.querySelector('.source-link').className='stop-place';
+      title.replaceChildren(labelNode(stop.above&&stop.by_figures?{number:null,name:`${labelWords(stop.above)}, ${stop.name}`}:stop));title.tabIndex=-1;head.prepend(title);head.querySelector('.source-link').replaceWith(stopMark(stop,index));
       article.append(figures);if(texts.childNodes.length)article.append(texts);return article;});
     list.append(...articles);
   }

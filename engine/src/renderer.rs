@@ -29,6 +29,10 @@ const READER_DOCUMENT_JS: &str = include_str!("../assets/reader/reader-document.
 const READER_DOCUMENT_CSS: &str = include_str!("../assets/reader/reader-document.css");
 const READER_ROUTE_JS: &str = include_str!("../assets/reader/reader-route.js");
 const READER_ROUTE_CSS: &str = include_str!("../assets/reader/reader-route.css");
+/// The digest of a document (change `paper-profile`, T8), only on the page of a piece that has one; and its texts in the editor.
+pub(crate) const READER_DIGEST_JS: &str = include_str!("../assets/reader/reader-digest.js");
+const READER_DIGEST_EDIT_JS: &str = include_str!("../assets/reader/reader-digest-edit.js");
+const READER_DIGEST_CSS: &str = include_str!("../assets/reader/reader-digest.css");
 /// Tells the app where the person is reading, and goes back there. Never in a saved or exported page.
 const READER_PLACE_JS: &str = include_str!("../assets/reader/reader-place.js");
 const READER_ORIGINAL_JS: &str = include_str!("../assets/reader/reader-original.js");
@@ -108,7 +112,7 @@ fn learning_data_json(
     let mut additions = Value::Null;
     if let Some(map) = knowledge.as_object_mut() {
         additions = map.shift_remove(crate::screen_additions::ADDITIONS_FIELD).unwrap_or(Value::Null);
-        // The page shows no digest yet (paper-profile T8), so it carries none.
+        // The page gets what it shows of the digest with the data of the document (`digest_page`).
         map.shift_remove(crate::document_digest::FIELD);
     }
     let mut data = Map::new();
@@ -307,15 +311,22 @@ fn draw_study_page(
     if let Some(document) = document.as_mut().filter(|_| no_transcript) {
         document["groups"] = json!([]);
     }
+    let digest = document.as_ref().and_then(|_| crate::digest_page::page_data(knowledge));
+    if let (Some(document), Some(digest)) = (document.as_mut(), &digest) {
+        document["digest"] = digest.clone();
+    }
     let document_words = document.is_some().then(|| crate::document_words::page(vi));
     let reader_js = match document {
-        Some(_) => crate::document_words::script(&reader_js).replacen(READER_BOOT, &format!("{READER_DOCUMENT_JS}\n{READER_ROUTE_JS}\n{READER_BOOT}"), 1),
+        Some(_) => {
+            let digest_js = if digest.is_some() { format!("{READER_DIGEST_JS}\n") } else { String::new() };
+            crate::document_words::script(&reader_js).replacen(READER_BOOT, &format!("{READER_DOCUMENT_JS}\n{READER_ROUTE_JS}\n{digest_js}{READER_BOOT}"), 1)
+        }
         None => reader_js,
     };
     let boot = if document.is_some() { format!("{}{READER_BOOT}", crate::document_words::JOIN) } else { READER_BOOT.to_string() };
     let encoded = learning_data_json(source, knowledge, presentation, &replayed_sections, left_out, document.as_ref());
 
-    let mut fallback = String::new();
+    let mut fallback = digest.as_ref().map(|digest| crate::digest_page::fallback(digest, vi)).unwrap_or_default();
     for unit in array(knowledge, "units") {
         fallback.push_str(&format!(
             "<details><summary>{}</summary><p>{}</p><p>{}</p>",
@@ -362,6 +373,7 @@ fn draw_study_page(
             css.push('\n');
             css.push_str(ASK_CSS);
             let edit_js = if document.is_some() { crate::document_words::script(READER_EDIT_JS) } else { READER_EDIT_JS.to_string() };
+            let edit_js = if digest.is_some() { format!("{}\n{READER_DIGEST_EDIT_JS}", crate::digest_page::edit_script(&edit_js)) } else { edit_js };
             let marks = pyjson::dumps(marks).replace('<', "\\u003c");
             let reader = reader_js.replacen(READER_BOOT, &format!("{edit_js}\n{boot}\nstartEditing();"), 1);
             format!(r#"<script type="application/json" id="distill-page-edit">{marks}</script><script>{ASK_JS}</script><script>{reader}</script>"#)
@@ -374,6 +386,10 @@ fn draw_study_page(
         css.push_str(READER_DOCUMENT_CSS);
         css.push('\n');
         css.push_str(READER_ROUTE_CSS);
+    }
+    if digest.is_some() {
+        css.push('\n');
+        css.push_str(READER_DIGEST_CSS);
     }
     if figures.is_some_and(|plan| !array(plan, "figures").is_empty()) {
         css.push('\n');

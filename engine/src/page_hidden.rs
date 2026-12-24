@@ -11,17 +11,23 @@
 //!  - a quote or a caveat: every copy with the same words, because one passage often supports several ideas and a
 //!    review note is saved on the idea and in the limitations;
 //!  - the words of a quote that no visible part shows any more: they are replaced by `[…]` in the transcript;
-//!  - the transcript: every passage that no visible quote cites. Chapters and time lines keep their times.
+//!  - the transcript: every passage that no visible quote cites. Chapters and time lines keep their times;
+//!  - on the page of a document with a digest: a question, an answer with its result, a line of the card, a meaning
+//!    (`digest_page`).
 
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Map, Value};
 
 use crate::deck_edits::EditError;
+use crate::digest_page;
 use crate::models::{figure_unit_ids, normalize_quote};
 
-const PARTS: [&str; 7] = ["idea", "view", "figure", "quote", "caveat", "screen", "transcript"];
-const OWNERS: [&str; 3] = ["idea", "connection", "overview"];
+const PARTS: [&str; 7 + digest_page::PARTS.len()] = {
+    let [question, answer, card, meaning] = digest_page::PARTS;
+    ["idea", "view", "figure", "quote", "caveat", "screen", "transcript", question, answer, card, meaning]
+};
+const OWNERS: [&str; 4] = ["idea", "connection", "overview", "digest"];
 /// A quote of fewer words is looked for only in the passages it cites, not in the whole transcript.
 const PHRASE_WORDS: usize = 4;
 const LEFT_OUT: &str = "[…]";
@@ -82,6 +88,7 @@ fn owned<'a>(knowledge: &'a Value, mark: &Value) -> &'a [Value] {
     let field = match text(mark, "of") {
         "idea" => "units",
         "connection" => "relationships",
+        "digest" => return digest_page::part(knowledge, text(mark, "id")).filter(|_| quote).map(|part| list(part, "evidence")).unwrap_or_default(),
         _ => return list(knowledge, if quote { "main_conclusion_evidence" } else { "main_conclusion_caveats" }),
     };
     list(knowledge, field).iter().find(|item| item["id"] == mark["id"]).map(|item| list(item, key)).unwrap_or_default()
@@ -147,6 +154,7 @@ pub fn check(knowledge: &Value, presentation: &Value, figures: Option<&Value>, m
             "figure" => figures.is_some_and(|plan| has(list(plan, "figures"), "id", id)),
             "screen" => has(list(knowledge, crate::screen_additions::ADDITIONS_FIELD), "unit_id", id),
             "quote" | "caveat" => owned_item(knowledge, mark).is_some(),
+            part if digest_page::PARTS.contains(&part) => digest_page::has(knowledge, part, id),
             _ => true,
         };
         if !on_page {
@@ -253,8 +261,16 @@ fn leave_out_views(presentation: &mut Value, hidden: &HashSet<String>) {
 
 /// Every quote of the piece with the passages it cites.
 fn quotes(knowledge: &Value) -> Vec<(String, Vec<String>)> {
+    as_compared(quotes_beside_digest(knowledge).chain(digest_page::evidence(knowledge)))
+}
+
+fn as_compared<'a>(entries: impl Iterator<Item = &'a Value>) -> Vec<(String, Vec<String>)> {
+    entries.map(|entry| (normalize_quote(text(entry, "quote")), ids(entry, "snippet_ids"))).collect()
+}
+
+fn quotes_beside_digest(knowledge: &Value) -> impl Iterator<Item = &Value> {
     let owners = list(knowledge, "units").iter().chain(list(knowledge, "relationships")).flat_map(|item| list(item, "evidence"));
-    owners.chain(list(knowledge, "main_conclusion_evidence")).map(|entry| (normalize_quote(text(entry, "quote")), ids(entry, "snippet_ids"))).collect()
+    owners.chain(list(knowledge, "main_conclusion_evidence"))
 }
 
 /// Every note of a list of ideas or connections, without its prefix.
@@ -281,7 +297,10 @@ pub fn leave_out(source: &mut Value, knowledge: &mut Value, presentation: &mut V
     let words = |part: &'static str| marks.iter().filter(move |mark| text(mark, "part") == part).filter_map(|mark| owned_item(knowledge, mark));
     let hidden_quotes: HashSet<String> = words("quote").map(|entry| normalize_quote(text(entry, "quote"))).collect();
     let hidden_notes: HashSet<String> = words("caveat").filter_map(Value::as_str).map(|note| bare_note(note, &known)).collect();
-    let all_quotes = quotes(knowledge);
+    // A longer quote of the digest around a hidden one goes, but the rest of its words stays in the transcript.
+    let mut all_quotes = as_compared(digest_page::evidence(knowledge));
+    all_quotes.retain(|(quote, _)| hidden_quotes.contains(quote) || !digest_page::shows_hidden(quote, &hidden_quotes));
+    all_quotes.extend(as_compared(quotes_beside_digest(knowledge)));
 
     // The notes about a hidden idea or connection: those that open with its id or name its title.
     let is_gone = |item: &Value| ["id", "source", "target"].iter().any(|key| hidden_ideas.contains(text(item, key)));
@@ -320,6 +339,7 @@ pub fn leave_out(source: &mut Value, knowledge: &mut Value, presentation: &mut V
     }
 
     crate::document_digest::keep_known(knowledge);
+    digest_page::leave_out(knowledge, |part| marked(marks, part), |entry| digest_page::shows_hidden(&normalize_quote(text(entry, "quote")), &hidden_quotes));
 
     // The screen additions of a hidden idea, those a person hid, and the frames only they used.
     let hidden_screens = marked(marks, "screen");

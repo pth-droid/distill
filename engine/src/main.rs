@@ -26,6 +26,7 @@ mod deck_convert;
 mod deck_edits;
 mod deck_structure;
 mod docx_text;
+mod digest_page;
 mod document_digest;
 mod document_words;
 mod documents;
@@ -92,6 +93,8 @@ mod test_hooks;
 mod test_notes;
 #[cfg(test)]
 mod test_image_service;
+#[cfg(feature = "test-fixtures")]
+mod test_digest_piece;
 #[cfg(feature = "test-fixtures")]
 mod test_page_piece;
 #[cfg(feature = "test-fixtures")]
@@ -7123,6 +7126,7 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/_test/pdf-pages-job", post(test_hooks::create_pdf_pages_job))
         .route("/api/_test/screen-piece", post(test_hooks::create_screen_piece))
         .route("/api/_test/page-piece", post(test_page_piece::create))
+        .route("/api/_test/digest-piece", post(test_digest_piece::create))
         // Task I1 of change ai-illustrations: a lecture deck that holds picture slides, drawn by code.
         .route("/api/_test/picture-piece", post(test_hooks::create_picture_piece))
         // Change local-sources: the picker's next answer, and a file kept as the shell's pipe keeps a dropped one.
