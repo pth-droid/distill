@@ -125,7 +125,15 @@ fn a_value_of_a_cited_work_is_never_a_result_of_this_study() {
         // A passage of this study with one sentence about another work is not only of others.
         let mut item = texts["stop:chapter_04"].clone();
         item["evidence"] = json!([{"snippet_ids": ["s000016"], "quote": "Figure 1 shows the colour curves. Holm et al. [3] reported a Tg of −15.0 °C for papaya"}]);
-        assert_eq!(writer.owner_fault("card:found", &item), None);
+        assert_eq!(writer.owner_fault("card:found", &item, |sentence| sentence.reported), None);
+        // The quote is of this study and the number is Holm's.
+        let mut item = texts["stop:chapter_04"].clone();
+        item["evidence"] = json!([{"snippet_ids": ["s000016"], "quote": "Figure 1 shows the colour curves."}]);
+        item["answer"] = json!("Tg là −15,0 °C.");
+        assert!(writer.faults("stop:chapter_04", &item).iter().any(|fault| fault.contains("−15,0 °C is of another work ([3])")), "{:?}", writer.faults("stop:chapter_04", &item));
+        item["answer"] = json!("Hệ số tốc độ là 3,2·10⁻³ ở 45 °C.");
+        item["question"] = json!("Màu mất nhanh thế nào?");
+        assert_eq!(writer.faults("stop:chapter_04", &item), Vec::<String>::new());
         // A mark that is not in the sentence is replaced by the one that is.
         let mut texts = texts.clone();
         texts.get_mut("claim:u_papaya").unwrap()["citations"] = json!(["[9]"]);
@@ -158,6 +166,20 @@ fn a_long_document_is_written_in_groups_that_hold_every_passage() {
     let texts = writer.texts(&groups(&source, &knowledge, 100_000)[0], &answer_of(&knowledge[FIELD]));
     let second = small.iter().find(|group| group[0].of.is_some_and(|(number, _)| number == 2)).unwrap();
     assert_eq!(writer.write_body(second, &texts)["stops"][0]["earlier"]["question"], texts[&format!("stop:{}", second[0].chapter)]["question"]);
+}
+
+/// Many texts that go back at once make several requests: none is larger than the room, and no text is lost.
+#[test]
+fn many_texts_go_back_in_requests_that_fit() {
+    with_writer(|writer, groups, texts, _| {
+        let reasons: BTreeMap<String, Vec<String>> = texts.keys().map(|id| (id.clone(), vec!["the number 5 is not in the cited passages".into()])).collect();
+        let whole = writer.repair_bodies(&groups[0], texts, &reasons, 1_000_000);
+        assert_eq!(whole.len(), 1);
+        let room = size(&whole[0]) - 1500;
+        let parts = writer.repair_bodies(&groups[0], texts, &reasons, room);
+        assert!(parts.len() > 1 && parts.iter().all(|body| size(body) <= room + 2 && body["original_passages"] == whole[0]["original_passages"]));
+        assert_eq!(parts.iter().map(|body| list(body, "sent_back").len()).sum::<usize>(), texts.len());
+    });
 }
 
 #[test]

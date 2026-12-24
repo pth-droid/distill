@@ -224,6 +224,26 @@ async fn a_statement_of_another_work_is_looked_at_again() {
     assert_eq!(papaya("general", Some("other_study")).await["owner"], "unclear", "the two answers do not agree");
 }
 
+/// A text whose sentence only names a work for its explanation is looked at once more, and stands when it comes back the same.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_with_a_doubt_stands_after_a_second_look() {
+    let (source, _, _) = piece();
+    let folder = Folder::new();
+    let (made, asked) = run_in(&folder, &source, english(), |title, body, mut answer| {
+        if title == "DigestDraft" && body.get("sent_back").is_none() {
+            answer["stops"][1]["answer"] = json!("Mango is sold dried in many countries.");
+            answer["stops"][1]["evidence"] = json!([{"snippet_ids": ["s000007"], "quote": "Mango is sold dried in many countries [1]."}]);
+        } else if title == "DigestDraft" {
+            answer = repaired(body, |_, _| {});
+        }
+        answer
+    }).await;
+    made.unwrap();
+    let requests = digest_requests(&asked);
+    assert!(requests[2]["sent_back"][0]["reasons"][0].as_str().unwrap().contains("names another work ([1])"), "{}", requests[2]["sent_back"]);
+    stop_of(&folder.read("knowledge.json")[FIELD], "sold dried in many countries");
+}
+
 /// AC-P18: the digest fails and the piece is there, with all that it had without a digest, and the reason in a word.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_digest_that_fails_leaves_the_piece_and_says_why() {

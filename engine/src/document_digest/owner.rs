@@ -71,24 +71,55 @@ fn flat(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// The sentences of the cited passages that the quote stands in, whole: a quote is often cut before its citation mark.
-pub fn quoted_sentences(cited: &str, quote: &str) -> String {
-    let (cited, quote) = (flat(cited), flat(quote));
+/// A sentence of a passage, and whose it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sentence {
+    pub text: String,
+    /// The cited works that it names. A sentence that says "in their study" has the marks of the sentence before it.
+    pub marks: Vec<String>,
+    /// It names another work, so it can tell what that work says. A result of this study with a citation for its explanation
+    /// looks the same ("the peak stood at 80 °C, which comes from water [30]").
+    pub of_others: bool,
+    /// It surely tells what another work says: "X et al. [3] reported", "in their study", "According to X [3]".
+    pub reported: bool,
+    /// It holds a part of the quote.
+    pub quoted: bool,
+}
+
+/// Words that point back to a work that an earlier sentence named.
+const THEIRS: [&str; 17] = [
+    " their study", " their work", " their research", " their paper", " their results", " their samples", " their experiment", " these authors", " those authors", " the same authors", " the cited study", " that study",
+    " nghiên cứu của họ", " kết quả của họ", " mẫu của họ", " các tác giả này", " các tác giả đó",
+];
+
+/// Every sentence of a passage. The ones that a quote stands in are named, whole: a quote is often cut before its citation mark.
+pub fn sentences_of(passage: &str, quote: &str) -> Vec<Sentence> {
+    let (passage, quote) = (flat(passage), flat(quote));
     // The same comparison as the check of a quote: the letter case does not count.
     let small = |text: &str| text.chars().map(|character| character.to_lowercase().next().unwrap_or(character)).collect::<Vec<char>>();
-    let (all, part) = (small(&cited), small(&quote));
-    let Some(start) = (!part.is_empty()).then(|| all.windows(part.len()).position(|window| window == part)).flatten() else { return quote };
-    let end = start + part.len();
+    let (all, part) = (small(&passage), small(&quote));
+    let start = (!part.is_empty()).then(|| all.windows(part.len()).position(|window| window == part)).flatten();
     let mut at = 0;
-    let mut found = String::new();
-    for sentence in sentences(&cited) {
-        let next = at + sentence.chars().count();
-        if at < end && next > start {
-            found.push_str(sentence);
-        }
+    let mut found: Vec<Sentence> = Vec::new();
+    for text in sentences(&passage) {
+        let next = at + text.chars().count();
+        let quoted = start.is_some_and(|start| at < start + part.len() && next > start);
         at = next;
+        let small = format!(" {} ", text.to_lowercase());
+        let own = OWN.iter().filter_map(|words| small.find(words)).min().unwrap_or(small.len());
+        let theirs = THEIRS.iter().filter_map(|words| small.find(words)).min().is_some_and(|theirs| theirs < own);
+        let mut marks = citations(text);
+        let named = !marks.is_empty() || text.contains(" et al");
+        if theirs && !named {
+            marks = found.iter().rev().take(3).map(|sentence| &sentence.marks).find(|marks| !marks.is_empty()).cloned().unwrap_or_default();
+        }
+        let begins = [" according to ", " theo "].iter().any(|words| format!(" {}", small.trim_start()).starts_with(words));
+        let reported = theirs || named && (another_work_reports(text) || begins && !speaks_of_this_study(text));
+        let of_others = reported || named && !speaks_of_this_study(text);
+        found.push(Sentence { text: text.trim().to_string(), marks, of_others, reported, quoted });
     }
-    found.trim().to_string()
+    found.retain(|sentence| !sentence.text.is_empty());
+    found
 }
 
 /// Verbs with which a sentence hands its value to the work that it names.
@@ -104,9 +135,14 @@ fn another_work_reports(sentence: &str) -> bool {
     own > mark && REPORTS.iter().any(|verb| small[mark..own].contains(verb))
 }
 
-/// Every quoted sentence names a cited work, and none gives its value to this study.
-pub fn only_of_others(sentences: &[String]) -> bool {
-    !sentences.is_empty() && sentences.iter().all(|sentence| (!citations(sentence).is_empty() || sentence.contains(" et al")) && (!speaks_of_this_study(sentence) || another_work_reports(sentence)))
+/// Every quoted sentence names another work, and `which` holds for it.
+pub fn only(sentences: &[Sentence], which: fn(&Sentence) -> bool) -> bool {
+    let mut quoted = sentences.iter().filter(|sentence| sentence.quoted).peekable();
+    quoted.peek().is_some() && quoted.all(which)
+}
+
+pub fn only_of_others(sentences: &[Sentence]) -> bool {
+    only(sentences, |sentence| sentence.of_others)
 }
 
 /// The text says that what it tells comes from another work.
@@ -121,24 +157,43 @@ mod tests {
 
     #[test]
     fn a_comparison_with_this_study_leaves_the_value_with_the_work_that_reports_it() {
-        let only = |sentence: &str| only_of_others(&[sentence.to_string()]);
+        let only = |sentence: &str| only_of_others(&sentences_of(sentence, sentence));
         assert!(only("Holm et al. [3] reported a Tg of −15.0 °C for papaya, which is lower than any of our values."));
         assert!(only("Dahl [44] found 7.1%, more than in this study."));
         assert!(!only("Compared with Holm et al. [3], our values were lower."));
         assert!(!only("Our samples had 5.1%, and Holm et al. [3] reported 7%."));
         assert!(!only("In this study the Tg was 5 °C, as Dahl [44] found."));
+        // A mark alone does not say whose the value is.
+        let sure = |sentence: &str| super::only(&sentences_of(sentence, sentence), |sentence| sentence.reported);
+        assert!(sure("According to Holm et al. [25], sugar lowers the value."));
+        assert!(sure("Dahl [44] found 7.1%, more than in this study."));
+        assert!(only("The first peak stood at 80 °C and comes from water [30].") && !sure("The first peak stood at 80 °C and comes from water [30]."));
+        assert!(!sure("A heating rate of 10 °C per min was used, according to the method of Holm et al. [21]."));
     }
 
     const PASSAGE: &str = "The midpoint varied from –11.2 to –11.9 °C. Holm et al. [24] reported a range between –5.8 and –4.1 °C for beans of another island. Our result confirms the finding of Dahl [44].";
 
     #[test]
     fn a_quote_that_is_cut_before_its_citation_still_belongs_to_the_cited_work() {
-        let sentence = quoted_sentences(PASSAGE, "a range between –5.8 and –4.1 °C");
-        assert_eq!(citations(&sentence), ["[24]"]);
-        assert!(only_of_others(&[sentence.clone()]));
-        assert!(!only_of_others(&[quoted_sentences(PASSAGE, "The midpoint varied")]));
-        assert!(!only_of_others(&[sentence, quoted_sentences(PASSAGE, "The midpoint varied")]), "one quote is of this study");
-        assert!(!only_of_others(&[quoted_sentences(PASSAGE, "confirms the finding")]), "the authors speak of their own result");
+        let quoted = |quote: &str| sentences_of(PASSAGE, quote);
+        let marks = |quote: &str| quoted(quote).into_iter().filter(|sentence| sentence.quoted).flat_map(|sentence| sentence.marks).collect::<Vec<_>>();
+        assert_eq!(marks("a range between –5.8 and –4.1 °C"), ["[24]"]);
+        assert!(only_of_others(&quoted("a range between –5.8 and –4.1 °C")));
+        assert!(!only_of_others(&quoted("The midpoint varied")));
+        assert!(!only_of_others(&quoted("The midpoint varied from –11.2 to –11.9 °C. Holm et al. [24] reported a range")), "one sentence is of this study");
+        assert!(!only_of_others(&quoted("confirms the finding")), "the authors speak of their own result");
+        assert!(!only_of_others(&quoted("words that stand nowhere")));
+    }
+
+    /// The form of the sample paper: the work is named in one sentence, and its values stand in the next one.
+    #[test]
+    fn their_study_is_the_work_that_was_named_before() {
+        const TWO: &str = "Our results agree with Holm et al. [24], who also saw small changes. However, the beans of the islands, in their study, had a Tg between –5.8 and –4.1 °C. The beans of this study were dry.";
+        let found = sentences_of(TWO, "a Tg between –5.8 and –4.1 °C");
+        assert_eq!(found.iter().map(|sentence| (sentence.of_others, sentence.quoted)).collect::<Vec<_>>(), [(false, false), (true, true), (false, false)]);
+        assert_eq!(found[1].marks, ["[24]"]);
+        assert!(only_of_others(&found));
+        assert!(!only_of_others(&sentences_of("In this study the authors of [3] sent their samples.", "In this study")));
     }
 
     #[test]

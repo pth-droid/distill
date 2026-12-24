@@ -94,3 +94,19 @@ fn the_page_has_no_digest_yet_and_a_hidden_idea_leaves_it() {
     assert_eq!(digest["stops"][0]["idea_ids"], json!(["u_goal"]));
     assert!(list(digest, "stops").iter().all(|stop| list(&left, "chapters").iter().any(|chapter| chapter["id"] == stop["chapter_id"])));
 }
+
+/// A person can name the kind of a document. "none" is no choice: it is what the app says of a document without headings.
+#[test]
+fn the_document_type_is_a_preference_with_known_values() {
+    for kind in ["auto", "research", "review", "thesis", "other"] {
+        assert_eq!(crate::preferences_value(&json!({"document_type": kind})).unwrap()["document_type"], kind);
+    }
+    for wrong in [json!("none"), json!("Research"), json!(""), json!(1), json!(["thesis"])] {
+        assert!(crate::preferences_value(&json!({"document_type": wrong})).is_err(), "{wrong}");
+    }
+    assert!(crate::preferences_value(&json!({"document_type": null})).unwrap().is_empty());
+    let (source, _, _) = piece();
+    assert_eq!(profile::of(&source, None), "research");
+    assert_eq!(profile::of(&source, Some("auto")), "research");
+    assert_eq!(profile::of(&source, Some("thesis")), "thesis");
+}

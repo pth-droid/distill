@@ -365,9 +365,23 @@ impl<'a> Writer<'a> {
             faults.extend(result_fault(item));
         }
         if !added {
-            faults.extend(self.owner_fault(id, item));
+            faults.extend(self.owner_fault(id, item, |sentence| sentence.reported));
         }
         faults
+    }
+
+    /// A reason to look at a text again that does not refuse it: its sentence names another work, and only a reader can say
+    /// whether the value is of that work. The second text stands when the review has nothing against it.
+    pub fn doubt(&self, id: &str, item: &Value) -> Option<String> {
+        if id.starts_with("claim:") || item["source"] == "distill" || self.owner_fault(id, item, |sentence| sentence.reported).is_some() {
+            return None;
+        }
+        self.owner_fault(id, item, |sentence| sentence.of_others).map(|_| {
+            let sentences = self.sentences(item);
+            let quoted = owner::only_of_others(&sentences);
+            let marks = marks_of(sentences.iter().filter(|sentence| sentence.of_others && (sentence.quoted || !quoted)));
+            format!("a cited sentence names another work ({}). If the text tells what that work says, say so in the text. If it tells what this study did or found, write the same text again", marks.join(", "))
+        })
     }
 
     fn evidence_fault(&self, item: &Value) -> Result<(), String> {
@@ -382,42 +396,61 @@ impl<'a> Writer<'a> {
         models::validate_grounding(self.source, &[quoted], &[]).map_err(|_| "a quote is not in its passages word for word, or its passages do not stand one after another".into())
     }
 
-    /// The sentences of the document that the quotes of an item stand in, one by one: a passage about this study may name
-    /// another work in its last sentence.
-    fn sentences(&self, item: &Value) -> Vec<String> {
-        let quoted = list(item, "evidence").iter().map(|entry| owner::quoted_sentences(&self.document.cited_text(&json!({"evidence": [entry]})), text(entry, "quote")));
-        quoted.flat_map(|found| super::absence::sentences(&found).into_iter().map(|sentence| sentence.trim().to_string()).collect::<Vec<_>>()).filter(|sentence| !sentence.is_empty()).collect()
+    /// The sentences of the passages that an item cites, for each quote: whose they are, and which ones are quoted.
+    fn sentences(&self, item: &Value) -> Vec<owner::Sentence> {
+        list(item, "evidence").iter().flat_map(|entry| owner::sentences_of(&self.document.cited_text(&json!({"evidence": [entry]})), text(entry, "quote"))).collect()
+    }
+
+    /// The numbers of a text that stand only in sentences about other works, and the marks of these works.
+    fn numbers_of_others(&self, written: &str, sentences: &[owner::Sentence], others: fn(&owner::Sentence) -> bool) -> Option<(String, Vec<String>)> {
+        if !sentences.iter().any(others) {
+            return None;
+        }
+        let own: Vec<&str> = sentences.iter().filter(|sentence| !others(sentence)).map(|sentence| sentence.text.as_str()).collect();
+        let own = self.document.passages(&own.join("\n")).alarms(written, self.language());
+        let everywhere = self.document.passages(&sentences.iter().map(|sentence| sentence.text.as_str()).collect::<Vec<_>>().join("\n")).alarms(written, self.language());
+        let number = own.into_iter().find(|alarm| !everywhere.contains(alarm))?;
+        Some((number.printed, marks_of(sentences.iter().filter(|sentence| others(sentence)))))
     }
 
     /// A value of a cited work may be told, and the text must say whose it is. It is never what this study found or did.
-    fn owner_fault(&self, id: &str, item: &Value) -> Option<String> {
-        let sentences = self.sentences(item);
-        if !owner::only_of_others(&sentences) || id.starts_with("term:") {
+    fn owner_fault(&self, id: &str, item: &Value, others: fn(&owner::Sentence) -> bool) -> Option<String> {
+        if id.starts_with("term:") {
             return None;
         }
-        let marks = owner::citations(&sentences.join(" ")).join(", ");
+        let sentences = self.sentences(item);
+        let written = [text(item, "question"), text(item, "answer"), text(item, "text")].join(" ");
+        let about = if owner::only(&sentences, others) {
+            format!("the cited sentence is about another work ({})", marks_of(sentences.iter().filter(|sentence| sentence.quoted)).join(", "))
+        } else {
+            let (number, marks) = self.numbers_of_others(&written, &sentences, others)?;
+            format!("the number {number} is of another work ({})", marks.join(", "))
+        };
         match id {
-            "card:studied" | "card:how" | "card:found" | "card:concluded" | "card:limits" => Some(format!("the cited sentence is about another work ({marks}), not about this study")),
+            "card:studied" | "card:how" | "card:found" | "card:concluded" | "card:limits" => Some(format!("{about}, not of this study")),
             _ if owner::says_so(text(item, "answer")) || owner::says_so(text(item, "text")) => None,
-            _ => Some(format!("the cited sentence is about another work ({marks}); say so in the text")),
+            _ => Some(format!("{about}; say so in the text")),
         }
     }
 
     fn claim_faults(&self, claim: &Value) -> Option<String> {
         let unit = self.units.get(text(claim, "idea_id"))?;
         let sentences = self.sentences(unit);
-        let marks = owner::citations(&sentences.join(" "));
+        let quoted = || sentences.iter().filter(|sentence| sentence.quoted);
+        let marks = marks_of(quoted());
         match text(claim, "owner") {
             "this_study" if owner::only_of_others(&sentences) => Some(format!("every sentence that this idea cites names another work ({}); is it a result of this study?", marks.join(", "))),
-            "other_study" if marks.is_empty() && !sentences.iter().any(|sentence| sentence.contains("et al")) => Some("no sentence that this idea cites names another work".into()),
+            "this_study" if !owner::says_so(text(unit, "summary")) => self.numbers_of_others(text(unit, "summary"), &sentences, |sentence| sentence.of_others).map(|(number, marks)| format!("the number {number} of this idea is of another work ({}); is it a result of this study?", marks.join(", "))),
+            "other_study" if marks.is_empty() && !quoted().any(|sentence| sentence.of_others) => Some("no sentence that this idea cites names another work".into()),
             "distill" if !sentences.is_empty() => Some("this idea cites the document, so it is not added by the app".into()),
             owner if !OWNERS.contains(&owner) => Some("the owner is unknown".into()),
             _ => None,
         }
     }
 
-    /// The request that sends texts back, with every reason. Their stops come with all their passages.
-    pub fn repair_body(&self, group: &[Part], texts: &Texts, reasons: &BTreeMap<String, Vec<String>>) -> Value {
+    /// The requests that send texts back, with every reason. Each one has all the passages of the group and as many texts as
+    /// fit into `room`.
+    pub fn repair_bodies(&self, group: &[Part], texts: &Texts, reasons: &BTreeMap<String, Vec<String>>, room: usize) -> Vec<Value> {
         let sent_back: Vec<Value> = reasons.iter().filter_map(|(id, reasons)| {
             let mut entry = json!({"id": id, "text": texts.get(id)?, "reasons": reasons});
             if let Some(unit) = id.strip_prefix("claim:").and_then(|id| self.units.get(id)) {
@@ -426,9 +459,24 @@ impl<'a> Writer<'a> {
             Some(entry)
         }).collect();
         let mut body = self.body();
-        body.insert("sent_back".into(), json!(sent_back));
+        body.insert("sent_back".into(), json!([]));
         body.insert("original_passages".into(), json!(self.passages(group, stops_evidence(&texts.values().cloned().collect::<Vec<_>>()))));
-        Value::Object(body)
+        let body = Value::Object(body);
+        let empty = size(&body);
+        let mut filled = empty;
+        let mut bodies: Vec<Value> = Vec::new();
+        for entry in sent_back {
+            let needed = size(&entry);
+            if bodies.is_empty() || filled + needed > room {
+                bodies.push(body.clone());
+                filled = empty;
+            }
+            filled += needed;
+            if let Some(entries) = bodies.last_mut().and_then(|body| body["sent_back"].as_array_mut()) {
+                entries.push(entry);
+            }
+        }
+        bodies
     }
 
     pub fn review_body(&self, group: &[Part], texts: &Texts) -> Value {
@@ -522,12 +570,22 @@ impl<'a> Writer<'a> {
         let written = texts.get(&format!("claim:{}", text(unit, "id"))).cloned().unwrap_or(Value::Null);
         let owner = Some(text(&written, "owner")).filter(|owner| OWNERS.contains(owner)).unwrap_or("unclear");
         // The marks are read from the document: the ones that the AI names when they stand there, else all of the sentence.
-        let stand = owner::citations(&self.sentences(unit).join(" "));
+        let stand = marks_of(self.sentences(unit).iter().filter(|sentence| sentence.quoted));
         let named: Vec<String> = list(&written, "citations").iter().filter_map(Value::as_str).flat_map(owner::citations).filter(|mark| stand.contains(mark)).collect();
         let mut marks = if owner != "other_study" { Vec::new() } else if named.is_empty() { stand } else { named };
         marks.truncate(MOST_CITATIONS);
         json!({"owner": owner, "citations": marks})
     }
+}
+
+fn marks_of<'s>(sentences: impl Iterator<Item = &'s owner::Sentence>) -> Vec<String> {
+    let mut marks: Vec<String> = Vec::new();
+    for mark in sentences.flat_map(|sentence| &sentence.marks) {
+        if !marks.contains(mark) {
+            marks.push(mark.clone());
+        }
+    }
+    marks
 }
 
 /// The ideas of a chapter that stand for it when nobody chose: the ones that the chapter names, checked ones first.

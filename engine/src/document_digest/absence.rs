@@ -250,7 +250,12 @@ impl Document {
 
     /// The numbers of the passages that an item cites.
     pub fn cited(&self, item: &Value) -> Passages {
-        Passages::new(&self.cited_text(item), &self.whole, &self.language)
+        self.passages(&self.cited_text(item))
+    }
+
+    /// The numbers of some words of the document.
+    pub fn passages(&self, words: &str) -> Passages {
+        Passages::new(words, &self.whole, &self.language)
     }
 
     /// The ids of the passages that the AI has read.

@@ -121,6 +121,11 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, work_dir: &Pat
         let answer = stage(pipeline, &format!("{index:03}_write"), Contract::DigestDraft, writer.write_body(group, &outcome.texts), writing::WRITE, work_dir).await?;
         let mut texts = writer.texts(group, &answer);
         let mut faults = code_faults(writer, &texts);
+        for (id, item) in &texts {
+            if let Some(doubt) = writer.doubt(id, item) {
+                faults.entry(id.clone()).or_default().push(doubt);
+            }
+        }
         let mut owners = BTreeMap::new();
         if !texts.is_empty() {
             let answer = stage(pipeline, &format!("{index:03}_review"), Contract::DigestReview, writer.review_body(group, &texts), writing::REVIEW, work_dir).await?;
@@ -132,8 +137,11 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, work_dir: &Pat
         }
         if !faults.is_empty() {
             outcome.sent_back.extend(faults.clone());
-            let answer = stage(pipeline, &format!("{index:03}_repair"), Contract::DigestDraft, writer.repair_body(group, &texts, &faults), writing::REPAIR, work_dir).await?;
-            let mut new = writer.texts(group, &answer);
+            let mut new = writing::Texts::new();
+            for (part, body) in writer.repair_bodies(group, &texts, &faults, room).into_iter().enumerate() {
+                let answer = stage(pipeline, &format!("{index:03}_repair_{part}"), Contract::DigestDraft, body, writing::REPAIR, work_dir).await?;
+                new.extend(writer.texts(group, &answer));
+            }
             // An answer may change only what was sent back.
             new.retain(|id, _| faults.contains_key(id));
             let mut again = code_faults(writer, &new);

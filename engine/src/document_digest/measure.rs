@@ -103,3 +103,70 @@ fn sentence<'a>(text: &'a str, printed: &str) -> &'a str {
         if found.is_empty() && text[at..].find(printed).is_some_and(|place| place < part.len()) { (start, part) } else { (start, found) }
     }).1.trim()
 }
+
+/// The size of the requests of a digest on a saved piece, with answers as long as the schema allows, and the ideas whose
+/// sentences are only about other works.
+#[test]
+#[ignore = "needs saved pieces on this machine"]
+fn measure_the_requests() {
+    use super::writing::{self, Texts, Writer};
+    for folder in std::env::var("DISTILL_MEASURE").unwrap().split(';') {
+        let (source, knowledge) = (read(folder, "source.json"), read(folder, "knowledge.json"));
+        if !crate::sections::is_document(&source) {
+            println!("SKIPPED {folder}: no sections");
+            continue;
+        }
+        let writer = Writer::new(&source, &knowledge, "research");
+        let schema = crate::pyjson::dumps_ascii(&writing::draft_schema()).chars().count();
+        let fixed = schema + 3500 + crate::document_words::stage_instructions(&crate::skills::instructions("digest")).chars().count();
+        for maximum in [36_000usize, 60_000, 120_000] {
+            let room = maximum - fixed - writing::WRITE.len();
+            let groups = writing::groups(&source, &knowledge, room * 6 / 10);
+            for (number, group) in groups.iter().enumerate() {
+                let write = writer.write_body(group, &Texts::new());
+                let long = |most: usize| "ă".repeat(most);
+                let mut answer = serde_json::json!({"stops": [], "claims": [], "terms": [], "card": []});
+                for stop in list(&write, "stops") {
+                    let evidence = serde_json::json!([{"snippet_ids": [stop["passages"][0]], "quote": long(300)}]);
+                    answer["stops"].as_array_mut().unwrap().push(serde_json::json!({"stop_id": stop["stop_id"], "question": long(200), "answer": long(500), "result": null, "evidence": evidence, "idea_ids": []}));
+                    for idea in list(stop, "ideas") {
+                        answer["claims"].as_array_mut().unwrap().push(serde_json::json!({"idea_id": idea["id"], "owner": "this_study", "citations": []}));
+                    }
+                    for term in 0..5 {
+                        answer["terms"].as_array_mut().unwrap().push(serde_json::json!({"term": format!("{} {term}", text(stop, "stop_id")), "meaning": long(240), "source": "document", "evidence": evidence}));
+                    }
+                }
+                let texts = writer.texts(group, &answer);
+                let every = texts.keys().map(|id| (id.clone(), vec!["a".repeat(150)])).collect();
+                let size = |body: &Value| crate::pyjson::dumps(body).chars().count() + fixed;
+                println!("REQUEST limit {maximum} group {} of {}: write {}, review {}, repair of every text {}", number + 1, groups.len(), size(&write), size(&writer.review_body(group, &texts)), writer.repair_bodies(group, &texts, &every, room).iter().map(size).collect::<Vec<_>>().iter().map(usize::to_string).collect::<Vec<_>>().join(" + "));
+            }
+        }
+        for unit in list(&knowledge, "units") {
+            let claim = serde_json::json!({"idea_id": unit["id"], "owner": "this_study", "citations": []});
+            for fault in writer.faults("claim:x", &claim) {
+                println!("OWNER {} | {} | {fault}", text(unit, "id"), text(unit, "title"));
+            }
+        }
+        println!("OWNERS of {} ideas", list(&knowledge, "units").len());
+        for snippet in &crate::sections::read_by_ai(&source) {
+            for sentence in super::owner::sentences_of(text(snippet, "text"), "").iter().filter(|sentence| sentence.of_others || !sentence.marks.is_empty()) {
+                println!("SENTENCE {} of_others {} reported {} {:?} | {}", text(snippet, "id"), sentence.of_others, sentence.reported, sentence.marks, sentence.text);
+            }
+        }
+    }
+}
+
+/// The profile that the app finds for lists of headings, `[{"title", "level", "page", "aside"}]`, in the files of
+/// `DISTILL_MEASURE_HEADINGS` (separated by ";"). The printed "Abstract:" and the DOI are not in such a list.
+#[test]
+#[ignore = "needs lists of headings on this machine"]
+fn measure_the_profiles() {
+    for path in std::env::var("DISTILL_MEASURE_HEADINGS").unwrap().split(';') {
+        let headings: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let headings = headings.as_array().unwrap();
+        let mut signals = super::profile::signals(&serde_json::json!({"snippets": [], "metadata": {"document_sections": {"version": 1, "sections": headings, "stops": [], "aside": {}, "places": {}}}}));
+        signals.pages = headings.iter().filter_map(|heading| heading["page"].as_u64()).max().unwrap_or(0);
+        println!("PROFILE {path}: {} from {signals:?}", super::profile::from(&signals));
+    }
+}
