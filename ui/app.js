@@ -101,7 +101,13 @@ function renderDefaults(){if(!state.settings)return;scheduleEstimate();const sel
   const chips=[pick('language','Language',[['vi','Vietnamese'],['en','English']],selected.language),pick('knowledge_level','Level',['beginner','balanced','advanced'].map(id=>[id,id.charAt(0).toUpperCase()+id.slice(1)]),selected.knowledge_level),pick('provider','AI',[...$('new-provider').options].map(option=>[option.value,providerName(option.value)]),selected.provider)];
   if(selected.slide_theme)chips.push(pick('slide_theme','Look',(state.settings.looks||[]).map(look=>[look.id,look.name+' slides']),selected.slide_theme));if(selected.learning_goal)chips.push(open('learning-goal','Goal','Learning goal set'));if(selected.source_language)chips.push(open('source-language','Captions',selected.source_language));$('defaults-summary').innerHTML=chips.join('');}
 function paidRow(){const paid=!SUBSCRIPTION_PROVIDERS.includes($('new-provider').value);$('new-paid-row').hidden=!paid||Boolean(state.settings?.preferences.allow_paid_llm);if($('new-paid-row').hidden)$('new-paid').checked=false;renderDefaults();}
-function applyDefaults(preferences){lookMode(preferences.slide_theme);outputMode(preferences.output_format);$('new-language').value=preferences.language;$('new-level').value=preferences.knowledge_level;$('new-provider').value=preferences.provider;$('learning-goal').value=preferences.learning_goal||'';$('source-language').value=preferences.source_language||'';paidRow();$('create-button').disabled=state.busy;}
+// Create can be used before the first settings answer. What is chosen there by then is noted, and put over that answer once, so
+// the saved defaults do not replace it. The look and the AI provider are not here: their choices arrive with that answer.
+const EARLY_PAGE_FIELDS={'new-language':'language','new-level':'knowledge_level','learning-goal':'learning_goal','source-language':'source_language'};
+let earlyPage={};
+$('new-form').addEventListener('input',event=>{const key=EARLY_PAGE_FIELDS[event.target.id];if(key&&!state.settings)earlyPage[key]=event.target.value;});
+document.querySelector('.make-choice').addEventListener('click',event=>{const option=event.target.closest('[data-output]');if(option&&!state.settings)earlyPage.output_format=option.dataset.output;});
+function applyDefaults(saved){const preferences={...saved,...earlyPage};earlyPage={};lookMode(preferences.slide_theme);outputMode(preferences.output_format);$('new-language').value=preferences.language;$('new-level').value=preferences.knowledge_level;$('new-provider').value=preferences.provider;$('learning-goal').value=preferences.learning_goal||'';$('source-language').value=preferences.source_language||'';paidRow();$('create-button').disabled=state.busy;}
 // An empty model field means the default model of its tool (change local-sources-r2, task A). The engine names that model
 // (`default_models` of the settings); the field shows it as its placeholder, and one hint tells what an empty field does.
 // The model badge of each subscription card: the model in use (the saved field, or the tool's default), and the newest model of
@@ -335,7 +341,7 @@ $('defaults-summary').addEventListener('input',event=>{const pick=event.target.c
 $('defaults-summary').addEventListener('click',event=>{const open=event.target.closest?.('[data-open]');if(!open)return;$('page-options').open=true;$(open.dataset.open).focus();});
 $('new-form').addEventListener('input',renderDefaults);
 $('new-form').addEventListener('change',renderDefaults);
-$('reset-page-options').addEventListener('click',()=>{if(state.settings){$('new-paid').checked=false;applyDefaults(state.settings.preferences);$('page-options').open=false;}});
+$('reset-page-options').addEventListener('click',()=>{if(state.settings){$('new-paid').checked=false;applyDefaults(state.settings.preferences);$('page-options').open=false;}else earlyPage={};});
 $('backup-button').addEventListener('click',downloadBackup);
 $('settings-illustration-provider').addEventListener('change',paintIllustrationChoice);
 $('view-settings').addEventListener('input',settingsChanged);

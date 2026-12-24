@@ -49,6 +49,65 @@ test('home opens ready for a link and submits saved defaults with Enter', async 
   await expect(page.locator('#job-detail .job-stage strong')).toHaveText('Cancelled');
 });
 
+// Holds the first answer of GET /api/settings until the test lets it go.
+async function holdSettings(page) {
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  await page.route('**/api/settings', async route => { if (route.request().method() === 'GET') await held; await route.continue(); });
+  return answer;
+}
+
+test('choices made on Create before the saved settings arrive stay, and are the ones sent', async ({page, request}) => {
+  const saved = (await (await request.get('/api/settings')).json()).preferences;
+  const output = saved.output_format === 'lecture' ? 'page' : 'lecture';
+  const language = saved.language === 'en' ? 'vi' : 'en';
+  const answer = await holdSettings(page);
+  await page.goto('/');
+  await page.locator('#video-url').fill(videoUrl);
+  await page.locator(`[data-output="${output}"]`).click();
+  await page.getByText('Options for this page', {exact: true}).click();
+  await page.locator('#new-language').selectOption(language);
+  await page.locator('#learning-goal').fill('An early goal.');
+  await page.locator('#source-language').fill('ko');
+  await expect(page.locator('#create-button')).toBeDisabled();
+  answer();
+
+  await expect(page.locator('#create-button')).toBeEnabled();
+  await expect(page.locator(`[data-output="${output}"]`)).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('#create-button')).toHaveText(output === 'lecture' ? 'Create lecture slides' : 'Create interactive page');
+  await expect(page.locator('#new-language')).toHaveValue(language);
+  await expect(page.locator('#learning-goal')).toHaveValue('An early goal.');
+  await expect(page.locator('#source-language')).toHaveValue('ko');
+  await expect(page.locator('#defaults-label')).toHaveText('Using options for this page');
+  // What was not touched still comes from the saved settings.
+  await expect(page.locator('#new-level')).toHaveValue(saved.knowledge_level);
+  await expect(page.locator('#new-provider')).toHaveValue(saved.provider);
+
+  await page.route('**/api/jobs', route => route.request().method() === 'POST' ? route.fulfill({status: 503, json: {detail: 'Not sent by this test.'}}) : route.continue());
+  const sent = page.waitForRequest(req => req.method() === 'POST' && req.url().endsWith('/api/jobs'));
+  await page.locator('#create-button').click();
+  expect((await sent).postDataJSON().preferences).toMatchObject({output_format: output, language, learning_goal: 'An early goal.', source_language: 'ko', knowledge_level: saved.knowledge_level});
+
+  // The early choices are for this page only: the saved defaults come back on request.
+  await page.getByRole('button', {name: 'Use saved defaults', exact: true}).click();
+  await expect(page.locator('#new-language')).toHaveValue(saved.language);
+  await expect(page.locator('#learning-goal')).toHaveValue(saved.learning_goal || '');
+  await expect(page.locator('#defaults-label')).toHaveText('Using your saved defaults');
+});
+
+test('Use saved defaults, pressed before the saved settings arrive, drops the early choices', async ({page, request}) => {
+  const saved = (await (await request.get('/api/settings')).json()).preferences;
+  const answer = await holdSettings(page);
+  await page.goto('/');
+  await page.getByText('Options for this page', {exact: true}).click();
+  await page.locator('#new-language').selectOption(saved.language === 'en' ? 'vi' : 'en');
+  await page.getByRole('button', {name: 'Use saved defaults', exact: true}).click();
+  answer();
+  await expect(page.locator('#create-button')).toBeEnabled();
+  await expect(page.locator('#new-language')).toHaveValue(saved.language);
+  await expect(page.locator('#defaults-label')).toHaveText('Using your saved defaults');
+});
+
 test('options affect one page and can return to saved defaults', async ({page, request}) => {
   await page.goto('/');
   await expect(page.locator('#create-button')).toBeEnabled();
