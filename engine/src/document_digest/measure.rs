@@ -213,3 +213,33 @@ fn measure_a_second_pass() {
         println!("FOUND {} | faults {:?} | doubt {:?}", text(&both, "text"), writer.faults("card:found", &both), writer.doubt("card:found", &both));
     }
 }
+
+/// The texts of the saved digests as an answer of today: what the form of the numbers changes, and what is refused or asked again.
+#[test]
+#[ignore = "needs saved pieces on this machine"]
+fn measure_the_digest_texts() {
+    use super::writing::{self, groups, Writer};
+    for folder in std::env::var("DISTILL_MEASURE").unwrap().split(';') {
+        let (source, knowledge) = (read(folder, "source.json"), read(folder, "knowledge.json"));
+        let saved = &knowledge[super::FIELD];
+        let writer = Writer::new(&source, &knowledge, super::profile::of(&source, None));
+        println!("FOLDER {folder} raised {}", writer.raised());
+        let answer = writing::tests::answer_of(saved);
+        let whole: Vec<writing::Part> = groups(&source, &knowledge, 10_000_000).into_iter().flatten().collect();
+        for (id, item) in &writer.texts(&whole, &answer) {
+            for field in ["question", "answer", "text", "meaning"] {
+                let name = id.split_once(':').unwrap().1;
+                let before = ["stops", "card"].iter().flat_map(|part| list(saved, part)).find(|old| old["chapter_id"] == name || old["field"] == name);
+                if let Some(old) = before.filter(|old| old[field].is_string() && old[field] != item[field]) {
+                    println!("CHANGED {id} {field}: {} -> {}", old[field], item[field]);
+                }
+            }
+            for fault in writer.faults(id, item) {
+                println!("FAULT {id}: {fault}");
+            }
+            if let Some(doubt) = writer.doubt(id, item) {
+                println!("DOUBT {id}: {doubt} | {} {}", text(item, "answer"), text(item, "text"));
+            }
+        }
+    }
+}

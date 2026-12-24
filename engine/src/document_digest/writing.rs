@@ -715,4 +715,4 @@ fn tidy_evidence(evidence: &Value) -> Value {
 
 #[cfg(test)]
 #[path = "writing_tests.rs"]
-mod tests;
+pub(super) mod tests;

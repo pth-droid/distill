@@ -94,7 +94,7 @@ pub fn unclear(text: &str) -> Option<&'static str> {
         return Some("the text tells an association without its direction; say which way it goes (lower or higher), or that the passages give no direction");
     }
     let sum = !["tổng", "total", "combined", "together", "mỗi loại", "each"].iter().any(|word| small.contains(word));
-    let words: Vec<&str> = small.split_whitespace().collect();
+    let words: Vec<&str> = small.split_whitespace().map(|word| word.trim_end_matches(['.', ',', ';', ')'])).collect();
     // "4 to 6 cups of both", "4 đến 6 tách cả hai", but not "at 45 °C both ..." and "2 cups, against none of both".
     let of_both = |at: usize| {
         let both = words[at..].starts_with(&["cả", "hai"]) && !words.get(at + 2).is_some_and(|next| next.starts_with("đều")) || words[at..].starts_with(&["of", "both"]);
@@ -137,6 +137,7 @@ mod tests {
     fn a_sum_and_a_direction_are_said() {
         let says = |text: &str, word: &str| assert!(unclear(text).is_some_and(|reason| reason.contains(word)), "{text}");
         says("Nguy cơ thấp nhất ở 4 đến 6 quả cả hai mỗi ngày.", "total");
+        says("Thấp nhất ở 3 quả xoài, hoặc 4 đến 6 quả cả hai.", "total");
         says("The risk is lowest at 4 to 6 fruits of both a day.", "total");
         says("Ăn xoài có liên quan với nguy cơ mất ngủ.", "direction");
         says("Eating mango is associated with the risk of sleeplessness.", "direction");
