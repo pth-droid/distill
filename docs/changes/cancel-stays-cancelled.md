@@ -1,6 +1,6 @@
 # cancel-stays-cancelled
 
-A job that a person cancels stays cancelled, whatever the worker writes afterwards. Branch `claude/cancel-stays-cancelled`, base master `853ef98`, repair `5606fa2`. Not pushed, no PR.
+A job that a person cancels stays cancelled, whatever the worker writes afterwards. Branch `claude/cancel-stays-cancelled`, base master `853ef98`, repair `5606fa2`. Merged with master `5d4e530` (summary video) on `claude/cancel-stays-cancelled-release`; see the end of this record.
 
 ## Fault
 
@@ -57,3 +57,17 @@ Git reports two conflicts. In both, keep the two sides.
 ## Found, not repaired
 
 A cancel followed by the end of the app before the worker could stop: at the next start the job shows "retrieving" and can be neither cancelled nor tried again, until another job is queued. Cause: `claim_job` clears such jobs, but takes this back (`ROLLBACK`) when no job is waiting. Shown with a temporary test (`followup-claim-rollback.txt`); older than this change.
+
+## Merge and release, 2026-12-24
+
+Authority: the owner's words in chat "ghép lại kiểm tra, sau đó gộp".
+
+Merge commit on the branch: `675d9fe`. The two conflicts were settled as written above, both sides kept. A cancelled video job still removes its draft files: at rest in `cancel_job`, at work in `video/job.rs` `run`.
+
+Checks on `675d9fe`, logs in `.git\agent-workflow-state\cancel-stays-cancelled\merge\`:
+
+- Four builds: exit 0.
+- `cargo test`: 1126 passed, 0 failed, 49 ignored. With `test-fixtures`: 1171 passed, 0 failed, 53 ignored. Window (`src-tauri`): 9 passed.
+- `verify-child-stdin` and `verify-lifecycle`: exit 0.
+- Playwright, all four shards: 573 passed, 1 skipped, 0 failed.
+- Not run: the live picture, sound and timed video tests (this change does not touch drawing or sound) and the installer test.
