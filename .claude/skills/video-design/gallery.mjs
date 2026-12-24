@@ -125,7 +125,8 @@ export function sheetHtml(kit, { title, rows, scale, columns, controls = false }
     `<figure><div class="place" style="width:${show.width * scale}px;height:${show.height * scale}px"><div id="stage-${n++}" style="transform:scale(${scale});transform-origin:0 0"></div></div><figcaption>${title}</figcaption></figure>`).join("")}</div>`).join("");
   return `<!doctype html><html lang="vi"><head><meta charset="utf-8"><title>${title}</title>${kitHtml(kit)}<style>
 body{margin:0;padding:40px;width:max-content;background:#8d9296;color:#101214;font:16px/1.4 "Segoe UI",sans-serif}
-h1{margin:0 0 8px;font-size:30px}h2{margin:28px 0 12px;font-size:22px}
+/* Only the headings of this page: a title of a scene is an h2 too. */
+body>h1{margin:0 0 8px;font-size:30px}body>h2{margin:28px 0 12px;font-size:22px}
 .row{display:grid;grid-template-columns:repeat(${columns},max-content);gap:24px}figure{margin:0}.place{overflow:hidden}figcaption{margin-top:6px}
 .controls{position:sticky;top:0;left:0;z-index:1;display:flex;gap:16px;align-items:center;padding:12px 0;background:inherit}.controls input{width:480px}
 </style></head><body><h1>${title}</h1>${controls ? '<div class="controls"><button id="play">Play</button><label>Time in the scene <input id="time" type="range" min="0" max="1000" value="800"></label></div>' : ""}${body}

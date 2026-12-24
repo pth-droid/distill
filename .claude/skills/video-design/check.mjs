@@ -131,6 +131,9 @@ const LIMITS = {
   change: 0.03,
   // The least distance between two blocks of text, one above the other, in stage pixels between their letters.
   gap: 20,
+  // The least room between a title and the text below it, as a share of the size of the title: from the line on which its
+  // last letters stand to the top of a capital in the text. The stage keeps 0.6.
+  near: 0.59,
   // The least distance between the ring round a body, with its moon at any place on it, and the letters of a text.
   ring: 12,
   // Two compositions of one kind that can follow each other: the body and the title together move by this many pixels.
@@ -157,16 +160,20 @@ const others = Object.keys(kit.map.kinds).filter((kind) => kit.templates[kit.map
 const spare = scenesOf(kit, others.find((kind) => turnsOf(kit, kind) === 1 && !kindNames.includes(kind)) || others.find((kind) => turnsOf(kit, kind) === 1) || others[0])[0];
 // The last scene gives the head a title that fits; the titles at their limit are too long for it.
 const titled = others.filter((kind) => kind === "source").map((kind) => scenesOf(kit, kind, { set: "usual" })[0]);
-const cases = [...once, ...(once.length % 2 ? [] : [spare]), ...once, ...titled];
+// Headlines of three lines, which end next to the text below them. They stand at the end, so that the other scenes keep
+// their times: the light of a scene follows from its time in the film.
+const three = kindNames.filter((kind) => kit.samples.three?.[kind]).flatMap((kind) => scenesOf(kit, kind, { set: "three" }).map((scene, i) => ({ ...scene, note: `three lines, composition ${i + 1}` })));
+const cases = [...once, ...(once.length % 2 ? [] : [spare]), ...once, ...titled, ...three];
 // Of these the first `source` gives the title, so the one that fits goes in front when there is one at its limit.
-if (kindNames.includes("source") && titled.length) cases.unshift(cases.pop());
-const seen = { scenes: 0, pictures: 0, white: [], text: [], number: [], span: [], change: [], gap: [], ring: [], fonts: new Map() };
-const worst = { white: Math.max, text: Math.min, number: Math.min, span: Math.min, change: Math.min, gap: Math.min, ring: Math.min };
+if (kindNames.includes("source") && titled.length) cases.unshift(...cases.splice(cases.length - three.length - 1, 1));
+const seen = { scenes: 0, pictures: 0, white: [], text: [], number: [], span: [], change: [], gap: [], near: [], ring: [], fonts: new Map() };
+const worst = { white: Math.max, text: Math.min, number: Math.min, span: Math.min, change: Math.min, gap: Math.min, near: Math.min, ring: Math.min };
 
 /** What runs in the page. Two stages of one show: one in a canvas, drawn as the drawing page of the app does it, for
     pixels; and a plain one, for places. */
 function lab(show, limits, times, openers) {
   const film = document.getElementById("film"), pen = film.getContext("2d", { willReadFrequently: true });
+  const ruler = document.createElement("canvas").getContext("2d");
   const { width, height } = show, root = document.getElementById("stage");
   let stage, plain, pictures = 0;
   const part = Array.from({ length: 256 }, (_, v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; });
@@ -182,6 +189,12 @@ function lab(show, limits, times, openers) {
 
   /** A kind that always comes first has no head above it, and nothing moves into its place. Here such scenes follow others. */
   const first = (kind) => openers.includes(kind);
+  /** Where the last line of a text stands, and the top of a capital in its first line. */
+  const standOf = (style, rects) => {
+    ruler.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+    const ink = ruler.measureText("H"), stands = rects.map((rect) => rect.top + ink.fontBoundingBoxAscent);
+    return { foot: Math.max(...stands), head: Math.min(...stands) - ink.actualBoundingBoxAscent };
+  };
   /** The texts of a scene: their boxes and colours, and the boxes of their lines. */
   const textsOf = (element) => [...element.querySelectorAll("[data-slot], [data-chip], [data-body] [data-glyph]"), ...root.querySelectorAll("[data-frame=title]")]
     .filter((text) => text.textContent.trim() && (!text.dataset.frame || !first(element.dataset.kind) && Number(text.closest(".video-head").style.opacity) === 1))
@@ -192,6 +205,7 @@ function lab(show, limits, times, openers) {
       while (walk.nextNode()) { range.selectNodeContents(walk.currentNode); rects.push(...[...range.getClientRects()].filter((rect) => rect.width)); }
       const number = "glyph" in text.dataset;
       return {
+        title: text.matches(".video-title"), below: text.matches(".video-text"), ...standOf(style, rects),
         slot: number ? "number" : text.dataset.slot || text.dataset.chip || "title of the film", number, size, colour: style.color,
         over: !number && rects.some((rect) => rect.left < box.left - 1 || rect.right > box.right + 1 || rect.top + size * 0.3 < box.top || rect.bottom - size * 0.3 > box.bottom),
         chip: text.dataset.chip ? text.getBoundingClientRect() : null, frame: Boolean(text.dataset.frame),
@@ -272,6 +286,13 @@ function lab(show, limits, times, openers) {
         values.push(["gap", gap, `${a.slot} to ${b.slot}`]);
         if (gap < limits.gap) faults.push(`only ${Math.round(gap)} px between ${a.slot} and ${b.slot}; ${limits.gap} is the least`);
       }));
+
+      for (const title of texts.filter((text) => text.title)) for (const text of texts.filter((text) => text.below)) {
+        if (title.left >= text.right || text.left >= title.right || text.foot <= title.head) continue;
+        const room = (text.head - title.foot) / title.size;
+        values.push(["near", room, `${title.slot} to ${text.slot}`]);
+        if (room < limits.near) faults.push(`only ${room.toFixed(2)} of the title's size between ${title.slot} and ${text.slot}; ${limits.near} is the least`);
+      }
 
       const probe = document.createElement("i"), allowed = new Set(["rgba(0, 0, 0, 0)"]);
       element.append(probe);

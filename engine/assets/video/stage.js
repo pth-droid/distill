@@ -157,7 +157,7 @@
     range.selectNodeContents(element);
     return [...range.getClientRects()].filter((line) => line.width > 0).map((line) => {
       const box = inStage(line, stage);
-      return { left: box.left, right: box.right, top: box.top + above, bottom: box.bottom - below };
+      return { left: box.left, right: box.right, top: box.top + above, bottom: box.bottom - below, start: box.top };
     });
   }
 
@@ -175,11 +175,27 @@
   const APART = 22;
   const meet = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom + APART && b.top < a.bottom + APART;
 
+  // A title and the text below it, in this box or in another one, keep room for each other: this share of the title's size,
+  // from the line on which its last letters stand to the top of a capital in the text.
+  const NEAR = 0.6;
+  function tooNear(title, stage) {
+    const linesOf = (element) => {
+      const lines = ink(element, stage), { fontBoundingBoxAscent, actualBoundingBoxAscent } = pen.measureText('H');
+      return lines.map((line) => ({ left: line.left, right: line.right, foot: line.start + fontBoundingBoxAscent, head: line.start + fontBoundingBoxAscent - actualBoundingBoxAscent }));
+    };
+    const lines = linesOf(title), last = lines.at(-1), size = parseFloat(getComputedStyle(title).fontSize);
+    return last && [...title.closest('.video-scene').querySelectorAll('.video-text')].some((text) => {
+      const under = linesOf(text), first = under[0];
+      const above = first && under.at(-1).foot <= lines[0].head; // The whole text stands above the title.
+      return first && !above && first.left < last.right && last.left < first.right && first.head - last.foot < size * NEAR;
+    });
+  }
+
   function safeArea(show) {
     return { left: show.safe.left, top: show.safe.top, right: show.width - show.safe.right, bottom: show.height - show.safe.bottom };
   }
 
-  // The first text of the group that leaves its box or the safe area, or lies on another text.
+  // The first text of the group that leaves its box or the safe area, lies on another text, or is a title too near to its text.
   function misfit(texts, stage) {
     const safe = safeArea(stage.show);
     const seen = [];
@@ -192,7 +208,14 @@
         seen.push({ element: text.element, line });
       }
     }
-    return null;
+    const title = texts.find(({ element }) => element.matches('.video-title') && tooNear(element, stage));
+    return title ? { slot: title.slot, reason: 'too_near' } : null;
+  }
+
+  // A line that is much shorter than the line above it and the line below it.
+  function waisted(element, stage) {
+    const wide = ink(element, stage).map((line) => line.right - line.left);
+    return wide.some((width, i) => i > 0 && i < wide.length - 1 && width < 0.75 * Math.min(wide[i - 1], wide[i + 1]));
   }
 
   // All texts of one box shrink together, from the largest size of the map to the smallest, until they fit.
@@ -209,14 +232,17 @@
         wear(step);
         fault = misfit(texts, stage);
         if (fault) continue;
-        // Short texts with data-lines="1" get a slightly smaller size when each of them then stands on one line.
+        // Short texts with data-lines="1" get a slightly smaller size when each of them then stands on one line. So does a
+        // title with its text in another box, when it then has no short line between two longer ones.
         const short = texts.filter((text) => text.element.dataset.lines === '1');
         const whole = () => short.every((text) => new Set(ink(text.element, stage).map((line) => Math.round(line.top))).size === 1);
-        const size = () => parseFloat(short[0].element.style.fontSize), first = short.length && size();
-        for (let less = step; short.length && less <= steps; less++) {
+        const [{ element }] = texts, alone = texts.length === 1 && element.matches('.video-title') && element.closest('.video-scene').querySelector('.video-text') && waisted(element, stage);
+        const [lead] = short.length ? short : texts, better = short.length ? whole : () => !waisted(lead.element, stage);
+        const size = () => parseFloat(lead.element.style.fontSize), first = size();
+        for (let less = step; (short.length || alone) && less <= steps; less++) {
           wear(less);
           if (size() < first * 0.84) break;
-          if (whole() && !misfit(texts, stage)) return null;
+          if (better() && !misfit(texts, stage)) return null;
         }
         wear(step);
         return null;
@@ -526,7 +552,9 @@
       for (const sign of built.element.querySelectorAll('[data-glyph]')) if (sign.offsetWidth) fillWithGlyph(sign);
       const before = stage.faults.length;
       const sizes = (show.kinds[built.scene.kind] || {}).sizes || {};
-      for (const box of new Set(built.texts.map((text) => text.box))) {
+      // The boxes with a title come last: what stands below it has its place then.
+      const titled = (box) => Number(Boolean(box.querySelector('.video-title')));
+      for (const box of [...new Set(built.texts.map((text) => text.box))].sort((a, b) => titled(a) - titled(b))) {
         const fault = fit(built.texts.filter((text) => text.box === box), sizes, stage);
         if (fault) stage.faults.push({ scene: built.scene.id, ...fault });
       }

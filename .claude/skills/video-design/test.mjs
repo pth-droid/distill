@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { after, before, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { REPO, kitHtml, lookTokens, readKit, scenesOf, showOf } from "./gallery.mjs";
+import { REPO, kitHtml, lookTokens, readKit, scenesOf, sheetHtml, showOf } from "./gallery.mjs";
 
 const CHECK = join(dirname(fileURLToPath(import.meta.url)), "check.mjs");
 const scratch = mkdtempSync(join(tmpdir(), "distill-video-kit-"));
@@ -109,6 +109,7 @@ describe("the check fails when a rule is broken", { concurrency: jobs }, () => {
     ["text that is cut", "hook", "templates/hook.html", style(".video-title{clip-path:inset(0 40% 0 0)}"), /letters are cut or covered at the right/],
     ["text at the edge of a body", "quote", "templates/quote.html", style(".light{top:1000px!important}"), /quote.*: ".+" lies over the edge of the body/],
     ["two texts that nearly touch", "idea", "templates/idea.html", swap("top:1352px", "top:1318px"), /only -?\d+ px between support and label/],
+    ["a title right above its text", "idea", "stage.js", (js) => swap("const NEAR = 0.6;", "const NEAR = -1;")(swap("if (!inside(line, box))", "if (false)")(js)), /idea \(three lines, composition \d\): only -?\d\.\d+ of the title's size between headline and support/],
     ["a ring that touches the headline", "idea", "templates/idea.html", swap(HOLDER, ".holder{left:110px;top:330px;width:290px;--ring:1}"), /idea \(full box, composition 2\): only -?\d+ px between the ring and "Ẩm"/],
     ["a CSS transition", "quote", "templates/quote.html", style(".light{transition:opacity 1s}"), /quote.html: a CSS animation or transition/],
     ["a CSS animation in the stage", "hook", "stage.css", (css) => `${css}@keyframes x{to{opacity:0}}`, /stage.css: a CSS animation or transition/],
@@ -190,6 +191,78 @@ describe("the stage", { concurrency: 1 }, () => {
     const { problems } = await build([hook("Vì sao?"), hook(line)]);
     assert.deepEqual(problems, [{ scene: "s02", slot: "line", reason: "outside_box" }]);
     assert.equal(await page.evaluate(() => document.querySelectorAll("[data-slot=line]")[1].textContent), line);
+  });
+  // The room between a title and the text below it, as a share of the size of the title: from the line on which its last
+  // letters stand to the top of a capital in the text. Side by side they have none.
+  const rooms = (show) => page.evaluate((show) => {
+    const pen = document.createElement("canvas").getContext("2d");
+    const linesOf = (element) => {
+      const style = getComputedStyle(element), range = document.createRange(), walk = document.createTreeWalker(element, NodeFilter.SHOW_TEXT), rects = [];
+      pen.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      const ink = pen.measureText("H");
+      while (walk.nextNode()) { range.selectNodeContents(walk.currentNode); rects.push(...[...range.getClientRects()].filter((rect) => rect.width)); }
+      const stands = rects.map((rect) => rect.top + ink.fontBoundingBoxAscent);
+      return { size: parseFloat(style.fontSize), lines: new Set(stands.map(Math.round)).size, foot: Math.max(...stands), head: Math.min(...stands) - ink.actualBoundingBoxAscent, left: Math.min(...rects.map((rect) => rect.left)), right: Math.max(...rects.map((rect) => rect.right)) };
+    };
+    return [...document.querySelectorAll(".video-scene")].map((scene, i) => {
+      VideoStage.seek(show.scenes[i].start + Math.round(show.scenes[i].frames * 0.6)); // The words stand still.
+      const title = linesOf(scene.querySelector(".video-title"));
+      const below = [...scene.querySelectorAll(".video-text")].map(linesOf).filter((text) => text.left < title.right && title.left < text.right);
+      return { lines: title.lines, room: Math.min(...below.map((text) => (text.head - title.foot) / title.size)) };
+    });
+  }, show);
+  // One to the most lines, in both languages; two of them come from real films.
+  const titles = ["Ẩm độ", "Queues", "Dùng hàng chung", "Khách đến không đều", "Quầy càng bận, hàng càng dễ dài", "Make service times more even", "One delay affects people behind", "Truyền thông thường khuếch trương những nghiên cứu", "Internationalization requires organizational responsibility"];
+  const texts = ["Khi quầy gần kín, thời gian chờ có thể tăng vọt.", "Customers can have their card ready before their turn.", kit.samples.limit.idea.support];
+  const pairs = {
+    idea: titles.flatMap((headline) => texts.flatMap((support) => Array(4).fill({ headline, support }))),
+    steps: titles.slice(0, 7).flatMap((title) => [kit.samples.limit.steps.step, kit.samples.usual.steps.step.slice(0, 2)].flatMap((step) => Array(2).fill({ title, step }))),
+    source: [...titles, scenesOf(kit, "source")[0].texts.title].map((title) => ({ title, source: "Xưởng Rang Buổi Sáng" })),
+  };
+  for (const [kind, list] of Object.entries(pairs)) test(`${kind}: between a title and the text below it stays 0.6 of the title's size, in every look, format and composition`, async () => {
+    const near = [], lines = new Set();
+    for (const look of Object.keys(lookTokens(kit.looks))) for (const format of Object.keys(kit.map.formats)) {
+      const { show, problems } = await build(list.map((texts) => ({ kind, texts, label: "Không chắc chắn", source: "Nguồn 1:12:34" })), format, look);
+      assert.deepEqual(problems, []);
+      (await rooms(show)).forEach((found, i) => { lines.add(found.lines); if (found.room < 0.59) near.push(`${look} ${format} ${i % (kind === "idea" ? 4 : kind === "steps" ? 2 : 1) + 1}: ${found.room.toFixed(2)}, ${found.lines} lines, "${Object.values(list[i])[0]}"`); });
+    }
+    assert.ok(lines.has(1) && lines.has(2) && lines.has(3), [...lines].join());
+    assert.deepEqual(near, []);
+  });
+  test("a short line between two longer ones: the title gets a little smaller when it then breaks better, and stays when not", async () => {
+    const lines = () => page.evaluate(() => [...document.querySelectorAll(".video-title")].map((title) => [...title.querySelectorAll(".video-line")].map((line) => line.textContent.trim())));
+    const bad = [];
+    for (const look of Object.keys(lookTokens(kit.looks))) for (const format of Object.keys(kit.map.formats)) {
+      await build([titles[5], titles[6]].flatMap((headline) => Array(4).fill({ kind: "idea", texts: { headline, support: texts[1] } })), format, look);
+      for (const [i, title] of (await lines()).entries()) if (title.some((line, k) => k && k < title.length - 1 && !line.includes(" "))) bad.push(`${look} ${format} ${i % 4 + 1}: ${title.join(" / ")}`);
+    }
+    assert.deepEqual(bad, []);
+    // The long word alone gives the size; no smaller step takes the short one beside it.
+    const long = "Internationalization";
+    await build([`${long} requires ${long.toLowerCase()}`, long].flatMap((headline) => Array(4).fill({ kind: "idea", texts: { headline, support: texts[1] } })), "upright", "forest");
+    assert.equal((await lines())[2].length, 3);
+    const sizes = await page.evaluate(() => [...document.querySelectorAll(".video-title")].map((title) => parseFloat(getComputedStyle(title).fontSize)));
+    assert.ok(Math.abs(sizes[2] - sizes[6]) <= 1, sizes.join());
+  });
+  test("the gallery shows a title in the size and the lines that it has in a film", async () => {
+    const scenes = pairs.idea.slice(48, 72).map((texts) => ({ kind: "idea", texts, label: null, source: "Nguồn 0:09" }));
+    const show = showOf(kit, "upright", "forest", scenes, lookTokens(kit.looks).forest);
+    const seen = (page) => page.evaluate(() => [...document.querySelectorAll(".video-title")].map((title) => `${getComputedStyle(title).fontSize}, ${title.querySelectorAll(".video-line").length} lines`));
+    await page.evaluate((show) => VideoStage.build(show, document.getElementById("stage")), show);
+    const sheet = await browser.newPage();
+    await sheet.setContent(sheetHtml(kit, { title: "Sheet", rows: [{ title: "Row", cells: [{ title: "Cell", show, scene: 0 }] }], scale: 0.25, columns: 1 }));
+    await sheet.waitForFunction(() => window.sheetReady);
+    const drawn = await seen(sheet);
+    await sheet.close();
+    assert.deepEqual(drawn, await seen(page));
+  });
+  test("a title that cannot keep that room is a problem of its scene", async () => {
+    const move = (from, to) => page.evaluate(([from, to]) => { const style = document.querySelector("template[data-kind=idea]").content.querySelector("style"); style.textContent = style.textContent.replace(from, to); }, [from, to]);
+    await move(".second{top:756px", ".second{top:290px");
+    try {
+      const { problems } = await build([{ kind: "idea", texts: { headline: titles[4], support: texts[0] } }]);
+      assert.deepEqual(problems, [{ scene: "s01", slot: "headline", reason: "too_near" }]);
+    } finally { await move(".second{top:290px", ".second{top:756px"); }
   });
   test("an unknown kind, an unknown slot and an empty text are problems", async () => {
     const { problems } = await build([
