@@ -102,6 +102,8 @@ struct Number {
     word: bool,
     /// The word can mean something else, so it proves a number and never claims one.
     weak: bool,
+    /// The other numbers of its list, when a direction stands before the first: "khoảng 200 và 425 °C".
+    list: Vec<String>,
     start: usize,
     end: usize,
 }
@@ -126,7 +128,7 @@ const UNITS: [(&str, &[&str]); 46] = [
     ("%", &["%", "percent", "per cent", "phần trăm", "wt%", "wt.%", "wt %", "vol%", "mol%"]),
     ("pp", &["percentage points", "percentage point", "điểm phần trăm", "điểm %"]),
     ("‰", &["‰"]),
-    ("°c", &["°C", "° C", "ºC", "º C", "℃", "˚C", "độ C", "độ c", "degrees C", "degrees Celsius", "degree Celsius", "độ"]),
+    ("°c", &["°C", "° C", "ºC", "º C", "℃", "˚C", "◦C", "◦ C", "∘C", "∘ C", "oC", "độ C", "độ c", "degrees C", "degrees Celsius", "degree Celsius", "độ"]),
     ("°f", &["°F", "℉", "độ F", "degrees Fahrenheit"]),
     ("k", &["K"]),
     ("kpa", &["kPa"]),
@@ -172,12 +174,12 @@ const UNITS: [(&str, &[&str]); 46] = [
 ];
 
 /// Counting words. The last value says that the word means something else as well, so it only proves a number.
-const WORDS: [(&str, &str, bool); 52] = [
+const WORDS: [(&str, &str, bool); 55] = [
     ("one", "1", true), ("two", "2", true), ("three", "3", false), ("four", "4", false), ("five", "5", false), ("six", "6", false),
     ("seven", "7", false), ("eight", "8", false), ("nine", "9", false), ("ten", "10", false), ("eleven", "11", false), ("twelve", "12", false),
     ("fifteen", "15", false), ("twenty", "20", false), ("thirty", "30", false), ("forty", "40", false), ("fifty", "50", false), ("sixty", "60", false),
     ("seventy", "70", false), ("eighty", "80", false), ("ninety", "90", false), ("hundred", "100", true), ("thousand", "1000", true), ("million", "1000000", true),
-    ("once", "1", true), ("twice", "2", true), ("double", "2", true), ("doubled", "2", true), ("doubles", "2", true), ("both", "2", true), ("triple", "3", true), ("half", "0.5", true),
+    ("once", "1", true), ("twice", "2", true), ("double", "2", true), ("doubled", "2", true), ("doubles", "2", true), ("both", "2", true), ("triple", "3", true), ("triplicate", "3", true), ("duplicate", "2", true), ("quadruplicate", "4", true), ("half", "0.5", true),
     ("first", "1", true), ("second", "2", true), ("third", "3", true), ("fourth", "4", true),
     ("một", "1", true), ("hai", "2", true), ("ba", "3", false), ("bốn", "4", false), ("tư", "4", true), ("năm", "5", true), ("sáu", "6", false),
     ("bảy", "7", false), ("tám", "8", false), ("chín", "9", true), ("mười", "10", true), ("đôi", "2", true), ("nửa", "0.5", true), ("trăm", "100", true), ("nghìn", "1000", true), ("triệu", "1000000", true),
@@ -452,7 +454,7 @@ impl Scan {
             return Some(found);
         }
         let digit = self.at(end + 1).and_then(|character| character.to_digit(10)).filter(|digit| (1..=3).contains(digit))?;
-        let alone = self.at(end + 2).is_none_or(|character| !character.is_alphanumeric() && !matches!(character, '.' | ','));
+        let alone = self.at(end + 2).is_none_or(|character| !character.is_ascii_digit() && !(matches!(character, '.' | ',') && self.at(end + 3).is_some_and(|next| next.is_ascii_digit())));
         (self.at(end).is_some_and(is_dash) && alone).then_some((-(digit as i32), end + 2))
     }
 
@@ -516,6 +518,11 @@ impl Scan {
 
     /// The numbers of the text, in order.
     fn numbers(&self) -> Vec<Number> {
+        self.read().0
+    }
+
+    /// The numbers of the text, in order, and the lengths of its lists of numbers.
+    fn read(&self) -> (Vec<Number>, BTreeSet<String>) {
         let mut numbers: Vec<Number> = Vec::new();
         let mut index = 0;
         while let Some(character) = self.at(index) {
@@ -535,8 +542,9 @@ impl Scan {
             }
             index = self.number(index, &mut numbers);
         }
-        self.share(&mut numbers);
-        numbers
+        let mut lists = BTreeSet::new();
+        self.share(&mut numbers, &mut lists);
+        (numbers, lists)
     }
 
     /// `[24]`, `[42,43]`, `[5–8]`: each number of it is a citation. Where it ends.
@@ -595,6 +603,10 @@ impl Scan {
         while matches!(self.at(joined), Some(':' | '/')) && self.at(joined + 1).is_some_and(|character| character.is_ascii_digit()) {
             joined = self.digits(joined + 1);
         }
+        // `94.11/30.72` are two values with a sign between them.
+        if self.chars[start..joined].contains(&'/') && self.chars[start..joined].iter().any(|character| matches!(character, '.' | ',')) {
+            joined = end;
+        }
         if joined > end {
             let printed = self.printed(start, joined);
             let (direction, drawn, loose) = self.direction_before(start).map_or((None, false, false), |(direction, drawn, loose)| (Some(direction), drawn, loose));
@@ -643,7 +655,9 @@ impl Scan {
                 // "over 3 months" can be "during 3 months"; "trên 30%" is over 30%, "trên 45 mẫu" is on 45 samples.
                 let during = self.preceded(begin, "over").is_some() && named(&["s", "min", "h", "day", "week", "month", "year"]);
                 let share = self.preceded(begin, "trên").is_some() && named(&["%"]);
-                (Some(direction), drawn, during || loose && !share)
+                // "khoảng" is "about" and also "the range": "trong khoảng 94–105", "khoảng 4 đến 6".
+                let range = self.preceded(begin, "khoảng").is_some_and(|at| self.preceded(at, "trong").is_some() || self.opens_a_range(after));
+                (Some(direction), drawn, during || range || loose && !share)
             }
             _ => (None, false, false),
         };
@@ -657,6 +671,13 @@ impl Scan {
             });
         }
         after.max(end)
+    }
+
+    /// The number that ends here is the first one of a range.
+    fn opens_a_range(&self, end: usize) -> bool {
+        let index = self.after_spaces(end);
+        let after = ["–", "-", "−", "—", "đến ", "tới "].iter().find_map(|sign| self.reads(index, sign, true));
+        after.map(|after| self.after_spaces(after)).is_some_and(|next| self.at(next).is_some_and(|character| character.is_ascii_digit() || is_dash(character)))
     }
 
     /// A sign that could not be read stands right before the number.
@@ -679,13 +700,27 @@ impl Scan {
     }
 
     /// A list shares its unit, a range its unit and its direction.
-    fn share(&self, numbers: &mut [Number]) {
+    fn share(&self, numbers: &mut [Number], lists: &mut BTreeSet<String>) {
         let between = |left: &Number, right: &Number| -> String { self.small[left.end.min(right.start)..right.start].iter().collect::<String>().trim().to_string() };
         for index in (1..numbers.len()).rev() {
             let (left, right) = (&numbers[index - 1], &numbers[index]);
             let list = [",", ";", "and", "or", "to", "và", "hoặc", "hay", "đến", "tới", ", and", ", or", "và khoảng", "–", "-", "−", "—", "±", "/"].contains(&between(left, right).as_str());
             if list && left.kind == Kind::Plain && right.kind == Kind::Plain && left.unit.is_none() {
                 numbers[index - 1].unit = right.unit.clone();
+            }
+        }
+        // How many numbers a list has: "six rates" may be said of a list of six.
+        let mut from = 0;
+        for index in 1..=numbers.len() {
+            let goes_on = index < numbers.len() && [",", ";", "and", "và", ", and", ", và", "or", "hoặc"].contains(&between(&numbers[index - 1], &numbers[index]).as_str());
+            if !goes_on {
+                if index - from > 1 && numbers[from].direction.is_some() {
+                    numbers[from].list = numbers[from + 1..index].iter().flat_map(|number| number.values.clone()).collect();
+                }
+                if index - from > 2 {
+                    lists.insert((index - from).to_string());
+                }
+                from = index;
             }
         }
         for index in 1..numbers.len() {
@@ -702,13 +737,14 @@ impl Scan {
 fn plain(printed: String, values: Vec<String>, start: usize, end: usize) -> Number {
     Number {
         printed, kind: Kind::Plain, values, minus: false, power: None, unit: None, direction: None, drawn: false, loose: false,
-        unread: false, word: false, weak: false, start, end,
+        unread: false, word: false, weak: false, list: Vec::new(), start, end,
     }
 }
 
 /// The passages that a text cites, and the whole document for the names of its tables and figures.
 pub struct Passages {
     cited: Vec<Number>,
+    lists: BTreeSet<String>,
     /// A row of a table has its units in the heading of the table, so a number there may have no unit.
     row: bool,
     whole: Vec<Number>,
@@ -722,21 +758,31 @@ impl Whole {
     pub fn new(text: &str, language: &str) -> Self {
         Self(Scan::new(text, language).numbers())
     }
+
+    #[cfg(test)]
+    pub fn count(&self) -> usize {
+        self.0.len()
+    }
 }
 
 impl Passages {
     /// `cited`: the texts of the cited passages, in order.
     pub fn new(cited: &str, whole: &Whole, language: &str) -> Self {
-        Self { cited: Scan::new(cited, language).numbers(), row: cited.contains(" | "), whole: whole.0.clone() }
+        let (numbers, lists) = Scan::new(cited, language).read();
+        Self { cited: numbers, lists, row: cited.contains(" | "), whole: whole.0.clone() }
     }
 
     /// The numbers of a text (in the output language) that the cited passages do not have as the text gives them.
     pub fn alarms(&self, text: &str, language: &str) -> Vec<Alarm> {
         let small = text.to_lowercase();
         let says_unread = SAYS_UNREAD.iter().any(|words| small.contains(words));
-        let numbers = Scan::new(text, language).numbers();
+        let (numbers, own_lists) = Scan::new(text, language).read();
         let mut alarms: Vec<Alarm> = Vec::new();
         for number in numbers.iter().filter(|number| !number.weak || number.unit.is_some() && number.printed != "một") {
+            // "Six rates" of a passage that lists six, "three rates (7.5, 10 and 12.5)": the list is there to count.
+            if number.word && number.unit.is_none() && number.values.iter().any(|value| self.lists.contains(value) || own_lists.contains(value)) {
+                continue;
+            }
             if let Some(fault) = self.fault(number, says_unread) {
                 let alarm = Alarm { printed: number.printed.clone(), fault };
                 if !alarms.contains(&alarm) {
@@ -747,12 +793,29 @@ impl Passages {
         alarms
     }
 
+    /// The numbers of a text that stand in the passages, each as the text prints it. A small count ("3 groups") names nothing.
+    pub fn known(&self, text: &str, language: &str) -> Vec<String> {
+        let names = |number: &Number| !matches!(number.kind, Kind::Citation | Kind::Label(_)) && !number.word && (number.unit.is_some() || number.values.iter().any(|value| value.len() > 1));
+        Scan::new(text, language).numbers().into_iter().filter(|number| names(number) && self.fault(number, true).is_none()).map(|number| number.printed).collect()
+    }
+
+    /// How many numbers of a text could be looked up.
+    pub fn count(&self, text: &str, language: &str) -> usize {
+        Scan::new(text, language).numbers().iter().filter(|number| matches!(number.kind, Kind::Plain | Kind::Joined) && !number.word).count()
+    }
+
+    /// The text names a figure of the document by its number: "only in Figure 2".
+    pub fn names_a_figure(&self, text: &str, language: &str) -> bool {
+        Scan::new(text, language).numbers().iter().any(|number| number.kind == Kind::Label("figure") && self.fault(number, true).is_none())
+    }
+
     fn fault(&self, number: &Number, says_unread: bool) -> Option<Fault> {
         let same = |other: &&Number| other.values.iter().any(|value| number.values.contains(value));
         match number.kind {
             Kind::Citation => return (!self.cited.iter().filter(|other| other.kind == Kind::Citation).any(|other| same(&other))).then_some(Fault::Citation),
             Kind::Label(_) => {
-                let known = self.whole.iter().chain(&self.cited).filter(|other| other.kind == number.kind).any(|other| same(&other));
+                // A heading prints the bare number of its section.
+                let known = self.whole.iter().chain(&self.cited).filter(|other| other.kind == number.kind || number.kind == Kind::Label("section")).any(|other| same(&other));
                 return (!known).then_some(Fault::Label);
             }
             _ => {}
@@ -766,7 +829,7 @@ impl Passages {
             (Fault::Power, &|other: &Number| other.power == number.power),
             (Fault::Unit, &|other: &Number| self.unit_fits(number, other)),
             (Fault::Unread, &|other: &Number| !other.unread || says_unread && number.direction.is_none()),
-            (Fault::Direction, &|other: &Number| number.loose || number.direction.is_none() || number.direction == other.direction),
+            (Fault::Direction, &|other: &Number| number.loose || number.direction.is_none() || number.direction == other.direction || self.said_of_the_list(number)),
             (Fault::LostDirection, &|other: &Number| number.direction.is_some() || !(other.drawn && lost_matters(other.direction))),
         ] {
             left.retain(|other| fits(other));
@@ -775,6 +838,11 @@ impl Passages {
             }
         }
         None
+    }
+
+    /// "khoảng 200 và 425 °C" for "200 °C and about 425 °C": the word stands before the list, the passage has it further on.
+    fn said_of_the_list(&self, number: &Number) -> bool {
+        self.cited.iter().any(|other| other.direction == number.direction && other.values.iter().any(|value| number.list.contains(value)))
     }
 
     fn unit_fits(&self, number: &Number, other: &Number) -> bool {

@@ -173,6 +173,27 @@ fn a_direction_that_the_passage_lacks_is_refused() {
     }
 }
 
+/// Texts of real runs that the check once refused: each one is right.
+#[test]
+fn right_texts_of_real_runs_pass() {
+    for (text, passage) in [
+        ("sáu tốc độ gia nhiệt", "heated at the rates of 2.5, 4.0, 5.0, 7.5, 10.0 and 12.5 °C per min"),
+        ("ba tốc độ (7,5, 10,0 và 12,5 °C/phút)", "7.5, 10.0 and 12.5 °C per min were compared, and 2.5 was not"),
+        ("phân tích làm ba lần", "All analyses were completed in triplicate."),
+        ("nằm trong khoảng −11,2 đến −11,9 °C", "varied from –11.2 to –11.9 °C"),
+        ("khoảng 94–105 kJ/mol", "ranged from 94 to 105 kJ mol⁻¹"),
+        ("Ea theo Ton/Tmax là 94,11/30,72 kJ/mol", "a | 94.11 | 5.63·10¹⁰\nb | 30.72 | 5.36·10²"),
+        ("ở 120 °C", "at a temperature of 120 ◦C and"),
+        ("29–33 kJ/mol", "29 to 33 kJ mol−1for both"),
+        ("hai đỉnh ở khoảng 200 và 425 °C", "a peak at 200 °C and the second at about 425 °C"),
+        ("theo mục 3.2", "3.2. Results of the heat test"),
+    ] {
+        passes(text, passage);
+    }
+    assert_eq!(faults("Có bảy tốc độ gia nhiệt.", "at the rates of 2.5, 4.0, 5.0, 7.5, 10.0 and 12.5 °C per min"), [Fault::Missing]);
+    assert_eq!(faults("khoảng 94 kJ/mol", "a value of 94 kJ mol⁻¹"), [Fault::Direction]);
+}
+
 /// "≥4 cups" is not "4 cups": this fault was found in a real paper.
 #[test]
 fn a_printed_direction_may_not_be_lost() {

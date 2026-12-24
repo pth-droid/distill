@@ -7,7 +7,7 @@
 //! every id is an id of the piece.
 //!
 //! How to read the record:
-//! - `card` is null for the profiles `other` and `none`. An entry with the state `not_stated` means "Not stated in the
+//! - `card` is null for the profiles `other` and `none`; the card of a `review` has no line `how`. An entry with the state `not_stated` means "Not stated in the
 //!   document"; with `left_out` it means that the document may say it, and that the text about it did not pass the checks.
 //!   Only `stated` has a text.
 //! - A stop with an empty `answer` has no question either: its text did not pass the checks (or nobody was asked). It shows its
@@ -15,7 +15,11 @@
 //! - `result` is null when the question is no yes-or-no question.
 //! - `failed` says why there is no digest at all; the piece is then complete without it.
 
+pub mod absence;
+pub mod limits;
 pub mod numbers;
+pub mod owner;
+pub mod profile;
 
 use std::collections::HashSet;
 
@@ -50,6 +54,11 @@ const CITATION_CHARS: usize = 80;
 /// Only these profiles have a card and claim marks.
 pub fn has_card(profile: &str) -> bool {
     matches!(profile, "research" | "review" | "thesis")
+}
+
+/// The lines of the card: a review has no line "how", because it has no methods of its own.
+pub fn card_fields(profile: &str) -> Vec<&'static str> {
+    CARD_FIELDS.into_iter().filter(|field| has_card(profile) && !(profile == "review" && *field == "how")).collect()
 }
 
 pub(crate) fn list<'a>(value: &'a Value, key: &str) -> &'a [Value] {
@@ -120,7 +129,7 @@ pub fn normalize_stored(value: &Value) -> Result<bool, String> {
     }
     one_of(&digest["profile"], &PROFILES)?;
     if let Some(card) = digest["card"].as_array().filter(|_| has_card(text(value, "profile"))) {
-        if !card.iter().map(|entry| text(entry, "field")).eq(CARD_FIELDS) {
+        if !card.iter().map(|entry| text(entry, "field")).eq(card_fields(text(value, "profile"))) {
             return Err("the card of the digest needs each field once, in order".into());
         }
         for entry in card {
@@ -216,5 +225,7 @@ pub fn keep_known(knowledge: &mut Value) {
 }
 
 #[cfg(test)]
+mod measure;
+#[cfg(test)]
 #[path = "document_digest/tests.rs"]
-mod tests;
+pub(crate) mod tests;
