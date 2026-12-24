@@ -71,6 +71,22 @@ impl Failure {
     }
 }
 
+impl From<ProviderError> for Failure {
+    fn from(error: ProviderError) -> Self {
+        provider_failure(error)
+    }
+}
+
+/// None of the codes of a video is one that `handle_error` tries again by itself: a paid call is never repeated.
+impl From<crate::video::VideoError> for Failure {
+    fn from(error: crate::video::VideoError) -> Self {
+        if error.code == "cancelled" {
+            return Self::cancelled();
+        }
+        Self { diagnostics: error.details, ..Self::new(error.code, &error.message) }
+    }
+}
+
 fn unix_now() -> f64 {
     chrono::Utc::now().timestamp_millis() as f64 / 1000.0
 }
@@ -159,6 +175,9 @@ impl Worker {
             .map_err(|_| Failure::new("storage", "The job folder could not be created."))?;
         if input.get("kind").and_then(Value::as_str) == Some("slide_add") {
             return self.add_slides(pool, &job_id, &input, &work_dir).await;
+        }
+        if input.get("kind").and_then(Value::as_str) == Some(crate::video::job::KIND) {
+            return self.make_video(pool, &job_id, &input, &work_dir).await;
         }
         if input.get("kind").and_then(Value::as_str) == Some(crate::ask_ai::KIND) {
             return self.ask_text(pool, &job_id, &input, &work_dir).await;
@@ -664,6 +683,50 @@ impl Worker {
         Ok(())
     }
 
+    /// The summary video of a finished piece (change summary-video). `video::job` has the steps; here they get the
+    /// worker's provider, its cancel check and its progress. The job points at the piece that the video is of.
+    async fn make_video(&self, pool: &SqlitePool, job_id: &str, input: &Value, work_dir: &Path) -> Result<(), Failure> {
+        let cancelled = self.cancel_check(pool, job_id);
+        let say = |step: &'static str, message: &str, more: Value| {
+            let stage = match step {
+                "script" => "analyzing",
+                "check" => "validating",
+                _ => "rendering",
+            };
+            let mut progress = json!({"stage": stage, "step": step, "message": message});
+            if let (Some(progress), Value::Object(more)) = (progress.as_object_mut(), more) {
+                progress.extend(more);
+            }
+            block_on(update_job(pool, job_id, &self.owner, &[("state", json!(stage)), ("progress", progress)]));
+        };
+        let preferences = input.get("preferences").cloned().unwrap_or_else(|| json!({}));
+        let steps = self.state.video.get();
+        crate::video::job::run(&crate::video::job::Job {
+            pool,
+            storage: &self.state.storage(),
+            input,
+            work: work_dir,
+            steps: steps.as_ref(),
+            cancelled: &cancelled,
+            say: &say,
+            provider: &|| self.job_provider(&preferences, &cancelled).map(|(provider, _)| provider),
+        })
+        .await?;
+        update_job(
+            pool,
+            job_id,
+            &self.owner,
+            &[
+                ("state", json!("complete")),
+                ("generation_id", input["generation_id"].clone()),
+                ("progress", json!({"stage": "complete", "step": "save", "message": "The summary video is ready."})),
+                ("error", Value::Null),
+            ],
+        )
+        .await;
+        Ok(())
+    }
+
     /// The test-only job of task F3: writes `frame_count` small JPEG files in the job folder, reads them with
     /// the picture fixture through `read_frames_for_job`, and ends the job. With the question on it stops
     /// with the card and ends after the answer, as the later screen pass will.
@@ -1093,6 +1156,9 @@ async fn publish_generation(
     .await;
     match outcome {
         Ok(true) => {
+            // The video that was chosen with the piece waits from this very step on. If its row is refused, the piece
+            // is saved all the same: the video can be asked for from the finished piece.
+            let _ = crate::video::routes::queue_with_piece(&mut connection, &generation_id, &result.title, input).await;
             if sqlx::query("COMMIT")
                 .execute(&mut *connection)
                 .await
@@ -1545,6 +1611,7 @@ mod tests {
             ytdlp_updating: Arc::new(AtomicBool::new(false)),
             illustrations: Default::default(),
             local_files: Default::default(),
+            video: Default::default(),
         };
         let worker = Worker {
             state,

@@ -14,7 +14,7 @@ use crate::provider_config::{is_api_provider, validate_endpoint};
 use crate::pyjson;
 
 mod cli_picture;
-mod image_call;
+pub(crate) mod image_call;
 use image_call::ImageReply;
 pub(crate) use cli_picture::sweep_left_over_calls;
 

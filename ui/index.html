@@ -11,6 +11,7 @@
   <link rel="preload" href="/static/fonts/be-vietnam-pro-semibold.woff" as="font" type="font/woff" crossorigin>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/connections.js" defer></script>
+  <script src="/static/video.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/looks.js" defer></script>
   <script src="/static/page-edit.js" defer></script>
@@ -78,34 +79,45 @@
       <div id="notice" class="notice" role="status" hidden></div>
 
       <section id="view-new" class="view start-view" aria-labelledby="new-title">
-        <header class="view-head"><h1 id="new-title">What do you want to make?</h1><p id="new-lede" class="lede">Choose a format, then add a source. Your saved settings apply unless you change them.</p></header>
+        <header class="view-head"><h1 id="new-title">What do you want to make?</h1><p id="new-lede" class="lede">Add a source, then choose what to make from it. Your saved settings apply unless you change them.</p></header>
         <div class="start-layout">
           <div class="sheet lobed start-sheet">
-            <!-- The format decides what the app makes, so it comes first. -->
-            <div class="make-choice" role="group" aria-label="What to make">
-              <button type="button" data-output="page" class="make-option active" aria-pressed="true" aria-label="Interactive page" aria-describedby="make-page-text make-page-default"><span class="make-icon" aria-hidden="true"><svg><use href="#i-page"/></svg></span><span class="make-title">Interactive page <span id="make-page-default" class="make-default" hidden>Default</span></span><span id="make-page-text" class="make-text">Explore the big picture, how ideas connect, and the original evidence at your own pace.</span></button>
-              <button type="button" data-output="lecture" class="make-option" aria-pressed="false" aria-label="Lecture slides" aria-describedby="make-lecture-text make-lecture-default"><span class="make-icon" aria-hidden="true"><svg><use href="#i-slides"/></svg></span><span class="make-title">Lecture slides <span id="make-lecture-default" class="make-default" hidden>Default</span></span><span id="make-lecture-text" class="make-text">Present the ideas to a group, with presenter notes and figures.</span></button>
-            </div>
-            <!-- Shown for slides: the look of the finished deck, drawn from the looks the server lists. Saved settings choose the starting value. -->
-            <div id="look-row" class="look-row" hidden><span id="look-label" class="field-title">Slide look</span><div id="look-options" class="look-options" role="group" aria-labelledby="look-label"></div></div>
+            <!-- The order on the screen is the order here and the order of the Tab key: the source, what to make from it, the
+                 choices, and last the bar with Create (change summary-video, AC-V34). -->
             <form id="new-form" class="start-form" novalidate>
               <div class="source-row"><span id="source-label" class="field-title">Source</span><div class="segmented-tabs source-tabs" role="group" aria-labelledby="source-label"><button type="button" data-input="youtube" class="mode active" aria-pressed="true"><svg aria-hidden="true"><use href="#i-link"/></svg><span data-local-text="tabYoutube">YouTube link</span></button><button type="button" data-input="file" class="mode" aria-pressed="false"><svg aria-hidden="true"><use href="#i-file"/></svg><span data-local-text="tabFile">File</span></button></div></div>
               <div class="quick-start">
                 <div id="youtube-fields"><label for="video-url" class="sr-only">YouTube video link</label><div class="link-field"><button type="button" id="paste-button" class="paste-button" aria-label="Paste link" title="Paste link"><svg aria-hidden="true"><use href="#i-clipboard"/></svg></button><input id="video-url" type="url" required maxlength="2000" autocomplete="off" placeholder="Paste a YouTube link" aria-describedby="youtube-help new-error"></div><p id="youtube-help" class="hint">Watch links, Shorts, and shared links work here.</p></div>
                 <div id="import-fields" hidden><div id="recording-row" class="recording-row" hidden><span id="recording-label" class="field-title">Recording type</span><div class="segmented-tabs" role="group" aria-labelledby="recording-label"><button type="button" data-recording="meeting" class="mode active" aria-pressed="true">Meeting</button><button type="button" data-recording="lecture" class="mode" aria-pressed="false">Lecture or talk</button></div></div><button type="button" id="drop-zone" class="drop-zone" aria-labelledby="drop-zone-title" aria-describedby="drop-zone-limit drop-zone-kinds import-help"><span class="drop-zone-head"><svg aria-hidden="true"><use href="#i-file"/></svg><span id="drop-zone-title" class="drop-zone-title" data-local-text="zoneTitle">Drop a file here, or choose one</span></span><span id="drop-zone-limit" class="drop-zone-limit"></span><span id="drop-zone-kinds" class="drop-columns"></span></button><div id="chosen-file" class="chosen-file" role="group" aria-labelledby="chosen-label" hidden><span id="chosen-label" class="sr-only" data-local-text="chosenLabel">Chosen file</span><span class="chosen-text"><strong id="chosen-name"></strong><span id="chosen-facts" class="chosen-facts"></span></span><button type="button" id="change-file" class="button quiet" data-local-text="changeFile">Change file</button></div><input id="source-file" type="file" class="sr-only" tabindex="-1" aria-hidden="true"><p id="import-help" class="hint">TXT, SRT, VTT, or transcript JSON. Plain text has no verified timestamps.</p><div class="field-pair"><div><label for="import-title">Title <span class="optional">optional</span></label><input id="import-title" maxlength="500" placeholder="A clear name for your source"></div><div id="import-url-row"><label for="import-url">Original YouTube link <span class="optional">optional</span></label><input id="import-url" type="url" placeholder="Adds timestamp navigation"></div></div></div>
-                <button id="create-button" class="button primary create-button" type="submit" disabled>Create interactive page</button>
               </div>
-              <p id="estimate" class="estimate" aria-live="polite" hidden></p>
-              <div id="new-error" class="form-error" role="alert" hidden></div>
-              <div class="start-defaults" aria-live="polite"><div><p id="defaults-label" class="defaults-label">Loading your saved settings…</p><div id="defaults-summary" class="defaults-summary"></div></div><button type="button" class="button quiet" data-view="settings"><svg aria-hidden="true"><use href="#i-settings"/></svg>Edit defaults</button></div>
-              <div id="new-paid-row" hidden><label class="check"><input id="new-paid" type="checkbox">I approve API requests for this page. Hosted providers may charge.</label></div>
+              <!-- The answer to Create when the source is saved already: right under the source, where it was added. -->
               <div id="existing-result" class="callout" hidden></div>
+              <div class="make-choice" role="group" aria-label="What to make">
+                <button type="button" data-output="page" class="make-option active" aria-pressed="true" aria-label="Interactive page" aria-describedby="make-page-text make-page-default"><span class="make-icon" aria-hidden="true"><svg><use href="#i-page"/></svg></span><span class="make-title">Interactive page <span id="make-page-default" class="make-default" hidden>Default</span></span><span id="make-page-text" class="make-text">Explore the big picture, how ideas connect, and the original evidence at your own pace.</span></button>
+                <button type="button" data-output="lecture" class="make-option" aria-pressed="false" aria-label="Lecture slides" aria-describedby="make-lecture-text make-lecture-default"><span class="make-icon" aria-hidden="true"><svg><use href="#i-slides"/></svg></span><span class="make-title">Lecture slides <span id="make-lecture-default" class="make-default" hidden>Default</span></span><span id="make-lecture-text" class="make-text">Present the ideas to a group, with presenter notes and figures.</span></button>
+              </div>
+              <!-- Shown for slides: the look of the finished deck, drawn from the looks the server lists. Saved settings choose the starting value. -->
+              <div id="look-row" class="look-row" hidden><span id="look-label" class="field-title">Slide look</span><div id="look-options" class="look-options" role="group" aria-labelledby="look-label"></div></div>
+              <!-- A summary video made after the page or the deck (change summary-video). It starts at Off each time; its words are in video.js. -->
+              <div id="video-row" class="video-row" data-video-words>
+                <div class="video-choice"><span id="video-row-label" class="field-title" data-vt="name">Summary video</span><div class="segmented-tabs" role="group" aria-labelledby="video-row-label" aria-describedby="video-row-hint"><button type="button" data-video-format="off" data-vt="off" aria-pressed="true">Off</button><button type="button" data-video-format="upright" data-vt="upright" aria-pressed="false" disabled>Upright 9:16</button><button type="button" data-video-format="wide" data-vt="wide" aria-pressed="false" disabled>Wide 16:9</button></div></div>
+                <div id="video-voice" class="video-choice"><span id="video-voice-label" class="field-title" data-vt="voice">Voice</span><div class="segmented-tabs" role="group" aria-labelledby="video-voice-label" aria-describedby="video-row-hint"><button type="button" data-video-voice="on" data-vt="on" aria-pressed="false" disabled>On</button><button type="button" data-video-voice="off" data-vt="voiceOff" aria-pressed="false" disabled>Off</button></div></div>
+                <p id="video-row-note" class="hint video-note" aria-live="polite"><span><span id="video-row-hint">A short video of the main ideas, made after the page.</span> <a id="video-row-setup" href="#settings/voice" hidden>Set up the voice in Settings</a></span></p>
+              </div>
+              <div class="start-defaults" aria-live="polite"><div><p id="defaults-label" class="defaults-label">Loading your saved settings…</p><div id="defaults-summary" class="defaults-summary"></div></div><button type="button" class="button quiet" data-view="settings"><svg aria-hidden="true"><use href="#i-settings"/></svg>Edit defaults</button></div>
               <details id="page-options" class="disclosure page-options"><summary>Options for this page</summary><div class="disclosure-body"><p class="hint">These choices apply to this page. Your saved defaults stay the same.</p>
                 <div class="field-pair"><div><label for="new-language">Explanation language</label><select id="new-language"><option value="vi">Vietnamese · keep technical terms</option><option value="en">English</option></select></div><div><label for="new-level">Your knowledge level</label><select id="new-level"><option value="beginner">Beginner</option><option value="balanced">Balanced</option><option value="advanced">Advanced</option></select></div></div>
                 <label for="learning-goal">What do you want to understand? <span class="optional">optional</span></label><textarea id="learning-goal" rows="3" maxlength="2000" placeholder="For example: Help me understand how the parts affect each other."></textarea>
                 <div class="field-pair"><div><label for="source-language">Source caption language <span class="optional">optional</span></label><input id="source-language" maxlength="40" placeholder="Automatic · or en, vi, ko…"><p class="hint">For videos with several caption or dubbed tracks.</p></div><div><label for="new-provider">AI provider</label><select id="new-provider"><option value="codex">Codex · existing subscription</option></select></div></div>
                 <button id="reset-page-options" type="button" class="button quiet"><svg aria-hidden="true"><use href="#i-reset"/></svg>Use saved defaults</button></div>
               </details>
+              <!-- It stays at the foot of the window while the sheet is in view (app.css; app.js measures its height). -->
+              <div id="create-bar" class="create-bar">
+                <div id="new-paid-row" hidden><label class="check"><input id="new-paid" type="checkbox"><span id="new-paid-text">I approve API requests for this page. Hosted providers may charge.</span></label></div>
+                <div id="new-error" class="form-error" role="alert" hidden></div>
+                <button id="create-button" class="button primary create-button" type="submit" disabled>Create interactive page</button>
+                <p id="estimate" class="estimate" aria-live="polite" hidden></p>
+              </div>
             </form>
             <!-- The tab below the sheet: the trip a source takes, drawn as a route. -->
             <div id="lobe" class="lobe" aria-label="How it works: Captions, Ideas, Page" role="img"><div class="lobe-text"><strong id="lobe-count">3 stops</strong><span id="lobe-note">Saved as it goes</span></div><svg id="lobe-route" class="lobe-route" viewBox="0 0 180 44" aria-hidden="true"></svg><div id="lobe-stops" class="lobe-stops" aria-hidden="true"><span>Captions</span><span>Ideas</span><span>Page</span></div></div>
@@ -129,7 +141,7 @@
 
       <section id="view-reader" class="view reader-view" aria-labelledby="reader-title" hidden><header class="reader-header"><button type="button" class="orb back" data-view="library" aria-label="Back to library"><svg aria-hidden="true"><use href="#i-arrow-left"/></svg></button><h1 id="reader-title">Learning page</h1>
         <div id="edit-bar" class="edit-bar" hidden><p id="edit-status" class="edit-status" role="status" aria-live="polite"></p><button id="edit-add-stop" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-close"/></svg>Stop adding</button><button id="edit-cancel" type="button" class="button glass">Cancel</button><button id="edit-save" type="button" class="button primary" disabled>Save changes</button></div>
-        <div class="reader-actions"><button id="reader-look" type="button" class="button glass" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-palette"/></svg>Look</button><button id="reader-edit" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit slides</button><button id="page-edit" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit page</button><button id="reader-reviewed" type="button" class="button glass" aria-pressed="false"><svg aria-hidden="true"><use href="#i-check"/></svg><span id="reader-reviewed-label">Mark as reviewed</span></button><a id="reader-export" class="button primary" href="#"><svg aria-hidden="true"><use href="#i-download"/></svg><span id="reader-export-label">Export HTML</span></a></div></header>
+        <div class="reader-actions"><button id="reader-video" type="button" class="button glass" aria-haspopup="dialog" aria-describedby="reader-video-why" aria-disabled="true"><svg aria-hidden="true"><use href="#i-play"/></svg><span id="reader-video-text">Make summary video</span></button><span id="reader-video-why" hidden></span><button id="reader-look" type="button" class="button glass" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-palette"/></svg>Look</button><button id="reader-edit" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit slides</button><button id="page-edit" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit page</button><button id="reader-reviewed" type="button" class="button glass" aria-pressed="false"><svg aria-hidden="true"><use href="#i-check"/></svg><span id="reader-reviewed-label">Mark as reviewed</span></button><a id="reader-export" class="button primary" href="#"><svg aria-hidden="true"><use href="#i-download"/></svg><span id="reader-export-label">Export HTML</span></a></div></header>
         <dialog id="export-dialog" class="share-dialog export-dialog" aria-labelledby="export-title">
           <form id="export-form" method="dialog">
             <h2 id="export-title">Export these slides</h2>
@@ -228,7 +240,21 @@
               <button id="picture-submit" type="submit" class="button primary"><svg aria-hidden="true"><use href="#i-spark"/></svg><span>Make the picture</span></button>
             </div>
           </form>
-        </dialog><div class="frame-wrap"><iframe id="reader-frame" title="Interactive learning page" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" allow="fullscreen" referrerpolicy="no-referrer"></iframe></div></section>
+        </dialog>
+        <!-- The summary video of this piece: how far it is, what went wrong, or the player (change summary-video; video.js). -->
+        <div id="reader-body" class="reader-body"><aside id="video-panel" class="sheet video-panel" aria-labelledby="video-panel-title" tabindex="-1" data-video-words hidden>
+          <header><h2 id="video-panel-title" data-vt="name">Summary video</h2><button id="video-close" type="button" class="button quiet" aria-label="Close the summary video"><svg aria-hidden="true"><use href="#i-close"/></svg></button></header>
+          <p id="video-why" class="callout" hidden></p>
+          <p id="video-job-voice" class="hint" hidden></p>
+          <div id="video-progress" class="callout" hidden><strong id="video-step" role="status"></strong><p id="video-step-note"></p><progress id="video-meter" class="video-meter" max="1" value="0"></progress><p id="video-count" class="progress-units"></p><p class="hint" data-vt="closeNote"></p><div class="button-row"><button id="video-stop" type="button" class="button quiet"><svg aria-hidden="true"><use href="#i-close"/></svg><span id="video-stop-text">Cancel video</span></button></div></div>
+          <div id="video-failure" class="callout video-failure" hidden><strong id="video-failure-title" role="status"></strong><p id="video-failure-text"></p><p id="video-failure-safe" class="hint" data-vt="pieceSafe"></p><div id="video-again-paid-row"><label class="check"><input id="video-again-paid" type="checkbox"><span id="video-again-paid-text"></span></label></div>
+            <p id="video-panel-error" class="form-error" role="alert" hidden></p><div class="button-row"><button id="video-again" type="button" class="button primary"><svg aria-hidden="true"><use href="#i-refresh"/></svg><span data-vt="again">Try again</span></button><button id="video-silent" type="button" class="button secondary" data-vt="silent">Make without voice</button><button id="video-other" type="button" class="button secondary" aria-haspopup="dialog" hidden></button><a id="video-voice-settings" class="button quiet" href="#settings/voice">Open the voice settings</a></div></div>
+          <div id="video-ready" class="video-ready" hidden><div id="video-shapes" class="segmented-tabs" role="group" aria-label="Shape of the video"><button type="button" data-video-show="upright" data-vt="upright" aria-pressed="false">Upright 9:16</button><button type="button" data-video-show="wide" data-vt="wide" aria-pressed="false">Wide 16:9</button></div>
+            <video id="video-player" controls preload="metadata" playsinline></video><p id="video-facts" class="hint"></p>
+            <div class="button-row"><a id="video-save" class="button primary" href="#"><svg aria-hidden="true"><use href="#i-download"/></svg><span data-vt="save">Save video</span></a></div></div>
+          <p id="video-outdated" class="callout" data-vt="outdatedWarn" hidden></p>
+          <div id="video-more" class="button-row video-more"><button id="video-add-voice" type="button" class="button secondary" data-vt="addVoice" aria-haspopup="dialog">Add voice</button><button id="video-another" type="button" class="button quiet" aria-haspopup="dialog">Make another video</button><button id="video-rewrite" type="button" class="button quiet" data-vt="rewrite" aria-haspopup="dialog">Write a new script</button></div>
+        </aside><div class="frame-wrap"><iframe id="reader-frame" title="Interactive learning page" sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox" allow="fullscreen" referrerpolicy="no-referrer"></iframe></div></div></section>
 
       <section id="view-settings" class="view settings-view" aria-labelledby="settings-title" hidden>
         <header class="view-head"><h1 id="settings-title">Settings</h1><p class="lede">How new pages and slides are made, the services they use, and where your library lives.</p></header>
@@ -239,6 +265,7 @@
             <a href="#settings/ai" data-section="ai"><svg aria-hidden="true"><use href="#i-spark"/></svg>AI Analyzer</a>
             <a href="#settings/illustrations" data-section="illustrations"><svg aria-hidden="true"><use href="#i-slides"/></svg><span data-it="nav">Illustration Image</span></a>
             <a href="#settings/audio" data-section="audio"><svg aria-hidden="true"><use href="#i-mic"/></svg>Transcription</a>
+            <a href="#settings/voice" data-section="voice"><svg aria-hidden="true"><use href="#i-wave"/></svg><span data-vt="voice" data-video-words>Voice</span></a>
             <a href="#settings/library" data-section="library"><svg aria-hidden="true"><use href="#i-folder"/></svg>Library and tools</a>
           </nav>
           <div class="settings-sections">
@@ -325,6 +352,20 @@
               <p class="hint">Keys stay in the operating system credential store.</p>
             </section>
 
+            <!-- The voice of the summary videos (change summary-video). Its words are in video.js. -->
+            <section id="settings-voice" class="sheet settings-section" aria-labelledby="voice-heading" data-video-words>
+              <div class="section-head"><h2 id="voice-heading" data-vt="voice">Voice</h2><p class="hint" data-vt="settingsLede"></p></div>
+              <fieldset class="segmented-field"><legend data-vt="serviceLegend">Voice service</legend><div class="segmented">
+                <label class="plain"><input type="radio" name="settings-voice-service" value="gemini" form="settings-form" checked><span><svg aria-hidden="true"><use href="#i-wave"/></svg><strong>Gemini</strong><small data-vt="geminiHint"></small></span></label>
+                <label class="plain"><input type="radio" name="settings-voice-service" value="soniox" form="settings-form"><span><svg aria-hidden="true"><use href="#i-mic"/></svg><strong>Soniox</strong><small data-vt="sonioxHint"></small></span></label>
+              </div></fieldset>
+              <div class="key-grid"><form class="credential-form" data-provider="gemini_voice"><label for="gemini_voice-key"><svg aria-hidden="true"><use href="#i-key"/></svg><span id="voice-key-label">Gemini API key</span> <span id="gemini_voice-status" class="badge"></span></label><input id="gemini_voice-key" type="password" autocomplete="new-password" maxlength="4096" aria-describedby="voice-key-source voice-key-hint"><div class="button-row"><button id="voice-key-save" class="button secondary" type="submit">Save key</button><button id="voice-key-remove" class="button quiet" type="button" data-remove-key="gemini_voice" data-vt="removeKey" hidden>Remove saved key</button></div><p id="voice-key-source" class="hint" hidden></p></form>
+                <div class="key-card"><p class="key-title"><svg aria-hidden="true"><use href="#i-key"/></svg><span id="voice-soniox-label">Soniox API key</span> <span id="voice-soniox-status" class="badge"></span></p><p class="hint" data-vt="sonioxKeyHint"></p><div class="button-row"><a class="button quiet" href="#settings/audio" data-vt="sonioxKeyOpen" data-key-place="soniox">Open the Soniox key under Transcription</a></div></div></div>
+              <p id="voice-key-hint" class="hint" data-vt="keyHint"></p>
+              <p id="voice-sent" class="hint"></p>
+              <p id="voice-charge" class="hint"></p>
+            </section>
+
             <section id="settings-library" class="sheet settings-section storage-panel" aria-labelledby="library-heading">
               <div class="section-head"><h2 id="library-heading">Library and tools</h2><p class="hint">Your library is one SQLite file and its folders. It needs no separate server.</p></div>
               <p id="storage-details" class="storage-details"></p>
@@ -369,6 +410,25 @@
           </div>
         </div>
       </section>
+      <!-- A summary video for a finished piece: the shape, the voice and, when it can cost money, the yes. It stands outside the views, because the start page and the reader open it. -->
+      <dialog id="video-dialog" class="share-dialog video-dialog" aria-labelledby="video-dialog-title" aria-describedby="video-dialog-lede" data-video-words>
+        <form id="video-dialog-form" method="dialog" novalidate>
+          <h2 id="video-dialog-title">Make summary video</h2>
+          <p id="video-dialog-lede" class="share-lede"></p>
+          <p id="video-dialog-warn" class="callout" hidden></p>
+          <fieldset class="export-group"><legend data-vt="shape">Shape</legend>
+            <label class="check"><input type="radio" name="video-format" value="upright" checked><span><span data-vt="upright">Upright 9:16</span>: <span data-vt="uprightHint"></span></span></label>
+            <label class="check"><input type="radio" name="video-format" value="wide"><span><span data-vt="wide">Wide 16:9</span>: <span data-vt="wideHint"></span></span></label>
+            <p id="video-dialog-note" class="hint" data-vt="replaces" hidden></p></fieldset>
+          <fieldset class="export-group"><legend data-vt="voice">Voice</legend>
+            <label class="check"><input type="radio" name="video-voice" value="on"><span><span data-vt="on">On</span>: <span id="video-voice-on-hint"></span></span></label>
+            <label class="check"><input type="radio" name="video-voice" value="off" checked><span><span data-vt="voiceOff">Off</span>: <span data-vt="voiceOffHint"></span></span></label>
+            <p id="video-dialog-setup" class="hint" hidden><span data-vt="rowNoVoice"></span> <a href="#settings/voice"></a></p></fieldset>
+          <div id="video-dialog-paid-row" hidden><label class="check"><input id="video-dialog-paid" type="checkbox"><span id="video-dialog-paid-text"></span></label></div>
+          <p id="video-dialog-error" class="form-error" role="alert" hidden></p>
+          <div class="button-row"><button id="video-dialog-cancel" type="button" class="button quiet" data-vt="cancel">Cancel</button><button id="video-dialog-go" type="submit" class="button primary"><svg aria-hidden="true"><use href="#i-play"/></svg><span id="video-dialog-go-text">Create video</span></button></div>
+        </form>
+      </dialog>
       <footer class="app-footer"><span>Distill</span><span>Overview first. Evidence always within reach.</span></footer>
     </main>
   </div>
