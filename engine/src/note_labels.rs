@@ -18,10 +18,13 @@
 //! note, `<id>: `, which the app wrote itself: there an id that is exactly the id of an idea or relationship of the
 //! piece counts, whatever its shape.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use serde_json::{json, Value};
+
+#[path = "note_labels/document.rs"]
+mod document;
 
 /// The app's own prefix of an idea's note, written in English whatever the language of the piece.
 const REVIEW_PREFIX: &str = "Source review: ";
@@ -50,6 +53,8 @@ struct Names {
     relations: HashMap<String, String>,
     /// Passage id (caption or screen) -> second.
     seconds: HashMap<String, f64>,
+    /// The places of the passages, for a piece made from a document; and the words with `_` that the document itself holds.
+    places: Option<(crate::sections::Places, HashSet<String>)>,
 }
 
 enum Piece {
@@ -61,6 +66,12 @@ enum Piece {
 impl Names {
     fn new(source: &Value, knowledge: &Value) -> Names {
         let mut names = Names::default();
+        let vi = text_of(knowledge, "language") == Some("vi");
+        names.places = crate::sections::Places::new(source, vi).map(|places| {
+            let texts = list(source, "snippets").filter_map(|snippet| text_of(snippet, "text"));
+            let words = texts.flat_map(|text| text.split(|ch: char| !ch.is_alphanumeric() && ch != '_')).filter(|word| word.contains('_')).map(str::to_string).collect();
+            (places, words)
+        });
         for unit in list(knowledge, "units") {
             if let (Some(id), Some(title)) = (text_of(unit, "id"), text_of(unit, "title")) {
                 if let Some(title) = clean_label(title) {
@@ -313,6 +324,12 @@ fn tidy(out: &mut String, next: &mut String, leading: &[&str]) {
     }
 }
 
+/// The text with a capital at its start.
+fn capital(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
+
 /// One note as it is shown, or `None` when nothing readable is left of it.
 fn relabel(note: &str, names: &Names, vi: bool) -> Option<String> {
     let (prefix, body) = match note.strip_prefix(REVIEW_PREFIX) {
@@ -320,6 +337,8 @@ fn relabel(note: &str, names: &Names, vi: bool) -> Option<String> {
         None => ("", note),
     };
     let leading: &[&str] = if vi { &LEADING_WORDS_VI } else { &LEADING_WORDS_EN };
+    let in_places = names.places.as_ref().map(|(places, words)| document::in_places(body, places, vi, &|word| words.contains(word)));
+    let body = in_places.as_deref().unwrap_or(body);
     let body = assemble(pieces(body, Some(names)), leading);
     let body = body.trim();
     if body.is_empty() || !body.chars().any(char::is_alphanumeric) {
@@ -468,6 +487,50 @@ fn redraw(page_file: &Path, metadata: &Value) -> Result<Option<String>, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// R2 and AC-P22: on the page of a document a passage is named by its place. No note has a gap where an id was, and none has
+    /// a word of the program's own language. The first line is the note of the baseline run that read "(-124)".
+    #[test]
+    fn a_note_of_a_document_names_places_and_has_no_gap() {
+        let passages: Vec<Value> = (1..=130).map(|at| json!({"id": format!("s{at:06}"), "text": if at == 5 { "The file raw_data holds it." } else { "Text." }})).collect();
+        let mut places = serde_json::Map::new();
+        for at in 1..=130 {
+            places.insert(format!("s{at:06}"), json!([[at / 20 + 1]]));
+        }
+        let source = json!({"snippets": passages, "metadata": {crate::sections::FIELD: {"version": 1, "step": "outline", "aside": {}, "stops": [], "places": places,
+            "sections": [{"title": "3.4. Fatty acids", "level": 2, "page": 6, "from": "s000100"}, {"title": "Conclusions", "level": 1, "page": 7, "from": "s000126"}]}}});
+        let shown = |note: &str, language: &str| {
+            let knowledge = json!({"language": language, "units": [{"id": "extraction_0000_u1", "title": "Roasting", "caveats": []}], "relationships": [], "limitations": [note]});
+            labelled(&source, &knowledge).map_or(note.to_string(), |knowledge| knowledge["limitations"][0].as_str().unwrap_or("(nothing)").to_string())
+        };
+        for (note, expected) in [
+            ("The table (s000120-124) has no unit.", "The table (section 3.4, page 7) has no unit."),
+            ("The table (s000118–s000121) has no unit.", "The table (section 3.4, pages 6–7) has no unit."),
+            ("In passage s000121, the authors only claim this.", "In section 3.4, page 7, the authors only claim this."),
+            ("s000121 says otherwise.", "Section 3.4, page 7 says otherwise."),
+            ("Source review: s000121 says otherwise.", "Source review: Section 3.4, page 7 says otherwise."),
+            ("See s000121, s000122 and s000127.", "See section 3.4, page 7; section “Conclusions”, page 7."),
+            ("See `s000121`, `s000122`.", "See section 3.4, page 7."),
+            ("See s000121.p002 for it.", "See section 3.4, page 7 for it."),
+            ("Unknown (s000900-904) here.", "Unknown here."),
+            ("In s000900, the authors guess.", "The authors guess."),
+            ("Set needs_visual to true.", "Set the original figure is needed to true."),
+            ("The `snippet_ids` miss it.", "The cited passages miss it."),
+            ("Its evidence_kind is weak, as raw_data shows.", "Its evidence kind is weak, as raw_data shows."),
+            ("extraction_0000_u1: s000121 is weak.", "“Roasting”: section 3.4, page 7 is weak."),
+            ("Between 120-124 °C it holds.", "Between 120-124 °C it holds."),
+        ] {
+            assert_eq!(shown(note, "en"), expected, "{note}");
+        }
+        for (note, expected) in [
+            ("Bảng (s000120-124) không có đơn vị.", "Bảng (mục 3.4, trang 7) không có đơn vị."),
+            ("Theo đoạn s000121, tác giả chỉ suy đoán.", "Theo mục 3.4, trang 7, tác giả chỉ suy đoán."),
+            ("Source review: các đoạn s000121 đến s000127 nêu khác.", "Kiểm tra nguồn: Mục 3.4, trang 7; mục “Conclusions”, trang 7 nêu khác."),
+            ("Đoạn s000121 đánh dấu needs_visual.", "Mục 3.4, trang 7 đánh dấu cần xem hình gốc."),
+        ] {
+            assert_eq!(shown(note, "vi"), expected, "{note}");
+        }
+    }
 
     /// A small piece: two ideas, one relationship, three passages (one without a time) and a frame read from the screen.
     fn piece() -> (Value, Value) {

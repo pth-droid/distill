@@ -33,6 +33,8 @@ pub struct Extracted {
     pub note: Option<String>,
     /// For a PDF, which pages could not be read (T4 reads them as pictures).
     pub detection: Option<pdf_text::Detection>,
+    /// The title that the file names in its own data, as it is written there (`sections::title_of_document` judges it).
+    pub title: Option<String>,
 }
 
 /// Why a document gave no source. `message` is what the person reads; `status` is the HTTP status of the answer.
@@ -119,12 +121,25 @@ fn finish(kind: &'static str, paragraphs: Vec<Paragraph>, outline: Vec<Entry>, n
     if text.trim().is_empty() {
         return Err(Refusal::Empty);
     }
-    Ok(Extracted { kind, text, paragraphs, outline, note, detection })
+    Ok(Extracted { kind, text, paragraphs, outline, note, detection, title: None })
 }
 
 fn pdf_at(path: &Path) -> Result<Extracted, Refusal> {
     let read = pdf_text::read(path)?;
-    finish("pdf", read.passages.iter().map(Paragraph::from).collect(), read.outline, read.note, Some(read.detection))
+    let extracted = finish("pdf", read.passages.iter().map(Paragraph::from).collect(), read.outline, read.note, Some(read.detection))?;
+    Ok(Extracted { title: read.title, ..extracted })
+}
+
+/// A Word file, in memory or on disk.
+fn word<R: std::io::Read + std::io::Seek>(mut source: R) -> Result<Extracted, Refusal> {
+    let title = docx_text::title(&mut source);
+    let extracted = finish("docx", leveled(docx_text::paragraphs(source)?), Vec::new(), None, None)?;
+    Ok(Extracted { title, ..extracted })
+}
+
+fn web_page(text: &str) -> Result<Extracted, Refusal> {
+    let extracted = finish("html", leveled(html_text::paragraphs(text).map_err(|_| Refusal::Unreadable)?), Vec::new(), None, None)?;
+    Ok(Extracted { title: html_text::title(text), ..extracted })
 }
 
 /// The text of a file that is text already (Markdown): UTF-8, with or without the byte order mark.
@@ -183,8 +198,8 @@ fn markdown_paragraphs(text: &str) -> Vec<(String, Option<usize>)> {
 /// What a document that is in memory gives (everything but a PDF, which the reader process takes from a file).
 fn from_bytes(extension: &str, bytes: &[u8]) -> Result<Extracted, Refusal> {
     match extension {
-        ".docx" => finish("docx", leveled(docx_text::paragraphs(std::io::Cursor::new(bytes))?), Vec::new(), None, None),
-        ".html" | ".htm" => finish("html", leveled(html_text::paragraphs(&utf8_text(bytes)?).map_err(|_| Refusal::Unreadable)?), Vec::new(), None, None),
+        ".docx" => word(std::io::Cursor::new(bytes)),
+        ".html" | ".htm" => web_page(&utf8_text(bytes)?),
         ".md" => finish("md", leveled(markdown_paragraphs(&utf8_text(bytes)?)), Vec::new(), None, None),
         _ => Err(Refusal::NotADocument),
     }
@@ -212,10 +227,7 @@ pub fn read_file(path: &Path, name: &str) -> Result<Extracted, Refusal> {
     match extension.as_str() {
         ".pdf" => pdf_at(path),
         // A Word file is opened where it is and read through the zip, never held whole in memory.
-        ".docx" => {
-            let file = std::fs::File::open(path).map_err(|_| Refusal::Unreadable)?;
-            finish("docx", leveled(docx_text::paragraphs(file)?), Vec::new(), None, None)
-        }
+        ".docx" => word(std::fs::File::open(path).map_err(|_| Refusal::Unreadable)?),
         _ => from_bytes(&extension, &std::fs::read(path).map_err(|_| Refusal::Unreadable)?),
     }
 }
@@ -284,6 +296,21 @@ mod tests {
         let file = zip_of(&[("word/document.xml", &document), ("word/styles.xml", &styles)]);
         assert_eq!(headings(&file, "a.docx"), [("Mở đầu".into(), 1), ("Phần của tôi".into(), 2), ("Mục nhỏ".into(), 3)]);
         assert_eq!(headings(&docx(&[heading(1, "One"), p("Text"), heading(2, "Two")].concat()), "b.docx"), [("One".into(), 1), ("Two".into(), 2)]);
+    }
+
+    /// AC-P23: the title in the data of a Word file and in the head of a web page.
+    #[test]
+    fn a_word_file_and_a_web_page_name_their_title() {
+        use crate::docx_maker::{docx, p, zip_of};
+        let w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        let document = format!("<w:document xmlns:w=\"{w}\"><w:body>{}</w:body></w:document>", p("Văn bản."));
+        let core = "<cp:coreProperties xmlns:cp=\"c\" xmlns:dc=\"d\"><dc:creator>Lan</dc:creator><dc:title>Nhiệt &amp; nước</dc:title></cp:coreProperties>";
+        let file = zip_of(&[("word/document.xml", &document), ("docProps/core.xml", core)]);
+        assert_eq!(read_upload(&file, "a.docx").unwrap().title.as_deref(), Some("Nhiệt & nước"));
+        assert_eq!(read_upload(&docx(&p("Văn bản.")), "a.docx").unwrap().title, None);
+        let page = "<html><head><title>Nhiệt &amp; nước</title></head><body><p>Văn bản.</p></body></html>";
+        assert_eq!(read_upload(page.as_bytes(), "a.html").unwrap().title.as_deref(), Some("Nhiệt & nước"));
+        assert_eq!(read_upload("<p>Văn bản.</p>".as_bytes(), "a.html").unwrap().title, None);
     }
 
     #[test]

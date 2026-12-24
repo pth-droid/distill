@@ -1,0 +1,154 @@
+//! The words for a document (change `paper-profile`, T3): a document has passages, authors, sections and pages; it has no
+//! speaker, no transcript and no time marks. The instructions of the AI and the script of the page are written for a talk;
+//! here they are put in the words of a document. Every other source keeps its words byte for byte: nothing here is called
+//! for it.
+
+/// Sentences of the instructions that speak of a talk, each with what is said about a document. Whole sentences come first,
+/// single words after them. A test holds each one against the instructions: a sentence that changes there must change here.
+const INSTRUCTIONS: [(&str, &str); 27] = [
+    ("Convert timestamped transcripts and dense source text into", "Convert papers, reports, theses and other documents into"),
+    ("[transcript-analysis](references/transcript-analysis.md)", "the guidance for reading a document"),
+    ("chronology, and speaker identity only when supplied.", "chronology, and the attribution to the authors or to the works they cite."),
+    ("A speaker's assertion is not an externally verified fact.", "What the authors state is not an externally verified fact."),
+    ("Preserve the speaker's attribution and qualifiers.", "Preserve the authors' attribution and qualifiers."),
+    ("with no borrowed transcript citation", "with no borrowed citation of the document"),
+    ("Do not invent a timestamp, page, speaker, number,", "Do not invent a section, page, author, number,"),
+    ("Source snippets can overlap; their caption display duration is not exact speech duration.", "Source passages can overlap."),
+    ("rather than attributed to the speaker", "rather than attributed to the authors"),
+    ("declare the speaker's claim verified", "declare the authors' claim verified"),
+    ("# Transcript analysis", "# Reading a document"),
+    ("the speaker's claimed mechanism", "the mechanism that the authors claim"),
+    ("A long conversation can hold few ideas; a short dense lecture can hold many.", "A long section can hold few ideas; a short dense one can hold many."),
+    ("how casually it is spoken", "how plainly it is written"),
+    ("A timeline uses real source sections and timestamps; imported untimed text uses source order instead.", "A timeline uses the real sections of the document in their order."),
+    ("a key passage worth hearing in the speaker's own words", "a key passage worth reading in the authors' own words"),
+    ("never as the speaker's verified claim", "never as a verified claim of the authors"),
+    ("as the speaker's claim", "as a claim of the authors"),
+    ("never by its length or speaking style", "never by its length or its style"),
+    ("rather than disconnected caption fragments", "rather than disconnected fragments"),
+    (
+        "Timing is preserved separately; do not claim source timestamps are absent because these semantic inputs omit them.",
+        "The app itself keeps the section and the page of each passage: do not claim that they are absent. In a text for the reader never write a passage ID or a field name; say in words what the authors write.",
+    ),
+    ("Preserve uncertainty and speaker attribution.", "Preserve uncertainty and the attribution to the authors."),
+    ("every topic in the transcript was retained", "every topic in the document was retained"),
+    ("Reasons and limitations use the same language", "Reasons and limitations are read by a person: name a passage by what it says, never by its ID, and never write a field name. They use the same language"),
+    ("Reasons use the conclusion's language.", "Reasons use the conclusion's language; a person reads them, so never write a passage ID or a field name in them."),
+    ("source snippet", "source passage"),
+    ("snippet ID", "passage ID"),
+];
+
+/// The instructions of a request for a document.
+pub fn instructions(text: &str) -> String {
+    INSTRUCTIONS.iter().fold(text.to_string(), |text, (talk, document)| text.replace(talk, document))
+}
+
+/// The line of reader.js that names the origin of a transcript.
+const ORIGIN: &str = "    const origins={generated_captions:t('Automatic captions','Phụ đề tự động'),manual_captions:t('Publisher captions','Phụ đề của tác giả'),groq:t('Audio transcription','Chép lời từ âm thanh'),import:t('Imported text','Văn bản đã nhập')};\n";
+
+/// The words and the marks of a talk in the script of the page, each with what the page of a document has there.
+const SCRIPT: [(&str, &str); 15] = [
+    (ORIGIN, ""),
+    ("t('Transcript: ','Bản chép lời: ')+(origins[source.origin]||t('Saved source','Nguồn đã lưu'))", "t('Document: ','Tài liệu: ')+doc.kind"),
+    ("t('Read source at ','Đọc nguồn tại ')+label", "t('Read the passage: ','Đọc đoạn gốc: ')+placeOf(e.snippet_ids)"),
+    ("videoLink(start,t('Open source','Mở nguồn'))", "el('span','source-link',placeOf(s.snippet_ids))"),
+    ("The transcript is not evidence for this statement.", "The document is not evidence for this statement."),
+    ("Bản chép lời không phải bằng chứng cho thông tin này.", "Tài liệu không phải bằng chứng cho thông tin này."),
+    ("start===undefined?t('Untimed source','Nguồn không có mốc'):time(start)+(end!==undefined?`–${time(end)}`:'')", "placeOf(e.snippet_ids)"),
+    ("t('Show in transcript','Xem trong bản chép lời')", "t('Show in the full text','Xem trong toàn văn')"),
+    ("This idea refers to a demonstration or visual that the transcript does not fully describe. Check the original video.", "This idea refers to a figure, a table or a formula that the text does not fully describe. Check the original document."),
+    ("Ý tưởng này liên quan đến hình ảnh hoặc thao tác mà bản chép lời chưa mô tả đầy đủ. Cần xem video gốc.", "Ý tưởng này liên quan đến hình, bảng hoặc công thức mà phần chữ chưa mô tả đầy đủ. Cần xem tài liệu gốc."),
+    ("specialist chapters keep their details; conversation stays short.", "specialist chapters keep their details; simple ones stay short."),
+    ("chương chuyên sâu giữ chi tiết, đoạn trò chuyện được rút gọn.", "chương chuyên sâu giữ chi tiết, chương đơn giản được rút gọn."),
+    ("head.append(videoLink(start,start===undefined?t(`Chapter ${i+1}`,`Chương ${i+1}`):time(start)),", "head.append(el('span','source-link',chapterPlace(c,i)),"),
+    ("t('Untimed','Không có mốc')", "''"),
+    ("banter:t('conversation','trò chuyện')", "banter:t('aside','ngoài lề')"),
+];
+/// The same for the script of the editor of the page.
+const EDIT_SCRIPT: [(&str, &str); 3] = [
+    ("transcript:['transcript','bản chép lời']", "transcript:['full text','toàn văn']"),
+    ("t('The words of a hidden quote are also left out of the transcript.','Lời của trích dẫn đang ẩn cũng không có trong bản chép lời.')", "t('The words of a hidden quote are also left out of the full text.','Lời của trích dẫn đang ẩn cũng không có trong toàn văn.')"),
+    ("t('Quotes, the transcript and times are the source’s own: they cannot be changed.','Trích dẫn, bản chép lời và mốc thời gian là của nguồn: không sửa được.')", "t('Quotes, the full text and page numbers are the document’s own: they cannot be changed.','Trích dẫn, toàn văn và số trang là của tài liệu: không sửa được.')"),
+];
+
+/// The script of the page (or of its editor) in the words of a document.
+pub fn script(text: &str) -> String {
+    SCRIPT.iter().chain(&EDIT_SCRIPT).fold(text.to_string(), |text, (talk, document)| text.replace(talk, document))
+}
+
+/// The words of the page itself around its parts.
+pub struct PageWords {
+    pub full_text: &'static str,
+    pub about_full_text: &'static str,
+    pub search: &'static str,
+    pub footer: &'static str,
+    pub not_read: &'static str,
+}
+
+pub fn page(vi: bool) -> PageWords {
+    if vi {
+        PageWords {
+            full_text: "Toàn văn tài liệu",
+            about_full_text: "Nguyên văn của tài liệu, theo từng mục. Phần AI không đọc nằm ở cuối.",
+            search: "Tìm trong toàn văn",
+            footer: "Một mô hình để khám phá tài liệu. Trang này đọc được khi không có Internet.",
+            not_read: "AI không đọc phần này",
+        }
+    } else {
+        PageWords {
+            full_text: "Full text of the document",
+            about_full_text: "The document’s own words, section by section. What the AI did not read stands at the end.",
+            search: "Search the full text",
+            footer: "A mental model for exploring the document. This page needs no internet connection.",
+            not_read: "Not read by the AI",
+        }
+    }
+}
+
+/// The last line of the limitations of a piece made from a document.
+pub fn checked_against(vi: bool) -> &'static str {
+    if vi {
+        "Nội dung đã được đối chiếu với chính tài liệu; những điều tác giả nêu chưa được kiểm chứng bằng nguồn bên ngoài."
+    } else {
+        "The content was checked against the document itself; what its authors state was not checked against other sources."
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Words that no text of the app about a document may hold, in small letters.
+    const TALK: [&str; 9] = ["transcript", "speaker", "timestamp", "bản chép", "chép lời", "người nói", "diễn giả", "mốc thời gian", "video"];
+
+    /// Each sentence of the lists stands in the texts of today: when one changes there, this test names it.
+    #[test]
+    fn every_sentence_of_the_lists_is_still_in_use() {
+        let stages = ["extraction", "presentation", "lecture", "figures"].map(crate::skills::instructions).join("\n") + &crate::pipeline::all_instructions();
+        for (talk, _) in INSTRUCTIONS {
+            assert!(stages.contains(talk), "no instruction says: {talk}");
+        }
+        let reader = include_str!("../assets/reader/reader.js").replace("\r\n", "\n");
+        for (talk, _) in SCRIPT {
+            assert_eq!(reader.matches(talk).count(), 1, "reader.js: {talk}");
+        }
+        for (talk, _) in EDIT_SCRIPT {
+            assert_eq!(include_str!("../assets/reader/reader-edit.js").matches(talk).count(), 1, "reader-edit.js: {talk}");
+        }
+    }
+
+    #[test]
+    fn the_instructions_for_a_document_speak_of_passages_and_authors() {
+        for stage in ["extraction", "grounding", "synthesis", "presentation", "lecture", "added", "figures"] {
+            let text = instructions(&crate::skills::instructions(stage)).to_lowercase();
+            for word in TALK {
+                assert!(!text.contains(word), "{stage}: {word}: {:?}", text.lines().find(|line| line.contains(word)));
+            }
+            assert!(text.contains("passage") && text.contains("authors"), "{stage}");
+        }
+        let rest = instructions(&crate::pipeline::all_instructions()).to_lowercase();
+        for word in TALK {
+            assert!(!rest.contains(word), "{word}: {:?}", rest.lines().find(|line| line.contains(word)));
+        }
+    }
+}

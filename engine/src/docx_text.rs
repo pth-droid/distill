@@ -19,6 +19,8 @@ use quick_xml::NsReader;
 const MAIN_PART: &str = "word/document.xml";
 /// The part that names the styles.
 const STYLES_PART: &str = "word/styles.xml";
+/// The part that holds the data of the file: its title, its author.
+const CORE_PART: &str = "docProps/core.xml";
 /// The two namespaces of WordprocessingML (the usual one and the one of the strict variant).
 const WORD: [&str; 2] = ["http://schemas.openxmlformats.org/wordprocessingml/2006/main", "http://purl.oclc.org/ooxml/wordprocessingml/main"];
 const MARKUP_COMPATIBILITY: &str = "http://schemas.openxmlformats.org/markup-compatibility/2006";
@@ -49,6 +51,28 @@ pub fn paragraphs<R: Read + Seek>(source: R) -> Result<Vec<Paragraph>, DocxError
     let styles = archive.by_name(STYLES_PART).ok().map(|part| heading_styles(BufReader::new(part.take(PART_LIMIT)))).unwrap_or_default();
     let part = archive.by_name(MAIN_PART).map_err(|_| DocxError::Unreadable)?;
     paragraphs_of(BufReader::new(part.take(PART_LIMIT)), styles)
+}
+
+/// The title in the data of the file (`dc:title`), as it is written there. The source is read again after this.
+pub fn title<R: Read + Seek>(source: &mut R) -> Option<String> {
+    let mut archive = zip::ZipArchive::new(source).ok()?;
+    let part = archive.by_name(CORE_PART).ok()?;
+    let mut reader = quick_xml::Reader::from_reader(BufReader::new(part.take(64 * 1024)));
+    let (mut buffer, mut inside, mut title) = (Vec::new(), false, String::new());
+    loop {
+        buffer.clear();
+        match reader.read_event_into(&mut buffer).ok()? {
+            Event::Start(tag) if tag.local_name().as_ref() == "title" => inside = true,
+            Event::End(tag) if tag.local_name().as_ref() == "title" => return Some(title).filter(|title| !title.trim().is_empty()),
+            Event::Text(text) if inside => title.push_str(&text),
+            Event::GeneralRef(reference) if inside => match reference.resolve_char_ref() {
+                Ok(Some(ch)) => title.push(ch),
+                _ => title.push_str(resolve_xml_entity(&reference).unwrap_or_default()),
+            },
+            Event::Eof => return None,
+            _ => {}
+        }
+    }
 }
 
 #[cfg(test)]

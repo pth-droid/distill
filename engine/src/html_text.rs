@@ -278,6 +278,19 @@ pub fn read(html: &str) -> Result<String, TooDeep> {
     Ok(paragraphs(html)?.into_iter().map(|(text, _)| text).collect::<Vec<_>>().join("\n\n"))
 }
 
+/// The title in the head of a page. Only the start of the file is read for it.
+pub fn title(html: &str) -> Option<String> {
+    let mut end = html.len().min(64 * 1024);
+    while !html.is_char_boundary(end) {
+        end -= 1;
+    }
+    let end = html[..end].to_ascii_lowercase().find("</title")?;
+    let head = Html::parse_document(&html[..end]);
+    let title = head.tree.nodes().find(|node| matches!(node.value(), Node::Element(element) if element.name() == "title"))?;
+    let text: String = title.children().filter_map(|child| child.value().as_text().map(|text| text.to_string())).collect();
+    Some(text).filter(|text| !text.trim().is_empty())
+}
+
 /// The paragraphs of a page, each with its level when it is a heading.
 pub fn paragraphs(html: &str) -> Result<Vec<(String, Option<usize>)>, TooDeep> {
     if too_deep(html) {

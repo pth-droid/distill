@@ -24,6 +24,9 @@ const ASK_CSS: &str = include_str!("../assets/reader/ask-ai.css");
 const ASK_JS: &str = include_str!("../assets/reader/ask-ai.js");
 /// Added to the script of a page whose transcript or quotes a person hid.
 const READER_CUT_JS: &str = include_str!("../assets/reader/reader-cut.js");
+/// The page of a piece made from a document: its full text by section (change `paper-profile`, T3).
+const READER_DOCUMENT_JS: &str = include_str!("../assets/reader/reader-document.js");
+const READER_DOCUMENT_CSS: &str = include_str!("../assets/reader/reader-document.css");
 /// Tells the app where the person is reading, and goes back there. Never in a saved or exported page.
 const READER_PLACE_JS: &str = include_str!("../assets/reader/reader-place.js");
 /// The line of reader.js that draws the page. The code of a changed page goes in before it, inside the same function.
@@ -84,6 +87,7 @@ fn learning_data_json(
     presentation: &Value,
     replayed_sections: &[String],
     left_out: Option<&Value>,
+    document: Option<&Value>,
 ) -> String {
     let mut source = source.clone();
     let mut frames = Value::Null;
@@ -118,6 +122,9 @@ fn learning_data_json(
     if additions.as_array().is_some_and(|list| !list.is_empty()) {
         let frames = if frames.is_object() { frames } else { json!({}) };
         data.insert("screen".into(), json!({"additions": additions, "frames": frames}));
+    }
+    if let Some(document) = document {
+        data.insert("document".into(), document.clone());
     }
     pyjson::dumps(&Value::Object(data))
         .replace('<', "\\u003c")
@@ -158,6 +165,21 @@ fn screen_fallback(additions: &[Value], vi: bool) -> String {
             out.push_str(&format!("<li>{line}</li>"));
         }
         out.push_str("</ul></details>");
+    }
+    out
+}
+
+/// The full text of a document by section, for a reader without scripts.
+fn document_fallback(source: &Value, vi: bool, not_read: &str) -> String {
+    let texts = map_by_id(source, "snippets");
+    let mut out = String::new();
+    for group in crate::sections::full_text(source, vi) {
+        let note: Vec<&str> = group.pages.as_deref().into_iter().chain(group.aside.then_some(not_read)).collect();
+        let note = if note.is_empty() { String::new() } else { format!(" ({})", note.join(" · ")) };
+        out.push_str(&format!("<h3>{}</h3>", escape(format!("{}{note}", group.title))));
+        for passage in group.ids.iter().filter_map(|id| texts.get(id)) {
+            out.push_str(&format!("<p>{}</p>", escape(text(passage, "text"))));
+        }
     }
     out
 }
@@ -227,6 +249,7 @@ fn draw_study_page(
     models::validate_bundle(source, knowledge, presentation)?;
     let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
     let figures = checked_figures.as_deref();
+    let (whole_source, whole_knowledge) = (source, knowledge);
     // What a person set on the page. A page nobody edited has none of it and is drawn exactly as before.
     let shown = crate::page_edits::shown(source, knowledge, presentation, figures, edit.is_some());
     let (source, knowledge, presentation, figures) = match &shown {
@@ -257,8 +280,19 @@ fn draw_study_page(
         })
         .filter_map(|section| section.get("id").and_then(Value::as_str).map(str::to_string))
         .collect();
-    let encoded = learning_data_json(source, knowledge, presentation, &replayed_sections, left_out);
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
+    // A document has its own words and its full text by section; every other page is drawn as before.
+    let mut document = crate::sections::page_data(source, whole_source, whole_knowledge, vi);
+    // A page whose full text a person hid carries no headings of it either.
+    if let Some(document) = document.as_mut().filter(|_| no_transcript) {
+        document["groups"] = json!([]);
+    }
+    let document_words = document.is_some().then(|| crate::document_words::page(vi));
+    let reader_js = match document {
+        Some(_) => crate::document_words::script(&reader_js).replacen(READER_BOOT, &format!("{READER_DOCUMENT_JS}\n{READER_BOOT}"), 1),
+        None => reader_js,
+    };
+    let encoded = learning_data_json(source, knowledge, presentation, &replayed_sections, left_out, document.as_ref());
 
     let mut fallback = String::new();
     for unit in array(knowledge, "units") {
@@ -288,6 +322,9 @@ fn draw_study_page(
         };
         source_fallback.push_str(&format!("<p>{mark}{}</p>", escape(text(&snippet, "text"))));
     }
+    if let Some(words) = &document_words {
+        source_fallback = document_fallback(source, vi, words.not_read);
+    }
 
     let source_fallback = if no_transcript {
         String::new()
@@ -303,13 +340,18 @@ fn draw_study_page(
             css.push_str(READER_EDIT_CSS);
             css.push('\n');
             css.push_str(ASK_CSS);
+            let edit_js = if document.is_some() { crate::document_words::script(READER_EDIT_JS) } else { READER_EDIT_JS.to_string() };
             let marks = pyjson::dumps(marks).replace('<', "\\u003c");
-            let reader = reader_js.replacen(READER_BOOT, &format!("{READER_EDIT_JS}\n{READER_BOOT}\nstartEditing();"), 1);
+            let reader = reader_js.replacen(READER_BOOT, &format!("{edit_js}\n{READER_BOOT}\nstartEditing();"), 1);
             format!(r#"<script type="application/json" id="distill-page-edit">{marks}</script><script>{ASK_JS}</script><script>{reader}</script>"#)
         }
         None if left_out.is_some() => format!("<script>{}</script>", reader_js.replacen(READER_BOOT, &format!("{READER_CUT_JS}\n{READER_BOOT}"), 1)),
         None => format!("<script>{reader_js}</script>"),
     };
+    if document.is_some() {
+        css.push('\n');
+        css.push_str(READER_DOCUMENT_CSS);
+    }
     if figures.is_some_and(|plan| !array(plan, "figures").is_empty()) {
         css.push('\n');
         css.push_str(FIGURES_CSS);
@@ -389,13 +431,17 @@ fn draw_study_page(
         } else {
             "Idea detail"
         },
-        original_transcript = if vi { "Bản chép lời gốc" } else { "Original transcript" },
-        preserve_source = if vi {
+        original_transcript = if let Some(words) = &document_words { words.full_text } else if vi { "Bản chép lời gốc" } else { "Original transcript" },
+        preserve_source = if let Some(words) = &document_words {
+            words.about_full_text
+        } else if vi {
             "Giữ nguyên ngôn ngữ và mốc thời gian của nguồn."
         } else {
             "Original language and source times are preserved."
         },
-        search_transcript = if vi {
+        search_transcript = if let Some(words) = &document_words {
+            words.search
+        } else if vi {
             "Tìm trong bản chép lời"
         } else {
             "Search transcript"
@@ -406,7 +452,9 @@ fn draw_study_page(
             "Ideas and evidence"
         },
         browser = if no_transcript { " hidden" } else { "" },
-        footer = if vi {
+        footer = if let Some(words) = &document_words {
+            words.footer
+        } else if vi {
             "Một mô hình để khám phá nguồn. Liên kết video cần kết nối Internet."
         } else {
             "A mental model for exploring the source. Video links need an internet connection."
@@ -485,6 +533,9 @@ pub(crate) fn time_link(video_id: Option<&str>, seconds: f64) -> String {
     }
 }
 
+/// The field of a passage, in memory only, that names its place in a document ("section 3.4, page 8").
+const PLACE: &str = "place";
+
 fn map_by_id(value: &Value, key: &str) -> HashMap<String, Value> {
     array(value, key)
         .into_iter()
@@ -534,6 +585,9 @@ fn attribution(
         return String::new();
     };
     let mut parts = Vec::new();
+    if let Some(place) = snippet.get(PLACE).and_then(Value::as_str) {
+        parts.push(escape(place));
+    }
     if let Some(speaker) = snippet.get("speaker").and_then(Value::as_str) {
         if !speaker.is_empty() {
             parts.push(escape(speaker));
@@ -552,6 +606,7 @@ fn source_times(
     video_id: Option<&str>,
 ) -> String {
     let mut starts: Vec<f64> = Vec::new();
+    let mut places: Vec<String> = Vec::new();
     for evidence in cited(ids, units) {
         let snippet_id = evidence
             .get("snippet_ids")
@@ -559,6 +614,11 @@ fn source_times(
             .and_then(|values| values.first())
             .and_then(Value::as_str)
             .unwrap_or_default();
+        if let Some(place) = snippets.get(snippet_id).and_then(|snippet| snippet.get(PLACE)).and_then(Value::as_str) {
+            if !places.iter().any(|known| known == place) {
+                places.push(place.to_string());
+            }
+        }
         if let Some(start) = snippets
             .get(snippet_id)
             .and_then(|snippet| snippet.get("start"))
@@ -568,6 +628,14 @@ fn source_times(
                 starts.push(start);
             }
         }
+    }
+    if !places.is_empty() {
+        // The foot line is short: the first place, and more while they fit.
+        let mut line = places[0].clone();
+        for place in places[1..].iter().take(2).take_while(|place| place.chars().count() < 30) {
+            line.push_str(&format!(" · {place}"));
+        }
+        return format!(r#"<span class="time">{}</span>"#, escape(line));
     }
     starts.sort_by(|left, right| left.partial_cmp(right).unwrap_or(std::cmp::Ordering::Equal));
     starts
@@ -1184,7 +1252,13 @@ fn draw_lecture(
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
     let video_id = source.get("video_id").and_then(Value::as_str);
     let units = map_by_id(knowledge, "units");
-    let snippets = map_by_id(source, "snippets");
+    let mut snippets = map_by_id(source, "snippets");
+    if let Some(places) = crate::sections::Places::new(source, vi) {
+        for (id, snippet) in &mut snippets {
+            snippet[PLACE] = json!(places.of([id.as_str()]));
+        }
+    }
+    let snippets = snippets;
     let sections = map_by_id(knowledge, "sections");
     let chapters = map_by_id(knowledge, "chapters");
     let source_title = source.get("title").and_then(Value::as_str).unwrap_or_default();
@@ -2214,7 +2288,7 @@ mod tests {
     #[test]
     fn escapes_script_breakouts_in_page_data() {
         let source = json!({"title": "</script><x>", "snippets": []});
-        let data = learning_data_json(&source, &json!({}), &json!({}), &[], None);
+        let data = learning_data_json(&source, &json!({}), &json!({}), &[], None, None);
         assert!(data.contains("\\u003c/script>"));
         assert!(!data.contains("</script>"));
     }

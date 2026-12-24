@@ -101,6 +101,8 @@ impl Detection {
 pub struct Unreadable {
     pub detection: Detection,
     pub good: Vec<(usize, Vec<String>)>,
+    /// The title in the data of the file, as it is written there.
+    pub title: Option<String>,
 }
 
 /// What the text of a PDF gives.
@@ -115,6 +117,8 @@ pub struct PdfText {
     /// "N pages had no readable text" when some pages failed.
     pub note: Option<String>,
     pub detection: Detection,
+    /// The title in the data of the file, as it is written there.
+    pub title: Option<String>,
 }
 
 /// Why a PDF gave no text.
@@ -225,7 +229,7 @@ pub fn analyse_with(pages: &[String], layout: Option<&Layout>) -> Result<PdfText
     // A file whose text is all hidden has pages with text and nothing to read; pictures of its pages would not help.
     let all_hidden = good_pages.iter().any(|page| visible(*page).is_some());
     if detection.mostly_failed() || good.is_empty() && !all_hidden {
-        return Err(PdfError::NoReadableText(Unreadable { detection, good }));
+        return Err(PdfError::NoReadableText(Unreadable { detection, good, title: None }));
     }
     let passages = passages_of(&good, &good_pages, &cleaned, layout);
     let text = passages.iter().map(|passage| passage.text.as_str()).collect::<Vec<_>>().join("\n\n");
@@ -234,7 +238,7 @@ pub fn analyse_with(pages: &[String], layout: Option<&Layout>) -> Result<PdfText
         1 => Some("1 page had no readable text".to_string()),
         count => Some(format!("{count} pages had no readable text")),
     };
-    Ok(PdfText { text, passages, outline: layout.map(|layout| layout.outline.clone()).unwrap_or_default(), note, detection })
+    Ok(PdfText { text, passages, outline: layout.map(|layout| layout.outline.clone()).unwrap_or_default(), note, detection, title: None })
 }
 
 /// The passages of the good pages: by geometry, and by the paragraphs of the older rule (`good`) for a page that has no lines
@@ -394,8 +398,14 @@ fn outline_of(document: &pdfium_render::prelude::PdfDocument) -> Vec<Value> {
     entries
 }
 
+/// The title in the data of the file.
+fn title_of(document: &pdfium_render::prelude::PdfDocument) -> Option<String> {
+    let title = document.metadata().get(pdfium_render::prelude::PdfDocumentMetadataTagType::Title)?;
+    Some(title.value().chars().take(500).collect::<String>()).filter(|title| !title.trim().is_empty())
+}
+
 /// `{"status": "ok", "pages": [text of page 1, ...], "layout": [lines of page 1 or null, ...], "fonts": [...], "outline":
-/// [...]}` (see `pdf_layout::Layout::from_answer`) or `{"status": <why not>}`: `password`, `unreadable`, `reader_missing`,
+/// [...], "title": "..." or null}` (see `pdf_layout::Layout::from_answer`) or `{"status": <why not>}`: `password`, `unreadable`, `reader_missing`,
 /// `too_many_pages`, `too_much_text`.
 fn pages_of(path: &std::path::Path) -> Value {
     use pdfium_render::prelude::*;
@@ -446,7 +456,7 @@ fn pages_of(path: &std::path::Path) -> Value {
         size += lines.as_ref().map_or(0, String::len);
         layout.push(lines.and_then(|lines| serde_json::from_str(&lines).ok()).unwrap_or(Value::Null));
     }
-    json!({"status": "ok", "pages": pages, "layout": layout, "fonts": fonts.to_value(), "outline": outline_of(&document)})
+    json!({"status": "ok", "pages": pages, "layout": layout, "fonts": fonts.to_value(), "outline": outline_of(&document), "title": title_of(&document)})
 }
 
 /// Draws the pages asked for (counted from 0) as JPEG pictures `page-NNNNN.jpg` (NNNNN is the page number from 1) in
@@ -521,18 +531,19 @@ const MAX_ANSWER: u64 = (4 * crate::IMPORT_LIMIT + MAX_LAYOUT) as u64;
 /// "could not be read", and the engine goes on.
 #[cfg(test)]
 pub fn run_worker(worker: &Worker, file: &std::path::Path, limit: std::time::Duration) -> Result<Vec<String>, PdfError> {
-    run_worker_with_lines(worker, file, limit).map(|(pages, _)| pages)
+    run_worker_with_lines(worker, file, limit).map(|(pages, ..)| pages)
 }
 
-/// `run_worker`, with the lines of the pages when the answer has them.
-fn run_worker_with_lines(worker: &Worker, file: &std::path::Path, limit: std::time::Duration) -> Result<(Vec<String>, Option<Layout>), PdfError> {
+/// `run_worker`, with the lines of the pages when the answer has them, and the title in the data of the file.
+fn run_worker_with_lines(worker: &Worker, file: &std::path::Path, limit: std::time::Duration) -> Result<(Vec<String>, Option<Layout>, Option<String>), PdfError> {
     let answer = run_child(worker, &[file.as_os_str()], limit)?;
     let pages: Vec<String> = answer["pages"]
         .as_array()
         .map(|pages| pages.iter().map(|page| page.as_str().unwrap_or_default().to_string()).collect())
         .ok_or(PdfError::Unreadable)?;
     let layout = Layout::from_answer(&answer, pages.len());
-    Ok((pages, layout))
+    let title = answer["title"].as_str().map(str::to_string);
+    Ok((pages, layout, title))
 }
 
 /// Starts the child with these arguments after its own, waits for it (at most `limit`) and returns its answer when
@@ -698,8 +709,12 @@ pub fn read(file: &std::path::Path) -> Result<PdfText, PdfError> {
 }
 
 fn read_by(worker: &Worker, file: &std::path::Path, limit: std::time::Duration) -> Result<PdfText, PdfError> {
-    let (pages, layout) = run_worker_with_lines(worker, file, limit)?;
-    analyse_with(&pages, layout.as_ref())
+    let (pages, layout, title) = run_worker_with_lines(worker, file, limit)?;
+    match analyse_with(&pages, layout.as_ref()) {
+        Ok(text) => Ok(PdfText { title, ..text }),
+        Err(PdfError::NoReadableText(unreadable)) => Err(PdfError::NoReadableText(Unreadable { title, ..unreadable })),
+        other => other,
+    }
 }
 
 #[cfg(test)]
@@ -847,7 +862,7 @@ mod tests {
     fn more_than_half_of_the_pages_failing_gives_no_text_but_the_detection() {
         let signs = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~ ".repeat(6);
         let mut pages = vec![String::new(), good_page("A", "Một đoạn.", 2), signs, String::new(), "Dấu vân tay".to_string()];
-        let Err(PdfError::NoReadableText(Unreadable { detection, good })) = analyse(&pages) else { panic!("a source was made") };
+        let Err(PdfError::NoReadableText(Unreadable { detection, good, .. })) = analyse(&pages) else { panic!("a source was made") };
         // The page that is good keeps its paragraphs, with its page number (counted from 0): T4 puts the pictures'
         // text around it.
         assert_eq!(good.len(), 1);
@@ -1040,7 +1055,7 @@ mod tests {
     fn a_short_page_of_real_words_in_a_mostly_failed_file_is_still_a_failed_page() {
         let signs = "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~ ".repeat(6);
         let pages = vec![COVER.to_string(), String::new(), signs, good_page("A", "Một đoạn.", 4), String::new()];
-        let Err(PdfError::NoReadableText(Unreadable { detection, good })) = analyse(&pages) else { panic!("a source was made") };
+        let Err(PdfError::NoReadableText(Unreadable { detection, good, .. })) = analyse(&pages) else { panic!("a source was made") };
         assert_eq!(detection.failed, vec![(0, Fault::NoTextLayer), (1, Fault::NoTextLayer), (2, Fault::UnreadableFont), (4, Fault::NoTextLayer)]);
         assert_eq!(good.iter().map(|(page, _)| *page).collect::<Vec<_>>(), vec![3], "the short page is not among the good ones");
     }

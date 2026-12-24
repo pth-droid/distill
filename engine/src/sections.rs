@@ -859,21 +859,26 @@ impl<'a> Document<'a> {
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Puts the sections, the places, the set-aside marks and the stops into the `metadata` of a source, by the ids of its
-/// passages. The passages of the source must be these paragraphs, one for one; else the source stays as it is.
+/// passages. The passages of the source must be these paragraphs, one for one; else the record says only that the source is a
+/// document, and nothing is set aside.
 pub fn attach(source: &mut Value, paragraphs: &[Paragraph], outline: &[Entry]) {
+    let value = matching(source, paragraphs, outline).unwrap_or_else(|| json!({"version": 1, "step": Step::Parts.code(), "sections": [], "stops": [], "aside": {}, "places": {}}));
+    if let Some(metadata) = source.get_mut("metadata").and_then(Value::as_object_mut) {
+        metadata.insert(FIELD.into(), value);
+    }
+}
+
+fn matching(source: &Value, paragraphs: &[Paragraph], outline: &[Entry]) -> Option<Value> {
     let ids: Vec<String> = match source.get("snippets").and_then(Value::as_array) {
         Some(snippets) if snippets.len() == paragraphs.len() && snippets.iter().zip(paragraphs).all(|(snippet, paragraph)| snippet["text"].as_str() == Some(paragraph.text.trim())) => {
             snippets.iter().filter_map(|snippet| snippet["id"].as_str().map(str::to_string)).collect()
         }
-        _ => return,
+        _ => return None,
     };
     if ids.is_empty() || ids.len() != paragraphs.len() {
-        return;
+        return None;
     }
-    let value = structure(paragraphs, outline).to_value(paragraphs, &ids);
-    if let Some(metadata) = source.get_mut("metadata").and_then(Value::as_object_mut) {
-        metadata.insert(FIELD.into(), value);
-    }
+    Some(structure(paragraphs, outline).to_value(paragraphs, &ids))
 }
 
 impl Structure {
@@ -979,7 +984,7 @@ fn title_of(stop: &Value, vi: bool) -> String {
     };
     let text = match stop["kind"].as_str() {
         Some("overview") => if vi { "Tổng quan" } else { "Overview" }.to_string(),
-        Some("opening") => if vi { "Phần mở đầu (tài liệu không đặt tên)" } else { "Opening (no heading in the document)" }.to_string(),
+        Some("opening") => if vi { "Phần mở đầu" } else { "Opening" }.to_string(),
         Some("figures") => {
             let figures: Vec<u64> = stop["figures"].as_array().into_iter().flatten().filter_map(Value::as_u64).collect();
             let numbers = match figures.as_slice() {
@@ -1003,6 +1008,14 @@ fn title_of(stop: &Value, vi: bool) -> String {
     // One line, without control characters, not longer than a chapter title may be.
     text.chars().map(|ch| if ch.is_control() { ' ' } else { ch }).take(240).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
 }
+
+#[path = "sections/places.rs"]
+mod places;
+pub use places::{divided_by_distill, full_text, is_document, page_data, Places};
+
+#[path = "sections/title.rs"]
+mod title;
+pub use title::title_of_document;
 
 #[cfg(test)]
 #[path = "sections/tests.rs"]

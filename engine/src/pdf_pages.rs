@@ -273,7 +273,7 @@ mod tests {
 
     fn record(faults: &[Fault]) -> Record {
         let failed: Vec<(usize, Fault)> = faults.iter().copied().enumerate().collect();
-        Record::new("a.pdf", &Unreadable { detection: Detection { pages: faults.len() + 1, failed }, good: vec![(faults.len(), vec!["Good.".to_string()])] })
+        Record::new("a.pdf", &Unreadable { detection: Detection { pages: faults.len() + 1, failed }, good: vec![(faults.len(), vec!["Good.".to_string()])], title: None })
     }
 
     /// The headline of the cards follows the faults of the pages that are to be read: scans, a font that cannot be read,

@@ -167,6 +167,32 @@ async fn every_passage_has_its_place_beside_it() {
     assert_eq!(snippets[0].as_object().unwrap().keys().collect::<Vec<_>>(), ["id", "text", "start", "end", "duration", "timing_basis", "speaker"]);
 }
 
+/// AC-P23, through the route: a typed title wins; then the title in the data of the file when it is a real one; then the
+/// largest text of page 1; the name of the file when there is neither.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_title_of_a_piece_is_the_title_of_the_paper() {
+    let titled = |size: f32| {
+        let mut pages = paper(["Why it dried", "What we did", "What we saw", "What it means"], 12.0, BOLD);
+        pages[0] = Sheet::new().line(size, BODY, "The dry beans of the south").text("amber sample", 8, "salt.").page();
+        pages
+    };
+    let scratch = Scratch::new("sections-title");
+    let engine = Engine::start(&scratch, false, Some(&pdfium_for_tests::dll())).await;
+    let mut titles = Vec::new();
+    for (bytes, fields) in [
+        (pdf_maker::with_title(&titled(18.0), "The Dry Beans of the South"), &[("title", "My own title")][..]),
+        (pdf_maker::with_title(&titled(18.0), "The Dry Beans of the South"), &[("title", "  ")]),
+        (pdf_maker::with_title(&titled(18.0), "Microsoft Word - beans_v2.doc"), &[]),
+        (pdf_maker::pdf(&titled(18.0)), &[]),
+        (pdf_maker::pdf(&titled(10.0)), &[]),
+    ] {
+        let (status, job) = engine.upload("beans-2014.pdf", bytes, fields).await;
+        assert_eq!(status, 201, "{job}");
+        titles.push(engine.source_of(&job)["title"].as_str().unwrap().to_string());
+    }
+    assert_eq!(titles, ["My own title", "The Dry Beans of the South", "The dry beans of the south", "The dry beans of the south", "beans-2014"]);
+}
+
 /// A real paper (not in the repository): `DISTILL_TEST_PAPER` names it and `DISTILL_TEST_STOPS` the number of its stops. The
 /// sections, the stops and the passages that are set aside go to `<DISTILL_TEST_OUT>\<DISTILL_TEST_NAME>-sections.txt`.
 #[tokio::test(flavor = "multi_thread")]
@@ -175,7 +201,7 @@ async fn a_real_paper_has_its_sections_and_stops() {
     let paper = std::env::var_os("DISTILL_TEST_PAPER").expect("DISTILL_TEST_PAPER names a PDF");
     let (source, record) = read("sections-paper", std::fs::read(paper).unwrap()).await;
     let snippets = source["snippets"].as_array().unwrap();
-    let mut out = format!("step: {}\n\nSECTIONS\n", record["step"]);
+    let mut out = format!("title: {}\nstep: {}\n\nSECTIONS\n", source["title"], record["step"]);
     for section in record["sections"].as_array().unwrap() {
         out += &format!("{}{} (page {})\n", "  ".repeat(section["level"].as_u64().unwrap() as usize), section["title"].as_str().unwrap(), section["page"]);
     }

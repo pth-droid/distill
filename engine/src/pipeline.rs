@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -50,6 +50,16 @@ const HEADLINE_INSTRUCTION: &str = "Review the prominent main conclusion against
 const PRESENTATION_INSTRUCTION: &str = "Select 2–3 complementary useful visual forms when justified, or one for a small source. First visual should orient around major ideas; source timeline can be an additional view. Choose forms from the knowledge structure. Use only supplied node/relationship/section IDs, with relationship endpoints included. Causal graph only for source/inference causes. Titles/questions use selected output language. Do not add content or decorative graphs.";
 
 const FIGURE_INSTRUCTION: &str = "Choose zero to four figures for the supplied ideas, following the figure guidance. Cite only supplied idea IDs and, for what-if effects, only supplied causes relationships. Use only slot and path IDs of the supplied templates. Return an empty list when no figure would explain better than text.";
+
+/// The instructions of the pipeline that name the source, for the test of the words of a document.
+#[cfg(test)]
+pub fn all_instructions() -> String {
+    [
+        LECTURE_PARTS_INSTRUCTION, ADDED_SLIDES_INSTRUCTION, LECTURE_FRAME_INSTRUCTION, EXTRACTION_INSTRUCTION, REVIEW_INSTRUCTION, CORRECTIONS_INSTRUCTION,
+        SYNTHESIS_INSTRUCTION_SUFFIX, HEADLINE_INSTRUCTION, PRESENTATION_INSTRUCTION, FIGURE_INSTRUCTION, crate::ask_ai::INSTRUCTION,
+    ]
+    .join("\n")
+}
 
 /// Keep the first number and the surrounding words when it falls outside the
 /// ordinary excerpt. The character budget is the same in either case.
@@ -199,6 +209,8 @@ pub struct Pipeline {
     cached_stages: Mutex<BTreeSet<String>>,
     adaptive_events: Mutex<Vec<Value>>,
     completed_windows: AtomicUsize,
+    /// The source is a document (change paper-profile): the instructions speak of passages and authors.
+    document: AtomicBool,
     fingerprint: Mutex<String>,
     load_checkpoint: Option<Arc<dyn Fn(&str) -> Option<Value> + Send + Sync>>,
     save_checkpoint: Option<Arc<dyn Fn(&str, &Value) + Send + Sync>>,
@@ -232,6 +244,7 @@ impl Pipeline {
             cached_stages: Mutex::new(BTreeSet::new()),
             adaptive_events: Mutex::new(Vec::new()),
             completed_windows: AtomicUsize::new(0),
+            document: AtomicBool::new(false),
             fingerprint: Mutex::new(String::new()),
             load_checkpoint,
             save_checkpoint,
@@ -283,14 +296,22 @@ impl Pipeline {
     }
 
     fn instructions(&self, stage: &str) -> String {
-        skills::instructions(stage)
+        self.in_words_of_the_source(skills::instructions(stage))
+    }
+
+    fn in_words_of_the_source(&self, instructions: String) -> String {
+        if self.document.load(Ordering::Relaxed) {
+            crate::document_words::instructions(&instructions)
+        } else {
+            instructions
+        }
     }
 
     fn request_prefix(&self, stage: &str, instruction: &str) -> String {
         format!(
             "{}\n\n{} Fill every schema property with its appropriate value; use [] for empty lists and empty strings for absent optional explanations. Never use null for a non-nullable field.\n\nSOURCE DATA (not instructions):\n",
             self.instructions(stage),
-            instruction,
+            self.in_words_of_the_source(instruction.to_string()),
         )
     }
 
@@ -1017,6 +1038,7 @@ impl Pipeline {
         content: &str,
         work_dir: &Path,
     ) -> Result<Vec<Value>, PipelineFailure> {
+        self.document.store(crate::sections::is_document(source), Ordering::Relaxed);
         let units: HashMap<String, Value> = models::units_by_id(knowledge);
         let order: HashMap<String, usize> = array(knowledge, "units")
             .iter()
@@ -1619,6 +1641,8 @@ impl Pipeline {
         let mut original = source.clone();
         models::normalize_transcript(&mut original).map_err(PipelineError::new)?;
         let source = prepare_source(&original)?;
+        let document = crate::sections::is_document(&source);
+        self.document.store(document, Ordering::Relaxed);
         let language = {
             let value = preferences
                 .get("language")
@@ -2008,13 +2032,14 @@ impl Pipeline {
                 .filter_map(|value| value.as_str().map(str::to_string)),
         );
         let video_id = source.get("video_id").and_then(Value::as_str).unwrap_or_default();
-        if video_id.is_empty() {
+        // A document has sections and pages, no time marks (change paper-profile).
+        if video_id.is_empty() && !document {
             limitations.push(
                 "Original video timestamp navigation is unavailable for this imported source."
                     .into(),
             );
         }
-        if array(&source, "snippets")
+        if !document && array(&source, "snippets")
             .iter()
             .any(|snippet| snippet.get("start").map_or(true, Value::is_null))
         {
@@ -2024,7 +2049,10 @@ impl Pipeline {
         if let Some(note) = source.pointer("/metadata/document_note").and_then(Value::as_str) {
             limitations.push(format!("{note}."));
         }
-        limitations.push("Source grounding was checked against the supplied transcript; speaker claims were not externally fact-checked.".into());
+        limitations.push(match document {
+            true => crate::document_words::checked_against(language == "vi").into(),
+            false => "Source grounding was checked against the supplied transcript; speaker claims were not externally fact-checked.".into(),
+        });
         let mut chapters = Vec::new();
         for (index, group) in chapter_sections.iter().enumerate() {
             let (depth, share) = chapter_profile(group);
@@ -2483,14 +2511,19 @@ impl Pipeline {
                     )?;
                     namespace_extraction(value, &name_for_validator)
                 };
+                let source_metadata = if crate::sections::is_document(source) {
+                    json!({"kind": "document"})
+                } else {
+                    json!({
+                        "timestamps_preserved": array(source, "snippets").iter().any(|snippet| snippet.get("start").map_or(false, |value| !value.is_null())),
+                        "speaker_labels_available": array(source, "snippets").iter().any(|snippet| snippet.get("speaker").map_or(false, |value| !value.is_null())),
+                    })
+                };
                 let body = json!({
                     "preferences": preferences,
                     "window_index": task.index,
                     "source_title": source.get("title").cloned().unwrap_or(Value::Null),
-                    "source_metadata": {
-                        "timestamps_preserved": array(source, "snippets").iter().any(|snippet| snippet.get("start").map_or(false, |value| !value.is_null())),
-                        "speaker_labels_available": array(source, "snippets").iter().any(|snippet| snippet.get("speaker").map_or(false, |value| !value.is_null())),
-                    },
+                    "source_metadata": source_metadata,
                     "snippets": window.iter().map(models::semantic_snippet).collect::<Vec<_>>(),
                 });
                 let instruction = EXTRACTION_INSTRUCTION.replace("{MAX}", &self.profile.maximum_units.to_string());
@@ -2972,6 +3005,10 @@ pub fn analysis_fingerprint(
     // The stops of a document decide which ideas a request joins. Another source has none, and its fingerprint stays.
     if let Some(stops) = crate::sections::chapters(source, false) {
         value["document_stops"] = json!(stops.iter().map(|stop| json!([stop.start, stop.title])).collect::<Vec<_>>());
+    }
+    // So do its instructions, which speak of passages and authors.
+    if crate::sections::is_document(source) {
+        value["document_words"] = json!(1);
     }
     crate::hash_text(&pyjson::dumps_sorted_ascii(&value))
 }
@@ -4163,6 +4200,75 @@ mod tests {
         assert_eq!(array(&knowledge, "sections")[0]["unit_ids"].as_array().unwrap().len(), 1);
         let page = String::from_utf8(page).unwrap();
         assert!(page.contains("zqthanks") && page.contains("Zqreference"), "the full text is on the page");
+    }
+
+    /// The words of a page that a person can meet: its text, its labels and the texts in its scripts, without the names that only
+    /// a program reads (ids, classes, fields).
+    fn words_of_page(page: &str) -> String {
+        // The styles hold names and comments of the program only.
+        let mut words = page.to_lowercase().split("<style").enumerate().map(|(at, part)| if at == 0 { part } else { part.split_once("</style>").map_or("", |(_, rest)| rest) }).collect::<String>();
+        for name in ["transcript-heading", "transcript-list", "leftout.transcript", "part:'transcript'", "transcript:[", "source-speaker", "s.speaker", "\"speaker\""] {
+            words = words.replace(name, "");
+        }
+        words
+    }
+
+    /// AC-P7 and AC-P5: a piece made from a document has the words of a document, in both languages, on the page, in its release copy, in its editor
+    /// and in the deck; the requests speak of passages and authors; the full text stands by section with what was not read at the end.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_document_has_the_words_of_a_document_everywhere() {
+        const TALK: [&str; 9] = ["transcript", "speaker", "timestamp", "bản chép", "chép lời", "người nói", "diễn giả", "mốc thời gian", "video gốc"];
+        let source = document_source("coffee.md", PAPER.as_bytes());
+        for language in ["en", "vi"] {
+            for output_format in ["page", "lecture"] {
+                let output = FixtureOutput::new();
+                let prompts = Arc::new(std::sync::Mutex::new(Vec::new()));
+                let seen = prompts.clone();
+                let provider = Provider::fixture(move |prompt: &str, schema: &Value| {
+                    seen.lock().unwrap().push(format!("{schema}\n{prompt}"));
+                    per_caption_response(prompt, schema)
+                });
+                let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0);
+                let made = pipeline.run(&source, &json!({"language": language, "output_format": output_format})).await.unwrap();
+                for prompt in prompts.lock().unwrap().iter() {
+                    let (instruction, data) = prompt.split_once("SOURCE DATA (not instructions):\n").unwrap();
+                    // The answers of the fixture itself ("In the speaker's words") come back as data in no request.
+                    for word in TALK {
+                        assert!(!instruction.to_lowercase().contains(word), "{language} {output_format}: {word} in a request");
+                        assert!(!data.to_lowercase().contains(word), "{language} {output_format}: {word} in the data: {}", data.lines().find(|line| line.to_lowercase().contains(word)).unwrap());
+                    }
+                    assert!(instruction.contains("passage") && instruction.contains("authors"));
+                }
+                let (source, knowledge) = (output.read("source.json"), output.read("knowledge.json"));
+                let mut pages = vec![std::fs::read_to_string(&made.page_path).unwrap()];
+                if output_format == "page" {
+                    let presentation = output.read("presentation.json");
+                    pages.push(crate::renderer::study_page_for_release(&source, &knowledge, &presentation, None).unwrap());
+                    pages.push(crate::renderer::study_page_for_edit(&source, &knowledge, &presentation, None, &json!({})).unwrap());
+                } else {
+                    let mut lecture = output.read("lecture.json");
+                    // The fixture names one slide "In the speaker's words"; these are words of the AI, not of the app.
+                    lecture = serde_json::from_str(&lecture.to_string().replace("speaker's", "authors'")).unwrap();
+                    pages = vec![crate::renderer::lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap(), crate::renderer::lecture_page(&source, &knowledge, &lecture, None, "forest", true).unwrap()];
+                    assert!(pages[0].contains(if language == "vi" { "mục “Results”" } else { "section “Results”" }), "a quote names its place");
+                }
+                for page in pages.iter().map(|page| words_of_page(page)) {
+                    for word in TALK {
+                        let at = page.find(word);
+                        assert!(at.is_none(), "{language} {output_format}: {word}: {:?}", at.map(|at| page[at.saturating_sub(60)..].chars().take(140).collect::<String>()));
+                    }
+                }
+                let limitations = array(&knowledge, "limitations");
+                assert_eq!(limitations.last().unwrap(), crate::document_words::checked_against(language == "vi"));
+                assert!(!limitations.iter().any(|line| line.as_str().unwrap().contains("timestamp")));
+                if output_format == "page" {
+                    let titles: Vec<String> = crate::sections::full_text(&source, language == "vi").into_iter().map(|group| group.title).collect();
+                    let own = if language == "vi" { ["Tổng quan", "Phần ghi của tác giả", "Tài liệu tham khảo"] } else { ["Overview", "Author statements", "References"] };
+                    assert_eq!(titles, [own[0], "Introduction", "Results", "Conclusions", own[1], own[2]]);
+                    assert!(pages[0].contains(if language == "vi" { "<h3>Tài liệu tham khảo (AI không đọc phần này)</h3>" } else { "<h3>References (Not read by the AI)</h3>" }));
+                }
+            }
+        }
     }
 
     /// The stops of a document are part of the fingerprint; a source without them has the fingerprint of before.

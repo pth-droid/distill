@@ -26,6 +26,7 @@ mod deck_convert;
 mod deck_edits;
 mod deck_structure;
 mod docx_text;
+mod document_words;
 mod documents;
 mod downloader;
 mod estimate;
@@ -2867,6 +2868,14 @@ fn import_title(title: &str, filename: &str) -> String {
     }
 }
 
+/// The title of a piece made from a document (change `paper-profile`, R3): the one that the person typed, else the title of
+/// the document itself, else the name of the file.
+fn document_title(fields: &Map<String, Value>, named: Option<&str>, paragraphs: &[sections::Paragraph], filename: &str) -> String {
+    let typed = form_text(fields, "title", "");
+    let own = if typed.trim().is_empty() { sections::title_of_document(named, paragraphs, filename) } else { None };
+    import_title(own.as_deref().unwrap_or(&typed), filename)
+}
+
 fn import_preferences(text: &str) -> Result<Map<String, Value>, Response> {
     let value: Value = serde_json::from_str(text).map_err(|_| {
         detail_error(
@@ -3575,7 +3584,7 @@ async fn document_job(
         Err(_) => return Ok(server_error()),
     };
     let mut metadata = Map::new();
-    metadata.insert("title".into(), json!(import_title(&form_text(fields, "title", ""), filename)));
+    metadata.insert("title".into(), json!(document_title(fields, extracted.title.as_deref(), &extracted.paragraphs, filename)));
     metadata.insert("language".into(), json!(form_text(fields, "language", "unknown")));
     metadata.insert("document_kind".into(), json!(extracted.kind));
     if let Some(note) = &extracted.note {
@@ -3624,7 +3633,9 @@ async fn pdf_pages_job(
     input.insert("video_id".into(), Value::Null);
     input.insert("url".into(), Value::Null);
     input.insert("preferences".into(), Value::Object(selected));
-    input.insert("title".into(), json!(import_title(&form_text(fields, "title", ""), filename)));
+    let good: Vec<sections::Paragraph> =
+        unreadable.good.iter().flat_map(|(page, texts)| texts.iter().map(|text| sections::Paragraph { text: text.clone(), pages: vec![*page], ..Default::default() })).collect();
+    input.insert("title".into(), json!(document_title(fields, unreadable.title.as_deref(), &good, filename)));
     input.insert("pdf".into(), json!({"name": filename, "pages": record.total, "to_read": record.failed.len()}));
     if let DocumentInput::Path(chosen) = origin {
         input.insert("local_source".into(), json!({"name": chosen.name, "size": chosen.size, "kind": "document"}));

@@ -304,6 +304,14 @@ pub fn with_outline(pages: &[PageSpec], entries: &[(&'static str, usize, usize)]
     bytes_of(doc)
 }
 
+/// A PDF with a title in the data of the file.
+pub fn with_title(pages: &[PageSpec], title: &str) -> Vec<u8> {
+    let mut doc = document(pages);
+    let info = doc.add_object(dictionary! { "Title" => Object::string_literal(title) });
+    doc.trailer.set("Info", info);
+    bytes_of(doc)
+}
+
 /// A PDF that needs a password to open (the user password), RC4 128 bit.
 pub fn locked(pages: &[PageSpec], password: &str) -> Vec<u8> {
     let mut doc = document(pages);

@@ -312,7 +312,8 @@ fn the_record_names_the_passages_of_the_source() {
     let mut source = json!({"snippets": snippets, "metadata": {"title": "T"}});
     let before = source.clone();
     attach(&mut source, &text[1..], &[]);
-    assert_eq!(source, before);
+    assert_eq!(source["metadata"][FIELD], json!({"version": 1, "step": "parts", "sections": [], "stops": [], "aside": {}, "places": {}}), "a document, and no more is known");
+    assert_eq!((read_by_ai(&source).len(), chapters(&source, true)), (text.len(), None));
     attach(&mut source, &text, &[]);
     let record = &source["metadata"][FIELD];
     assert_eq!(record["step"], "words");
@@ -333,4 +334,107 @@ fn a_part_and_a_figure_are_named_in_the_language_of_the_piece() {
     assert_eq!(title_of(&json!({"kind": "part", "number": 2, "page": null, "last_page": null}), false), "Part 2");
     let figures = json!({"kind": "figures", "title": "Results", "figures": [2, 3]});
     assert_eq!([title_of(&figures, true), title_of(&figures, false)], ["Results, Hình 2–3", "Results, Fig. 2–3"]);
+}
+
+/// A source of a document: its passages with the record beside them.
+fn source_of(paragraphs: &[Paragraph], outline: &[Entry]) -> Value {
+    let snippets: Vec<Value> = paragraphs.iter().enumerate().map(|(at, paragraph)| json!({"id": format!("s{:06}", at + 1), "text": paragraph.text})).collect();
+    let mut source = json!({"snippets": snippets, "metadata": {"document_kind": "pdf"}});
+    attach(&mut source, paragraphs, outline);
+    source
+}
+
+/// R2: a place is the section by its number, or by its heading when it has none, and the page.
+#[test]
+fn a_place_is_a_section_and_a_page() {
+    let mut text = vec![plain("Coffee and heat in a dark room", 0), plain(&prose("Start", 300), 0)];
+    text.extend(paper(&[("1. Introduction", 400), ("2. Methods", 400), ("3. Results", 400), ("3.1. Loss of water", 400), ("Conclusions", 400)]));
+    text[9].pages = vec![3, 4];
+    let source = source_of(&text, &[]);
+    let (en, vi) = (Places::new(&source, false).unwrap(), Places::new(&source, true).unwrap());
+    let of = |places: &Places, ids: &[&str]| places.of(ids.iter().copied());
+    assert_eq!(of(&en, &["s000002"]).unwrap(), "page 1", "before the first heading there is only a page");
+    assert_eq!(of(&en, &["s000010"]).unwrap(), "section 3.1, pages 4–5");
+    assert_eq!(of(&vi, &["s000010"]).unwrap(), "mục 3.1, trang 4–5");
+    assert_eq!(of(&en, &["s000012"]).unwrap(), "section “Conclusions”, page 5");
+    assert_eq!(of(&vi, &["s000012"]).unwrap(), "mục “Conclusions”, trang 5");
+    assert_eq!(of(&en, &["s000003", "s000004", "s000006"]).unwrap(), "section 1, page 1; section 2, page 2", "a section is named once");
+    assert_eq!(of(&en, &["s000003", "s000005", "s000007", "s000012"]).unwrap(), "section 1, page 1 to section “Conclusions”, page 5");
+    assert_eq!(of(&en, &["s000010.p002"]).unwrap(), "section 3.1, pages 4–5", "a part of a passage that was cut for the AI");
+    assert_eq!(of(&en, &["s000099"]), None);
+    assert_eq!(en.between("s000003", "s000005"), ["s000003", "s000004", "s000005"]);
+    assert!(Places::new(&json!({"snippets": [{"id": "s000001", "text": "One."}], "metadata": {}}), true).is_none(), "no document");
+    // Without pages the section alone; without headings the part that Distill made.
+    let words: Vec<Paragraph> = text.iter().map(|paragraph| Paragraph { pages: vec![], ..paragraph.clone() }).collect();
+    let bare = source_of(&words, &[]);
+    assert_eq!(of(&Places::new(&bare, true).unwrap(), &["s000010"]).unwrap(), "mục 3.1");
+    assert_eq!(of(&Places::new(&bare, true).unwrap(), &["s000001"]).unwrap(), "phần mở đầu");
+    let even: Vec<Paragraph> = (0..20).map(|at| plain(&prose("Bean", 900), at / 4)).collect();
+    assert_eq!(of(&Places::new(&source_of(&even, &[]), false).unwrap(), &["s000020"]).unwrap(), "part 2, page 5");
+}
+
+/// The full text by section: each heading opens its group, what the AI did not read comes last, and no passage is lost.
+#[test]
+fn the_full_text_stands_in_the_groups_of_its_sections() {
+    let mut text = paper(&[("Abstract", 300), ("1. Introduction", 400), ("1.1. Beans", 400), ("2. Conclusions", 400), ("Acknowledgements", 100)]);
+    text.extend([plain("References", 5), plain("1. Smith, A. Heat.", 6)]);
+    let source = source_of(&text, &[]);
+    let groups = full_text(&source, false);
+    let seen: Vec<(&str, usize, Option<&str>, bool, usize)> = groups.iter().map(|group| (group.title.as_str(), group.level, group.pages.as_deref(), group.aside, group.ids.len())).collect();
+    assert_eq!(
+        seen,
+        [("Abstract", 1, Some("page 1"), false, 1), ("1. Introduction", 1, Some("page 2"), false, 1), ("1.1. Beans", 2, Some("page 3"), false, 1), ("2. Conclusions", 1, Some("page 4"), false, 1), ("Author statements", 1, Some("page 5"), true, 2), ("References", 1, Some("pages 6–7"), true, 2)]
+    );
+    assert_eq!(groups[1].head.as_deref(), Some("s000003"));
+    let mut all: Vec<&String> = groups.iter().flat_map(|group| group.head.iter().chain(&group.ids)).collect();
+    all.sort();
+    assert_eq!(all.len(), text.len(), "every passage once");
+    all.dedup();
+    assert_eq!(all.len(), text.len());
+    assert_eq!(full_text(&source, true)[4].title, "Phần ghi của tác giả");
+}
+
+/// A part that Distill made says so: the whole document without headings, and a section that is divided by its figures.
+#[test]
+fn the_page_knows_what_distill_divided_itself() {
+    let mut text = paper(&[("Introduction", 500), ("Results", 900)]);
+    text.extend([plain("The first loss is in Fig. 1, and it is small.", 1), plain(&prose("Loss", 2500), 1), plain("The colour is in Fig. 2, and it is dark.", 2), plain(&prose("Colour", 2500), 2)]);
+    text.extend(paper(&[("Conclusions", 500)]));
+    let source = source_of(&text, &[]);
+    let groups = full_text(&source, true);
+    assert!(!divided_by_distill(&source));
+    assert_eq!(groups.iter().map(|group| (group.title.as_str(), group.by_figures)).collect::<Vec<_>>(), [("Introduction", false), ("Results", true), ("Results, Hình 2", true), ("Conclusions", false)]);
+    let knowledge = json!({"sections": [{"id": "a", "snippet_ids": ["s000003", "s000004"]}, {"id": "b", "snippet_ids": ["s000009"]}], "chapters": [{"id": "one", "section_ids": ["a"]}, {"id": "two", "section_ids": ["b"]}]});
+    let data = page_data(&source, &source, &knowledge, true).unwrap();
+    assert_eq!(data["chapters"], json!({"one": {"pages": "trang 2", "by_figures": true}, "two": {"pages": "trang 1", "by_figures": false}}));
+    assert_eq!((&data["kind"], &data["divided"]), (&json!("PDF"), &json!(false)));
+    let even: Vec<Paragraph> = (0..20).map(|at| plain(&prose("Bean", 900), at / 4)).collect();
+    assert!(divided_by_distill(&source_of(&even, &[])));
+}
+
+/// AC-P23: the title of the file when it is a real one, else the largest text of the first page, else nothing.
+#[test]
+fn the_title_is_the_title_of_the_document() {
+    let title = head("Heat and water in the beans of a dry year", 0, 1.8);
+    let page = [body("Article", 0), title.clone(), body(&prose("Heat", 400), 0), head("1. Introduction", 1, 1.2), body(&prose("Beans", 400), 1)];
+    let of = |named: Option<&str>| title_of_document(named, &page, "paper-final.pdf");
+    let largest = Some("Heat and water in the beans of a dry year".to_string());
+    assert_eq!(of(Some("Heat and Water in the Beans of a Dry Year")).unwrap(), "Heat and Water in the Beans of a Dry Year", "good metadata");
+    for bad in ["", "  ", "Microsoft Word - paper_v3.doc", "paper-final", "applsci-11-06324", "manuscript 12.docx", "Untitled document", "PowerPoint Presentation", "Beans\u{FFFD} and heat", "Salt under the roof of another paper"] {
+        assert_eq!(of(Some(bad)), largest, "bad metadata: {bad:?}");
+    }
+    assert_eq!(of(None), largest);
+    // A title in two lines of one style is one title.
+    let two = [head("Heat and water in the beans", 0, 1.8), head("of a dry year", 0, 1.8), body(&prose("Heat", 400), 0), body(&prose("Beans", 400), 1)];
+    assert_eq!(title_of_document(None, &two, "a.pdf"), largest);
+    // Neither: every letter has one size.
+    let flat = [body("Heat and water in the beans", 0), body(&prose("Heat", 400), 0)];
+    assert_eq!(title_of_document(None, &flat, "a.pdf"), None);
+    assert_eq!(title_of_document(Some("Microsoft Word - a.doc"), &flat, "a.pdf"), None);
+    assert_eq!(title_of_document(Some("Another good title"), &flat, "a.pdf").unwrap(), "Another good title", "the only title that there is");
+    // A document without type sizes: the one heading above all others, and not a usual one.
+    let leveled = |list: &[(&str, usize)]| -> Vec<Paragraph> { list.iter().map(|(text, level)| Paragraph { text: text.to_string(), heading: (*level > 0).then_some(*level), ..Paragraph::default() }).collect() };
+    assert_eq!(title_of_document(None, &leveled(&[("# Rang cà phê ở nhà", 1), ("Văn bản.", 0), ("## Nhiệt", 2)]), "a.md").unwrap(), "Rang cà phê ở nhà");
+    assert_eq!(title_of_document(None, &leveled(&[("Introduction", 1), ("Text.", 0), ("Beans", 2)]), "a.docx"), None);
+    assert_eq!(title_of_document(None, &leveled(&[("Beans", 1), ("Text.", 0), ("Heat", 1)]), "a.docx"), None);
 }
