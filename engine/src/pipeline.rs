@@ -296,7 +296,8 @@ impl Pipeline {
     }
 
     fn instructions(&self, stage: &str) -> String {
-        self.in_words_of_the_source(skills::instructions(stage))
+        let guidance = skills::instructions(stage);
+        if self.document.load(Ordering::Relaxed) { crate::document_words::stage_instructions(&guidance) } else { guidance }
     }
 
     fn in_words_of_the_source(&self, instructions: String) -> String {
@@ -3006,9 +3007,9 @@ pub fn analysis_fingerprint(
     if let Some(stops) = crate::sections::chapters(source, false) {
         value["document_stops"] = json!(stops.iter().map(|stop| json!([stop.start, stop.title])).collect::<Vec<_>>());
     }
-    // So do its instructions, which speak of passages and authors.
+    // So do its instructions, which speak of passages and authors and hold the rules of trust (2).
     if crate::sections::is_document(source) {
-        value["document_words"] = json!(1);
+        value["document_words"] = json!(2);
     }
     crate::hash_text(&pyjson::dumps_sorted_ascii(&value))
 }

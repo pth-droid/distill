@@ -43,6 +43,21 @@ pub fn instructions(text: &str) -> String {
     INSTRUCTIONS.iter().fold(text.to_string(), |text, (talk, document)| text.replace(talk, document))
 }
 
+/// What every stage of a document is told. A paper is read in parts, so "not stated" is never known in one request; and the
+/// reader of a PDF keeps U+FFFD where the font of the file does not say which sign is printed ("≥4" was once read as "4").
+const TRUST: &str = "# Rules for a document
+
+- The sign U+FFFD (\u{FFFD}) stands for a printed sign that could not be read. Never guess it, and never leave it out of a quote. When it stands before a number, say in the text that the sign before this number could not be read; do not give the bare number, and do not write \"at least\", \"less than\" or \"about\" for it.
+- Copy each number with its sign, its unit, its power of ten and the word or sign that limits it (≥, <, \"about\", \"up to\"). Do not round and do not calculate. Add no such word where the document has none.
+- You see a part of the document. Never say that the document lacks something: another part can have it. Leave out what you do not see.
+- A reader sees every text, caveat and limitation. Never write about your input: no \"the passages provided\", \"the supplied excerpt\", \"the given text\" in any wording. A curve that is only drawn may be named so: \"only in Figure 1\".";
+
+/// The guidance of a stage for a document: in its words, with the rules of trust.
+pub fn stage_instructions(guidance: &str) -> String {
+    let guidance = instructions(guidance);
+    if guidance.is_empty() { TRUST.to_string() } else { format!("{guidance}\n\n{TRUST}") }
+}
+
 /// The line of reader.js that names the origin of a transcript.
 const ORIGIN: &str = "    const origins={generated_captions:t('Automatic captions','Phụ đề tự động'),manual_captions:t('Publisher captions','Phụ đề của tác giả'),groq:t('Audio transcription','Chép lời từ âm thanh'),import:t('Imported text','Văn bản đã nhập')};\n";
 
@@ -179,10 +194,22 @@ mod tests {
         assert!(script(&reader).contains("if(!/^(unknown)?$/i.test(String(source.language??'').trim()))meta.append(el('span','',t('Source language: '"));
     }
 
+    /// Every stage of a document is told what to do with a printed sign that nobody could read, and that it sees a part of
+    /// the document only.
+    #[test]
+    fn every_stage_of_a_document_has_the_rules_of_trust() {
+        for stage in ["extraction", "grounding", "synthesis", "presentation", "lecture", "added", "figures", "digest"] {
+            let text = stage_instructions(&crate::skills::instructions(stage));
+            assert_eq!(text.matches("U+FFFD (\u{FFFD}) stands for a printed sign that could not be read").count(), 1, "{stage}");
+            assert!(text.contains("never leave it out of a quote") && text.contains("Never say that the document lacks something"), "{stage}");
+        }
+        assert_eq!(stage_instructions(""), TRUST, "a stage without guidance has the rules too");
+    }
+
     #[test]
     fn the_instructions_for_a_document_speak_of_passages_and_authors() {
-        for stage in ["extraction", "grounding", "synthesis", "presentation", "lecture", "added", "figures"] {
-            let text = instructions(&crate::skills::instructions(stage)).to_lowercase();
+        for stage in ["extraction", "grounding", "synthesis", "presentation", "lecture", "added", "figures", "digest"] {
+            let text = stage_instructions(&crate::skills::instructions(stage)).to_lowercase();
             for word in TALK {
                 assert!(!text.contains(word), "{stage}: {word}: {:?}", text.lines().find(|line| line.contains(word)));
             }
