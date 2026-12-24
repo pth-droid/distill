@@ -425,7 +425,12 @@ for (const width of [1280, 375]) test(`the name of the stop in view shows as muc
   const id = await make(page, {text: PLACES});
   await page.goto(pageOf(id));
   const open = async () => { if (width <= 1100) await page.locator('.route-bar').click(); };
-  const sizes = () => page.locator('.route-link').evaluateAll(links => links.map(link => [link.offsetHeight, link.querySelector('.route-name').scrollHeight, link.querySelector('.route-name').clientHeight]));
+  // The height of the line, and the length of the name on each of its lines.
+  const sizes = () => page.locator('.route-link').evaluateAll(links => links.map(link => {
+    const name = document.createRange();
+    name.selectNodeContents(link.querySelector('.route-name').lastChild);
+    return [link.offsetHeight, ...[...name.getClientRects()].map(part => Math.round(part.width))];
+  }));
   await open();
   const before = await sizes(), count = before.length;
   expect(count).toBeGreaterThan(3);

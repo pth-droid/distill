@@ -54,10 +54,8 @@ test('after a restart of the app on another port the piece offers its last stop'
   await page.waitForTimeout(1300);
   expect(sent.length).toBeLessThanOrEqual(3);
   sent.slice(1).forEach((one, at) => expect(one.at - sent[at].at).toBeGreaterThanOrEqual(950));
-  // A stop that the person reaches just before the window closes is kept too.
-  await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('ArrowUp');
-  await page.keyboard.press('ArrowDown');
+  // A stop that the person reaches just before the window closes is kept too: the first key is written at once, the others wait.
+  for (const key of ['ArrowUp', 'ArrowDown', 'ArrowDown']) await page.keyboard.press(key);
   await expect(frame.locator('.route-stop').nth(3)).toHaveClass(/here/);
   await page.goto('about:blank');
   expect(errors).toEqual([]);
