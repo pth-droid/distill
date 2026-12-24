@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use serde_json::{json, Map, Value};
 
+use crate::page_edits;
 use crate::video::{draw, map, script, sound, VideoError};
 
 /// The unfinished pictures, in the folder of the job.
@@ -41,16 +42,41 @@ pub(crate) fn piece_folder(storage: &Path, generation: &Value) -> Option<PathBuf
     page.parent().filter(|folder| folder.is_dir()).map(Path::to_path_buf)
 }
 
-/// The saved source and the saved analysis of a piece, a page or a deck. They are only read.
+/// The saved source and the saved analysis of a piece, a page or a deck, without the parts that a person hid on the page.
+/// They are only read.
 pub(crate) fn records(folder: &Path) -> Result<(Value, Value), VideoError> {
     let read = || -> Option<(Value, Value)> {
         let mut source = read_json(&folder.join("source.json"))?;
         crate::models::normalize_transcript(&mut source).ok()?;
         let mut knowledge = read_json(&folder.join("knowledge.json"))?;
         crate::models::normalize_knowledge(&mut knowledge).ok()?;
-        Some((source, knowledge))
+        visible(folder, source, knowledge)
     };
     read().ok_or_else(|| VideoError::new("storage", "The saved records of this piece cannot be read, so no video can be made from it."))
+}
+
+/// The records as the page shows them. A deck and an older piece can have no presentation, and one without `page_edits`
+/// hides nothing. One that is there but cannot be read could name hidden parts, so it gives `None`.
+fn visible(folder: &Path, source: Value, mut knowledge: Value) -> Option<(Value, Value)> {
+    let bytes = match std::fs::read(folder.join("presentation.json")) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some((source, knowledge)),
+        read => read.ok()?,
+    };
+    let mut presentation: Value = serde_json::from_slice(&bytes).ok()?;
+    if !presentation.as_object()?.contains_key(page_edits::EDITS) {
+        return Some((source, knowledge));
+    }
+    page_edits::normalize_saved_presentation(&mut presentation).ok()?;
+    // The visible details of a hidden idea stay on the page, but no list of the overview leads to them any more. So the
+    // overview becomes the whole order in which a video takes the ideas, and the hidden ones then leave it.
+    let order: Vec<Value> = script::in_order(&knowledge).iter().map(|unit| unit["id"].clone()).collect();
+    knowledge["overview_ids"] = json!(order);
+    let Some(mut shown) = page_edits::shown(&source, &knowledge, &presentation, None, false) else {
+        return Some((source, knowledge));
+    };
+    // A title of the page's own is the title of the piece in the library. The source keeps its name here.
+    shown.source["title"] = source["title"].clone();
+    Some((shown.source, shown.knowledge))
 }
 
 fn read_json(path: &Path) -> Option<Value> {

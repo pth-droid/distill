@@ -21,6 +21,8 @@ struct Studio {
     voice: VoiceStandIn,
     /// The titles of the answers that the text AI was asked for.
     asked: Arc<Mutex<Vec<String>>>,
+    /// The whole text of each of those requests.
+    prompts: Arc<Mutex<Vec<String>>>,
     /// The answers of the text AI to the next script requests, instead of the fixture's.
     scripts: Arc<Mutex<Vec<Value>>>,
 }
@@ -37,7 +39,7 @@ impl Studio {
         library.state.video = StepSet::of(steps.clone());
         let id = deck(&library, look, output).await;
         let folder = deck_folder(&library, &id);
-        Self { library, id, folder, steps, voice, asked: Arc::default(), scripts: Arc::default() }
+        Self { library, id, folder, steps, voice, asked: Arc::default(), prompts: Arc::default(), scripts: Arc::default() }
     }
 
     fn pool(&self) -> SqlitePool {
@@ -60,10 +62,11 @@ impl Studio {
     }
 
     fn seams(&self) -> ScreenSeams {
-        let (asked, scripts) = (self.asked.clone(), self.scripts.clone());
+        let (asked, prompts, scripts) = (self.asked.clone(), self.prompts.clone(), self.scripts.clone());
         let mut seams = ScreenSeams::app();
         seams.ai = Some(Arc::new(move |prompt, schema| {
             asked.lock().unwrap().push(schema["title"].as_str().unwrap_or("?").to_string());
+            prompts.lock().unwrap().push(prompt.to_string());
             let mut scripts = scripts.lock().unwrap();
             if schema["title"] == "VideoScript" && !scripts.is_empty() {
                 return scripts.remove(0);
@@ -753,5 +756,6 @@ async fn the_video_has_the_look_of_its_piece() {
 
 mod create;
 mod file;
+mod hidden;
 mod service;
 mod whole;

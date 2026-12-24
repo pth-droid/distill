@@ -88,7 +88,8 @@ impl<E: From<VideoError> + From<ProviderError>> Job<'_, E> {
         let browser = self.steps.browser()?;
         self.steps.ffmpeg(&|words| (self.say)("script", &words, Value::Null), self.cancelled).await?;
 
-        let script = self.script(folder, generation, &source, &knowledge, &settings).await?;
+        let mut script = self.script(folder, generation, &source, &knowledge, &settings).await?;
+        script::name_piece(map::catalogue(), &mut script, &source, generation["title"].as_str().unwrap_or_default());
         self.check_cancelled()?;
 
         let clips = if self.voice() { self.clips(folder, &script, &settings).await? } else { BTreeMap::new() };
