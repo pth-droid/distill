@@ -32,6 +32,25 @@ pub fn pages_word(first: u64, last: u64, vi: bool) -> String {
     }
 }
 
+/// "page 8", "pages 8–9", and with a gap "pages 1, 10–12": what stands at the start and at the end does not stand between.
+fn page_list(pages: &std::collections::BTreeSet<u64>, vi: bool) -> Option<String> {
+    let mut runs: Vec<(u64, u64)> = Vec::new();
+    for page in pages {
+        match runs.last_mut() {
+            Some(run) if run.1 + 1 == *page => run.1 = *page,
+            _ => runs.push((*page, *page)),
+        }
+    }
+    match runs.as_slice() {
+        [] => None,
+        [(first, last)] => Some(pages_word(*first, *last, vi)),
+        _ => {
+            let runs: Vec<String> = runs.iter().map(|(first, last)| if first == last { first.to_string() } else { format!("{first}–{last}") }).collect();
+            Some(format!("{} {}", if vi { "trang" } else { "pages" }, runs.join(", ")))
+        }
+    }
+}
+
 /// Is this source a document that Distill read with its sections? A piece made before has no record, and stays as it was.
 pub fn is_document(source: &Value) -> bool {
     record(source).is_some()
@@ -158,7 +177,7 @@ impl Places {
 pub struct TextGroup {
     pub title: String,
     pub level: usize,
-    /// "page 8", "pages 8–10"; `None` for a document without pages.
+    /// "page 8", "pages 8–10", "pages 1, 10"; `None` for a document without pages.
     pub pages: Option<String>,
     /// Not read by the AI.
     pub aside: bool,
@@ -178,15 +197,18 @@ pub fn full_text(source: &Value, vi: bool) -> Vec<TextGroup> {
         .map(|(code, en, vietnamese)| (code, TextGroup { aside: true, ..group(if vi { vietnamese } else { en }.into(), 1) }));
     let mut groups: Vec<TextGroup> = Vec::new();
     let mut level = 1;
+    // A stop may start at a passage that is set aside (the name of the journal above the title): the next one opens its group.
+    let mut waiting = None;
     for snippet in source.get("snippets").and_then(Value::as_array).into_iter().flatten() {
         let (id, text) = (id_of(snippet), snippet["text"].as_str().unwrap_or_default());
         if let Some((_, aside)) = set_aside(source, id).and_then(|code| asides.iter_mut().find(|(known, _)| *known == code)) {
             aside.ids.push(id.to_string());
+            waiting = stops.get(whole_id(id)).or(waiting);
             continue;
         }
         // The parts of one passage stay together: only the first opens a group.
         let first = id == whole_id(id) || id.ends_with(".p001");
-        let (section, stop) = (sections.get(whole_id(id)).filter(|_| first), stops.get(whole_id(id)).filter(|_| first));
+        let (section, stop) = (sections.get(whole_id(id)).filter(|_| first), stops.get(whole_id(id)).filter(|_| first).or(waiting.take()));
         let by_figures = stop.is_some_and(|stop| stop["kind"] == "figures");
         if let Some(section) = section {
             let title = section["title"].as_str().unwrap_or_default();
@@ -209,9 +231,9 @@ pub fn full_text(source: &Value, vi: bool) -> Vec<TextGroup> {
     }
     groups.extend(asides.into_iter().map(|(_, aside)| aside).filter(|aside| !aside.ids.is_empty()));
     for group in &mut groups {
-        let pages = group.head.iter().chain(&group.ids).fold(None, |pages, id| wider(pages, pages_of(record, id)));
+        let pages = group.head.iter().chain(&group.ids).filter_map(|id| pages_of(record, id)).flat_map(|(first, last)| first..=last).collect();
         // The name of an even part holds its pages.
-        group.pages = pages.map(|(first, last)| pages_word(first, last, vi)).filter(|pages| !group.title.ends_with(pages.as_str()));
+        group.pages = page_list(&pages, vi).filter(|pages| !group.title.ends_with(pages.as_str()));
     }
     groups
 }

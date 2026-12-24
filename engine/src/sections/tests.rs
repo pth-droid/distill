@@ -392,6 +392,23 @@ fn the_full_text_stands_in_the_groups_of_its_sections() {
     all.dedup();
     assert_eq!(all.len(), text.len());
     assert_eq!(full_text(&source, true)[4].title, "Phần ghi của tác giả");
+    // Statements at the start and at the end do not stand on the pages between them.
+    let mut apart = source.clone();
+    let last = groups[4].ids.last().unwrap();
+    apart["metadata"][FIELD]["places"][last] = json!([[9]]);
+    assert_eq!(full_text(&apart, false)[4].pages.as_deref(), Some("pages 5, 9"));
+}
+
+/// The group of the overview has the name that its chapter has, also when the stop starts at a line that is set aside.
+#[test]
+fn the_overview_has_one_name_when_the_name_of_the_journal_stands_above_it() {
+    let mut text = vec![plain("Journal of Beans", 0), plain(&prose("In short", 300), 0)];
+    text.extend(paper(&[("1. Introduction", 400), ("2. Conclusions", 400)]));
+    let mut source = source_of(&text, &[]);
+    source["metadata"][FIELD]["aside"]["s000001"] = json!("title_page");
+    let first = source["metadata"][FIELD]["stops"][0].clone();
+    assert_eq!((&first["kind"], &first["from"]), (&json!("overview"), &json!("s000001")));
+    assert_eq!(full_text(&source, false)[0].title, title_of(&first, false));
 }
 
 /// A part that Distill made says so: the whole document without headings, and a section that is divided by its figures.
