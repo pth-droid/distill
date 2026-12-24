@@ -354,6 +354,36 @@ test('the page editor of a document edits, hides and undoes, with the route besi
   expect(errors).toEqual([]);
 });
 
+test('Ask AI changes an idea of a stop, and one Undo takes it back', async ({page}) => {
+  const errors = watch(page);
+  await page.setViewportSize({width: 1700, height: 900});
+  const id = await make(page), frame = page.frameLocator('#reader-frame'), box = frame.locator('.ask-box');
+  await page.evaluate(id => openPage(id), id);
+  await page.locator('#page-edit').click();
+  await expect(frame.locator('.edit-tools')).toBeVisible();
+  // The idea is opened from its stop; its text stands in the panel.
+  const idea = frame.locator('.chapter-note .note-idea-title').first();
+  await idea.click();
+  const summary = frame.locator('.detail-summary [data-field]'), before = await summary.textContent();
+  await summary.click();
+  await frame.locator('.ask-tools').getByRole('button', {name: 'Ask AI'}).click();
+  await box.locator('textarea').fill('Say it more clearly');
+  await box.getByRole('button', {name: 'Ask', exact: true}).click();
+  await expect(summary).toHaveText(`${before} more clearly`);
+  await box.getByRole('button', {name: 'Apply'}).click();
+  await expect(page.locator('#notice')).toHaveText('AI text applied and saved. Undo takes it back.');
+  await expect(frame.locator('.route-stop')).toHaveCount(6);
+  const saved = async () => (await page.request.get(`/api/generations/${id}/export`)).text();
+  expect(await saved()).toContain(`${before} more clearly`);
+  await frame.locator('.route-link').nth(1).click();
+  await expect(frame.locator('.route-stop').nth(1)).toHaveClass(/here/);
+  await frame.getByRole('button', {name: /^Undo/}).click();
+  await expect(page.locator('#notice')).toHaveText('Undone.');
+  expect(await saved()).not.toContain(`${before} more clearly`);
+  await expect(frame.locator('.route-stop')).toHaveCount(6);
+  expect(errors).toEqual([]);
+});
+
 test('the print has the ideas and leaves out the closed text on purpose', async ({page}) => {
   const id = await make(page);
   await page.goto(pageOf(id));
