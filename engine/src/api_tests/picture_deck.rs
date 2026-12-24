@@ -50,7 +50,7 @@ fn label(folder: &Path) -> &'static str {
 }
 
 /// Point 7 and 3: a picture is set on a slide by an editor operation. The plan keeps the id and nothing else, the
-/// deck, the edit page and the phone copy show the picture as an `img` with its label, and Undo and Redo bring back
+/// deck and the edit page show the picture as an `img` with its label, and Undo and Redo bring back
 /// the slide with the right picture.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_picture_is_set_on_a_slide_and_every_drawing_shows_it_with_its_label() {
@@ -83,19 +83,14 @@ async fn a_picture_is_set_on_a_slide_and_every_drawing_shows_it_with_its_label()
         "{words}: {shown:?}"
     );
     assert!(!page.contains("beanClip"), "the drawing is not inlined");
-    // The edit page shows it too, and a phone copy drawn from the records does.
+    // The edit page shows it too.
     let edit = edit_page_of(&library, &id).await;
     assert!(edit.contains(r#"<img src="data:image/svg+xml;base64,"#) && edit.contains(words));
-    let pool = library.state.pool().unwrap();
-    let generation = generation_record(&pool, &id).await.unwrap();
-    share::render_phone(Some(&pool), &library.root, &generation).await.unwrap();
-    let phone = std::fs::read_to_string(folder.join(share::PHONE_PAGE)).unwrap();
-    assert!(phone.contains(r#"<img src="data:image/svg+xml;base64,"#) && phone.contains(words));
-    // A later save re-draws the phone copy with the picture still there.
+    // A later edit draws the deck again with the picture still there.
     let (status, value) = op(&library, &id, &folder, json!({"type": "picture_set", "slide": [0, 0], "picture": second})).await;
     assert_eq!(status, StatusCode::OK, "{value}");
     assert_eq!(saved_plan(&folder)["parts"][0]["slides"][0]["picture"], "pic-2");
-    assert!(std::fs::read_to_string(folder.join(share::PHONE_PAGE)).unwrap().contains(r#"<img src="data:image/svg+xml;base64,"#));
+    assert!(page_of(&folder).contains(r#"<img src="data:image/svg+xml;base64,"#));
 
     // Undo puts the first picture back, then the slide without one; Redo goes forward again.
     let (status, _) = op(&library, &id, &folder, json!({"type": "undo"})).await;
@@ -254,11 +249,6 @@ async fn a_slide_whose_picture_cannot_be_used_is_drawn_as_a_slide_of_points() {
     std::fs::write(folder.join(pictures::DIR).join("pic-1.svg"), HOSTILE).unwrap();
     let edit = edit_page_of(&library, &id).await;
     assert!(!edit.contains("__pwned") && !edit.contains("picture-slide-frame") && !edit.contains("<img src=\"data:image/svg"));
-    let pool = library.state.pool().unwrap();
-    let generation = generation_record(&pool, &id).await.unwrap();
-    share::render_phone(Some(&pool), &library.root, &generation).await.unwrap();
-    let phone = std::fs::read_to_string(folder.join(share::PHONE_PAGE)).unwrap();
-    assert!(!phone.contains("__pwned") && !phone.contains("<img src=\"data:image/svg") && !phone.contains("picture-slide-frame"));
     // The saved deck page is only drawn again by the next save (it still shows the picture it was drawn with).
     let version = deck_edits::records_version(&folder).unwrap();
     let body = json!({"version": version, "changes": [{"field": "parts.0.slides.0.points.0", "span": "", "text": "Một khác"}]});
@@ -325,7 +315,7 @@ async fn a_picture_file_stays_while_the_plan_or_the_history_names_it() {
     assert_eq!(files(&folder), vec!["pic-3.json", "pic-3.svg"], "pic-2 is named by nothing now; pic-3 is still fresh");
 }
 
-/// A deck that never held a picture is saved, shared and drawn as before: no `picture` key, no folder.
+/// A deck that never held a picture is saved and drawn as before: no `picture` key, no folder.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_deck_without_pictures_gets_no_picture_key_and_no_folder() {
     let library = library().await;
@@ -335,10 +325,7 @@ async fn a_deck_without_pictures_gets_no_picture_key_and_no_folder() {
     assert_eq!(status, StatusCode::OK);
     let (status, _) = op(&library, &id, &folder, json!({"type": "hide", "slide": [0, 0]})).await;
     assert_eq!(status, StatusCode::OK);
-    let pool = library.state.pool().unwrap();
-    let generation = generation_record(&pool, &id).await.unwrap();
-    share::render_phone(Some(&pool), &library.root, &generation).await.unwrap();
-    for name in ["lecture.json", "page.html", share::PHONE_PAGE, deck_edits::HISTORY] {
+    for name in ["lecture.json", "page.html", deck_edits::HISTORY] {
         let text = std::fs::read_to_string(folder.join(name)).unwrap();
         assert!(!text.contains("\"picture\"") && !text.contains("picture-slide") && !text.contains("picture-label"), "{name}");
     }

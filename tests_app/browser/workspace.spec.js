@@ -62,6 +62,8 @@ test('saved visual reader has evidence, branches, timeline and offline HTML expo
   await expect(reader.locator('.source-row.highlight a')).toHaveAttribute('href', /&t=60s$/);
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('link', {name: 'Export HTML', exact: true}).click();
+  // The export of a page asks for the release copy first (change editor-finishing, M4).
+  await page.locator('#export-dialog').getByRole('button', {name: 'Download'}).click();
   const download = await downloadPromise;
   const target = testInfo.outputPath('learning-export.html');
   await download.saveAs(target);

@@ -66,9 +66,9 @@ impl std::fmt::Display for ExportError {
 
 impl std::error::Error for ExportError {}
 
-/// The browser to print with: DISTILL_BROWSER, then Edge and Chrome in their
-/// usual folders, then the PATH.
-pub fn find_browser() -> Result<String, ExportError> {
+/// The browsers of this computer, the one to use first: DISTILL_BROWSER alone when it is set, else Edge and
+/// Chrome in their usual folders, then the PATH. The PATH is searched only when the caller asks for more.
+pub fn browsers() -> Result<Box<dyn Iterator<Item = String>>, ExportError> {
     let chosen = std::env::var("DISTILL_BROWSER")
         .unwrap_or_default()
         .trim()
@@ -76,7 +76,7 @@ pub fn find_browser() -> Result<String, ExportError> {
         .to_string();
     if !chosen.is_empty() {
         if Path::new(&chosen).is_file() {
-            return Ok(chosen);
+            return Ok(Box::new(std::iter::once(chosen)));
         }
         return Err(ExportError::new(
             format!("DISTILL_BROWSER points to {chosen}, which is not a file. Fix it or remove it."),
@@ -88,30 +88,35 @@ pub fn find_browser() -> Result<String, ExportError> {
         .filter_map(|name| std::env::var(name).ok())
         .filter(|folder| !folder.is_empty())
         .collect();
-    for suffix in [
+    let usual = [
         r"Microsoft\Edge\Application\msedge.exe",
         r"Google\Chrome\Application\chrome.exe",
-    ] {
-        for folder in &folders {
-            let path = Path::new(folder).join(suffix);
-            if path.is_file() {
-                return Ok(path.display().to_string());
-            }
-        }
-    }
-    for name in [
+    ]
+    .into_iter()
+    .flat_map(move |suffix| {
+        folders
+            .iter()
+            .map(|folder| Path::new(folder).join(suffix))
+            .collect::<Vec<_>>()
+    })
+    .filter(|path| path.is_file())
+    .map(|path| path.display().to_string());
+    let on_path = [
         "msedge",
         "chrome",
         "google-chrome",
         "google-chrome-stable",
         "chromium",
         "chromium-browser",
-    ] {
-        if let Some(found) = crate::share::which(name) {
-            return Ok(found);
-        }
-    }
-    Err(ExportError::new(NO_BROWSER, 424))
+    ]
+    .into_iter()
+    .filter_map(crate::share::which);
+    Ok(Box::new(usual.chain(on_path)))
+}
+
+/// The browser to print with: the first one.
+pub fn find_browser() -> Result<String, ExportError> {
+    browsers()?.next().ok_or_else(|| ExportError::new(NO_BROWSER, 424))
 }
 
 /// The deck page prepared for the browser; paper and projectors are light, so
@@ -124,7 +129,11 @@ pub fn export_page(page: &str, theme: &str) -> String {
     let head = format!(
         "<style id=\"export\">{EXPORT_CSS}</style><script>{pick};document.addEventListener(\"DOMContentLoaded\",()=>{{{pick}}})</script>"
     );
-    page.replacen("</head>", &format!("{head}</head>"), 1)
+    // The canvas rules are for screens wider than a phone. Edge measures that width on its own paper size, before it reads
+    // the page's 1280x720, so a PDF took the phone's stacked reading: no layout and no moved part. Here they always apply.
+    let (styles, body) = page.split_at(page.find("</head>").unwrap_or(0));
+    let styles = styles.replace("@media (min-width:761px)", "@media (min-width:0px)");
+    format!("{styles}{}", body.replacen("</head>", &format!("{head}</head>"), 1))
 }
 
 pub fn slide_count(page: &str) -> usize {
@@ -507,7 +516,7 @@ mod tests {
         let forms: Vec<_> = ids.iter().map(|id| &fixture["data_charts"]["plans"][id]).collect();
         let plan = serde_json::json!({"figures": forms});
         let page = crate::renderer::lecture_page(
-            &source, &knowledge, &fixture["figures"]["lecture"], Some(&plan), "forest", false, false,
+            &source, &knowledge, &fixture["figures"]["lecture"], Some(&plan), "forest", false,
         ).unwrap();
         let slides: Vec<usize> = page.split("class=\"slide-frame\"").skip(1).enumerate()
             .filter(|(_, frame)| frame.contains("data-chart-mode=\"slide\""))
@@ -542,7 +551,7 @@ mod tests {
         let figures = &fixture["figures"];
         let page = crate::renderer::lecture_page(
             &figures["source"], &figures["knowledge"], &figures["lecture"],
-            fixture.get("ranked_chart"), "forest", false, false,
+            fixture.get("ranked_chart"), "forest", false,
         ).unwrap();
         let chart_slide = page.split("class=\"slide-frame\"").skip(1)
             .position(|frame| frame.contains("data-chart-mode=\"slide\""))
@@ -578,7 +587,7 @@ mod tests {
         source["origin"] = serde_json::json!("generated_captions");
         source["metadata"] = crate::test_pages::youtube_metadata(480.0, &[(210.0, 235.0, 1.0), (390.0, 412.0, 0.8)]);
         let page = crate::renderer::lecture_page(
-            &source, &variants["knowledge"], &variants["decks"][0]["lecture"], None, "forest", false, false,
+            &source, &variants["knowledge"], &variants["decks"][0]["lecture"], None, "forest", false,
         ).unwrap();
         let labelled = page.split("class=\"slide-frame\"").skip(1)
             .position(|frame| frame.contains("<span class=\"replayed\""))
@@ -607,7 +616,7 @@ mod tests {
             .expect("Set DISTILL_PICTURE_EXPORT_DIR to the export evidence folder"));
         let browser = find_browser().unwrap();
         let deck = PictureDeck::variants("en", &PIECE_PLACES, &PIECE_STYLES).unwrap();
-        let page = deck.page("forest", false, false).unwrap();
+        let page = deck.page("forest", false).unwrap();
         let slides: Vec<usize> = page.split("class=\"slide-frame\"").skip(1).enumerate()
             .filter(|(_, frame)| frame.contains("picture-slide-frame"))
             .map(|(index, _)| index + 1).collect();
@@ -636,6 +645,17 @@ mod tests {
         assert!(prepared.contains("dataset.theme=\"light\""));
         assert!(export_page(page, "dark").contains("dataset.theme=\"dark\""));
         assert!(export_page(page, "sepia").contains("dataset.theme=\"light\""));
+    }
+
+    /// The paper's width must not decide between the canvas and the phone's stacked reading. The slides' own words stay.
+    #[test]
+    fn the_export_page_draws_the_canvas_at_every_paper_width() {
+        let rule = "@media (min-width:761px)";
+        let page = format!("<html><head><style>{rule}{{.a{{top:0}}}}@media screen and (min-width:761px){{.b{{top:0}}}}</style></head><body>{rule}</body></html>");
+        let prepared = export_page(&page, "light");
+        assert!(prepared.contains("<style>@media (min-width:0px){.a{top:0}}@media screen and (min-width:761px){.b{top:0}}</style>"));
+        assert!(prepared.ends_with(&format!("<body>{rule}</body></html>")));
+        assert_eq!(export_page("no head", "light"), "no head");
     }
 
     #[test]

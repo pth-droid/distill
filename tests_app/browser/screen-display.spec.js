@@ -506,9 +506,9 @@ for (const name of ['deck-vi', 'deck-en', 'deck-vi-paper']) {
   });
 }
 
-test('deck: on a narrow screen and in the phone copy nothing runs sideways and the frame goes below the text', async ({page, context}) => {
+test('deck: on a narrow screen nothing runs sideways and the frame goes below the text', async ({page, context}) => {
   const problems = await watch(page, context);
-  for (const [name, width, height] of [['deck-vi', 375, 667], ['deck-vi', 320, 568], ['deck-phone-vi', 375, 667], ['deck-phone-vi', 320, 568]]) {
+  for (const [name, width, height] of [['deck-vi', 375, 667], ['deck-vi', 320, 568]]) {
     await page.setViewportSize({width, height});
     await page.goto(fixture(name));
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} ${width}`).toBe(true);
@@ -516,12 +516,10 @@ test('deck: on a narrow screen and in the phone copy nothing runs sideways and t
     const slide = await show(page, frame);
     expect(await decoded(slide.locator('.screen-slide-frame img'))).toBe(true);
     const [text, picture, box] = await Promise.all([slide.locator('.screen-slide-text').boundingBox(), slide.locator('.screen-slide-frame').boundingBox(), slide.boundingBox()]);
-    if (name === 'deck-vi') {
-      // The stacked reading: one column, the frame under the text.
-      expect(picture.y).toBeGreaterThanOrEqual(text.y + text.height - 1);
-      expect(picture.x + picture.width).toBeLessThanOrEqual(box.x + box.width + 1);
-      await shoot(slide, `deck-slide-narrow-${width}`);
-    }
+    // The stacked reading: one column, the frame under the text.
+    expect(picture.y).toBeGreaterThanOrEqual(text.y + text.height - 1);
+    expect(picture.x + picture.width).toBeLessThanOrEqual(box.x + box.width + 1);
+    await shoot(slide, `deck-slide-narrow-${width}`);
   }
   expect(problems).toEqual([]);
 });
@@ -607,6 +605,7 @@ test('editing the slides of a deck with screen slides keeps them, in place, with
   await expect(deck.locator('.slide.kind-screen [data-field]')).toHaveCount(0);
   await expect(deck.locator('.slide.kind-screen [contenteditable]')).toHaveCount(0);
   const field = deck.locator('.slide-frame.is-current [data-field]').first();
+  await field.click();  // selects the block; the next click works on its text
   await field.click();
   await page.keyboard.press('End');
   await page.keyboard.type(' (đã sửa)');

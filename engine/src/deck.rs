@@ -1104,12 +1104,19 @@ fn heavy(layout: &str, variant: u8) -> bool {
     )
 }
 
+#[cfg(test)]
 pub fn arrange(slides: &mut [Slide], start: u32) {
+    arrange_pinned(slides, start, &HashMap::new());
+}
+
+/// `pinned` names the layout and variant of the slides whose parts a person moved, by the slide's index: an offset is
+/// from a place of that layout, so the slide keeps it when the deck changes around it, as long as it can have it.
+pub fn arrange_pinned(slides: &mut [Slide], start: u32, pinned: &HashMap<usize, (String, u8)>) {
     let mut turns: HashMap<String, i64> = HashMap::new();
     let mut last: HashMap<String, u8> = HashMap::new();
     let mut history: Vec<(String, u8)> = Vec::new();
     let mut accents = 0usize;
-    for slide in slides.iter_mut() {
+    for (index, slide) in slides.iter_mut().enumerate() {
         let Some(choices) = slide.choices.as_ref() else {
             history.push((slide.kind.clone(), 0));
             continue;
@@ -1144,8 +1151,19 @@ pub fn arrange(slides: &mut [Slide], start: u32) {
                 ordered.clone()
             };
         }
-        let chosen = *fresh.first().or_else(|| ordered.first()).unwrap();
-        let layout = concrete(chosen, accents);
+        let mut chosen = *fresh.first().or_else(|| ordered.first()).unwrap();
+        let mut layout = concrete(chosen, accents);
+        let pin = pinned.get(&index).and_then(|(name, variant)| {
+            let kept = choices.iter().find(|choice| {
+                choice.variants.contains(variant)
+                    && (choice.layout == *name || (choice.layout == "accent" && ACCENTS.contains(&name.as_str())))
+            })?;
+            Some((kept, name.clone(), *variant))
+        });
+        if let Some((kept, name, _)) = &pin {
+            chosen = *kept;
+            layout = name.clone();
+        }
         if chosen.layout == "accent" {
             accents += 1;
         }
@@ -1169,6 +1187,9 @@ pub fn arrange(slides: &mut [Slide], start: u32) {
                 variant = next_variant(&others, variant);
             }
         }
+        if let Some((_, _, kept)) = pin {
+            variant = kept;
+        }
         last.insert(layout.clone(), variant);
         history.push((layout.clone(), variant));
         slide.layout = Some(layout);
@@ -1180,6 +1201,40 @@ pub fn arrange(slides: &mut [Slide], start: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A slide with moved parts keeps the layout they were moved on, whatever comes before it; a layout the slide can no
+    /// longer have is not kept.
+    #[test]
+    fn a_pinned_slide_keeps_its_layout_and_an_unpinned_deck_is_arranged_as_before() {
+        let slide = |points: &[&str]| {
+            let points: Vec<Text> = points.iter().map(|point| Text::plain(*point)).collect();
+            Slide {
+                kind: "points".into(), title: "T".into(), eyebrow: String::new(), marks: String::new(), content: String::new(), heading: String::new(),
+                notes: String::new(), footer: String::new(), choices: Some(point_choices(&Text::plain("T"), &points, false)), at: String::new(),
+                hidden: false, untitled: false, layout: None, variant: None,
+            }
+        };
+        let deck = || vec![slide(&["One", "Two", "Three"]), slide(&["One", "Two"]), slide(&["One", "Two", "Three"]), slide(&["One", "Two", "Three"])];
+        let names = |slides: &[Slide]| slides.iter().map(|slide| (slide.layout.clone().unwrap(), slide.variant.unwrap())).collect::<Vec<_>>();
+        for seed in 0..12 {
+            let mut plain = deck();
+            arrange(&mut plain, seed);
+            let drawn = names(&plain);
+            // Pinned where it is, nothing else changes.
+            let mut pinned = deck();
+            arrange_pinned(&mut pinned, seed, &HashMap::from([(2, drawn[2].clone())]));
+            assert_eq!(names(&pinned), drawn, "seed {seed}");
+            // The deck changes before it: the pinned slide does not.
+            let mut shorter = deck();
+            shorter.remove(0);
+            arrange_pinned(&mut shorter, seed, &HashMap::from([(1, drawn[2].clone())]));
+            assert_eq!(names(&shorter)[1], drawn[2], "seed {seed}");
+            assert_eq!(shorter[1].content, pinned[2].content);
+            let mut gone = deck();
+            arrange_pinned(&mut gone, seed, &HashMap::from([(2, ("pyramid".to_string(), 1)), (3, ("bullets".to_string(), 9))]));
+            assert_eq!(names(&gone), drawn, "seed {seed}");
+        }
+    }
 
     #[test]
     fn reads_stated_figures() {

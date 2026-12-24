@@ -1,7 +1,7 @@
 //! A deck without a picture is drawn with the same bytes as before the change `ai-illustrations` (task I1).
 //!
 //! The hashes below were taken from the build of the base commit (`5fdfefe`, the master the change started
-//! from), by running this same file there with an empty table. They cover the lecture deck, its phone copy and
+//! from), by running this same file there with an empty table. They cover the lecture deck and
 //! its edit page, in the seven looks, for the figure deck, the four variant decks, two overflow decks and the
 //! screen pieces. When a later change alters the pages on purpose, the owner of that change takes new hashes
 //! from a build without it and says so; nothing else may change them.
@@ -26,21 +26,37 @@ const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "
 /// `54e9f8a1...3247` and `7fd67286...8c2b`. `overflow` holds no edit page and kept its hash, so no page that is not an
 /// edit page changed.
 ///
-/// The change `timing-faults` re-pinned the same three groups, because the editing script opens a slide in another way
-/// (`jump` in `lecture-edit.js`). The old values, from the build of `2c359b9`, were `3862b75f...257d`,
-/// `aed62fb2...d087` and `5011fac4...8e04`. `overflow` kept its hash again, and no other asset of the pages changed.
+/// Tasks T1 to T3 of `editor-finishing` re-pinned the same three groups for the same reason (the edit pages gained
+/// `lecture-blocks.js`, `lecture-blocks.css`, `lecture-move.css` and the names of their slides) and T1 added the group `presented`: every page of the other groups that is
+/// not an edit page. Its hash is from the build of `dbb925c`, the commit before that task, by running this file there.
+/// The review of that change re-pinned the three once more (`lecture-blocks.js` only); `presented` kept its hash.
+/// M3 of `editor-finishing` re-pinned the three again: the edit pages gained Ask AI (`ask-ai.js`, `ask-ai.css` and its
+/// controls in the editors). `overflow` and `presented` kept their hashes.
+/// The review of M3 re-pinned the three once more (`ask-ai.js`, `lecture-blocks.js`, `lecture-blocks.css`, `lecture-edit.css`); the other two
+/// kept theirs.
+/// M4 re-pinned the three once more (`lecture-blocks.js` only: the place of the mark "AI edit"); the other two kept theirs.
+///
+/// The removal of Share to phone (M4) took the pages of the phone copy out of every group, so all five have new
+/// hashes. They were taken on `d89b710`, the commit before the removal, by running this file there with those pages left
+/// out: the deck and the edit page have the bytes of before the removal.
+///
+/// Merging `timing-faults` into `editor-finishing` re-pinned the three edit-page groups, because that change opens a slide
+/// in another way (`jump` in `lecture-edit.js`). With the `lecture-edit.js` of `8c370a7` in the merged tree this test gave
+/// the hashes of before the merge, so no other asset of the pages changed. `overflow` and `presented` kept theirs.
 const GOLDEN: &[(&str, &str)] = &[
-    ("figures", "c7275d9d36abb73ffde7a51af1b6b982a0a93deb35c33386905536091b1227d1"),
-    ("variants", "29a6bfb20d3c7882432e8b0d312f04fbd7df4a52340286becccab91cc08fa378"),
-    // From `origin/master` `089b57c` (see the header); the base build `5fdfefe` gave e9a1af38...57bb.
-    ("overflow", "fe82c0ad416de071a83c945e7c5a0882bce3baa68a34d22e74899c9694a662db"),
-    ("screen", "be8fdf486ec8f87f316fc2846f2b8a4c66c7951e713f546a603035f60a51c053"),
+    ("figures", "88e86740b4cd3a1347e003ec4d89caf0b1f4f283cc6d0b057c1f92835a137591"),
+    ("variants", "c08f70fd569568030debdb63d6c4244783b87d1e07c5a0560a32b4c8075e3e5e"),
+    ("overflow", "1facd7251728df317dbfd1f59da176b99e53efaaadaf6ff7cda8e13d0804af47"),
+    ("screen", "b653e1a747eb2322b6958025f8796729effb88a67b6de7dcbc46827e289f0357"),
+    ("presented", "b0b1a400eb59fe1c9b76d1a6728f6494c4aaf390cb35b2d8550a674a75554694"),
 ];
 
 fn digest(pages: &[String]) -> String {
     let mut hash = Sha256::new();
     for page in pages {
-        hash.update(page.as_bytes());
+        // M4 of `editor-finishing` added this one line to the style of every deck, so the pages are
+        // compared without it and the hashes of the older builds stay.
+        hash.update(page.replacen(crate::renderer::WORDMARK_LINE, "", 1).as_bytes());
         hash.update([0u8]);
     }
     hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect()
@@ -51,16 +67,20 @@ fn groups() -> Vec<(&'static str, String, usize)> {
     use crate::test_screen::{Piece, Variant};
     let spec: Value = serde_json::from_str(FIXTURE).unwrap();
     let mut out = Vec::new();
+    let mut presented = Vec::new();
 
     let figures = &spec["figures"];
     let mut pages = Vec::new();
     for plan in ["roast", "extraction"] {
         for look in LOOKS {
-            for (phone, editable) in [(false, false), (true, false), (false, true)] {
+            for editable in [false, true] {
                 pages.push(
-                    lecture_page(&figures["source"], &figures["knowledge"], &figures["lecture"], Some(&figures["plans"][plan]), look, phone, editable)
+                    lecture_page(&figures["source"], &figures["knowledge"], &figures["lecture"], Some(&figures["plans"][plan]), look, editable)
                         .unwrap(),
                 );
+                if !editable {
+                    presented.push(pages.last().cloned().unwrap());
+                }
             }
         }
     }
@@ -70,12 +90,11 @@ fn groups() -> Vec<(&'static str, String, usize)> {
     let mut pages = Vec::new();
     for (index, deck) in variants["decks"].as_array().unwrap().iter().enumerate() {
         for look in LOOKS {
-            pages.push(lecture_page(&variants["source"], &variants["knowledge"], &deck["lecture"], None, look, false, false).unwrap());
+            pages.push(lecture_page(&variants["source"], &variants["knowledge"], &deck["lecture"], None, look, false).unwrap());
+            presented.push(pages.last().cloned().unwrap());
         }
         if index == 0 {
-            for (phone, editable) in [(true, false), (false, true)] {
-                pages.push(lecture_page(&variants["source"], &variants["knowledge"], &deck["lecture"], None, "navy", phone, editable).unwrap());
-            }
+            pages.push(lecture_page(&variants["source"], &variants["knowledge"], &deck["lecture"], None, "navy", true).unwrap());
         }
     }
     out.push(("variants", digest(&pages), pages.len()));
@@ -89,20 +108,22 @@ fn groups() -> Vec<(&'static str, String, usize)> {
         }
         let mut lecture = deck["lecture"].clone();
         lecture["parts"] = overflow["parts"].clone();
-        for phone in [false, true] {
-            pages.push(lecture_page(&variants["source"], &knowledge, &lecture, None, "forest", phone, false).unwrap());
-        }
+        pages.push(lecture_page(&variants["source"], &knowledge, &lecture, None, "forest", false).unwrap());
     }
     out.push(("overflow", digest(&pages), pages.len()));
 
     let mut pages = Vec::new();
     for (variant, language) in [(Variant::Full, "vi"), (Variant::Full, "en"), (Variant::Plain, "vi"), (Variant::Hostile, "vi")] {
         let piece = Piece::from_spec(&spec, variant, language).unwrap();
-        for (phone, editable, look) in [(false, false, "forest"), (true, false, "forest"), (false, true, "forest"), (false, false, "navy")] {
-            pages.push(piece.deck(phone, editable, look).unwrap());
+        for (editable, look) in [(false, "forest"), (true, "forest"), (false, "navy")] {
+            pages.push(piece.deck(editable, look).unwrap());
+            if !editable {
+                presented.push(pages.last().cloned().unwrap());
+            }
         }
     }
     out.push(("screen", digest(&pages), pages.len()));
+    out.push(("presented", digest(&presented), presented.len()));
     out
 }
 

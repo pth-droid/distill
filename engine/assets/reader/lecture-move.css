@@ -1,0 +1,18 @@
+/* The parts of a slide that a person moved in edit mode (change editor-finishing, M1). Each part is moved by an offset
+   from its place in the layout, in pixels of the 1280x720 canvas, and all that is drawn in it (arrows, lines, shapes)
+   moves with it. The page holds this only when a slide has moved parts. Off the canvas (the stacked reading) the parts
+   stand in reading order, and while the deck measures a slide to fit it they stand on their layout places. The parts
+   are those of unitsOf in lecture-blocks.js. */
+@media (min-width:761px){
+  :root:not(.fitting) .moved-title>:is(h1,h2){transform:translate(var(--title-x),var(--title-y))}
+  :root:not(.fitting) .moved-lead .lead{transform:translate(var(--lead-x),var(--lead-y))}
+  :root:not(.fitting) .moved-meta .meta{transform:translate(var(--meta-x),var(--meta-y))}
+  :root:not(.fitting) .moved-parts .parts{transform:translate(var(--parts-x),var(--parts-y))}
+  :root:not(.fitting) .moved-quote .quote{transform:translate(var(--quote-x),var(--quote-y))}
+  :root:not(.fitting) .moved-picture .slide-content figure{transform:translate(var(--picture-x),var(--picture-y))}
+  :root:not(.fitting) .moved-figure>.slide-content{transform:translate(var(--figure-x),var(--figure-y))}
+  :root:not(.fitting) .moved-list:not(.layout-quote,.kind-picture,.layout-accent-left,.layout-accent-right,.layout-accent-top,.layout-accent-left-fit,.layout-accent-right-fit)>.slide-content,
+  :root:not(.fitting) .moved-list:is(.layout-accent-left,.layout-accent-right,.layout-accent-top,.layout-accent-left-fit,.layout-accent-right-fit) .body,
+  :root:not(.fitting) .moved-list.layout-quote .quote-points,
+  :root:not(.fitting) .moved-list.kind-picture .slide-content>div>:first-child{transform:translate(var(--list-x),var(--list-y))}
+}

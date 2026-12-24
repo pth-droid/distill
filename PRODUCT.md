@@ -10,13 +10,13 @@ web
 
 ## Users
 
-- One owner-operator who runs Distill on their own Windows PC and opens it in a desktop browser, sometimes on a phone over Tailscale. *(inferred from the setup scripts and Tailscale share)*
+- One owner-operator who runs Distill on their own Windows PC and opens it in a desktop browser. *(inferred from the setup scripts)*
 - They learn from YouTube videos, transcripts and recordings of meetings, lectures and talks, in Vietnamese and English, often about coffee roasting and running a café. *(inferred from fixtures and the Lighthouse brand notes)*
-- Lecture decks are presented by that person to a group of people, on a projector or a TV mirrored from a phone.
+- Lecture decks are presented by that person to a group of people, on a projector or a TV.
 
 ## Product Purpose
 
-Distill turns one source (a YouTube link, a transcript file or an audio file) into either an interactive learning page or a lecture slide deck. The page shows the big picture first, how ideas connect, and the original evidence with timestamps. The deck teaches the same checked analysis to a group. Everything is saved in a local library that can be opened again, exported as one offline HTML file, or shared to a phone.
+Distill turns one source (a YouTube link, a transcript file or an audio file) into either an interactive learning page or a lecture slide deck. The page shows the big picture first, how ideas connect, and the original evidence with timestamps. The deck teaches the same checked analysis to a group. Everything is saved in a local library that can be opened again or exported as one offline HTML file.
 
 Success: paste a link, get a trustworthy overview with its evidence, and come back to it later.
 

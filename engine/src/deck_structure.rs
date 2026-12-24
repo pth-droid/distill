@@ -15,16 +15,17 @@ use crate::deck_edits::{
     self, load_history, records_version, snapshot, write_deck, DeckFailure,
     EditError, HISTORY_STEPS,
 };
+use crate::deck_blocks;
 use crate::deck_convert;
 use crate::share;
 
 /// A saved part holds up to twelve slides once a presenter adds some; the AI's first draft keeps six.
 pub const PART_SLIDES: usize = crate::models::PART_CAP;
-const OPS: [&str; 11] = [
+const OPS: [&str; 15] = [
     "hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set",
-    "picture_clear",
+    "picture_clear", "reorder", "offset", "reset", "add_block",
 ];
-const LABELS: [(&str, &str); 9] = [
+const LABELS: [(&str, &str); 13] = [
     ("hide", "Hide slide"),
     ("show", "Show slide"),
     ("delete", "Delete slide"),
@@ -34,7 +35,14 @@ const LABELS: [(&str, &str); 9] = [
     ("layout", "Change layout"),
     ("picture_set", "Add picture"),
     ("picture_clear", "Remove picture"),
+    ("reorder", "Reorder blocks"),
+    ("offset", "Move block"),
+    ("reset", "Reset positions"),
+    ("add_block", "Add block"),
 ];
+
+/// Said when a slide gets another layout: the offsets were from places of the old one.
+const BACK: &str = "The moved blocks of this slide are back on their layout places.";
 
 fn gone() -> EditError {
     EditError::new(
@@ -257,6 +265,16 @@ fn change(
         return Err(EditError::new("This edit is not known.", 422));
     }
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
+    if kind == "reorder" {
+        return Ok((deck_blocks::reorder(lecture, op)?, Vec::new()));
+    }
+    if kind == "add_block" {
+        let language = knowledge.get("language").and_then(Value::as_str).unwrap_or_default();
+        return Ok((deck_blocks::add_block(lecture, op, language)?.0, Vec::new()));
+    }
+    if kind == "offset" || kind == "reset" {
+        return Ok((deck_blocks::offset(lecture, op)?, Vec::new()));
+    }
     if kind == "add" && op.get("layout").is_some() {
         // A blank slide from a template, at the place an insert bar offered (AC-S5). The place is
         // checked against the plan after the pending changes went in; removals never take a whole
@@ -310,8 +328,11 @@ fn change(
             .get_mut(place)
             .and_then(Value::as_object_mut)
             .ok_or_else(gone)?;
+        let layout = slide.get("layout").cloned();
         picture_change(slide, picture)?;
-        return Ok((Some(format!("{part}.{place}")), Vec::new()));
+        // Another picture in the same layout stands where the first one stood.
+        let moved = slide.get("layout") != layout.as_ref() && slide.shift_remove("offsets").is_some();
+        return Ok((Some(format!("{part}.{place}")), moved.then(|| BACK.to_string()).into_iter().collect()));
     }
     if kind == "hide" || kind == "show" {
         let slides = slides_of_mut(parts, part)?;
@@ -379,10 +400,14 @@ fn change(
     if kind == "layout" {
         let slide = slides_of(parts, part)?.get(place).cloned().ok_or_else(gone)?;
         let layout = op.get("layout").and_then(Value::as_str).unwrap_or_default();
-        let (changed, warnings) = deck_convert::convert(knowledge, &slide, layout)
+        let (changed, mut warnings) = deck_convert::convert(knowledge, &slide, layout)
             .map_err(|error| EditError::new(error.0, 422))?;
+        if slide.get("offsets").is_some() {
+            warnings.push(BACK.into());
+        }
         if let Some(slide) = slides_of_mut(parts, part)?.get_mut(place) {
-            *slide = changed;
+            let old = std::mem::replace(slide, changed);
+            deck_edits::carry_marks(&old, slide);
         }
         return Ok((Some(format!("{part}.{place}")), warnings));
     }
@@ -465,6 +490,7 @@ pub async fn structure(
     let mut redo = list(&history, "redo");
     let mut where_at = None;
     let mut warnings = Vec::new();
+    let mut select = None;
     let kind = op.get("type").and_then(Value::as_str).unwrap_or_default();
     let (model, edited, titles) = if kind == "undo" || kind == "redo" {
         let (stack, other) = if kind == "undo" {
@@ -505,7 +531,9 @@ pub async fn structure(
                 )));
             }
         }
+        let op = &deck_blocks::after_removals(op, &pending.removals).map_err(DeckFailure::Edit)?;
         let (at, found) = change(&mut records["lecture"], &knowledge, op).map_err(DeckFailure::Edit)?;
+        select = deck_blocks::selection(op, &records["lecture"]);
         where_at = at;
         warnings = found;
         let mut edited = records["lecture"].clone();
@@ -555,6 +583,7 @@ pub async fn structure(
     Ok(json!({
         "version": records_version(folder).map_err(DeckFailure::Read)?,
         "at": where_at,
+        "select": select,
         "warnings": warnings,
         "history": {"undo": undo_count, "redo": redo_count},
     }))
@@ -631,7 +660,6 @@ pub fn layout_preview(
         &plan,
         found.figures.as_ref(),
         &share::deck_look(generation, &deck),
-        false,
         false,
     )
     .map_err(DeckFailure::Read)?;
@@ -901,5 +929,107 @@ mod tests {
         let slide = &lecture["parts"][1]["slides"][0];
         assert_eq!(slide["title"], "Slide mới");
         assert_eq!(slide["unit_ids"], json!(["u"]));
+    }
+
+    /// AC-M2, AC-M4: a block takes a new place in its list, named by the gap it lands in as the slide shows it. The
+    /// records hold the new order, and a blank slide's placeholders follow their texts.
+    #[test]
+    fn a_block_takes_a_new_place_in_its_list() {
+        let mut lecture = plan();
+        lecture["objectives"] = json!(["a", "b", "c"]);
+        lecture["parts"][0]["slides"][0]["points"] = json!(["A", "B", "C", "D"]);
+        lecture["parts"][0]["slides"][0]["placeholders"] = json!(["title", "points.0", "points.3"]);
+        let (at, warnings) = change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": "parts.0.slides.0.points", "from": 0, "gap": 3})).unwrap();
+        assert_eq!((at.as_deref(), warnings.len()), (Some("0.0"), 0));
+        assert_eq!(lecture["parts"][0]["slides"][0]["points"], json!(["B", "C", "A", "D"]));
+        assert_eq!(lecture["parts"][0]["slides"][0]["placeholders"], json!(["title", "points.2", "points.3"]));
+        change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": "parts.0.slides.0.points", "from": 3, "gap": 0})).unwrap();
+        assert_eq!(lecture["parts"][0]["slides"][0]["points"], json!(["D", "B", "C", "A"]));
+        assert_eq!(lecture["parts"][0]["slides"][0]["placeholders"], json!(["title", "points.3", "points.0"]));
+        // A list outside the slides: no slide place.
+        let (at, _) = change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": "objectives", "from": 2, "gap": 0})).unwrap();
+        assert_eq!((at, lecture["objectives"].clone()), (None, json!(["c", "a", "b"])));
+
+        // A table row moves in every column; a column moves with its cells; a point moves inside its column.
+        let mut lecture = plan();
+        let column = |name: &str| json!({"heading": name, "points": [format!("{name}0"), format!("{name}1"), format!("{name}2")]});
+        lecture["parts"][0]["slides"][0] = json!({"layout": "table", "title": "T", "points": [], "columns": [column("a"), column("b")], "entries": [],
+            "unit_ids": ["u"], "notes": "", "hidden": false, "placeholders": ["columns.0.heading", "columns.1.points.2"]});
+        change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": "parts.0.slides.0.rows", "from": 2, "gap": 0})).unwrap();
+        let slide = &lecture["parts"][0]["slides"][0];
+        assert_eq!((slide["columns"][0]["points"].clone(), slide["columns"][1]["points"].clone()), (json!(["a2", "a0", "a1"]), json!(["b2", "b0", "b1"])));
+        assert_eq!(slide["placeholders"], json!(["columns.0.heading", "columns.1.points.0"]));
+        change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": "parts.0.slides.0.columns", "from": 1, "gap": 0})).unwrap();
+        let slide = &lecture["parts"][0]["slides"][0];
+        assert_eq!((slide["columns"][0]["heading"].as_str(), slide["columns"][0]["points"][0].as_str()), (Some("b"), Some("b2")));
+        assert_eq!(slide["placeholders"], json!(["columns.1.heading", "columns.0.points.0"]));
+        lecture["parts"][0]["slides"][0]["layout"] = json!("columns");
+        change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": "parts.0.slides.0.columns.1.points", "from": 0, "gap": 2})).unwrap();
+        assert_eq!(lecture["parts"][0]["slides"][0]["columns"][1]["points"], json!(["a0", "a2", "a1"]));
+    }
+
+    /// AC-M3, AC-M6: a moved part keeps its offset with the layout it was moved on; a move back to its place, a reset, and
+    /// a change of the layout or the picture leave no trace of it.
+    #[test]
+    fn a_part_moves_by_an_offset_and_goes_back() {
+        let mut lecture = plan();
+        let mut known = knowledge();
+        known["units"] = json!([{"id": "u", "title": "Ý", "summary": "B", "explanation": "B", "evidence": []}]);
+        let offset = |frame: &str, unit: &str, by: Value| json!({"type": "offset", "frame": frame, "unit": unit, "by": by, "on": "bullets-2"});
+        let (at, _) = change(&mut lecture, &known, &offset("0.1", "title", json!([16, -8]))).unwrap();
+        assert_eq!(at.as_deref(), Some("0.1"));
+        change(&mut lecture, &known, &offset("0.1", "list", json!([0, 40]))).unwrap();
+        assert_eq!(lecture["parts"][0]["slides"][1]["offsets"], json!({"on": "bullets-2", "title": [16, -8], "list": [0, 40]}));
+        let (at, _) = change(&mut lecture, &known, &offset("recap", "list", json!([8, 0]))).unwrap();
+        assert_eq!((at, lecture["offsets"].clone()), (None, json!({"recap": {"on": "bullets-2", "list": [8, 0]}})));
+        // The slide keeps them when it is copied; in another layout they mean nothing.
+        change(&mut lecture, &known, &json!({"type": "duplicate", "slide": [0, 1]})).unwrap();
+        assert_eq!(lecture["parts"][0]["slides"][2]["offsets"]["title"], json!([16, -8]));
+        let (_, warnings) = change(&mut lecture, &known, &json!({"type": "layout", "slide": [0, 2], "layout": "steps"})).unwrap();
+        assert!(lecture["parts"][0]["slides"][2].get("offsets").is_none());
+        assert!(warnings.iter().any(|warning| warning == "The moved blocks of this slide are back on their layout places."), "{warnings:?}");
+        let (_, warnings) = change(&mut lecture, &known, &json!({"type": "layout", "slide": [0, 2], "layout": "points"})).unwrap();
+        assert!(!warnings.iter().any(|warning| warning.contains("moved blocks")), "{warnings:?}");
+        let mut with_picture = lecture.clone();
+        let (_, warnings) = change(&mut with_picture, &known, &json!({"type": "picture_set", "slide": [0, 1], "picture": "pic-1"})).unwrap();
+        assert!(with_picture["parts"][0]["slides"][1].get("offsets").is_none() && warnings.len() == 1);
+        // Drawn in another layout since: the old offsets are of that layout and go.
+        let mut again = lecture.clone();
+        let mut op = offset("0.1", "list", json!([8, 8]));
+        op["on"] = json!("big-bullets-1");
+        change(&mut again, &known, &op).unwrap();
+        assert_eq!(again["parts"][0]["slides"][1]["offsets"], json!({"on": "big-bullets-1", "list": [8, 8]}));
+        // Back on its place, by a move or by a reset.
+        change(&mut lecture, &known, &offset("0.1", "title", json!([0, 0]))).unwrap();
+        assert_eq!(lecture["parts"][0]["slides"][1]["offsets"], json!({"on": "bullets-2", "list": [0, 40]}));
+        change(&mut lecture, &known, &json!({"type": "reset", "frame": "0.1", "unit": "list"})).unwrap();
+        assert!(lecture["parts"][0]["slides"][1].get("offsets").is_none());
+        change(&mut lecture, &known, &json!({"type": "reset", "frame": "recap"})).unwrap();
+        assert!(lecture.get("offsets").is_none());
+        let error = change(&mut lecture, &known, &json!({"type": "reset", "frame": "0.1"})).unwrap_err();
+        assert_eq!((error.status, error.message.as_str()), (422, "No block of this slide was moved."));
+        assert_eq!(change(&mut lecture, &known, &offset("0.9", "title", json!([8, 8]))).unwrap_err().status, 409);
+    }
+
+    /// A reorder that names no list of the slide, no block of it, or the place the block has now changes nothing.
+    #[test]
+    fn a_reorder_that_changes_nothing_or_names_nothing_is_refused() {
+        let mut lecture = plan();
+        lecture["parts"][0]["slides"][0]["points"] = json!(["A", "B"]);
+        let before = lecture.clone();
+        for (list, from, gap, status) in [
+            ("parts.0.slides.0.points", 0, 0, 422),
+            ("parts.0.slides.0.points", 0, 1, 422),
+            ("parts.0.slides.0.points", 2, 0, 409),
+            ("parts.0.slides.0.points", 0, 3, 409),
+            ("parts.0.slides.0.entries", 0, 1, 409),
+            ("parts.0.slides.9.points", 0, 2, 409),
+            ("parts.0.slides.0.unit_ids", 0, 1, 409),
+            ("title", 0, 1, 409),
+        ] {
+            let error = change(&mut lecture, &knowledge(), &json!({"type": "reorder", "list": list, "from": from, "gap": gap})).unwrap_err();
+            assert_eq!(error.status, status, "{list} {from} {gap}: {}", error.message);
+            assert_eq!(lecture, before);
+        }
     }
 }

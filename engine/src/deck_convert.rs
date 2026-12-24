@@ -455,6 +455,10 @@ fn candidate(slide: &Value, layout: &str, vi: bool) -> Result<(Value, Vec<String
     let mut changed = slide.as_object().cloned().unwrap_or_default();
     // A slide in another layout holds no picture: the key and the layout go together.
     changed.shift_remove("picture");
+    // An offset is from a place of the old layout.
+    changed.shift_remove("offsets");
+    // So is the place of a text the AI wrote; the caller finds those texts again (`deck_edits::carry_marks`).
+    changed.shift_remove(crate::deck_edits::AI_TEXTS);
     changed.insert("layout".into(), json!(layout));
     changed.insert("points".into(), json!([]));
     changed.insert("columns".into(), json!([]));
