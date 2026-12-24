@@ -2,7 +2,7 @@ const {test, expect} = require('@playwright/test');
 
 // The group of downloadable parts and the speech model row (change speech-engine-updates, AC-14, AC-15). The model
 // answers are stubbed: no test downloads or removes a model.
-const SIZE = 1319830496;
+const SIZE = 2185030624;
 const model = (extra = {}) => ({present: false, size: SIZE, downloading: false, percent: null, own: true, removable: false, error: null, ...extra});
 
 async function stub(page, state) {
@@ -43,14 +43,14 @@ test('the speech model is downloaded on request with progress, and removed after
   await stub(page, state);
   await page.goto('/#settings/library');
   const text = page.locator('#model-status');
-  await expect(text).toHaveText('Not on this computer. The download is about 1.2 GB.');
+  await expect(text).toHaveText('Not on this computer. The download is about 2.2 GB.');
   await expect(text).toHaveAttribute('aria-live', 'polite');
   await expect(page.locator('#model-remove')).toBeHidden();
 
   await page.locator('#model-download').click();
   await expect(text).toContainText('Downloading the speech model: 30%');
   await expect(page.locator('#model-download')).toBeHidden();
-  await expect(text).toHaveText('On this computer. It takes 1.2 GB.', {timeout: 10000});
+  await expect(text).toHaveText('On this computer. It takes 2.2 GB.', {timeout: 10000});
   expect(state.downloads).toBe(1);
 
   page.once('dialog', dialog => dialog.dismiss());

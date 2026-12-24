@@ -17,7 +17,12 @@ use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
 
 use crate::downloader;
 
-pub const LOCAL_MODEL: &str = "qwen3-asr-1.7b";
+pub const LOCAL_MODEL: &str = "qwen3-asr-1.7b-q8";
+/// The id of the Q4_K_M model that Q8_0 replaced (change qwen-q8-model, D2). Approvals and saved job state that
+/// carry it are refused, never reused.
+const LEGACY_LOCAL_MODEL: &str = "qwen3-asr-1.7b";
+const LEGACY_MODEL_FILE: &str = "Qwen3-ASR-1.7B-Q4_K_M.gguf";
+const MODEL_SIZE_TEXT: &str = "2.2 GB";
 const MAX_AUDIO_DURATION_SECONDS: f64 = 6.0 * 3600.0;
 const MEDIA_INPUT_LIMITS: [&str; 4] = [
     "-protocol_whitelist",
@@ -26,11 +31,12 @@ const MEDIA_INPUT_LIMITS: [&str; 4] = [
     "wav,mp3,mov,ogg,matroska,webm,flac,aac",
 ];
 const AUDIO_EXTENSIONS: [&str; 6] = ["webm", "m4a", "mp3", "ogg", "opus", "wav"];
-pub(crate) const MODEL_FILE: &str = "Qwen3-ASR-1.7B-Q4_K_M.gguf";
-pub(crate) const MODEL_SIZE: u64 = 1_319_830_496;
-pub(crate) const MODEL_SHA256: &str = "b7afe3674f653fa84f712ed2440353c6e7cf7f93697fef76b05a26538b24844e";
+// Qwen3-ASR-1.7B Q8_0. Size and SHA-256 are the values on the upstream file page (checked 2026-12-13).
+pub(crate) const MODEL_FILE: &str = "Qwen3-ASR-1.7B-Q8_0.gguf";
+pub(crate) const MODEL_SIZE: u64 = 2_185_030_624;
+pub(crate) const MODEL_SHA256: &str = "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7";
 pub(crate) const MODEL_URL: &str =
-    "https://huggingface.co/epapanita/Qwen3-ASR-1.7B-gguf/resolve/main/Qwen3-ASR-1.7B-Q4_K_M.gguf";
+    "https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf/resolve/main/Qwen3-ASR-1.7B-Q8_0.gguf";
 const MIN_CHUNK_SECONDS: f64 = 20.0;
 const MAX_CHUNK_SECONDS: f64 = 40.0;
 
@@ -128,6 +134,31 @@ pub fn model_path() -> PathBuf {
         .map(PathBuf::from)
         .unwrap_or_else(|_| crate::app_config_dir().join("models").join(LOCAL_MODEL));
     folder.join(MODEL_FILE)
+}
+
+/// Where an earlier Q4_K_M download would sit, if there is one. The app only reads this path, never changes it.
+pub(crate) fn legacy_model_path() -> Option<PathBuf> {
+    let path = match std::env::var("DISTILL_MODEL_DIR") {
+        Ok(folder) => PathBuf::from(folder).join(LEGACY_MODEL_FILE),
+        Err(_) => crate::app_config_dir()
+            .join("models")
+            .join(LEGACY_LOCAL_MODEL)
+            .join(LEGACY_MODEL_FILE),
+    };
+    path.is_file().then_some(path)
+}
+
+/// The progress line for the one-time model download. When an earlier Q4_K_M file is on the disk it is named, so
+/// the person knows it is no longer used and can be deleted (the app never deletes it).
+pub(crate) fn download_message(legacy: Option<&Path>) -> String {
+    let mut message = format!("Downloading the local speech model ({MODEL_SIZE_TEXT})");
+    if let Some(path) = legacy {
+        message.push_str(&format!(
+            ". The earlier model file {} is no longer used and can be deleted",
+            path.display()
+        ));
+    }
+    message
 }
 
 /// Cheap presence check for the Settings page; the job verifies the hash.
@@ -809,7 +840,7 @@ fn detected_language(raw: &str) -> Option<String> {
     language_code(name.trim()).map(str::to_string)
 }
 
-/// The model is 1.2 GB, so it arrives on first use rather than in the installer. Settings shares the same download
+/// The model is 2.2 GB, so it arrives on first use rather than in the installer. Settings shares the same download
 /// (change speech-engine-updates, AC-15).
 async fn ensure_model(ctx: &RunCtx) -> Result<PathBuf, AudioError> {
     crate::speech::model::Model::current()
@@ -897,6 +928,12 @@ fn validate_approval(approval: &Value, source: &str) -> Result<Approved, AudioEr
             }
         }
         "local" => {
+            if model == LEGACY_LOCAL_MODEL {
+                return Err(AudioError::new(
+                    "audio_approval",
+                    "This approval was made for the earlier local speech model (Q4_K_M), which is no longer used. Approve the job again to transcribe with the new model (Q8_0).",
+                ));
+            }
             if model != LOCAL_MODEL {
                 return Err(AudioError::new(
                     "configuration",
@@ -2245,6 +2282,21 @@ async fn transcribe_audio(
     }
 }
 
+/// The command line for one batch run of the local engine. There is no language option on purpose (change
+/// qwen-q8-model, D3): a forced language made the model write English speech as Vietnamese, while the engine's own
+/// detection kept English terms in English and read Vietnamese the same. The caption language in Settings is still
+/// recorded in the transcript, but it does not steer the speech model.
+fn engine_arguments(model: &Path, list: &Path) -> Vec<std::ffi::OsString> {
+    vec![
+        "-m".into(),
+        model.into(),
+        "--batch".into(),
+        list.into(),
+        "--batch-jsonl".into(),
+        "-q".into(),
+    ]
+}
+
 /// One batch run transcribes every missing section; saved responses let a
 /// retry skip the work that already finished.
 async fn transcribe_sections(
@@ -2253,7 +2305,6 @@ async fn transcribe_sections(
     chunks: &[(f64, f64)],
     files: &[PathBuf],
     work_dir: &Path,
-    language: Option<&str>,
     ctx: &RunCtx,
 ) -> Result<Vec<Value>, AudioError> {
     let response_dir = work_dir.join("responses");
@@ -2288,20 +2339,9 @@ async fn transcribe_sections(
         })?;
         let mut command = tokio::process::Command::new(&engine.program);
         command
-            .arg("-m")
-            .arg(model)
-            .arg("--batch")
-            .arg(&list_path)
-            .args(["--batch-jsonl", "-q"])
+            .args(engine_arguments(model, &list_path))
             // Never left to the program: it would take weak built-in graphics when it can (AC-11).
-            .args(engine.device.args());
-        let hint = language
-            .map(|value| value.split('-').next().unwrap_or_default().to_lowercase())
-            .filter(|value| (2..=3).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_lowercase()));
-        if let Some(hint) = hint {
-            command.arg("-l").arg(hint);
-        }
-        command
+            .args(engine.device.args())
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -2394,18 +2434,9 @@ async fn transcribe_sections(
                 .take(3)
                 .map(str::to_string)
                 .collect();
-            // A retry keeps the language, so the message says how to start again (change speech-language-hint).
-            let message = match language {
-                Some(language) if unsupported_language => format!(
-                    "The local speech model does not support the language \"{language}\". Add this source again with \
-                     another language, or with the source caption language left empty. For this language, choose a \
-                     cloud service in Settings first."
-                ),
-                _ => "Local transcription stopped before finishing".to_string(),
-            };
             return Err(AudioError {
                 code: "provider_failed".into(),
-                message,
+                message: "Local transcription stopped before finishing".to_string(),
                 retry_after: None,
                 diagnostics: json!({
                     "tool": "transcribe-cli",
@@ -2459,6 +2490,16 @@ async fn transcribe_local(
             .map(|value| value == signature)
             .unwrap_or(false);
         if !matches {
+            let saved_model = std::fs::read_to_string(&state_path)
+                .ok()
+                .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+                .and_then(|value| value.pointer("/signature/model").and_then(Value::as_str).map(str::to_string));
+            if saved_model.as_deref() == Some(LEGACY_LOCAL_MODEL) {
+                return Err(AudioError::new(
+                    "checkpoint_mismatch",
+                    "Saved audio was transcribed with the earlier local speech model (Q4_K_M), which is no longer used, so it is not reused. Start a new generation to transcribe it with the new model (Q8_0).",
+                ));
+            }
             return Err(AudioError::new(
                 "checkpoint_mismatch",
                 "Saved audio belongs to another source or model. Start a new generation to change transcription settings.",
@@ -2511,10 +2552,10 @@ async fn transcribe_local(
     } else {
         let model = ensure_engine(ctx).await?;
         // The engine in use, then the ones before it when it fails (change speech-engine-updates, AC-05).
-        let (chunks, files, model, language) = (&chunks, &files, &model, language.as_deref());
+        let (chunks, files, model) = (&chunks, &files, &model);
         crate::speech::Speech::current()
             .transcribe(&|message| ctx.say(message), |engine| async move {
-                transcribe_sections(&engine, model, chunks, files, work_dir, language, ctx).await
+                transcribe_sections(&engine, model, chunks, files, work_dir, ctx).await
             })
             .await
     };
@@ -2806,9 +2847,10 @@ mod tests {
             let engine = crate::speech::Engine { program, device: crate::speech::Device::Cpu };
             let work = folder.join(format!("work-{mode}"));
             let files = [clip.clone()];
-            let result = transcribe_sections(&engine, &clip, &[(0.0, 5.0)], &files, &work, Some("uk"), &ctx).await;
+            let result = transcribe_sections(&engine, &clip, &[(0.0, 5.0)], &files, &work, &ctx).await;
             let calls = std::fs::read_to_string(engine_folder.join("calls.log")).unwrap();
-            assert!(calls.contains("--batch-jsonl -q --backend cpu -l uk"), "{calls}");
+            // No language is named to the local engine (change qwen-q8-model, D3).
+            assert!(calls.contains("--batch-jsonl -q --backend cpu") && !calls.contains(" -l "), "{calls}");
             if mode.is_empty() {
                 assert!(result.unwrap()[0]["text"].as_str().unwrap().contains("fellow Americans"));
             } else {
@@ -2886,8 +2928,215 @@ mod tests {
         assert!(!similar("hello world", "completely different words here"));
     }
 
+    // ---- change qwen-q8-model (QW1) ----
+
+    /// Serialises the tests that point DISTILL_MODEL_DIR at a folder of their own.
+    static MODEL_DIR_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn scratch_dir(label: &str) -> PathBuf {
+        let path = std::env::temp_dir().join(format!("distill-qw1-{label}-{}", crate::random_hex(6)));
+        std::fs::create_dir_all(&path).unwrap();
+        path
+    }
+
+    fn local_approval(model: &str) -> Value {
+        json!({
+            "approved": true,
+            "job_id": "job-qw1",
+            "source": "import:qw1",
+            "provider": "local",
+            "model": model,
+            "retain_audio": false,
+            "source_language": "",
+        })
+    }
+
+    /// AC-Q1, AC-Q2, AC-Q4. The expected values are the ones on the upstream file page
+    /// (huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf, checked 2026-12-13), not read back from the code.
+    #[test]
+    fn model_constants_name_the_q8_file_and_agree() {
+        assert_eq!(MODEL_FILE, "Qwen3-ASR-1.7B-Q8_0.gguf");
+        assert_eq!(MODEL_SIZE, 2_185_030_624);
+        assert_eq!(
+            MODEL_SHA256,
+            "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7"
+        );
+        assert_eq!(
+            MODEL_URL,
+            "https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf/resolve/main/Qwen3-ASR-1.7B-Q8_0.gguf"
+        );
+        assert!(MODEL_URL.ends_with(&format!("/{MODEL_FILE}")));
+        assert_eq!(MODEL_SHA256.len(), 64);
+        // The size the person reads is the size the constant describes.
+        assert_eq!(MODEL_SIZE_TEXT, format!("{:.1} GB", MODEL_SIZE as f64 / 1e9));
+        assert_eq!(MODEL_SIZE_TEXT, "2.2 GB");
+        // The 3600 s request limit still fits: 2.2 GB in an hour needs about 0.6 MB per second.
+        assert!(MODEL_SIZE / 3600 < 1_000_000);
+    }
+
+    /// AC-Q3 (D2): the model has a new id, and the retired id is a different value.
+    #[test]
+    fn the_q8_model_has_its_own_id() {
+        assert_eq!(LOCAL_MODEL, "qwen3-asr-1.7b-q8");
+        assert_eq!(LEGACY_LOCAL_MODEL, "qwen3-asr-1.7b");
+        assert_ne!(LOCAL_MODEL, LEGACY_LOCAL_MODEL);
+    }
+
+    /// AC-Q3: an approval made under the old id is refused with a message that says why; the new id passes.
+    #[test]
+    fn an_approval_under_the_old_model_id_is_refused() {
+        let error = validate_approval(&local_approval(LEGACY_LOCAL_MODEL), "import:qw1")
+            .err()
+            .expect("the old model id must be refused");
+        assert_eq!(error.code, "audio_approval");
+        assert!(error.message.contains("Q4_K_M"), "message: {}", error.message);
+        assert!(error.message.contains("Q8_0"), "message: {}", error.message);
+        assert!(error.message.contains("Approve"), "message: {}", error.message);
+        let approved = validate_approval(&local_approval(LOCAL_MODEL), "import:qw1").unwrap();
+        assert_eq!(approved.model, LOCAL_MODEL);
+    }
+
+    fn write_saved_job(work_dir: &Path, audio: &Path, model: &str) {
+        use sha2::Digest;
+        let hash = format!("{:x}", sha2::Sha256::digest(std::fs::read(audio).unwrap()));
+        let signature = json!({
+            "audio_hash": hash,
+            "provider": "local",
+            "model": model,
+            "language": "",
+            "source": "import:qw1",
+        });
+        std::fs::create_dir_all(work_dir.join("responses")).unwrap();
+        std::fs::write(
+            work_dir.join("local-state.json"),
+            json!({"signature": signature}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            work_dir.join("responses").join("qwen-chunk-00000.json"),
+            json!({"text": "OLD MODEL TEXT"}).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            work_dir.join("transcript.json"),
+            json!({"snippets": [{"id": "s000001", "text": "OLD MODEL TEXT"}]}).to_string(),
+        )
+        .unwrap();
+    }
+
+    fn test_ctx() -> RunCtx {
+        let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
+        tokio::spawn(async move { while receiver.recv().await.is_some() {} });
+        RunCtx {
+            cancel: Arc::new(AtomicBool::new(false)),
+            progress: sender,
+        }
+    }
+
+    /// AC-Q3: a job folder saved under the old model id is not reused, neither its finished transcript nor its
+    /// chunk answers. The person is told to start a new generation. The same folder under the new id is reused,
+    /// so the refusal comes from the id alone.
+    #[tokio::test]
+    async fn saved_work_under_the_old_model_id_is_never_reused() {
+        let folder = scratch_dir("saved");
+        let audio = folder.join("talk.wav");
+        std::fs::write(&audio, b"not real audio, only hashed").unwrap();
+
+        let old_job = folder.join("old-job");
+        write_saved_job(&old_job, &audio, LEGACY_LOCAL_MODEL);
+        let error = transcribe_local(&audio, &old_job, &local_approval(LOCAL_MODEL), "import:qw1", &test_ctx())
+            .await
+            .err()
+            .expect("saved work from the old model must be refused");
+        assert_eq!(error.code, "checkpoint_mismatch");
+        assert!(error.message.contains("Q4_K_M"), "message: {}", error.message);
+        assert!(error.message.contains("new generation"), "message: {}", error.message);
+        // Nothing was rewritten to look like the new model's work.
+        let state = std::fs::read_to_string(old_job.join("local-state.json")).unwrap();
+        assert!(state.contains(LEGACY_LOCAL_MODEL) && !state.contains("-q8"), "state: {state}");
+
+        let new_job = folder.join("new-job");
+        write_saved_job(&new_job, &audio, LOCAL_MODEL);
+        let reused = transcribe_local(&audio, &new_job, &local_approval(LOCAL_MODEL), "import:qw1", &test_ctx())
+            .await
+            .expect("saved work under the current id is reused");
+        assert_eq!(reused["snippets"][0]["text"], "OLD MODEL TEXT");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// AC-Q4 (D4): `model_ready()` is true only for the Q8_0 file at its exact size. A Q4_K_M file, even one of
+    /// its own exact size, is never ready and is left where it is. Sparse files stand in for the real weights.
+    #[test]
+    fn only_the_q8_file_makes_the_model_ready() {
+        let _guard = MODEL_DIR_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let folder = scratch_dir("ready");
+        let previous = std::env::var("DISTILL_MODEL_DIR").ok();
+        std::env::set_var("DISTILL_MODEL_DIR", &folder);
+
+        let old_file = folder.join("Qwen3-ASR-1.7B-Q4_K_M.gguf");
+        std::fs::File::create(&old_file)
+            .unwrap()
+            .set_len(1_319_830_496)
+            .unwrap();
+        let only_old = model_ready();
+        let old_still_there = old_file.metadata().map(|meta| meta.len()).ok();
+
+        let q8 = folder.join("Qwen3-ASR-1.7B-Q8_0.gguf");
+        std::fs::File::create(&q8).unwrap().set_len(2_185_030_623).unwrap();
+        let wrong_size = model_ready();
+        std::fs::File::create(&q8).unwrap().set_len(2_185_030_624).unwrap();
+        let right_size = model_ready();
+
+        match previous {
+            Some(value) => std::env::set_var("DISTILL_MODEL_DIR", value),
+            None => std::env::remove_var("DISTILL_MODEL_DIR"),
+        }
+        let _ = std::fs::remove_dir_all(&folder);
+        assert!(!only_old, "a Q4_K_M file alone must not count as ready");
+        assert_eq!(old_still_there, Some(1_319_830_496), "the Q4_K_M file must be left untouched");
+        assert!(!wrong_size, "a Q8_0 file of the wrong size is not ready");
+        assert!(right_size, "the Q8_0 file at its exact size is ready");
+    }
+
+    /// AC-Q4 (D4): the download message gives the size and, only when an old Q4_K_M file is on the disk, says
+    /// that it is no longer used and can be deleted.
+    #[test]
+    fn the_download_message_states_the_size_and_the_old_file() {
+        let plain = download_message(None);
+        assert!(plain.contains("2.2 GB"), "message: {plain}");
+        assert!(!plain.contains("delete"), "message: {plain}");
+        let old = PathBuf::from("C:\\models\\Qwen3-ASR-1.7B-Q4_K_M.gguf");
+        let with_old = download_message(Some(&old));
+        assert!(with_old.contains("2.2 GB"), "message: {with_old}");
+        assert!(with_old.contains("can be deleted"), "message: {with_old}");
+        assert!(with_old.contains("Qwen3-ASR-1.7B-Q4_K_M.gguf"), "message: {with_old}");
+    }
+
+    /// AC-Q7 (D3): the local engine is never given a language hint. On the same Q8_0 model a forced `vi` turned
+    /// English speech into Vietnamese (evidence: qw1-evidence/q7-english-hint-vi) and changed almost nothing on
+    /// Vietnamese speech, so the engine detects the language itself, whatever the Settings caption language says.
+    #[test]
+    fn the_local_engine_is_never_given_a_language_hint() {
+        let model = Path::new("model.gguf");
+        let list = Path::new("batch.txt");
+        let arguments: Vec<String> = engine_arguments(model, list)
+            .iter()
+            .map(|value| value.to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            !arguments.iter().any(|value| value == "-l" || value == "--language"),
+            "arguments: {arguments:?}"
+        );
+        // The rest of the command line stays as it was.
+        assert_eq!(
+            arguments,
+            ["-m", "model.gguf", "--batch", "batch.txt", "--batch-jsonl", "-q"]
+        );
+    }
+
     /// Live check: set DISTILL_AUDIO, DISTILL_AUDIO_WORK, DISTILL_MODEL_DIR and
     /// DISTILL_TRANSCRIBE, then `cargo test local_audio_live -- --ignored --nocapture`.
+    /// DISTILL_AUDIO_LANG (for example `vi`) asks for a language hint, as the person's Settings can.
     #[tokio::test]
     #[ignore]
     async fn local_audio_live() {
@@ -2910,9 +3159,11 @@ mod tests {
             "provider": "local",
             "model": LOCAL_MODEL,
             "retain_audio": false,
-            "source_language": "",
+            "source_language": std::env::var("DISTILL_AUDIO_LANG").unwrap_or_default(),
         });
+        let started = std::time::Instant::now();
         let result = transcribe_file(&path, &work_dir, &approval, &ctx).await;
+        println!("WALL_SECONDS {:.1}", started.elapsed().as_secs_f64());
         println!("{}", serde_json::to_string_pretty(&result.unwrap()).unwrap());
     }
 

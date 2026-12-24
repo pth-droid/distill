@@ -105,6 +105,7 @@ mod test_seed;
 mod test_video;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod test_voice_service;
+mod version;
 mod video;
 mod worker;
 #[cfg(test)]
@@ -505,6 +506,8 @@ async fn health(State(state): State<AppState>) -> impl IntoResponse {
         // Same words as Python: "external" when this process runs no worker.
         "worker": if WORKER_ON.load(std::sync::atomic::Ordering::Relaxed) { "running" } else { "external" },
         "storage": state.storage().display().to_string(),
+        // Which copy this is (change app-version); Settings shows it.
+        "app": version::info(version::shell().as_deref()),
     }))
 }
 
@@ -754,20 +757,34 @@ async fn cancel_job(State(state): State<AppState>, RoutePath(id): RoutePath<Stri
     let Some(pool) = pool_handle.as_ref() else {
         return missing(StatusCode::SERVICE_UNAVAILABLE);
     };
+    #[cfg(test)]
+    worker::moment(&id, "cancel").await;
+    // One statement looks at the state and writes, so the worker cannot write a state in between. A job at work is
+    // only asked to stop, and its worker ends it; a job at rest is cancelled here; a finished one is not touched.
+    let sql = format!(
+        "UPDATE jobs SET cancel_requested=1, state=CASE WHEN state IN ({}) THEN state ELSE 'cancelled' END, updated_at=? WHERE id=? AND state<>'complete'",
+        worker::states_sql()
+    );
+    let mut query = sqlx::query(&sql);
+    for active in ACTIVE_STATES {
+        query = query.bind(active);
+    }
+    let Ok(written) = query.bind(utcnow()).bind(&id).execute(pool).await else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
     let job = match job_row(pool, &id).await {
         Ok(Some(job)) => job,
         Ok(None) => return job_not_found(),
         Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let state_name = job.get("state").and_then(Value::as_str).unwrap_or_default();
-    if state_name == "complete" {
+    if written.rows_affected() == 0 {
         return (
             StatusCode::CONFLICT,
             Json(json!({"detail": "A saved page cannot be cancelled. Delete it from the library instead."})),
         )
             .into_response();
     }
-    let immediate = !ACTIVE_STATES.contains(&state_name);
+    let immediate = job["state"] == "cancelled";
     if immediate && job.pointer("/input/kind").and_then(Value::as_str) == Some("pdf_pages") {
         // A cancelled job keeps no copy of the PDF that was uploaded, and no picture.
         if let Some(folder) = artifact_dir(&state.storage(), &id) {
@@ -779,26 +796,7 @@ async fn cancel_job(State(state): State<AppState>, RoutePath(id): RoutePath<Stri
             video::job::forget(&folder);
         }
     }
-    let result = if immediate {
-        sqlx::query("UPDATE jobs SET cancel_requested=1, state='cancelled', updated_at=? WHERE id=?")
-            .bind(utcnow())
-            .bind(&id)
-            .execute(pool)
-            .await
-    } else {
-        sqlx::query("UPDATE jobs SET cancel_requested=1, updated_at=? WHERE id=?")
-            .bind(utcnow())
-            .bind(&id)
-            .execute(pool)
-            .await
-    };
-    if result.is_err() {
-        return missing(StatusCode::SERVICE_UNAVAILABLE);
-    }
-    match job_row(pool, &id).await {
-        Ok(Some(job)) => Json(job).into_response(),
-        _ => missing(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    Json(job).into_response()
 }
 
 async fn clear_checkpoints(pool: &SqlitePool, id: &str, preserve: &[&str]) {
@@ -3915,7 +3913,7 @@ fn approval_request(
             request.insert("local".into(), json!(true));
             request.insert(
                 "quota".into(),
-                json!("Free. Runs on this computer's processor with Qwen3-ASR; the audio is not uploaded. Takes a few minutes for each hour of audio."),
+                json!("Free. Runs on this computer's processor with Qwen3-ASR; the audio is not uploaded. Takes about 25 minutes for each hour of audio on a fast computer, and longer on a slower one."),
             );
         }
         _ => {
@@ -7151,6 +7149,7 @@ async fn main() {
     // The PDF reader child process (change local-sources-r2): it opens no library, so it runs before everything else.
     pdf_text::run_worker_if_requested();
     speech::print_version_if_requested();
+    version::print_if_requested();
     // First of all, before any folder or database is opened or created: a test build never runs on a real library.
     #[cfg(feature = "test-fixtures")]
     test_guard::enforce();

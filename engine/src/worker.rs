@@ -101,7 +101,7 @@ fn audio_failure(error: crate::audio::AudioError) -> Failure {
     }
 }
 
-fn states_sql() -> String {
+pub(crate) fn states_sql() -> String {
     vec!["?"; ACTIVE_STATES.len()].join(",")
 }
 
@@ -156,6 +156,10 @@ impl Worker {
         heartbeat.abort();
         if let Err(failure) = result {
             self.handle_error(pool, &job_id, crate::is_document_job(&job), failure).await;
+        }
+        // The person cancelled after the last check of the worker: what it wrote then was refused (`update_job`).
+        if self.cancel_is_open(pool, &job_id).await {
+            self.handle_error(pool, &job_id, crate::is_document_job(&job), Failure::cancelled()).await;
         }
         release(pool, &job_id, &self.owner).await;
         Ok(true)
@@ -364,11 +368,12 @@ impl Worker {
                 let fetched = {
                     let _ = language;
                     CAPTION_FETCHES.lock().unwrap().push(job_id.clone());
+                    let limited = video_id == RATE_LIMITED_VIDEO;
                     Err(crate::downloader::CaptionError {
-                        code: "no_captions".into(),
+                        code: if limited { "rate_limited" } else { "no_captions" }.into(),
                         message: "Unit test: no captions. No network request was made.".into(),
                         languages: Vec::new(),
-                        retry_after: None,
+                        retry_after: limited.then_some(60),
                         diagnostics: Value::Null,
                     })
                 };
@@ -834,6 +839,16 @@ impl Worker {
             return true;
         };
         cancel_requested || owner.as_deref() != Some(self.owner.as_str())
+    }
+
+    /// Whether this worker holds a job that was cancelled and has not reached an end yet.
+    async fn cancel_is_open(&self, pool: &SqlitePool, job_id: &str) -> bool {
+        sqlx::query("SELECT 1 FROM jobs WHERE id=? AND lease_owner=? AND cancel_requested=1 AND state NOT IN ('cancelled','complete')")
+            .bind(job_id)
+            .bind(&self.owner)
+            .fetch_optional(pool)
+            .await
+            .is_ok_and(|row| row.is_some())
     }
 
     async fn handle_error(&self, pool: &SqlitePool, job_id: &str, document: bool, failure: Failure) {
@@ -1368,16 +1383,22 @@ async fn release(pool: &SqlitePool, job_id: &str, owner: &str) {
         .await;
 }
 
+/// Writes the job while this worker holds it. After a cancel only an end is written: `cancelled`, or `complete`,
+/// which a step writes when its result is saved already. Any other state would put the cancelled job back to work
+/// or ask the person about it; `run_once` ends such a job.
 async fn update_job(
     pool: &SqlitePool,
     job_id: &str,
     owner: &str,
     fields: &[(&str, Value)],
 ) {
+    let state = fields.iter().find(|(key, _)| *key == "state").and_then(|(_, value)| value.as_str()).unwrap_or_default();
+    #[cfg(test)]
+    moment(job_id, &format!("write:{state}")).await;
     let mut keys: Vec<String> = fields.iter().map(|(key, _)| key.to_string()).collect();
     keys.push("updated_at".into());
     let sql = format!(
-        "UPDATE jobs SET {} WHERE id=? AND lease_owner=?",
+        "UPDATE jobs SET {} WHERE id=? AND lease_owner=? AND (cancel_requested=0 OR ? IN ('cancelled','complete'))",
         keys.iter()
             .map(|key| format!("{key}=?"))
             .collect::<Vec<_>>()
@@ -1399,6 +1420,7 @@ async fn update_job(
         .bind(crate::utcnow())
         .bind(job_id)
         .bind(owner)
+        .bind(state)
         .execute(pool)
         .await;
 }
@@ -1557,6 +1579,35 @@ static CAPTION_FETCHES: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Ve
 #[cfg(test)]
 pub(crate) fn caption_fetches(job_id: &str) -> usize {
     CAPTION_FETCHES.lock().unwrap().iter().filter(|id| *id == job_id).count()
+}
+
+/// Unit tests: the captions of this video are refused with "wait" (a rate limit), not with "no captions".
+#[cfg(test)]
+pub(crate) const RATE_LIMITED_VIDEO: &str = "ratelimited";
+
+/// Unit tests: what another request does at one exact moment of a job, so that a race is a fixed order and not a
+/// matter of time. The moments are `write:<state>` (the worker is about to write this state) and `cancel` (the
+/// cancel route is about to write). Each one runs once.
+#[cfg(test)]
+type Moment = (String, String, std::pin::Pin<Box<dyn Future<Output = ()> + Send>>);
+
+#[cfg(test)]
+static MOMENTS: std::sync::Mutex<Vec<Moment>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+pub(crate) fn at_moment(job_id: &str, name: &str, act: impl Future<Output = ()> + Send + 'static) {
+    MOMENTS.lock().unwrap().push((job_id.into(), name.into(), Box::pin(act)));
+}
+
+#[cfg(test)]
+pub(crate) async fn moment(job_id: &str, name: &str) {
+    let act = {
+        let mut moments = MOMENTS.lock().unwrap();
+        moments.iter().position(|(job, at, _)| job == job_id && at == name).map(|index| moments.remove(index).2)
+    };
+    if let Some(act) = act {
+        act.await;
+    }
 }
 
 /// The extracted audio of the job (change local-sources), removed after a transcript unless audio is kept.
