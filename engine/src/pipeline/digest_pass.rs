@@ -120,6 +120,7 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, work_dir: &Pat
         pipeline.notify("analyzing", format!("Writing the digest, part {} of {}", index + 1, groups.len()), json!({}))?;
         let answer = stage(pipeline, &format!("{index:03}_write"), Contract::DigestDraft, writer.write_body(group, &outcome.texts), writing::WRITE, work_dir).await?;
         let mut texts = writer.texts(group, &answer);
+        writer.add_forgotten_stops(group, &mut texts);
         let mut faults = code_faults(writer, &texts);
         for (id, item) in &texts {
             if let Some(doubt) = writer.doubt(id, item) {
@@ -127,9 +128,10 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, work_dir: &Pat
             }
         }
         let mut owners = BTreeMap::new();
-        if !texts.is_empty() {
-            let answer = stage(pipeline, &format!("{index:03}_review"), Contract::DigestReview, writer.review_body(group, &texts), writing::REVIEW, work_dir).await?;
-            let (found, said) = writer.issues(&texts, &answer);
+        let to_read: writing::Texts = texts.iter().filter(|(id, item)| !is_empty(id, item)).map(|(id, item)| (id.clone(), item.clone())).collect();
+        if !to_read.is_empty() {
+            let answer = stage(pipeline, &format!("{index:03}_review"), Contract::DigestReview, writer.review_body(group, &to_read), writing::REVIEW, work_dir).await?;
+            let (found, said) = writer.issues(&to_read, &answer);
             owners = said;
             for (id, reasons) in found {
                 faults.entry(id).or_default().extend(reasons);

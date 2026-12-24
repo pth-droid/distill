@@ -324,6 +324,13 @@ impl<'a> Writer<'a> {
         texts
     }
 
+    /// The stops that an answer forgot, as empty texts, so that they are asked for once more.
+    pub fn add_forgotten_stops(&self, group: &[Part], texts: &mut Texts) {
+        for part in group {
+            texts.entry(format!("stop:{}", part.chapter)).or_insert_with(|| json!({"stop_id": part.chapter, "question": "", "answer": "", "result": null, "evidence": [], "idea_ids": []}));
+        }
+    }
+
     /// Every reason why a text may not be shown.
     pub fn faults(&self, id: &str, item: &Value) -> Vec<String> {
         match id.split_once(':').map(|(kind, _)| kind) {
@@ -373,6 +380,9 @@ impl<'a> Writer<'a> {
     /// A reason to look at a text again that does not refuse it: its sentence names another work, and only a reader can say
     /// whether the value is of that work. The second text stands when the review has nothing against it.
     pub fn doubt(&self, id: &str, item: &Value) -> Option<String> {
+        if id.starts_with("stop:") && (text(item, "answer").is_empty() || text(item, "question").is_empty()) {
+            return Some("this stop has no question with an answer yet; write them from its passages".into());
+        }
         if id.starts_with("claim:") || item["source"] == "distill" || self.owner_fault(id, item, |sentence| sentence.reported).is_some() {
             return None;
         }

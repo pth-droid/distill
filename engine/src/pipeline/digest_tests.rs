@@ -224,6 +224,27 @@ async fn a_statement_of_another_work_is_looked_at_again() {
     assert_eq!(papaya("general", Some("other_study")).await["owner"], "unclear", "the two answers do not agree");
 }
 
+/// A stop that the answer forgets is asked for once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_forgotten_stop_is_asked_for_once() {
+    let (source, _, _) = piece();
+    let folder = Folder::new();
+    let (made, asked) = run_in(&folder, &source, english(), |title, body, mut answer| {
+        if title == "DigestDraft" && body.get("sent_back").is_none() {
+            answer["stops"].as_array_mut().unwrap().truncate(4);
+        } else if title == "DigestDraft" {
+            answer = repaired(body, |_, item| {
+                (item["question"], item["answer"]) = (json!("Does it hold for every mango?"), json!("Only one variety was dried."));
+                item["evidence"] = json!([{"snippet_ids": ["s000019"], "quote": "Only one variety was dried"}]);
+            });
+        }
+        answer
+    }).await;
+    made.unwrap();
+    assert_eq!(list(digest_requests(&asked)[2], "sent_back").iter().map(|entry| text(entry, "id")).collect::<Vec<_>>(), ["stop:chapter_05"]);
+    assert_eq!(stop_of(&folder.read("knowledge.json")[FIELD], "Only one variety")["chapter_id"], "chapter_05");
+}
+
 /// A text whose sentence only names a work for its explanation is looked at once more, and stands when it comes back the same.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_text_with_a_doubt_stands_after_a_second_look() {
