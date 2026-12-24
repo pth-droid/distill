@@ -661,6 +661,33 @@ async fn the_job_of_a_pdf_read_as_pictures_is_a_pdf_document() {
     assert_eq!((answer["job"]["input"]["kind"].as_str(), answer["job"]["input"]["document_kind"].as_str()), (Some("pdf_pages"), Some("pdf")));
 }
 
+/// Change `cancel-stays-cancelled`: the person cancels when the worker is about to put the card. The card is not
+/// put, and the job must not stay "running" for ever: it ends as cancelled and keeps no copy of the PDF.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_cancelled_just_before_its_card_ends_cancelled_and_keeps_no_pdf() {
+    let pages = Pages::new().await;
+    pages.reader_gives(&six_pages());
+    let (status, answer) = pages.upload("scan.pdf").await;
+    assert_eq!(status, 201, "{answer}");
+    let id = answer["job"]["id"].as_str().unwrap().to_string();
+    let seams = pages.seams(true);
+    let (build, state, job) = (seams.provider_for.clone(), pages.library.state.clone(), id.clone());
+    let seams = ScreenSeams {
+        provider_for: Arc::new(move |settings: &Map<String, Value>, cancelled: &Cancelled| {
+            let response = tokio::task::block_in_place(|| {
+                tokio::runtime::Handle::current().block_on(cancel_job(State(state.clone()), RoutePath(job.clone())))
+            });
+            assert_eq!(response.status(), StatusCode::OK);
+            build(settings, cancelled)
+        }),
+        ..seams
+    };
+    assert!(worker::run_next_job_with(pages.library.state.clone(), seams).await);
+    let job = pages.job(&id).await;
+    assert_eq!((job["state"].as_str(), job["approval"].is_null()), (Some("cancelled"), true), "{job}");
+    assert!(!pages.folder(&id).join("source.pdf").exists(), "a cancelled job keeps no copy of the PDF");
+}
+
 /// Change summary-video (AC-V01): the video chosen on the start row stays with the job of such a PDF.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_video_chosen_with_such_a_pdf_stays_with_its_job() {
