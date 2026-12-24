@@ -39,6 +39,7 @@ function setView(route,updateHash=true){const [name,part,look]=String(route||'')
 function inputMode(mode){state.input=mode==='youtube'?'youtube':'file';renderLobe();$('new-form').classList.toggle('is-import',state.input!=='youtube');document.querySelectorAll('[data-input]').forEach(item=>{item.classList.toggle('active',item.dataset.input===state.input);item.setAttribute('aria-pressed',String(item.dataset.input===state.input));});$('youtube-fields').hidden=state.input!=='youtube';$('import-fields').hidden=state.input==='youtube';$('video-url').required=state.input==='youtube';$('source-file').required=state.input!=='youtube';$('source-file').accept=acceptOf();fileFields();$('existing-result').hidden=true;formError('');}
 // The kinds of local file come from the engine's one format list (GET /api/formats, change local-sources).
 const acceptOf=()=>(state.formats||[]).map(item=>item.ext).join(',');
+let formatsReady;
 async function loadFormats(){try{const list=await json('/api/formats');state.formats=list.formats;state.refused=list.refused||[];}catch(error){state.formats=[];state.refused=[];}$('source-file').accept=acceptOf();renderColumns();}
 // Change local-sources: words of the local-file parts (drop zone, audio track), in the language of the Settings like the
 // picture card. Language names are shown with the code the file gives (ISO 639-2), so an unknown code still reads.
@@ -67,7 +68,8 @@ const formatOf=name=>{const ext=(String(name).match(/\.[^.\\/]+$/)||[''])[0].toL
 const sizeText=bytes=>bytes>=1e9?`${(bytes/1e9).toFixed(2)} GB`:bytes>=1e6?`${(bytes/1e6).toFixed(1)} MB`:`${Math.max(1,Math.round(bytes/1e3))} KB`;
 function refuseFile(message){state.chosen=null;$('source-file').value='';showChosen();formError(message);}
 const unsupportedMessage=()=>localText('unsupported')((state.formats||[]).map(item=>item.ext).join(', '));
-function chooseUpload(file){const format=formatOf(file.name);if(!format)return refuseFile(refusedMessage(file.name)||unsupportedMessage());state.chosen={name:file.name,size:file.size,kind:format.kind,route:format.route,file};showChosen();formError('');}
+// A file can be chosen before the list of kinds is there; it is judged when the list arrives.
+async function chooseUpload(file){if(!state.formats)await formatsReady;const format=formatOf(file.name);if(!format)return refuseFile(refusedMessage(file.name)||unsupportedMessage());state.chosen={name:file.name,size:file.size,kind:format.kind,route:format.route,file};showChosen();formError('');}
 function chooseHandle(info){if(!info.route)return refuseFile(refusedMessage(info.name)||unsupportedMessage());state.chosen={name:info.name,size:info.size,kind:info.kind,route:info.route,handle:info.id};showChosen();formError('');}
 function showChosen(){const chosen=state.chosen;$('drop-zone').hidden=Boolean(chosen);$('chosen-file').hidden=!chosen;if(chosen){$('chosen-name').textContent=chosen.name;$('chosen-facts').textContent=`${sizeText(chosen.size)} · ${localText('kind_'+chosen.kind)}`;}fileFields();}
 // The recording type (meeting, lecture or talk) is asked only for an audio or video file: not before a file is chosen, not for a document or a transcript (owner, 2026-12-12).
@@ -440,7 +442,7 @@ $('source-file').addEventListener('change',event=>{const files=event.target.file
 $('drop-zone').addEventListener('dragover',event=>{event.preventDefault();dropOver(true);});
 $('drop-zone').addEventListener('dragleave',()=>dropOver(false));
 $('drop-zone').addEventListener('drop',event=>{event.preventDefault();dropOver(false);const files=event.dataTransfer?.files||[];if(files.length!==1)return refuseFile(localText(files.length?'oneFile':'dropFailed'));chooseUpload(files[0]);});
-(async()=>{inputMode('youtube');applyLocalText();loadFormats();setView(location.hash.slice(1)||'new',false);if(state.view!=='new')loadRecent();try{await loadSettings();await refreshJobs();if(state.view==='jobs')renderJob();poll();}catch(error){if(!state.settings){$('defaults-label').textContent='Saved settings are unavailable';formError('Your saved settings could not load. Refresh the app to try again.');}notice(error.message,true);}})();
+(async()=>{inputMode('youtube');applyLocalText();formatsReady=loadFormats();setView(location.hash.slice(1)||'new',false);if(state.view!=='new')loadRecent();try{await loadSettings();await refreshJobs();if(state.view==='jobs')renderJob();poll();}catch(error){if(!state.settings){$('defaults-label').textContent='Saved settings are unavailable';formError('Your saved settings could not load. Refresh the app to try again.');}notice(error.message,true);}})();
 
 document.querySelector('.connection-kind-row').addEventListener('click',event=>{const button=event.target.closest('[data-connection-kind]');if(button)connectionKind(button.dataset.connectionKind);});
 $('library-browse-button').addEventListener('click',async()=>{const button=$('library-browse-button');button.disabled=true;try{const result=await json('/api/library/browse',{method:'POST'});if(result.path){$('library-folder').value=result.path;notice('Folder selected. Press Change library folder to save it.');}}catch(error){notice(error.message,true);}finally{button.disabled=false;}});
