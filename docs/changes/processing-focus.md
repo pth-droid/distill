@@ -1,6 +1,6 @@
 # processing-focus
 
-On the Processing page a control with the keyboard focus lost it. Suspected while `early-create-choice` was released, confirmed on 2026-12-24. Lane: small behavior fix, risk low. Branch `claude/processing-focus`, base master `ad7dec7`. The owner approved the check and the repair on 2026-12-24. Push, PR and merge are not approved.
+On the Processing page a control with the keyboard focus lost it. Suspected while `early-create-choice` was released, confirmed on 2026-12-24. Lane: small behavior fix, risk low. Branch `claude/processing-focus`, base master `ad7dec7`. The owner approved the check and the repair on 2026-12-24, and then the whole release.
 
 ## Expected behavior
 
@@ -26,8 +26,29 @@ Code commit `bbd5e6d`.
 
 `cargo test` was not run: no Rust file is changed.
 
-## Found, not changed
+## Second repair: a fast Cancel or Edit slides (commit `c15901b`, approved by the owner on 2026-12-24)
 
-When Cancel is pressed before the edit page of a deck has loaded, the frame shows the edit page although the app has left edit mode. Shown with a delayed edit page on master `ad7dec7` and on this branch, after one normal visit to edit mode. Probable cause: the frame still shows the address that Cancel asks for, so the browser only moves within the page and lets the edit page finish loading. A change made there cannot be saved, because the save bar is gone. It made `release-copy.spec.js:207` fail once.
+When Cancel was pressed before the edit page of a deck had loaded, the frame showed the edit page although the app had left edit mode. A change made there could not be saved, because the save bar was gone. Older than this branch: shown with a delayed edit page on master `ad7dec7`. It made `release-copy.spec.js:207` fail once.
+
+- AC-3. After Cancel or Edit slides, the frame shows the mode of the app, also when the button is pressed before the other page has loaded.
+
+Probable cause: the frame still showed the address that was asked for, so the browser only moved within the page and let the earlier page finish loading. Repair: `setEditing` in `ui/app.js` gives each change of mode its own address (`?r=`), as the page editor does already.
+
+## Evidence for the release candidate (2026-12-24, commit `c15901b`)
+
+| Check | Result |
+|---|---|
+| New test for AC-3 (`edit.spec.js`) | failed before the repair, passed after |
+| Whole browser suite, eight parts | 474 passed, 2 failed, 1 skipped |
+| `edit.spec.js:91`, `release-copy.spec.js:207`, `jobs-focus.spec.js`, `library-focus.spec.js`, 24 times each on eight fresh servers | 192 of 192 passed |
+| The two failed tests, 10 times each on a quiet computer | 30 of 30 passed (one of them has two forms) |
+| Installer: install, run, uninstall | 46 of 46 passed |
+
+The two failures:
+
+- `illustration-services.spec.js:181`: the process that runs the tests ended by itself (code 3221226505) before the test began (0 ms). Why is not known.
+- `screen-job.spec.js:131`: the test changes the question behind the card and expects a refusal. Probable cause: the regular refresh of the page came in between, so the card already showed the new question and the answer was right. This order gives the same result on master and on this branch: the answer names the 3 pictures that the card shows. The failed run itself was not traced. The test can fail again in this way.
+
+`cargo test` was not run: no Rust file is changed.
 
 Not verified: the installed desktop app (WebView2) by hand, and a screen reader.
