@@ -1,6 +1,11 @@
 /* Edit page: the interactive page in edit mode, in the reader's frame (change editor-finishing, M2). It uses the edit
    bar of the deck editor and nothing else of it: state.editing stays false, so the deck's handlers do nothing here.
    The frame is sandboxed; it reports its changes and its reading place, and this script makes the requests. */
+// The last stop of a document, by piece: the sandboxed page cannot keep it. The newest 200 pieces, in this browser only.
+const STOPS='distill-page-stops';
+function lastStops(){try{const list=JSON.parse(localStorage.getItem(STOPS));return Array.isArray(list)?list.filter(Array.isArray):[];}catch{return[];}}
+const lastStop=id=>lastStops().find(([piece])=>piece===id)?.[1]??null;
+function keepStop(id,stop){try{localStorage.setItem(STOPS,JSON.stringify([[id,stop],...lastStops().filter(([piece])=>piece!==id)].slice(0,200)));}catch{}}
 const pageEdit={on:false,edit:null,place:null,busy:false};
 const blankPageEdit=()=>({version:'',changes:[],hidden:null,toggled:0,problem:null});
 const pageChanges=()=>pageEdit.on?pageEdit.edit.changes.length+pageEdit.edit.toggled:0;
@@ -50,6 +55,9 @@ async function stepPageEdit(step){
 }
 addEventListener('message',event=>{
   if(event.source!==$('reader-frame').contentWindow||state.readerDeck)return;const data=event.data||{};
+  // Only a page that is opened anew offers its last stop; one that is drawn again goes back to its place.
+  if(data.type==='distill-page-ready')event.source.postMessage({type:'distill-page-last',stop:pageEdit.place?null:lastStop(state.readerId)},'*');
+  if(data.type==='distill-page-stop'&&Number.isInteger(data.stop)&&data.stop>0&&data.stop<100)keepStop(state.readerId,data.stop);
   if(data.type==='distill-page-ready'&&pageEdit.place)event.source.postMessage({type:'distill-page-go',place:pageEdit.place},'*');
   if(data.type==='distill-page-place'&&data.place)pageEdit.place=data.place;
   if(!pageEdit.on)return;
