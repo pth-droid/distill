@@ -67,6 +67,52 @@ fn chart_fixture_figures(body: &Value) -> Option<Value> {
     }]}))
 }
 
+/// The script of a summary video, from the units of the request: the hook, one scene for each unit (at most eight;
+/// steps and a quote where a unit allows them) and the takeaway. Its words are words of the records.
+fn video_script(body: &Value) -> Value {
+    // The first words of a text, without the marks that the check refuses and without numbers, which a cut could
+    // part from the sign or the word that follows them.
+    let words = |text: &Value, most: usize| -> String {
+        let plain = text.as_str().unwrap_or_default().replace(['<', '>', '*', '`', '_', '[', ']', '~', '&', '#', '/'], " ");
+        let kept: Vec<&str> = plain
+            .split_whitespace()
+            .filter(|word| !word.contains(char::is_numeric) && !word.starts_with("www."))
+            .take(most)
+            .collect();
+        if kept.is_empty() { "Ý chính".into() } else { kept.join(" ") }
+    };
+    let scene = |kind: &str, ids: Value, texts: Value, say: String| {
+        json!({"kind": kind, "unit_ids": ids, "texts": texts, "say": say})
+    };
+    let units: Vec<&Value> = body["units"].as_array().into_iter().flatten().take(8).collect();
+    let steps = units.iter().position(|unit| unit["kind"] == "step" || unit["kind"] == "mechanism");
+    let quote = units.iter().enumerate().position(|(index, unit)| {
+        let quote = unit["quote"].as_str().unwrap_or_default();
+        Some(index) != steps
+            && (1..=22).contains(&quote.split_whitespace().count())
+            && !quote.contains(['<', '>', '*', '`', '_', '[', ']', '&', '#'])
+            && !quote.contains("://")
+    });
+    let question = words(&body["main_question"], 14);
+    let mut scenes = vec![scene("hook", json!([]), json!({"line": question}), question.clone())];
+    scenes.extend(units.iter().enumerate().map(|(index, unit)| {
+        let ids = json!([unit["id"]]);
+        let say = words(&unit["summary"], 20);
+        if Some(index) == steps {
+            let texts = json!({"title": words(&unit["title"], 6), "step": [words(&unit["title"], 7), words(&unit["summary"], 7)]});
+            scene("steps", ids, texts, say)
+        } else if Some(index) == quote {
+            scene("quote", ids, json!({"quote": unit["quote"]}), say)
+        } else {
+            let texts = json!({"headline": words(&unit["title"], 8), "support": words(&unit["summary"], 16)});
+            scene("idea", ids, texts, say)
+        }
+    }));
+    let conclusion = words(&body["main_conclusion"]["text"], 16);
+    scenes.push(scene("takeaway", json!([]), json!({"line": conclusion}), conclusion.clone()));
+    json!({"scenes": scenes})
+}
+
 /// Mirrors `tests_app/test_learning.py::SemanticFixtureProvider`. `None` stands
 /// for the Python fixture's AssertionError on an unknown contract.
 pub fn semantic_response(prompt: &str, schema: &Value) -> Option<Value> {
@@ -301,6 +347,7 @@ pub fn semantic_response(prompt: &str, schema: &Value) -> Option<Value> {
             })
         }
         "FigureSet" => chart_fixture_figures(&body).unwrap_or_else(|| json!({"figures": []})),
+        "VideoScript" => video_script(&body),
         _ => return None,
     })
 }

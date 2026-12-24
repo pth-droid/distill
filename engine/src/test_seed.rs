@@ -99,6 +99,12 @@ async fn seed_page(pool: &SqlitePool, storage: &Path, page: &Value, created: &mu
         crate::write_job_json(storage, &job_id, "source.json", source);
     }
     let folder = crate::artifact_dir(storage, &job_id).ok_or("the job id is not valid")?;
+    // A real piece has its records beside the page; a summary video is made from them. Only a page that asks for them
+    // gets them here (`"records": true`).
+    if page.get("records") == Some(&Value::Bool(true)) {
+        crate::write_job_json(storage, &job_id, "source.json", source);
+        crate::write_job_json(storage, &job_id, "knowledge.json", knowledge);
+    }
     let output = folder.join("page.html");
     crate::renderer::render_page(source, knowledge, presentation, &output, figures)?;
     publish_generation(pool, &job_id, input, publish).await
@@ -240,6 +246,22 @@ mod tests {
         );
         assert_eq!(option_value(args(&["--port", "1"])), None);
         assert_eq!(option_value(args(&[OPTION])), None);
+    }
+
+    /// Change summary-video: a page that asks for its records can have a video.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_page_that_asks_for_its_records_gets_them() {
+        let library = Library::new().await;
+        let mut described = description();
+        described["pages"][0]["records"] = json!(true);
+        seed_library(&library.pool, &library.root, &described).await.unwrap();
+        let mut found = Vec::new();
+        for row in library.generations().await {
+            let folder = library.root.join("jobs").join(row.get::<String, _>("job_id"));
+            found.push(crate::video::job::records(&folder).is_ok());
+        }
+        assert!(found[0] && !found[1..].contains(&true), "{found:?}");
+        library.remove().await;
     }
 
     #[tokio::test(flavor = "multi_thread")]
