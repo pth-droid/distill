@@ -49,6 +49,8 @@ One HTML fragment: one `<style>` block, then the markup. The same markup draws b
 - **Optional text.** `data-optional` on the part that goes away when its text is empty. Without it an empty text is a fault.
 - **Boxes.** Text stays inside the nearest `data-box`, or inside `.video-safe`. The texts of one box shrink together, from
   the largest size of the map to the smallest. A text that does not fit at the smallest size fails the job.
+- **Title and text.** A `.video-title` keeps 0.6 of its size free above a `.video-text` below it, also when that one stands
+  in another box. The title gets smaller until it does; without that room at the smallest size the job fails.
 - **Long words.** `data-break` lets a text break inside a word, only when no size fits. For names from outside.
 - **Ready parts.** `.video-safe` (the place for text), `.video-title`, `.video-text`, `.video-sign`, `.video-chips`.
 - **Body and far body.** `data-body` and `data-far` on empty elements say where they stand (see below).
@@ -62,6 +64,8 @@ One HTML fragment: one `<style>` block, then the markup. The same markup draws b
   weight and its corners. The stage uses them for the body, the far body and the light.
 - **More compositions.** `<style data-turns="4">` says that the kind has four compositions. The stage gives its scenes
   `data-turn` 0, 1, 2, 3 in turn; write one block of rules for each. For a kind that comes often, such as `idea`.
+- **A better break.** A title with its text in another box gets up to 16% smaller when it then has no short line between
+  two longer ones.
 - **Short texts on one line.** `data-lines="1"` on the text of a list: the stage makes it up to 16% smaller when each text
   then stands on one line.
 - No script, no `url()`, no picture, no inline event.
@@ -123,6 +127,7 @@ The same frame number always gives the same picture. No clock, no random number,
 | Contrast of a number in a body (large text) | 3 | `check.mjs` |
 | Span of the tones of a ground (OKLab, x100) | 7 | `check.mjs` |
 | Distance between two texts, one above the other | 20 px | `check.mjs` |
+| Room between a title and the text below it, from the foot of its letters to the top of a capital | 0.6 of the title's size | `stage.js`, `check.mjs` |
 | Distance between the ring, with its moon at any place on it, and a text | 12 px | `check.mjs` |
 | White or nearly white | 10% of a picture | `check.mjs` |
 | Same layout after each other, same far body twice, word on an edge, cut letters, safe area | none | `check.mjs` |
@@ -147,7 +152,7 @@ the far body and the light go to the edge. In upright, the low quarter has a bod
    Make the wide form a composition of its own. Look at it on a dark and on a light ground.
 3. **Samples.** Add its texts to `samples.json`: under `limit` exactly at the limit, with long real Vietnamese words; under
    `usual` a normal text. Under `full` put a short headline of two lines with a high capital: it gets so large that it
-   fills its box, and a longer one does not show what then stands too near. Without this step the gallery makes the texts from the `passage`.
+   fills its box, and a longer one does not show what then stands too near. Under `three` put a headline of three lines, when a text stands below it. Without this step the gallery makes the texts from the `passage`.
 4. **Check.** Run `check.mjs`, then `film.mjs`, then look at the gallery in every look. The checks do not judge if it is
    beautiful.
 5. **Tests.** Run `cargo test video::` in `engine`. No test and no other code needs the name of the new kind.

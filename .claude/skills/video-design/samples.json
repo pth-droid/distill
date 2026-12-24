@@ -21,6 +21,9 @@
   "full": {
     "idea": {"headline": "Ẩm độ đổi hương thơm", "support": "Hạt hút ẩm trong vài ngày, và hương thơm yếu đi rất nhanh."}
   },
+  "three": {
+    "idea": {"headline": "Make service times more even", "support": "Customers can have their card ready before their turn."}
+  },
   "usual": {
     "hook": {"line": "Vì sao cùng một hạt cà phê lại cho hai hương vị khác hẳn?"},
     "idea": [
