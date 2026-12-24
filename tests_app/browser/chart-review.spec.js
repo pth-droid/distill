@@ -149,20 +149,6 @@ test('the app slide editor gives a fixture-generated chart an initial thumbnail'
   await picture(editor.locator('body'), 'chart-editor-rail');
 });
 
-test('the phone copy draws its chart at a scaled fixed canvas', async ({page}) => {
-  await page.setViewportSize({width: 844, height: 390});
-  await page.goto(url('chart-phone'));
-  const frame = page.locator('.slide-frame').filter({has: page.locator('.data-chart')});
-  await page.goto(url('chart-phone') + '#' + await frame.getAttribute('id'));
-  await expect(page.locator('html')).toHaveAttribute('data-mode', 'phone');
-  await expect(frame.locator('.data-chart svg')).toBeVisible();
-  await expect(frame.locator('svg text').filter({hasText: '16.5 kg'}).first()).toBeVisible();
-  await expect(page.locator('.deck-nav')).toBeHidden();
-  const bounds = await frame.locator('.slide-box').boundingBox();
-  expect(bounds.width).toBeLessThanOrEqual(845);
-  expect(bounds.height).toBeLessThanOrEqual(391);
-});
-
 // Read the chart's rendered geometry to put the browser pointer on each
 // mark. The expected readout always comes from the authored fixture.
 async function markPoints(chart, form) {

@@ -128,8 +128,8 @@ impl PictureDeck {
     }
 
     /// The deck page, drawn the way the app draws it.
-    pub fn page(&self, theme: &str, phone: bool, editable: bool) -> Result<String, String> {
-        crate::renderer::lecture_page(&self.source, &self.knowledge, &self.lecture, None, theme, phone, editable)
+    pub fn page(&self, theme: &str, editable: bool) -> Result<String, String> {
+        crate::renderer::lecture_page(&self.source, &self.knowledge, &self.lecture, None, theme, editable)
     }
 
     /// The path of the file of a picture (`pic-1`, `svg`).
@@ -170,7 +170,7 @@ pub async fn publish_piece(pool: &sqlx::SqlitePool, storage: &std::path::Path, l
         crate::pipeline::write_json(&folder.join(name), &saved).map_err(|error| error.to_string())?;
     }
     let (source, knowledge, lecture, figures) = crate::share::deck_records(&folder)?;
-    let page = crate::renderer::lecture_page(&source, &knowledge, &lecture, figures.as_ref(), "forest", false, false)?;
+    let page = crate::renderer::lecture_page(&source, &knowledge, &lecture, figures.as_ref(), "forest", false)?;
     crate::renderer::write_page(&folder.join("lecture.html"), &page)?;
     let summary = "Invented text and pictures drawn by code, for the display tests.";
     let metadata = json!({"source_id": "picture-slides-fixture", "title": title, "summary": summary, "output_format": "lecture", "slide_theme": "forest", "provider_name": "Test fixture"});

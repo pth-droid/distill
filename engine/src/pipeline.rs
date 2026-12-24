@@ -143,6 +143,7 @@ enum Contract {
     FigureSet,
     AddedSlides,
     ScreenAdditions,
+    TextRewrite,
 }
 
 impl Contract {
@@ -158,6 +159,7 @@ impl Contract {
             Self::FigureSet => crate::schemas::figure_set(),
             Self::AddedSlides => crate::schemas::added_slides(),
             Self::ScreenAdditions => crate::screen_additions::schema(),
+            Self::TextRewrite => crate::schemas::text_rewrite(),
         }
     }
 
@@ -173,6 +175,7 @@ impl Contract {
             Self::FigureSet => models::normalize_figure_set(value),
             Self::AddedSlides => models::normalize_added_slides(value),
             Self::ScreenAdditions => crate::screen_additions::normalize_answer(value),
+            Self::TextRewrite => crate::ask_ai::normalize_answer(value),
         }
     }
 }
@@ -1093,6 +1096,23 @@ impl Pipeline {
                 Err(PipelineError::with_diagnostics(ADDED_FAILED, error.diagnostics).into())
             }
             Err(error) => Err(error),
+        }
+    }
+
+    /// The texts of a selection written again as a person asked (`ask_ai`). An answer the check refuses goes back to the
+    /// model with the reason, as every other answer does, at most three times in all.
+    pub async fn text_rewrite(
+        &self,
+        body: Value,
+        work_dir: &Path,
+        check: &(dyn Fn(&mut Value) -> Result<(), String> + Send + Sync),
+    ) -> Result<Value, PipelineFailure> {
+        self.notify("analyzing", "Writing the new text", json!({}))?;
+        match self.request("ask", Contract::TextRewrite, body, crate::ask_ai::INSTRUCTION, work_dir, Some(check)).await {
+            Err(PipelineFailure::Pipeline(error)) if error.message.contains("after three attempts") => {
+                Err(PipelineError::with_diagnostics(crate::ask_ai::FAILED, error.diagnostics).into())
+            }
+            other => other,
         }
     }
 
@@ -2265,6 +2285,7 @@ impl Pipeline {
             "cached_stages": self.cached_stages.lock().map(|stages| stages.iter().cloned().collect::<Vec<_>>()).unwrap_or_default(),
             "request_sizes": self.call_sizes.lock().map(|sizes| sizes.clone()).unwrap_or_default(),
             "source_snippets": array(&source, "snippets").len(),
+            "source_seconds": crate::estimate::source_seconds_of(&source),
             "covered_snippets": coverage.len(),
             "display_metrics": display_metrics(&source, &knowledge, &presentation),
             "limitations": knowledge.get("limitations").cloned().unwrap_or(json!([])),
@@ -3546,7 +3567,7 @@ mod tests {
                     std::fs::read(target).unwrap()
                 } else {
                     crate::renderer::lecture_page(&saved_source, &knowledge, &output.read("lecture.json"),
-                        Some(candidate), "forest", false, false).unwrap().into_bytes()
+                        Some(candidate), "forest", false).unwrap().into_bytes()
                 };
                 assert_eq!(rendered, saved, "{output_format}");
             }
@@ -3735,7 +3756,7 @@ mod tests {
         let saved = std::fs::read(&result.page_path).unwrap();
         let (source, knowledge, lecture, plan) = crate::share::deck_records(&output.0).unwrap();
         assert_eq!(plan.as_ref().unwrap()["figures"][0]["type"], "process");
-        let rendered = crate::renderer::lecture_page(&source, &knowledge, &lecture, plan.as_ref(), "forest", false, false).unwrap();
+        let rendered = crate::renderer::lecture_page(&source, &knowledge, &lecture, plan.as_ref(), "forest", false).unwrap();
         assert_eq!(saved, rendered.as_bytes());
         assert!(!rendered.contains("distill-chart-library"));
         println!("legacy process deck: {} bytes, SHA256 {:x}", saved.len(), Sha256::digest(&saved));
@@ -3901,7 +3922,7 @@ mod tests {
                 crate::renderer::render_page(&source, &knowledge, &output.read("presentation.json"), &target, None).unwrap();
                 std::fs::read(target).unwrap()
             } else {
-                crate::renderer::lecture_page(&source, &knowledge, &output.read("lecture.json"), None, "forest", false, false)
+                crate::renderer::lecture_page(&source, &knowledge, &output.read("lecture.json"), None, "forest", false)
                     .unwrap()
                     .into_bytes()
             };
@@ -4400,6 +4421,11 @@ mod tests {
             .collect();
         for file in ["knowledge.json", "presentation.json", "figures.json", "lecture.json", "page.html", "lecture.html"] {
             if let Ok(bytes) = std::fs::read(run.output.0.join(file)) {
+                // M4 of `editor-finishing` added one line of style to every deck; without it the digest is the old one.
+                let bytes = match String::from_utf8(bytes) {
+                    Ok(text) => text.replacen(crate::renderer::WORDMARK_LINE, "", 1).into_bytes(),
+                    Err(other) => other.into_bytes(),
+                };
                 lines.push(format!("{file} {}", sha(&bytes)));
             }
         }
@@ -4522,7 +4548,7 @@ mod tests {
             } else {
                 let (source, knowledge, lecture, _) = crate::share::deck_records(&tracked.output.0).unwrap_or_else(|error| panic!("{error}"));
                 assert_eq!(knowledge, after);
-                let deck = crate::renderer::lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+                let deck = crate::renderer::lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
                 assert!(deck.as_bytes() == tracked.bytes("lecture.html"));
             }
         }

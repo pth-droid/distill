@@ -7,7 +7,7 @@ Written 2026-12-05 from the code at master 147f29f. Updated the same day on bran
 - **Audio in** works through three services (Soniox, Groq, local Qwen3-ASR) behind an approval step. It needs FFmpeg and FFprobe. The app does not ship them; it installs them once by itself when they are missing (section 6).
 - **Video in** is only partly supported: `.mp4` and `.webm` pass as "audio files"; the picture is ignored. There is no video-specific handling.
 - **Images in** do not exist. The app reads no image files (no OCR, no pictures from PDFs or slides).
-- **Images out** are generated diagrams (SVG, drawn by the engine), the QR code for phone sharing, the app icon, and slide export to PNG and PDF through Edge or Chrome.
+- **Images out** are generated diagrams (SVG, drawn by the engine), the app icon, and slide export to PNG and PDF through Edge or Chrome.
 - No real audio file was run through any service in the Rust app. Tests use fake bytes or a mock server.
 
 ## 2. Inputs the app accepts
@@ -48,7 +48,7 @@ Preparation commands (`audio.rs`): `ffprobe` reads the duration (6 hour limit, `
 - No image input anywhere (UI, engine routes, pipeline). No OCR, no picture extraction, no vision model call.
 - "Figures" in the code (`figures.rs`, `figures.js`) are **generated diagrams**: process flows, apparatus drawings and region maps as escaped HTML or SVG, built from the lecture knowledge model. They are not user pictures.
 - Slide export (`slide_export.rs`): PDF (one 1280x720 page per slide) and PNG at 1x, 2x, 3x (a ZIP for many slides). Edge or Chrome draws them headless; one launch for the PDF and one per PNG, three at once.
-- Other pictures: the phone-share QR code (`share.rs`, `#share-qr`) and the app icon (`src-tauri\icons\icon.ico`, `docs\brand`).
+- Other pictures: the app icon (`src-tauri\icons\icon.ico`, `docs\brand`).
 
 ## 6. Known gaps and risks (most important first)
 

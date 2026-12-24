@@ -16,7 +16,7 @@
 .editing{--tool:30px}
 @media (min-width:761px){.editing .slide{--tool:calc(30px / var(--scale, .5))}}
 .edit-anchor{position:relative}
-.edit-remove{position:absolute;z-index:5;top:0;right:0;translate:35% -35%;display:grid;place-items:center;width:var(--tool);height:var(--tool);
+.edit-remove{position:absolute;z-index:5;top:0;right:0;translate:calc(35% + var(--aside,0) * 100%) -35%;display:grid;place-items:center;width:var(--tool);height:var(--tool);
   padding:0;border:calc(var(--tool) / 15) solid var(--muted);border-radius:50%;background:var(--surface);color:var(--ink);opacity:0;
   box-shadow:0 1px 4px rgb(0 0 0 / .18);cursor:pointer;transition:opacity .15s}
 .edit-remove svg{width:58%;height:58%;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
@@ -114,6 +114,6 @@
 .editing .slide-box+.notes{margin-top:20px}
 @media screen and (max-width:760px){.editing .slide-frame .slide-box{margin-top:26px}}
 /* While the AI writes slides for this deck, nothing on the page can change. */
-.adding .insert-bar,.adding .edit-remove{display:none}
+.adding .insert-bar,.adding .edit-remove,.asking .insert-bar,.asking .edit-remove{display:none}
 .adding [data-field]{cursor:default}
 @media print{.insert-bar{display:none!important}}

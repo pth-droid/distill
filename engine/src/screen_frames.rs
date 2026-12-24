@@ -20,8 +20,8 @@
 //! kept and again when it is loaded. The engine has no image library and takes none, so a frame is kept as it
 //! was cut (FFmpeg cuts it at 1280x720); one that is over the limits is not kept, and its addition is shown
 //! with a plain note that the original frame is not kept. A frame goes into the page of the piece as a `data:`
-//! picture: the reader's policy allows no other picture source, and it makes the page one file that export and
-//! the phone copy carry as it is. Nothing of a frame goes anywhere else.
+//! picture: the reader's policy allows no other picture source, and it makes the page one file that the export
+//! carries as it is. Nothing of a frame goes anywhere else.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;

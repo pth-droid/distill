@@ -14,7 +14,7 @@ use crate::provider_config::{is_api_provider, validate_endpoint};
 use crate::pyjson;
 
 mod cli_picture;
-mod image_call;
+pub(crate) mod image_call;
 use image_call::ImageReply;
 pub(crate) use cli_picture::sweep_left_over_calls;
 
@@ -2015,6 +2015,34 @@ fn claude_environment() -> Vec<(String, String)> {
     environment
 }
 
+/// The model catalog of the Codex tool (`codex debug models`), as the JSON text it prints. It answers from the tool's own
+/// list and sends no model request. `None` when the tool is missing, fails, or takes longer than 10 s.
+pub(crate) fn codex_model_catalog() -> Option<String> {
+    let program = codex_command().ok()?;
+    let mut command = Command::new(&program.0);
+    command.args(&program.1).args(["debug", "models"]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+    configure_child(&mut command);
+    let mut child = command.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        let _ = stdout.read_to_string(&mut text);
+        let _ = sender.send(text);
+    });
+    match receiver.recv_timeout(Duration::from_secs(10)) {
+        Ok(text) => {
+            let _ = child.wait();
+            (!text.trim().is_empty()).then_some(text)
+        }
+        Err(_) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            None
+        }
+    }
+}
+
 fn configure_child(command: &mut Command) {
     command.env_clear();
     for (key, value) in safe_environment() {
@@ -3079,9 +3107,11 @@ mod tests {
     /// A slow answer, an oversized answer and a malformed answer are typed errors of that call.
     #[tokio::test(flavor = "multi_thread")]
     async fn slow_oversized_and_malformed_answers_are_typed_errors() {
-        let limits = PictureLimits { timeout: Duration::from_millis(150), max_answer_bytes: 2048 };
+        // Only the slow answer has a short limit: on a busy computer every other answer can take longer than this too.
+        let limits = PictureLimits { timeout: Duration::from_secs(30), max_answer_bytes: 2048 };
+        let short = PictureLimits { timeout: Duration::from_millis(150), max_answer_bytes: 2048 };
         let (endpoint, _) = picture_mock(200, openai_reply(READING), Duration::from_millis(800)).await;
-        let (_, result, sent) = wire_call("openai", &endpoint, &limits).await;
+        let (_, result, sent) = wire_call("openai", &endpoint, &short).await;
         assert_eq!(result.unwrap_err().code, "timeout");
         assert!(sent, "a picture that was handed over and then timed out counts as sent");
 

@@ -6,7 +6,7 @@ Read the [app guide](APP_GUIDE.md) to use it. [PROVIDER_CONNECTIONS.md](PROVIDER
 
 ## Install
 
-Run `Distill-Setup-<version>.exe`. It installs for the current user in `%LOCALAPPDATA%\Programs\Distill` with a Start menu shortcut. Uninstalling removes the program files and keeps your library. WebView2 (part of Windows 11) is required.
+Run `Distill-Setup-<version>.exe`. It installs for the current user in `%LOCALAPPDATA%\Programs\Distill` with a Start menu shortcut. Uninstalling removes the program files and keeps your library. WebView2 (part of Windows 11) is required. The Visual C++ runtime files that the app needs are included.
 
 ## Repository layout
 
@@ -24,11 +24,17 @@ Run `Distill-Setup-<version>.exe`. It installs for the current user in `%LOCALAP
 
 Requirements: Rust (stable, MSVC toolchain), Node.js for the browser tests, and NSIS for the installer (the copy Tauri installs under `%LOCALAPPDATA%\tauri\NSIS` works).
 
+Build the local speech engine once, before the first package. It needs Git and the C++ tools of Visual Studio 2022 Build Tools:
+
+```powershell
+.\tools\transcribe\build.ps1
+```
+
 ```powershell
 .\package.ps1
 ```
 
-The script builds the engine and the shell in release mode, stages the app in `dist\Distill` with yt-dlp (downloaded, or `-YtDlp <path>`) and transcribe-cli (`-Transcribe <path>` or `DISTILL_TRANSCRIBE`), checks that the engine starts, and writes `dist\Distill-Setup-<version>.exe`. `-SkipInstaller` stages only; `-OutDir` stages elsewhere. Set `CARGO_TARGET_DIR` to build on another drive.
+The script builds the engine and the shell in release mode, stages the app in `dist\Distill` with yt-dlp (downloaded, or `-YtDlp <path>`) and the local speech engine (`C:\bv\bdl`, or `-Transcribe <path>` or `DISTILL_TRANSCRIBE`), checks that the engine starts, and writes `dist\Distill-Setup-<version>.exe`. `-SkipInstaller` stages only; `-OutDir` stages elsewhere. Set `CARGO_TARGET_DIR` to build on another drive.
 
 ## Test
 

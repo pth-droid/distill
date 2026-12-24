@@ -17,7 +17,7 @@ test('change library folder preserves saved pages and worker processing', async 
   const selected = path.join(path.dirname(original), 'selected-library');
   await page.locator('#library-folder').fill(selected);
   await page.getByRole('button', {name: 'Change library folder', exact: true}).click();
-  await expect(page.locator('#storage-details')).toContainText(selected);
+  await expect(page.locator('#storage-details')).toContainText(selected, {timeout: 30000});
   await page.reload();
   await page.locator('.nav-item[data-view="settings"]').click();
   await page.locator('.settings-nav a[data-section="library"]').click();
@@ -62,6 +62,8 @@ test('saved visual reader has evidence, branches, timeline and offline HTML expo
   await expect(reader.locator('.source-row.highlight a')).toHaveAttribute('href', /&t=60s$/);
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('link', {name: 'Export HTML', exact: true}).click();
+  // The export of a page asks for the release copy first (change editor-finishing, M4).
+  await page.locator('#export-dialog').getByRole('button', {name: 'Download'}).click();
   const download = await downloadPromise;
   const target = testInfo.outputPath('learning-export.html');
   await download.saveAs(target);

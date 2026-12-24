@@ -1,0 +1,43 @@
+{
+  "passage": "Những nguyên nhân nghiêm trọng khiến chương trình nghiên cứu chuyên nghiệp thường xuyên chuyển hướng trước khi trưởng nhóm khuyến khích thuyết trình phương pháp nghiệm thu nguồn nguyên liệu truyền thống giữa những trường hợp khuếch tán nghiêng về phương diện thương mại",
+  "limit": {
+    "hook": {"line": "Những nguyên nhân nghiêm trọng khiến chương trình nghiên cứu thường xuyên chuyển hướng?"},
+    "idea": {
+      "headline": "Truyền thông thường khuếch trương những nghiên cứu",
+      "support": "Chương trình truyền thanh chuyên nghiệp thường nghiêng về những trường hợp nghiêm trọng khác thường."
+    },
+    "steps": {
+      "title": "Chương trình nghiên cứu chuyển hướng",
+      "step": [
+        "Khuyến khích nhóm nghiên cứu chuyên ngành",
+        "Chuyển những trường hợp nghiêm trọng trước",
+        "Nghiệm thu thường xuyên nguồn nguyên liệu",
+        "Thuyết trình phương hướng trước trưởng nhóm"
+      ]
+    },
+    "quote": {"quote": "Những nguyên liệu thường xuyên được chuyển trước buổi nghiệm thu khiến chương trình nghiên cứu nghiêng về phương hướng chuyên nghiệp."},
+    "takeaway": {"line": "Thường xuyên nghiệm thu nguồn nguyên liệu trước, những trường hợp nghiêm trọng thường chuyển hướng."}
+  },
+  "full": {
+    "idea": {"headline": "Ẩm độ đổi hương thơm", "support": "Hạt hút ẩm trong vài ngày, và hương thơm yếu đi rất nhanh."}
+  },
+  "three": {
+    "idea": {"headline": "Make service times more even", "support": "Customers can have their card ready before their turn."}
+  },
+  "usual": {
+    "hook": {"line": "Vì sao cùng một hạt cà phê lại cho hai hương vị khác hẳn?"},
+    "idea": [
+      {"headline": "Nhiệt độ quyết định hương vị", "support": "Rang chậm giữ vị chua thanh; rang nhanh đẩy vị đắng lên trước."},
+      {"headline": "Nghỉ một ngày rồi mới pha", "support": "Hạt mới rang còn nhiều khí, nước khó thấm đều."},
+      {"headline": "Màu hạt chưa nói hết", "support": "Hai mẻ cùng màu vẫn khác vị khi thời gian rang khác nhau."},
+      {"headline": "Mẻ nhỏ dễ sửa sai hơn", "support": "Rang ít một lần giúp thử nhiều mức nhiệt mà không phí hạt."}
+    ],
+    "steps": {
+      "title": "Ba giai đoạn của mẻ rang",
+      "step": ["Làm khô: hạt mất nước", "Phản ứng tạo màu nâu", "Tiếng nổ đầu, hạt nở"]
+    },
+    "quote": {"quote": "Tiếng nổ đầu tiên là lúc người thợ phải quyết định, không phải lúc để chờ."},
+    "takeaway": {"line": "Hãy nghe hạt cà phê trước khi nhìn đồng hồ."},
+    "source": {"title": "Rang cà phê tại nhà: nhiệt độ, thời gian và hương vị", "source": "Xưởng Rang Buổi Sáng"}
+  }
+}

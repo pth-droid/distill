@@ -26,6 +26,13 @@ use serde_json::{json, Value};
 /// The app's own prefix of an idea's note, written in English whatever the language of the piece.
 const REVIEW_PREFIX: &str = "Source review: ";
 const REVIEW_PREFIX_VI: &str = "Kiểm tra nguồn: ";
+/// Is this caveat a note of the source review? The review writes its prefix in English into every piece and makes the
+/// item uncertain (`pipeline`). The Vietnamese prefix is what a page shows; it is stored only when a person saved a shown
+/// note again, so it counts only on an item the review made uncertain.
+pub fn is_review_note(note: &str, status: Option<&str>) -> bool {
+    note.starts_with(REVIEW_PREFIX.trim_end()) || (note.starts_with(REVIEW_PREFIX_VI.trim_end()) && status == Some("uncertain"))
+}
+
 /// The lists of notes that stand directly in the knowledge model; the ideas and relationships have a `caveats` list.
 const NOTE_LISTS: [&str; 2] = ["main_conclusion_caveats", "limitations"];
 /// The words that may lead an id: `Trong s00g0000_p1, nhận định này...`. When the id names nothing and goes, the
@@ -330,7 +337,8 @@ fn relabel(note: &str, names: &Names, vi: bool) -> Option<String> {
 }
 
 /// A list of notes as it is shown: `Some` only when something in it changes.
-fn relabel_list(notes: Option<&Value>, names: &Names, vi: bool) -> Option<Vec<Value>> {
+/// With `in_place`, a note with nothing readable left stays in the list as an empty text, so no other note moves.
+fn relabel_list(notes: Option<&Value>, names: &Names, vi: bool, in_place: bool) -> Option<Vec<Value>> {
     let notes = notes?.as_array()?;
     let mut changed = false;
     let mut shown = Vec::with_capacity(notes.len());
@@ -345,7 +353,12 @@ fn relabel_list(notes: Option<&Value>, names: &Names, vi: bool) -> Option<Vec<Va
                 changed = true;
                 shown.push(json!(label));
             }
-            None => changed = true,
+            None => {
+                changed = true;
+                if in_place {
+                    shown.push(json!(""));
+                }
+            }
         }
     }
     changed.then_some(shown)
@@ -359,17 +372,26 @@ enum Place {
 /// The knowledge model with its review notes in words, or `None` when no note changes (so nothing is copied and a
 /// piece without such notes is drawn exactly as before).
 pub fn labelled(source: &Value, knowledge: &Value) -> Option<Value> {
+    labelled_notes(source, knowledge, false)
+}
+
+/// The same for the edit page: every note keeps its place in its list.
+pub fn labelled_in_place(source: &Value, knowledge: &Value) -> Option<Value> {
+    labelled_notes(source, knowledge, true)
+}
+
+fn labelled_notes(source: &Value, knowledge: &Value, in_place: bool) -> Option<Value> {
     let vi = text_of(knowledge, "language") == Some("vi");
     let names = Names::new(source, knowledge);
     let mut changes: Vec<(Place, Vec<Value>)> = Vec::new();
     for key in NOTE_LISTS {
-        if let Some(shown) = relabel_list(knowledge.get(key), &names, vi) {
+        if let Some(shown) = relabel_list(knowledge.get(key), &names, vi, in_place) {
             changes.push((Place::Top(key), shown));
         }
     }
     for field in ["units", "relationships"] {
         for (index, item) in list(knowledge, field).enumerate() {
-            if let Some(shown) = relabel_list(item.get("caveats"), &names, vi) {
+            if let Some(shown) = relabel_list(item.get("caveats"), &names, vi, in_place) {
                 changes.push((Place::Item(field, index), shown));
             }
         }
@@ -401,14 +423,14 @@ fn read_json(path: &Path) -> Result<Value, String> {
 }
 
 /// The records a study page is drawn from, saved beside it (the same way `share::deck_records` reads a deck's).
-fn page_records(folder: &Path) -> Result<(Value, Value, Value, Option<Value>), String> {
+pub(crate) fn page_records(folder: &Path) -> Result<(Value, Value, Value, Option<Value>), String> {
     let mut source = read_json(&folder.join("source.json"))?;
     crate::models::normalize_transcript(&mut source)?;
     let mut knowledge = read_json(&folder.join("knowledge.json"))?;
     crate::models::normalize_knowledge(&mut knowledge)?;
     crate::screen_frames::attach(&mut source, folder, &knowledge);
     let mut presentation = read_json(&folder.join("presentation.json"))?;
-    crate::models::normalize_presentation(&mut presentation)?;
+    crate::page_edits::normalize_saved_presentation(&mut presentation)?;
     let figures_path = folder.join("figures.json");
     let figures = if figures_path.is_file() {
         let mut figures = read_json(&figures_path)?;
@@ -436,7 +458,7 @@ fn redraw(page_file: &Path, metadata: &Value) -> Result<Option<String>, String> 
     if text_of(metadata, "output_format") == Some("lecture") {
         let (source, knowledge, lecture, figures) = crate::share::deck_records(folder)?;
         let look = crate::share::deck_look(&json!({"metadata": metadata}), page_file);
-        crate::renderer::lecture_page(&source, &knowledge, &lecture, figures.as_ref(), &look, false, false).map(Some)
+        crate::renderer::lecture_page(&source, &knowledge, &lecture, figures.as_ref(), &look, false).map(Some)
     } else {
         let (source, knowledge, presentation, figures) = page_records(folder)?;
         crate::renderer::study_page(&source, &knowledge, &presentation, figures.as_ref()).map(Some)
@@ -792,20 +814,20 @@ mod tests {
     #[test]
     fn a_deck_shows_no_internal_id_in_its_notes_summary_and_limits() {
         let piece = noted();
-        for (phone, editable) in [(false, false), (true, false), (false, true)] {
-            let page = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", phone, editable).unwrap();
+        for editable in [false, true] {
+            let page = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", editable).unwrap();
             let text = visible_text(&page);
-            assert!(leftover_ids(&text).is_empty(), "phone {phone} edit {editable}: {:?}", leftover_ids(&text));
+            assert!(leftover_ids(&text).is_empty(), "edit {editable}: {:?}", leftover_ids(&text));
             let text = flat(&text);
             let wanted = [test_notes::UNIT_NOTE_SHOWN, test_notes::CONCLUSION_NOTES_SHOWN[0], test_notes::CONCLUSION_NOTES_SHOWN[1]];
             for note in wanted.iter().chain(test_notes::LIMITATIONS_SHOWN.iter()) {
-                assert!(text.contains(note), "phone {phone} edit {editable}: {note}");
+                assert!(text.contains(note), "edit {editable}: {note}");
             }
         }
         // A deck drawn from the other id shape of the synthesis, and a note that is only an id, loses nothing readable.
         let mut other = noted();
         other.knowledge["limitations"] = json!(["s000099", "(s000098)", "Còn lại một giới hạn."]);
-        let page = crate::renderer::lecture_page(&other.source, &other.knowledge, &other.lecture, None, "forest", false, false).unwrap();
+        let page = crate::renderer::lecture_page(&other.source, &other.knowledge, &other.lecture, None, "forest", false).unwrap();
         assert!(flat(&visible_text(&page)).contains("Còn lại một giới hạn."));
         assert!(leftover_ids(&visible_text(&page)).is_empty());
     }
@@ -823,7 +845,7 @@ mod tests {
         for key in ["main_conclusion_caveats", "limitations", "units", "relationships"] {
             assert_eq!(shown[key], knowledge[key], "{key}");
         }
-        let deck = crate::renderer::lecture_page(&source, &knowledge, &lecture, None, "forest", false, false).unwrap();
+        let deck = crate::renderer::lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
         assert!(flat(&visible_text(&deck)).contains(knowledge["limitations"][0].as_str().unwrap()));
     }
 
@@ -860,7 +882,7 @@ mod tests {
         assert!(shown["limitations"][0].as_str().unwrap().contains(relationship));
         // The words are the piece's own: the page and the deck of the whole piece show none of the ids.
         let page = crate::renderer::study_page(&piece.source, &piece.knowledge, &piece.presentation, None).unwrap();
-        let deck = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", false, false).unwrap();
+        let deck = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", false).unwrap();
         for html in [page, deck] {
             assert!(leftover_ids(&visible_text(&html)).is_empty());
         }
@@ -874,7 +896,7 @@ mod tests {
         let unit = piece.knowledge["units"].as_array_mut().unwrap().iter_mut().find(|unit| unit["id"] == "extraction_0000_u3").unwrap();
         unit["title"] = json!(hostile);
         let page = crate::renderer::study_page(&piece.source, &piece.knowledge, &piece.presentation, None).unwrap();
-        let deck = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", false, false).unwrap();
+        let deck = crate::renderer::lecture_page(&piece.source, &piece.knowledge, &piece.lecture, None, "forest", false).unwrap();
         for html in [&page, &deck] {
             assert!(!html.contains("<img src=x onerror"), "markup came through");
         }

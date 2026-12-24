@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use axum::extract::{Multipart, Path as RoutePath, Query, Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -14,16 +14,21 @@ use tower_http::services::ServeDir;
 
 mod audio;
 mod apparatus;
+mod ask_ai;
+mod ask_grounding;
+mod ask_routes;
 mod chapters;
 mod chart_map;
 mod credentials;
 mod deck;
+mod deck_blocks;
 mod deck_convert;
 mod deck_edits;
 mod deck_structure;
 mod docx_text;
 mod documents;
 mod downloader;
+mod estimate;
 mod ffmpeg;
 mod formats;
 mod local_files;
@@ -33,6 +38,7 @@ mod html_text;
 mod figures;
 mod illustration;
 mod metrics;
+mod model_catalog;
 mod model_profiles;
 mod models;
 mod most_replayed;
@@ -44,12 +50,17 @@ mod pdf_text;
 #[cfg(test)]
 #[path = "../tests/support/docx_maker.rs"]
 mod docx_maker;
+mod page_edit_routes;
+mod page_edits;
+mod page_hidden;
 mod pictures;
 mod pipeline;
 mod process_guard;
 mod provider_config;
 mod providers;
 mod pyjson;
+mod release_copy;
+mod reviewed;
 mod renderer;
 mod schemas;
 mod screen;
@@ -64,6 +75,7 @@ mod skills;
 mod slide_export;
 mod slide_picture;
 mod source_card;
+mod speech;
 mod storyboard;
 // A build with the test-fixtures feature refuses to start without two isolated folders (small-fixes, item D).
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -75,6 +87,8 @@ mod test_notes;
 #[cfg(test)]
 mod test_image_service;
 #[cfg(feature = "test-fixtures")]
+mod test_page_piece;
+#[cfg(feature = "test-fixtures")]
 mod test_pages;
 #[cfg(any(test, feature = "test-fixtures"))]
 mod test_picture_deck;
@@ -84,6 +98,11 @@ mod test_pictures;
 mod test_screen;
 #[cfg(feature = "test-fixtures")]
 mod test_seed;
+#[cfg(any(test, feature = "test-fixtures"))]
+mod test_video;
+#[cfg(any(test, feature = "test-fixtures"))]
+mod test_voice_service;
+mod video;
 mod worker;
 #[cfg(test)]
 mod api_tests;
@@ -104,6 +123,8 @@ struct AppState {
     illustrations: slide_picture::Runs,
     /// Local files chosen in the Distill window, kept by handle (change `local-sources`).
     local_files: local_files::Store,
+    /// What a summary video is made with: the browser, FFmpeg and the voice service (change `summary-video`).
+    video: video::job::StepSet,
 }
 
 impl AppState {
@@ -292,6 +313,8 @@ async fn load_settings(pool: Option<&SqlitePool>) -> Map<String, Value> {
             }
         }
     }
+    // Not one of `default_settings`: those are written to a new library, and its rows stay what they were.
+    settings.entry("voice_service").or_insert_with(|| json!(video::voice::Service::Gemini.id()));
     settings
 }
 
@@ -377,24 +400,6 @@ fn host_name(host: &str) -> String {
     host.to_ascii_lowercase()
 }
 
-fn request_port(headers: &HeaderMap) -> u16 {
-    headers
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|host| {
-            if host.starts_with('[') {
-                let end = host.find(']')?;
-                let rest = &host[end + 1..];
-                return rest.strip_prefix(':')?.parse().ok();
-            }
-            if host.matches(':').count() == 1 {
-                return host.rsplit_once(':')?.1.parse().ok();
-            }
-            None
-        })
-        .unwrap_or(80)
-}
-
 /// Compares the page token without stopping at the first different byte, as
 /// Python's `secrets.compare_digest` does.
 fn token_matches(supplied: &str, expected: &str) -> bool {
@@ -409,15 +414,13 @@ fn token_matches(supplied: &str, expected: &str) -> bool {
 /// Python's `local_boundary` checks, in its order. A refusal is the response to send.
 fn local_check(state: &AppState, request: &Request) -> Result<(), Response> {
     let path = request.uri().path();
-    let shared = path.starts_with("/share/")
-        && (request.method() == Method::GET || request.method() == Method::HEAD);
     let host = request
         .headers()
         .get(header::HOST)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default();
     let hostname = host_name(host);
-    if !shared && !matches!(hostname.as_str(), "127.0.0.1" | "localhost" | "::1") {
+    if !matches!(hostname.as_str(), "127.0.0.1" | "localhost" | "::1") {
         return Err(detail_error(StatusCode::FORBIDDEN, "This app accepts local requests only."));
     }
     if let Some(origin) = request.headers().get(header::ORIGIN) {
@@ -425,7 +428,9 @@ fn local_check(state: &AppState, request: &Request) -> Result<(), Response> {
             return Err(detail_error(StatusCode::FORBIDDEN, "This request came from a different site."));
         }
     }
-    if request.method() != Method::GET && request.method() != Method::HEAD && request.method() != Method::OPTIONS {
+    // The drawing browser never gets the app secret: its route takes a result only with the key of a live drawing.
+    let drawn = request.method() == Method::POST && video::draw::route::takes_results(path);
+    if !drawn && request.method() != Method::GET && request.method() != Method::HEAD && request.method() != Method::OPTIONS {
         let supplied = request.headers().get("x-distill").and_then(|value| value.to_str().ok()).unwrap_or_default();
         if !token_matches(supplied, &state.token) {
             return Err(detail_error(StatusCode::FORBIDDEN, "Refresh the app and try again."));
@@ -455,8 +460,16 @@ async fn local_guard(State(state): State<AppState>, request: Request, next: Next
                 || (request.method() == Method::POST && path == "/api/backup");
             // Drawing slides for export takes seconds and changes nothing, so it does not wait.
             if exclusive {
-                let _alone = state.library_gate.write().await;
-                next.run(request).await
+                // A page that is reloaded or closed drops its request, and the server then drops this future at its
+                // next wait. A move or a backup cut there left its transaction open on the only connection of the
+                // library: the queue stopped, and what was saved afterwards was lost at the next start. So the
+                // work runs in a task of its own, which holds the gate and ends whether or not anyone still waits.
+                let gate = state.library_gate.clone();
+                let work = tokio::spawn(async move {
+                    let _alone = gate.write_owned().await;
+                    next.run(request).await
+                });
+                work.await.unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
             } else if path.starts_with("/api/") && !path.ends_with("/slides/export") {
                 let _shared = state.library_gate.read().await;
                 next.run(request).await
@@ -648,7 +661,8 @@ async fn jobs(State(state): State<AppState>) -> impl IntoResponse {
     let Some(pool) = pool_handle.as_ref() else {
         return Json(json!({"jobs": []}));
     };
-    let rows = sqlx::query("SELECT * FROM jobs ORDER BY created_at DESC LIMIT 100")
+    // The answer of an ask is read in the editor: a finished or stopped one is no news here (`ask_ai`).
+    let rows = sqlx::query("SELECT * FROM jobs WHERE NOT (coalesce(json_extract(input,'$.kind'),'')='text_ask' AND state IN ('complete','cancelled')) ORDER BY created_at DESC LIMIT 100")
         .fetch_all(pool)
         .await
         .unwrap_or_default();
@@ -737,46 +751,46 @@ async fn cancel_job(State(state): State<AppState>, RoutePath(id): RoutePath<Stri
     let Some(pool) = pool_handle.as_ref() else {
         return missing(StatusCode::SERVICE_UNAVAILABLE);
     };
+    #[cfg(test)]
+    worker::moment(&id, "cancel").await;
+    // One statement looks at the state and writes, so the worker cannot write a state in between. A job at work is
+    // only asked to stop, and its worker ends it; a job at rest is cancelled here; a finished one is not touched.
+    let sql = format!(
+        "UPDATE jobs SET cancel_requested=1, state=CASE WHEN state IN ({}) THEN state ELSE 'cancelled' END, updated_at=? WHERE id=? AND state<>'complete'",
+        worker::states_sql()
+    );
+    let mut query = sqlx::query(&sql);
+    for active in ACTIVE_STATES {
+        query = query.bind(active);
+    }
+    let Ok(written) = query.bind(utcnow()).bind(&id).execute(pool).await else {
+        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    };
     let job = match job_row(pool, &id).await {
         Ok(Some(job)) => job,
         Ok(None) => return job_not_found(),
         Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
     };
-    let state_name = job.get("state").and_then(Value::as_str).unwrap_or_default();
-    if state_name == "complete" {
+    if written.rows_affected() == 0 {
         return (
             StatusCode::CONFLICT,
             Json(json!({"detail": "A saved page cannot be cancelled. Delete it from the library instead."})),
         )
             .into_response();
     }
-    let immediate = !ACTIVE_STATES.contains(&state_name);
+    let immediate = job["state"] == "cancelled";
     if immediate && job.pointer("/input/kind").and_then(Value::as_str) == Some("pdf_pages") {
         // A cancelled job keeps no copy of the PDF that was uploaded, and no picture.
         if let Some(folder) = artifact_dir(&state.storage(), &id) {
             pdf_pages::forget_files(&folder);
         }
     }
-    let result = if immediate {
-        sqlx::query("UPDATE jobs SET cancel_requested=1, state='cancelled', updated_at=? WHERE id=?")
-            .bind(utcnow())
-            .bind(&id)
-            .execute(pool)
-            .await
-    } else {
-        sqlx::query("UPDATE jobs SET cancel_requested=1, updated_at=? WHERE id=?")
-            .bind(utcnow())
-            .bind(&id)
-            .execute(pool)
-            .await
-    };
-    if result.is_err() {
-        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    if immediate && job.pointer("/input/kind").and_then(Value::as_str) == Some(video::job::KIND) {
+        if let Some(folder) = artifact_dir(&state.storage(), &id) {
+            video::job::forget(&folder);
+        }
     }
-    match job_row(pool, &id).await {
-        Ok(Some(job)) => Json(job).into_response(),
-        _ => missing(StatusCode::SERVICE_UNAVAILABLE),
-    }
+    Json(job).into_response()
 }
 
 async fn clear_checkpoints(pool: &SqlitePool, id: &str, preserve: &[&str]) {
@@ -824,6 +838,9 @@ async fn retry_job(
         )
             .into_response();
     }
+    if job.pointer("/input/kind").and_then(Value::as_str) == Some(ask_ai::KIND) {
+        return detail_error(StatusCode::CONFLICT, "Ask again in the editor: the answer is read there.");
+    }
     let object = match body.as_object() {
         Some(object) => object,
         None => return invalid_body("body"),
@@ -850,6 +867,10 @@ async fn retry_job(
         Some(_) => {
             return invalid_body("body.source_language");
         }
+    };
+    let voice_service = match video::routes::service_of_retry(object) {
+        Ok(service) => service,
+        Err(response) => return response,
     };
     let settings = load_settings(Some(pool)).await;
     let mut job_input = job.get("input").cloned().unwrap_or_else(|| json!({}));
@@ -934,10 +955,16 @@ async fn retry_job(
         clear_checkpoints(pool, &id, &["source", "screen_step", "screen_reading", pdf_pages::RECORD]).await;
     }
     input.insert("preferences".into(), Value::Object(selected));
+    if job_input["kind"] == video::job::KIND {
+        if let Err(response) = video::routes::retried(&settings, &mut job_input, voice_service, paid_usage_approved) {
+            return response;
+        }
+    }
+    let only_one = if job_input["kind"] == video::job::KIND { video::routes::may_queue_again() } else { String::new() };
     let progress = json!({"stage": "queued", "message": "Queued. Completed work will be reused where compatible."});
-    let result = sqlx::query(
-        "UPDATE jobs SET input=?, state='queued', approval=?, cancel_requested=0, error=NULL, lease_owner=NULL, lease_until=NULL, next_run_at=0, progress=?, updated_at=? WHERE id=?",
-    )
+    let result = sqlx::query(&format!(
+        "UPDATE jobs SET input=?, state='queued', approval=?, cancel_requested=0, error=NULL, lease_owner=NULL, lease_until=NULL, next_run_at=0, progress=?, updated_at=? WHERE id=?{only_one}",
+    ))
     .bind(serde_json::to_string(&job_input).unwrap_or_else(|_| "{}".into()))
     .bind(if approval.is_null() { None } else { Some(serde_json::to_string(&approval).unwrap_or_else(|_| "{}".into())) })
     .bind(serde_json::to_string(&progress).unwrap_or_else(|_| "{}".into()))
@@ -945,8 +972,10 @@ async fn retry_job(
     .bind(&id)
     .execute(pool)
     .await;
-    if result.is_err() {
-        return missing(StatusCode::SERVICE_UNAVAILABLE);
+    match result {
+        Ok(done) if done.rows_affected() == 0 && !only_one.is_empty() => return video::routes::running(),
+        Ok(_) => {}
+        Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
     }
     match job_row(pool, &id).await {
         Ok(Some(job)) => Json(job).into_response(),
@@ -1193,10 +1222,15 @@ async fn delete_generation(State(state): State<AppState>, RoutePath(id): RoutePa
     let job_id: String = row.try_get("job_id").unwrap_or_default();
     let result = async {
         let mut transaction = pool.begin().await?;
-        // Jobs that added slides to this deck go with it; a running one finds the deck gone and
-        // stops with a plain message, so none is left waiting on a deck that is not there.
+        // Jobs that added slides to this deck or made its videos go with it; a running one finds the
+        // deck gone and stops with a plain message, so none is left waiting on a deck that is not there.
+        // A video can take minutes, so a running one is told to stop.
+        sqlx::query("UPDATE jobs SET cancel_requested=1 WHERE json_extract(input,'$.kind')='video' AND json_extract(input,'$.generation_id')=? AND lease_owner IS NOT NULL")
+            .bind(&id)
+            .execute(&mut *transaction)
+            .await?;
         let edits: Vec<String> = sqlx::query(
-            "SELECT id FROM jobs WHERE json_extract(input,'$.kind')='slide_add' AND json_extract(input,'$.generation_id')=? AND lease_owner IS NULL",
+            "SELECT id FROM jobs WHERE json_extract(input,'$.kind') IN ('slide_add','text_ask','video') AND json_extract(input,'$.generation_id')=? AND lease_owner IS NULL",
         )
         .bind(&id)
         .fetch_all(&mut *transaction)
@@ -1216,9 +1250,7 @@ async fn delete_generation(State(state): State<AppState>, RoutePath(id): RoutePa
     };
     for job in std::iter::once(&job_id).chain(edits.iter()) {
         if let Some(folder) = artifact_dir(&state.storage(), job) {
-            if folder.exists() {
-                let _ = std::fs::remove_dir_all(folder);
-            }
+            video::job::remove_folder(&folder);
         }
     }
     Json(json!({"deleted": true})).into_response()
@@ -1394,11 +1426,27 @@ fn credential_env(provider: &str) -> Option<&'static str> {
         "muse" => "MUSE_API_KEY",
         "glm" => "GLM_API_KEY",
         "selfhost" => "DISTILL_SELFHOST_API_KEY",
+        video::voice::KEY_ID => "GEMINI_VOICE_API_KEY",
         _ => return None,
     })
 }
 
+/// The key of the Gemini voice and the variable that it comes from, or no variable when it is the saved one (AC-V36). The
+/// variable of the voice alone comes first, then the saved key, then the general key of the computer. Only spaces: no value.
+fn gemini_voice_key(variable: impl Fn(&str) -> Option<String>, saved: impl Fn() -> Option<String>) -> Option<(String, Option<&'static str>)> {
+    let filled = |value: Option<String>| value.map(|value| value.trim().to_string()).filter(|value| !value.is_empty());
+    let from = |name: &'static str| filled(variable(name)).map(|value| (value, Some(name)));
+    from("GEMINI_VOICE_API_KEY").or_else(|| filled(saved()).map(|value| (value, None))).or_else(|| from("GEMINI_API_KEY"))
+}
+
+fn gemini_voice_key_in_use() -> Option<(String, Option<&'static str>)> {
+    gemini_voice_key(|name| std::env::var(name).ok(), || credentials::get(video::voice::KEY_ID))
+}
+
 fn credential_value(provider: &str) -> Option<String> {
+    if provider == video::voice::KEY_ID {
+        return gemini_voice_key_in_use().map(|(key, _)| key);
+    }
     if let Some(name) = credential_env(provider) {
         if let Ok(value) = std::env::var(name) {
             let value = value.trim();
@@ -1411,6 +1459,12 @@ fn credential_value(provider: &str) -> Option<String> {
 }
 
 fn credential_status(provider: &str) -> Value {
+    if provider == video::voice::KEY_ID {
+        return match gemini_voice_key_in_use() {
+            Some((_, Some(variable))) => json!({"configured": true, "source": "environment", "variable": variable}),
+            key => json!({"configured": key.is_some(), "source": "credential_store"}),
+        };
+    }
     let environment = credential_env(provider)
         .and_then(|name| std::env::var(name).ok())
         .map(|value| !value.is_empty())
@@ -1630,13 +1684,13 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
     let mut fields: Vec<String> = Vec::new();
     let mut preferences = Map::new();
     let mut reserved = false;
-    const PREF_KEYS: [&str; 24] = [
+    const PREF_KEYS: [&str; 25] = [
         "provider", "language", "output_language", "source_language", "knowledge_level",
         "learning_goal", "codex_model", "claude_code_model", "deepseek_model", "api_connections",
         "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
         "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
         "picture_provider", "picture_ask_before_send", "picture_price",
-        "illustration_style", "illustration_provider",
+        "illustration_style", "illustration_provider", "voice_service",
     ];
     for (key, item) in object {
         // Pydantic accepts null for every optional field; exclude_none then drops it.
@@ -1691,7 +1745,8 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
                             fields.push(format!("{field}.{name}"));
                             continue;
                         }
-                        if ["codex", "claude_code", "deepseek", "groq", "soniox"]
+                        // A connection with the name of the voice key would send that key to its own address.
+                        if ["codex", "claude_code", "deepseek", "groq", "soniox", video::voice::KEY_ID]
                             .contains(&name.as_str())
                         {
                             reserved = true;
@@ -1806,6 +1861,13 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
                 }
                 _ => fields.push(field),
             },
+            // The voice service of the summary videos (change summary-video, AC-V35).
+            "voice_service" => match item.as_str().and_then(video::voice::Service::from_id) {
+                Some(_) => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                None => fields.push(field),
+            },
             "groq_free_only" | "allow_paid_llm" | "retain_audio" => match as_bool(item) {
                 Some(value) => {
                     preferences.insert(key.clone(), Value::Bool(value));
@@ -1840,6 +1902,8 @@ async fn resolve_preferences(
     for (key, value) in values {
         merged.insert(key, value);
     }
+    // The voice service of a video stands beside the preferences of a job (`video::routes::choose`), never in them.
+    merged.remove("voice_service");
     if !has_language {
         if let Some(language) = output_language {
             merged.insert("language".into(), language);
@@ -2094,7 +2158,7 @@ async fn new_job(State(state): State<AppState>, Json(body): Json<Value>) -> Resp
     let Some(object) = body.as_object() else {
         return invalid_body("body");
     };
-    let allowed = ["url", "preferences", "paid_usage_approved", "regenerate"];
+    let allowed = ["url", "preferences", "paid_usage_approved", "regenerate", "video"];
     let mut fields: Vec<String> = Vec::new();
     for key in object.keys() {
         if !allowed.contains(&key.as_str()) {
@@ -2140,6 +2204,10 @@ async fn new_job(State(state): State<AppState>, Json(body): Json<Value>) -> Resp
     if !fields.is_empty() {
         return invalid_fields(&fields);
     }
+    let summary_video = match video::routes::read_choice(object.get("video"), "body.video") {
+        Ok(choice) => choice,
+        Err(response) => return response,
+    };
     let video_id = match parse_youtube_id(&url) {
         Ok(video_id) => video_id,
         Err(message) => {
@@ -2165,13 +2233,15 @@ async fn new_job(State(state): State<AppState>, Json(body): Json<Value>) -> Resp
         Ok(selected) => selected,
         Err(response) => return response,
     };
-    let input = json!({
-        "kind": "youtube",
-        "video_id": video_id,
-        "url": format!("https://www.youtube.com/watch?v={video_id}"),
-        "preferences": Value::Object(selected.clone()),
-    });
-    let job_id = match create_job_row(pool, &input, "awaiting_approval").await {
+    let mut input = Map::new();
+    input.insert("kind".into(), json!("youtube"));
+    input.insert("video_id".into(), json!(video_id));
+    input.insert("url".into(), json!(format!("https://www.youtube.com/watch?v={video_id}")));
+    input.insert("preferences".into(), Value::Object(selected.clone()));
+    if let Err(response) = video::routes::choose(&state, &mut input, summary_video, paid_usage_approved).await {
+        return response;
+    }
+    let job_id = match create_job_row(pool, &Value::Object(input), "awaiting_approval").await {
         Ok(job_id) => job_id,
         Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
     };
@@ -2353,7 +2423,7 @@ async fn pick_local_file(State(state): State<AppState>) -> Response {
     }
 }
 
-const LOCAL_IMPORT_FIELDS: [&str; 7] = ["handle", "title", "recording_type", "preferences", "paid_usage_approved", "url", "language"];
+const LOCAL_IMPORT_FIELDS: [&str; 8] = ["handle", "title", "recording_type", "preferences", "paid_usage_approved", "url", "language", "video"];
 
 /// `POST /api/local-import`: makes the job of a chosen file, by its handle. The body names no path: a field that
 /// is not one of `LOCAL_IMPORT_FIELDS` is refused, and `handle` is only looked up among the kept handles.
@@ -2371,6 +2441,12 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
     let Some(id) = object.get("handle").and_then(Value::as_str) else {
         return invalid_body("body.handle");
     };
+    let summary_video = match video::routes::read_choice(object.get("video"), "body.video") {
+        Ok(choice) => choice,
+        Err(response) => return response,
+    };
+    // The form of an import takes the choice as text; it is what was read above.
+    let video_json = summary_video.as_ref().map(|_| object["video"].to_string()).unwrap_or_default();
     let pool_handle = state.pool();
     let Some(pool) = pool_handle.as_ref() else {
         return missing(StatusCode::SERVICE_UNAVAILABLE);
@@ -2392,7 +2468,7 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
     let preference_json = object.get("preferences").cloned().unwrap_or_else(|| json!({})).to_string();
     let route = chosen.format.map(|format| format.route.as_str());
     let answer = match route {
-        Some(formats::AUDIO) => local_audio_job(&state, pool, &chosen, &text("title"), &text("recording_type"), &preference_json, paid_usage_approved).await,
+        Some(formats::AUDIO) => local_audio_job(&state, pool, &chosen, &text("title"), &text("recording_type"), &preference_json, paid_usage_approved, summary_video).await,
         Some(formats::TRANSCRIPT) => {
             if chosen.size > IMPORT_LIMIT as u64 {
                 return detail_error(StatusCode::PAYLOAD_TOO_LARGE, "This transcript is too large. The limit is 20 MB.");
@@ -2411,6 +2487,7 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
                     }
                     fields.insert("preference_json".into(), json!(preference_json));
                     fields.insert("paid_usage_approved".into(), json!(paid_usage_approved.to_string()));
+                    fields.insert("video_json".into(), json!(video_json));
                     Ok(transcript_job(&state, pool, &fields, &chosen.name, &data).await)
                 }
                 Err(_) => Err(detail_error(StatusCode::CONFLICT, local_files::CHANGED)),
@@ -2429,6 +2506,7 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
                 }
                 fields.insert("preference_json".into(), json!(preference_json));
                 fields.insert("paid_usage_approved".into(), json!(paid_usage_approved.to_string()));
+                fields.insert("video_json".into(), json!(video_json));
                 document_job(&state, pool, &fields, &chosen.name, DocumentInput::Path(chosen.clone())).await
             }
         }
@@ -2462,6 +2540,7 @@ async fn local_import(State(state): State<AppState>, Json(body): Json<Value>) ->
 /// An audio or video file read in place: checked by FFprobe where it is, identified by its fingerprint, and
 /// recorded in the job folder (`local-source.json`) for the change check and the one full read. Nothing of the
 /// file is copied. `Err` is a refusal of the file.
+#[allow(clippy::too_many_arguments)]
 async fn local_audio_job(
     state: &AppState,
     pool: &SqlitePool,
@@ -2470,6 +2549,7 @@ async fn local_audio_job(
     recording_type: &str,
     preference_json: &str,
     paid_usage_approved: bool,
+    summary_video: Option<video::routes::Choice>,
 ) -> Result<Response, Response> {
     let recording_type = if recording_type.is_empty() { "meeting" } else { recording_type };
     if recording_type != "meeting" && recording_type != "lecture" {
@@ -2500,6 +2580,9 @@ async fn local_audio_job(
     input.insert("title".into(), json!(import_title(title, &chosen.name)));
     input.insert("recording_type".into(), json!(recording_type));
     input.insert("preferences".into(), Value::Object(selected.clone()));
+    if let Err(response) = video::routes::choose(state, &mut input, summary_video, paid_usage_approved).await {
+        return Ok(response);
+    }
     input.insert("audio_source".into(), json!(source_id));
     input.insert(
         "local_source".into(),
@@ -3529,6 +3612,9 @@ async fn pdf_pages_job(
     if let DocumentInput::Path(chosen) = origin {
         input.insert("local_source".into(), json!({"name": chosen.name, "size": chosen.size, "kind": "document"}));
     }
+    if let Err(response) = video::routes::choose_in_form(state, &mut input, fields, paid_usage_approved).await {
+        return response;
+    }
     let job_id = match create_job_row(pool, &Value::Object(input), "queued").await {
         Ok(job_id) => job_id,
         Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
@@ -3593,6 +3679,9 @@ async fn import_job(state: &AppState, pool: &SqlitePool, fields: &Map<String, Va
         "title".into(),
         source.get("title").cloned().unwrap_or(Value::Null),
     );
+    if let Err(response) = video::routes::choose_in_form(state, &mut input, fields, paid_usage_approved).await {
+        return response;
+    }
     let job_id = match create_job_row(pool, &Value::Object(input), "awaiting_approval").await {
         Ok(job_id) => job_id,
         Err(_) => return missing(StatusCode::SERVICE_UNAVAILABLE),
@@ -3641,6 +3730,12 @@ async fn recover_import(
             StatusCode::CONFLICT,
             "Adding slides uses no transcript. Retry it, or ask for the slides again.",
         );
+    }
+    if job.pointer("/input/kind").and_then(Value::as_str) == Some(video::job::KIND) {
+        return detail_error(StatusCode::CONFLICT, "A video uses no transcript. Try the video again.");
+    }
+    if job.pointer("/input/kind").and_then(Value::as_str) == Some(ask_ai::KIND) {
+        return detail_error(StatusCode::CONFLICT, "Ask AI uses no transcript. Ask again in the editor.");
     }
     if ACTIVE_STATES.contains(&job_state) || job_state == "queued" || job_state == "complete" {
         return detail_error(
@@ -3876,6 +3971,11 @@ async fn audio_import(State(state): State<AppState>, UploadForm(multipart): Uplo
     );
     input.insert("recording_type".into(), json!(recording_type));
     input.insert("preferences".into(), Value::Object(selected.clone()));
+    if let Err(response) = video::routes::choose_in_form(&state, &mut input, &upload.fields, paid_usage_approved).await {
+        cleanup(&upload);
+        return response;
+    }
+    let mut updated_input = input.clone();
     let job_id = match create_job_row(pool, &Value::Object(input), "awaiting_approval").await {
         Ok(job_id) => job_id,
         Err(_) => {
@@ -3928,14 +4028,6 @@ async fn audio_import(State(state): State<AppState>, UploadForm(multipart): Uplo
         .unwrap_or(&audio_path)
         .to_string_lossy()
         .to_string();
-    let mut updated_input = Map::new();
-    updated_input.insert("kind".into(), json!("audio_import"));
-    updated_input.insert(
-        "title".into(),
-        json!(import_title(&form_text(&upload.fields, "title", ""), &upload.filename)),
-    );
-    updated_input.insert("recording_type".into(), json!(recording_type));
-    updated_input.insert("preferences".into(), Value::Object(selected.clone()));
     updated_input.insert("audio_source".into(), json!(source_id));
     updated_input.insert("audio_path".into(), json!(relative));
     finish_audio_job(pool, &job_id, updated_input, &selected, &source_id, &recording_type, media.as_ref(), "Audio is saved locally.").await
@@ -4001,6 +4093,101 @@ async fn finish_audio_job(
     }
 }
 
+/// The models each subscription tool offers, for the badges of Settings > AI providers: the newest model of each class.
+/// Codex is asked (`codex debug models`, a second or less); a tool that cannot answer gives an empty list, and the badge
+/// then only shows the model in use.
+async fn models_get() -> Response {
+    let codex = tokio::task::spawn_blocking(|| {
+        providers::codex_model_catalog().map(|text| model_catalog::codex_options(&text)).unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+    Json(json!({
+        "codex": {"default": providers::CODEX_DEFAULT_MODEL, "options": codex},
+        "claude_code": {"default": providers::CLAUDE_DEFAULT_MODEL, "options": model_catalog::claude_options()},
+    }))
+    .into_response()
+}
+
+/// The length of a YouTube video in seconds, from yt-dlp (`video_info`, the same call a job makes). The answer is kept for the
+/// run of the engine, so a change of provider or output on the start page asks YouTube only once. A build with the test
+/// fixtures answers without the network.
+async fn youtube_seconds(video_id: &str) -> Option<f64> {
+    static KNOWN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, f64>>> = std::sync::OnceLock::new();
+    let known = KNOWN.get_or_init(Default::default);
+    if let Some(seconds) = known.lock().ok().and_then(|map| map.get(video_id).copied()) {
+        return Some(seconds);
+    }
+    #[cfg(feature = "test-fixtures")]
+    if test_hooks::enabled() {
+        return Some(1800.0);
+    }
+    let info = tokio::time::timeout(std::time::Duration::from_secs(25), downloader::video_info(video_id)).await.ok()?.ok()?;
+    let seconds = info.get("duration").and_then(Value::as_f64).filter(|value| *value > 0.0)?;
+    if let Ok(mut map) = known.lock() {
+        map.insert(video_id.to_string(), seconds);
+    }
+    Some(seconds)
+}
+
+/// `POST /api/estimate`: how long a page will take, roughly, for a link (`{"url"}`) or a chosen file (`{"file": {kind,
+/// extension, size, seconds?, recording_type?}}`), with the options of the page (`preferences`: provider, output_format).
+/// The answer is `{"seconds", "source_seconds", "basis"}`; `seconds` is null when the length of a link cannot be read.
+async fn estimate_post(State(state): State<AppState>, Json(body): Json<Value>) -> Response {
+    let saved = load_settings(state.pool().as_ref()).await;
+    let chosen = body.get("preferences").and_then(Value::as_object);
+    let text = |key: &str| -> String {
+        chosen
+            .and_then(|map| map.get(key))
+            .and_then(Value::as_str)
+            .or_else(|| saved.get(key).and_then(Value::as_str))
+            .unwrap_or_default()
+            .to_string()
+    };
+    let provider = if text("provider").is_empty() { "codex".to_string() } else { text("provider") };
+    let lecture = text("output_format") == "lecture";
+    let (source_seconds, extra_seconds) = if let Some(url) = body.get("url").and_then(Value::as_str) {
+        let Ok(video_id) = parse_youtube_id(url) else {
+            return invalid_body("url");
+        };
+        match youtube_seconds(&video_id).await {
+            Some(seconds) => (seconds, 0.0),
+            None => return Json(json!({"seconds": null, "source_seconds": null, "basis": null})).into_response(),
+        }
+    } else if let Some(file) = body.get("file").and_then(Value::as_object) {
+        let kind = file.get("kind").and_then(Value::as_str).unwrap_or_default();
+        let extension = file.get("extension").and_then(Value::as_str).unwrap_or_default().to_lowercase();
+        let size = file.get("size").and_then(Value::as_u64).unwrap_or(0);
+        let seconds = file.get("seconds").and_then(Value::as_f64);
+        let source_seconds = estimate::file_source_seconds(kind, &extension, size, seconds);
+        let extra = if kind == "audio" || kind == "video" {
+            let recording = file.get("recording_type").and_then(Value::as_str).unwrap_or("meeting");
+            let service = saved
+                .get("transcription_providers")
+                .and_then(|map| map.get(recording))
+                .and_then(Value::as_str)
+                .unwrap_or("local");
+            estimate::transcription_seconds(service, source_seconds)
+        } else {
+            0.0
+        };
+        (source_seconds, extra)
+    } else {
+        return invalid_body("body");
+    };
+    let metadata_texts: Vec<String> = match state.pool() {
+        Some(pool) => sqlx::query_scalar::<_, String>("SELECT metadata FROM generations WHERE provider = ? ORDER BY created_at DESC LIMIT 60")
+            .bind(&provider)
+            .fetch_all(&pool)
+            .await
+            .unwrap_or_default(),
+        None => Vec::new(),
+    };
+    let samples = estimate::samples_of(&metadata_texts, &provider, lecture);
+    let (analysis, basis) = estimate::analysis_seconds(source_seconds, &provider, lecture, &samples);
+    Json(json!({"seconds": (analysis + extra_seconds).round(), "source_seconds": source_seconds.round(), "basis": basis})).into_response()
+}
+
 fn tool_status() -> Value {
     json!({
         "codex": on_path("codex"),
@@ -4025,6 +4212,7 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
         "muse",
         "glm",
         "selfhost",
+        video::voice::KEY_ID,
     ] {
         credentials.insert(name.to_string(), credential_status(name));
     }
@@ -5060,6 +5248,26 @@ async fn relocate_locked(
     Ok(())
 }
 
+/// The folder a library move copies into, next to the folder it will become: this prefix and random bytes as
+/// lower-case hex digits (two digits each).
+const COPY_PREFIX: &str = ".distill-copy-";
+const COPY_ID_BYTES: usize = 8;
+
+/// Removes the copy folders that an app left in `parent` when it was closed in the middle of a library move. Only a
+/// real folder (not a file, not a link) of the exact name a move makes is removed.
+fn remove_left_copies(parent: &Path) {
+    let Ok(entries) = std::fs::read_dir(parent) else { return };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        let ours = name
+            .strip_prefix(COPY_PREFIX)
+            .is_some_and(|rest| rest.len() == COPY_ID_BYTES * 2 && rest.bytes().all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f')));
+        if ours && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 async fn change_library_location(
     State(state): State<AppState>,
     Json(body): Json<Value>,
@@ -5180,7 +5388,9 @@ async fn change_library_location(
     if std::fs::create_dir_all(parent).is_err() {
         return conflict("Choose a valid local Windows folder path.".into());
     }
-    let temporary = parent.join(format!(".distill-copy-{}", random_hex(8)));
+    // A move runs alone, so a copy folder found here belongs to no running move.
+    remove_left_copies(parent);
+    let temporary = parent.join(format!("{COPY_PREFIX}{}", random_hex(COPY_ID_BYTES)));
     if std::fs::create_dir(&temporary).is_err() {
         return conflict("Choose a new or empty folder. Existing files will not be replaced.".into());
     }
@@ -5894,12 +6104,12 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
     };
     let mut fields = Vec::new();
     for key in map.keys() {
-        if !["type", "slide", "slides", "to", "part", "index", "layout", "picture"].contains(&key.as_str()) {
+        if !["type", "slide", "slides", "to", "part", "index", "layout", "picture", "list", "from", "gap", "frame", "unit", "by", "on"].contains(&key.as_str()) {
             fields.push(format!("body.op.{key}"));
         }
     }
     if map.get("type").and_then(Value::as_str).map_or(true, |kind| {
-        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set", "picture_clear"]
+        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set", "picture_clear", "reorder", "offset", "reset", "add_block"]
             .contains(&kind)
     }) {
         fields.push("body.op.type".into());
@@ -5911,6 +6121,7 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
         None if !sets_picture => {}
         _ => fields.push("body.op.picture".into()),
     }
+    deck_blocks::check_op(map, &mut fields);
     for key in ["slide", "to"] {
         if let Some(value) = map.get(key) {
             if !value.is_null() && !pair_of_numbers(value) {
@@ -6237,23 +6448,7 @@ async fn add_slides(
         return deck_route_error(deck_edits::DeckFailure::Edit(error), unreadable);
     }
     // The provider that wrote the deck writes its new slides, with the same paid-use gate.
-    let Ok(Some(row)) = sqlx::query("SELECT job_id, provider FROM generations WHERE id=?").bind(&id).fetch_optional(&pool).await else {
-        return missing(StatusCode::SERVICE_UNAVAILABLE);
-    };
-    let job_id: String = row.try_get("job_id").unwrap_or_default();
-    let provider: String = row.try_get("provider").unwrap_or_else(|_| "codex".into());
-    let original = job_row(&pool, &job_id).await.ok().flatten();
-    let made_with = original
-        .as_ref()
-        .and_then(|job| job.pointer("/input/preferences"))
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_else(|| {
-            let mut values = Map::new();
-            values.insert("provider".into(), json!(provider));
-            values
-        });
-    let preferences = match resolve_preferences(&state, made_with, paid).await {
+    let preferences = match piece_preferences(&state, &pool, &id, paid).await {
         Ok(preferences) => preferences,
         Err(response) => return response,
     };
@@ -6271,15 +6466,41 @@ async fn add_slides(
         "kind": "slide_add", "generation_id": id, "title": format!("Adding slides to {title}"), "deck_title": title,
         "version": version, "part": part, "at": at, "content": content, "preferences": preferences,
     });
-    let Ok(new_id) = create_job_row(&pool, &input, "queued").await else {
+    queue_edit_job(&pool, &input).await
+}
+
+/// Work for a saved piece uses the provider that made the piece, with the same paid-use approval.
+pub(crate) async fn piece_preferences(state: &AppState, pool: &SqlitePool, id: &str, paid: bool) -> Result<Map<String, Value>, Response> {
+    let Ok(Some(row)) = sqlx::query("SELECT job_id, provider FROM generations WHERE id=?").bind(id).fetch_optional(pool).await else {
+        return Err(missing(StatusCode::SERVICE_UNAVAILABLE));
+    };
+    let job_id: String = row.try_get("job_id").unwrap_or_default();
+    let provider: String = row.try_get("provider").unwrap_or_else(|_| "codex".into());
+    let original = job_row(pool, &job_id).await.ok().flatten();
+    let made_with = original
+        .as_ref()
+        .and_then(|job| job.pointer("/input/preferences"))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_else(|| {
+            let mut values = Map::new();
+            values.insert("provider".into(), json!(provider));
+            values
+        });
+    resolve_preferences(state, made_with, paid).await
+}
+
+/// Puts the AI work of an editor in the queue and answers with its job.
+async fn queue_edit_job(pool: &SqlitePool, input: &Value) -> Response {
+    let Ok(new_id) = create_job_row(pool, input, "queued").await else {
         return missing(StatusCode::SERVICE_UNAVAILABLE);
     };
     let _ = sqlx::query("UPDATE jobs SET progress=? WHERE id=?")
         .bind(json!({"stage": "queued", "message": "Waiting for the worker. Other AI work runs first."}).to_string())
         .bind(&new_id)
-        .execute(&pool)
+        .execute(pool)
         .await;
-    match job_row(&pool, &new_id).await {
+    match job_row(pool, &new_id).await {
         Ok(Some(job)) => (StatusCode::CREATED, Json(json!({"job": job}))).into_response(),
         _ => missing(StatusCode::SERVICE_UNAVAILABLE),
     }
@@ -6297,7 +6518,7 @@ async fn deck_look_get(State(state): State<AppState>, RoutePath(id): RoutePath<S
     }
 }
 
-/// Draw one deck, and its phone copy, again in another look (AC-S3).
+/// Draw one deck again in another look (AC-S3).
 async fn deck_look_put(
     State(state): State<AppState>,
     RoutePath(id): RoutePath<String>,
@@ -6440,6 +6661,10 @@ async fn export_slides(
     if theme != "light" && theme != "dark" {
         return invalid_fields(&["query.theme".into()]);
     }
+    let release = match release_copy::wanted(&params) {
+        Ok(release) => release,
+        Err(response) => return response,
+    };
     let relative = generation
         .get("page_path")
         .and_then(Value::as_str)
@@ -6469,7 +6694,14 @@ async fn export_slides(
     };
     // The same words as the page on screen (see `saved_page`).
     let metadata = generation.get("metadata").cloned().unwrap_or(Value::Null);
-    let page = note_labels::redrawn(&path, &metadata, page);
+    let page = if release {
+        match release_copy::of_piece(&state.storage(), &generation) {
+            Ok(page) => page,
+            Err(_) => return detail_error(StatusCode::GONE, release_copy::UNREADABLE),
+        }
+    } else {
+        note_labels::redrawn(&path, &metadata, page)
+    };
     let page = with_custom_look(Some(&pool), page).await;
     let count = slide_export::slide_count(&page);
     let wanted: Vec<usize> = if slide == "all" {
@@ -6483,12 +6715,15 @@ async fn export_slides(
             &format!("This deck has {count} slides shown; slide {slide} is not one of them."),
         );
     }
-    let name = slide_export::file_name(
+    let mut name = slide_export::file_name(
         generation
             .get("title")
             .and_then(Value::as_str)
             .unwrap_or_default(),
     );
+    if release {
+        name.push_str("-release");
+    }
     let rendered = if format == "pdf" {
         let one = if slide == "all" { None } else { wanted.first().copied() };
         match slide_export::render_pdf(&page, one, theme, None).await {
@@ -6535,128 +6770,6 @@ async fn export_slides(
             StatusCode::from_u16(error.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             &error.message,
         ),
-    }
-}
-
-async fn share_to_phone(
-    State(state): State<AppState>,
-    RoutePath(id): RoutePath<String>,
-    headers: HeaderMap,
-) -> Response {
-    let (pool, generation) = match lecture_generation(
-        &state,
-        &id,
-        "Only lecture slides can be shared to a phone.",
-    )
-    .await
-    {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
-    if let Err(message) = share::render_phone(Some(&pool), &state.storage(), &generation).await {
-        return detail_error(
-            StatusCode::GONE,
-            &format!(
-                "The saved slides cannot be read again. Make these slides again to share them. ({message})"
-            ),
-        );
-    }
-    let tailnet = share::tailscale_link(request_port(&headers)).await;
-    let url = tailnet
-        .get("url")
-        .and_then(Value::as_str)
-        .map(|base| format!("{base}/{id}"));
-    let qr = match &url {
-        Some(url) => match share::qr_image(url) {
-            Ok(qr) => Some(qr),
-            Err(_) => return missing(StatusCode::INTERNAL_SERVER_ERROR),
-        },
-        None => None,
-    };
-    Json(json!({
-        "url": url,
-        "qr": qr,
-        "download": format!("/api/generations/{id}/share/download"),
-        "tailscale": tailnet,
-    }))
-    .into_response()
-}
-
-async fn download_phone_copy(
-    State(state): State<AppState>,
-    RoutePath(id): RoutePath<String>,
-) -> Response {
-    let (pool, generation) = match lecture_generation(
-        &state,
-        &id,
-        "Only lecture slides can be shared to a phone.",
-    )
-    .await
-    {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
-    let path = match share::render_phone(Some(&pool), &state.storage(), &generation).await {
-        Ok(path) => path,
-        Err(_) => {
-            return detail_error(
-                StatusCode::GONE,
-                "The saved slides cannot be read again. Make these slides again to share them.",
-            )
-        }
-    };
-    let data = match std::fs::read(&path) {
-        Ok(data) => data,
-        Err(_) => {
-            return detail_error(
-                StatusCode::GONE,
-                "The saved slides cannot be read again. Make these slides again to share them.",
-            )
-        }
-    };
-    (
-        [
-            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-            (
-                header::CONTENT_DISPOSITION,
-                &format!("attachment; filename=\"lecture-slides-phone-{}.html\"", id.chars().take(8).collect::<String>()) as &str,
-            ),
-        ],
-        data,
-    )
-        .into_response()
-}
-
-async fn shared_phone_copy(
-    State(state): State<AppState>,
-    RoutePath(id): RoutePath<String>,
-) -> Response {
-    let message = "These slides are not shared. Share them again from Distill.";
-    if !share::share_id(&id) {
-        return detail_error(StatusCode::NOT_FOUND, message);
-    }
-    let Some(pool) = state.pool() else {
-        return missing(StatusCode::SERVICE_UNAVAILABLE);
-    };
-    let Ok(generation) = generation_record(&pool, &id).await else {
-        return detail_error(StatusCode::NOT_FOUND, message);
-    };
-    let Ok(path) = share::phone_page(&state.storage(), &generation) else {
-        return detail_error(StatusCode::NOT_FOUND, message);
-    };
-    if !path.is_file() {
-        return detail_error(StatusCode::NOT_FOUND, message);
-    }
-    match std::fs::read(&path) {
-        Ok(data) => (
-            [
-                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-                (header::CONTENT_SECURITY_POLICY, READER_POLICY),
-            ],
-            data,
-        )
-            .into_response(),
-        Err(_) => detail_error(StatusCode::NOT_FOUND, message),
     }
 }
 
@@ -6862,6 +6975,8 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/local-files/{id}", post(local_file_info))
         .route("/api/local-import", post(local_import))
         .route("/api/settings", get(settings_get).put(settings_put))
+        .route("/api/models", get(models_get))
+        .route("/api/estimate", post(estimate_post))
         .route("/api/looks", get(read_looks))
         .route("/api/looks/{look}", put(save_look).delete(reset_look))
         .route("/api/looks/{look}/preview/{id}", get(preview_look))
@@ -6883,25 +6998,40 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}", axum::routing::delete(delete_generation))
         .route("/api/backup", post(backup_library))
         .route("/api/generations/{id}/page", get(generation_page))
-        .route("/api/generations/{id}/export", get(generation_export))
+        .route("/api/generations/{id}/page/reading", get(page_edit_routes::page_reading))
+        .route("/api/generations/{id}/page/edit", get(page_edit_routes::page_edit))
+        .route("/api/generations/{id}/page/edits", put(page_edit_routes::page_save))
+        .route("/api/generations/{id}/page/step", post(page_edit_routes::page_step))
+        .route("/api/generations/{id}/ask", post(ask_routes::ask))
+        .route("/api/generations/{id}/ask/apply", post(ask_routes::apply))
+        .route("/api/generations/{id}/ask/accept", post(ask_routes::accept))
+        .route("/api/generations/{id}/export", get(release_copy::export))
+        .route("/api/generations/{id}/release", get(release_copy::state_get).put(release_copy::state_put))
+        .route("/api/generations/{id}/reviewed", put(reviewed::set))
         .route("/api/generations/{id}/details", get(generation_details))
         .route("/api/generations/{id}/slides/edit", get(slides_edit))
         .route("/api/generations/{id}/slides", put(save_slides))
         .route("/api/generations/{id}/slides/structure", post(edit_structure))
         .route("/api/generations/{id}/slides/add", post(add_slides))
         .route("/api/generations/{id}/slides/picture", get(slide_picture::picture_status).post(slide_picture::picture_make))
+        .route("/api/video", get(video::routes::available))
+        .route("/api/generations/{id}/video", get(video::routes::status).post(video::routes::make))
+        .route("/api/generations/{id}/video/{format}", get(video::routes::file))
         .route("/api/generations/{id}/slides/picture/cancel", post(slide_picture::picture_cancel))
         .route("/api/generations/{id}/look", get(deck_look_get).put(deck_look_put))
         .route("/api/generations/{id}/slides/layout-options", get(slide_layout_options))
         .route("/api/generations/{id}/slides/layout-preview", get(slide_layout_preview))
         .route("/api/generations/{id}/slides/export", get(export_slides))
-        .route("/api/generations/{id}/share", post(share_to_phone))
-        .route("/api/generations/{id}/share/download", get(download_phone_copy))
-        .route("/share/{id}", get(shared_phone_copy))
         .route("/api/tools/yt-dlp", get(ytdlp_status))
         .route("/api/tools/yt-dlp/update", post(ytdlp_update))
         .route("/api/tools/ffmpeg", get(ffmpeg_status))
-        .route("/api/tools/ffmpeg/install", post(ffmpeg_install));
+        .route("/api/tools/ffmpeg/install", post(ffmpeg_install))
+        .route("/api/tools/speech-engine", get(speech::routes::status))
+        .route("/api/tools/speech-engine/update", post(speech::routes::update))
+        .route("/api/tools/speech-engine/previous", post(speech::routes::previous))
+        .route("/api/tools/speech-engine/gpu", post(speech::routes::graphics_card))
+        .route("/api/tools/speech-model", get(speech::routes::model_status).delete(speech::routes::model_remove))
+        .route("/api/tools/speech-model/download", post(speech::routes::model_download));
     // Task F3: the route that starts the test-only picture job exists only in test-fixtures builds.
     #[cfg(feature = "test-fixtures")]
     let router = router
@@ -6912,12 +7042,19 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         // Change local-sources-r2, T4: a queued job for the pages of a PDF that are to be read as pictures.
         .route("/api/_test/pdf-pages-job", post(test_hooks::create_pdf_pages_job))
         .route("/api/_test/screen-piece", post(test_hooks::create_screen_piece))
+        .route("/api/_test/page-piece", post(test_page_piece::create))
         // Task I1 of change ai-illustrations: a lecture deck that holds picture slides, drawn by code.
         .route("/api/_test/picture-piece", post(test_hooks::create_picture_piece))
         // Change local-sources: the picker's next answer, and a file kept as the shell's pipe keeps a dropped one.
         .route("/api/_test/next-pick", post(test_hooks::next_pick))
+        // Change summary-video, T5: what the stand-in for the voice service answers next, and what it received.
+        .route("/api/_test/voice", get(test_voice_service::received).post(test_voice_service::steer))
+        // The same change, T3: videos that are made with no browser and no FFmpeg.
+        .route("/api/_test/video", get(test_video::report).post(test_video::steer))
         .route("/api/_test/local-file", post(test_hooks::keep_local_file));
     router
+        // The headless browser that draws a summary video. Its key stands in the address (`video::draw::route`).
+        .merge(video::draw::route::router())
         .route(
             "/",
             get(move || {
@@ -6975,6 +7112,7 @@ fn take_stdin() -> Box<dyn std::io::Read + Send> {
 async fn main() {
     // The PDF reader child process (change local-sources-r2): it opens no library, so it runs before everything else.
     pdf_text::run_worker_if_requested();
+    speech::print_version_if_requested();
     // First of all, before any folder or database is opened or created: a test build never runs on a real library.
     #[cfg(feature = "test-fixtures")]
     test_guard::enforce();
@@ -6992,6 +7130,7 @@ async fn main() {
     }    // A picture call that was cut short by a killed engine leaves its folder, with a frame in it, in the temporary
     // folder: remove such folders now (only those of the exact name of a call, and older than any live call).
     providers::sweep_left_over_calls();
+    video::draw::sweep_left_over_profiles();
     // Before any tool starts: tools must not share the stdin we watch (T5).
     let stop_signal = exit_on_stdin_close.then(take_stdin);
 
@@ -7026,6 +7165,7 @@ async fn main() {
         ytdlp_updating: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
         illustrations: Default::default(),
         local_files: Default::default(),
+        video: Default::default(),
     };
     // The worker stays off until the analysis pipeline is ported; the desktop
     // shell turns it on when that ships.
@@ -7043,6 +7183,7 @@ async fn main() {
 
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.expect("bind");
     let port = listener.local_addr().unwrap().port();
+    video::draw::served_at(port);
     println!("READY {port}");
     use std::io::Write;
     std::io::stdout().flush().ok();

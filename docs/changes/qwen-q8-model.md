@@ -84,3 +84,11 @@ Checked 2026-12-13 on the owner's machine (Ryzen, 32 threads); the evidence is o
 - The approval text now says about 25 minutes per audio hour on a fast computer (it said "a few minutes").
 - AC-Q8: `cargo test` in `engine` 818 unit tests and the integration tests pass; with `--features test-fixtures` 849 unit tests and the integration tests pass (the PDF tests need `DISTILL_PDFIUM` pointing to a `pdfium.dll`, which this worktree does not have); `cargo test` in `src-tauri` 9 passed; Playwright 414 passed, 1 skipped.
 Not verified: a run through the app window; quality on more than three clips and one lecture; a machine slower than this one.
+
+## Merge with master `8e5ad88`, 2026-12-24
+
+Authority: the owner's words in chat "hãy duyệt pr and merge". Two conflicts (`audio.rs`, `ui/app.js`). Master had gained the shared model download, the engine update and the graphics card option since this change was built:
+
+- The download of the model is now `speech/model.rs`; it says the message of this change (size, and the earlier Q4_K_M file when it is there).
+- The run names the processor as master does, and still names no language (D3). The language error of `speech-language-hint` was removed, on the owner's answer "Không gửi".
+- Settings shows the model size in decimal units, so that it reads 2.2 GB like every other text (it would have read 2.0 GB).

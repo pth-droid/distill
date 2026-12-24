@@ -38,10 +38,11 @@ getrandom = "0.2"
 rfd = "0.15"
 sqlx = { version = "0.8", features = ["runtime-tokio", "sqlite"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
+# Change speech-engine-updates: the speech engine package is a gzip'd tar file. Already in Cargo.lock through `zip`.
+flate2 = "1"
 sha2 = "0.10"
 chrono = "0.4"
 html-escape = "0.2"
-qrcode = { version = "0.15.0", default-features = false, features = ["std", "svg"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "multipart"] }
 # Change local-sources-r2: the PDF text reader. PDFium itself (pdfium.dll) is a separate native library shipped next to
 # the engine (see tools/pdfium/pinned.json); this crate only binds to it at run time. Version 0.8 is the one measured in
@@ -54,8 +55,12 @@ quick-xml = "0.42"
 scraper = { version = "0.29", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Credentials", "Win32_Storage_FileSystem", "Win32_System_Console", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 [dev-dependencies]
 # Test PDFs are made at test time (change local-sources-r2). Test-only: it is not part of the app.
 lopdf = { version = "0.48", default-features = false }
+
+[build-dependencies]
+# Change summary-video: build.rs reads the selection map. The crate and its version are the ones of the app.
+serde_json = { version = "1", features = ["preserve_order", "float_roundtrip"] }

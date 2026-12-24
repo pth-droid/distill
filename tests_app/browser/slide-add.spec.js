@@ -69,7 +69,7 @@ test('insert bars and a blank template: placeholders are marked, counted and typ
   await expect(added.locator('[data-field$=".title"]').first()).toHaveText('Tiêu đề slide');
   const marked = added.locator('.slide [data-field].placeholder-text');
   expect(await marked.count()).toBeGreaterThanOrEqual(7);
-  await expect(status).toHaveText('7 placeholder texts left on added slides.');
+  await expect(status).toHaveText('7 placeholder texts left on the slides.');
   await expect(added.locator('.added-mark')).toHaveText('Người trình bày bổ sung');
   // Typing over a text takes its mark off (a figure may show as its number and unit, two pieces of one text), and a figure
   // typed on an added stats slide saves.
@@ -78,7 +78,7 @@ test('insert bars and a blank template: placeholders are marked, counted and typ
   await page.keyboard.press('Control+A');
   await page.keyboard.type('42');
   await expect(figure).not.toHaveClass(/placeholder-text/);
-  await expect(status).toHaveText('1 change not saved yet. 6 placeholder texts left on added slides.');
+  await expect(status).toHaveText('1 change not saved yet. 6 placeholder texts left on the slides.');
   await page.getByRole('button', {name: 'Save changes'}).click();
   await expect(page.locator('#notice')).toHaveText('Slide text saved.');
 
@@ -94,7 +94,7 @@ test('insert bars and a blank template: placeholders are marked, counted and typ
   // Edit mode marks the placeholders still left; Undo twice takes the typing, then the slide, out again.
   await page.getByRole('button', {name: 'Edit slides'}).click();
   await expect(deck.locator('html')).toHaveClass(/editing/);
-  await expect(status).toHaveText('6 placeholder texts left on added slides.');
+  await expect(status).toHaveText('6 placeholder texts left on the slides.');
   await deck.getByRole('button', {name: /^Undo/}).click();
   await expect(page.locator('#notice')).toHaveText('Undone.');
   await deck.getByRole('button', {name: /^Undo/}).click();
@@ -113,6 +113,7 @@ test('write with AI: a queued job adds the slides as one step, Undo takes them o
   const status = page.locator('#edit-status');
   // A text change not saved yet goes in with the request.
   const heading = deck.locator('.slide-frame.is-current h2 [data-field]').first();
+  await heading.click();  // selects the block; the next click works on its text
   await heading.click();
   await page.keyboard.press('End');
   await page.keyboard.type(' (sửa)');

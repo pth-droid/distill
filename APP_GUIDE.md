@@ -47,28 +47,59 @@ Open **Settings → Slide looks** and select **Customize** on a look. The editor
 
 The preview shows the look on four sample slides, or on one of your saved decks, and changes as you edit. **Readable on a projector** checks every text pair a deck draws against the slide-design library's contrast targets, in words as well as colour: **Good**, **Close up only** (it may fade on a projector in a lit room) or **Too faint**. ↺ puts one colour back; **Reset to original** puts the whole look back.
 
-**Save look** keeps only what differs from the look as designed. Every deck in that look shows the change when you present, export or share it, including decks made before the change, and nothing is made again. Leaving the editor with unsaved changes asks first.
+**Save look** keeps only what differs from the look as designed. Every deck in that look shows the change when you present or export it, including decks made before the change, and nothing is made again. Leaving the editor with unsaved changes asks first.
 
 When a YouTube video already has an interactive page, choosing lecture slides offers **Make lecture slides from it**. The saved analysis is reused when the language, level, goal, provider and model match, so only the lecture stage runs. The same applies in the other direction. **Create a new version** in a format the source already has always analyses again. **Export HTML** saves a deck as one offline file, like a page.
 
 ### Edit slide text
 
-Open the slides and select **Edit slides**. The deck stays as it is, at the slide in view. Every text you can change has a dashed outline. That covers the lecture title, objectives, slide titles, bullets, column headings, timeline and stats entries, part titles, takeaways and presenter notes, which show below each slide. Click a text and type. Enter ends a one-line text, and Esc puts a text back. While you type, arrows, space and clicks stay in the text instead of moving the deck. The bar above the slides counts the changes not saved yet. It also names the slide of a text that is empty or longer than its place holds; such text cannot be saved.
+Open the slides and select **Edit slides**. The deck stays as it is, at the slide in view. Every text you can change has a dashed outline. That covers the lecture title, objectives, slide titles, bullets, column headings, timeline and stats entries, part titles, takeaways and presenter notes, which show below each slide. Click a text to select its block, click it again and type. Enter ends a one-line text, and Esc puts a text back. While you type, arrows, space and clicks stay in the text instead of moving the deck. The bar above the slides counts the changes not saved yet. It also names the slide of a text that is empty or longer than its place holds; such text cannot be saved.
 
-**Save changes** writes the text into the deck's saved slides and draws the deck again, with no AI requests. Export, the phone copy and any later look change all use the edited text. A slide may move to a layout that fits its new text, but renaming the deck keeps every slide's layout. The source's own words stay as they are: the central question, the conclusion, quotations and the limits slide. A figure on a stats slide must still be a number the source states. **Cancel**, or leaving the deck, asks before dropping unsaved changes. Making the slides again from the source starts from the AI's text, not the edited one.
+**Save changes** writes the text into the deck's saved slides and draws the deck again, with no AI requests. Export and any later look change use the edited text. A slide may move to a layout that fits its new text, but renaming the deck keeps every slide's layout. The source's own words stay as they are: the central question, the conclusion, quotations and the limits slide. A figure on a stats slide must still be a number the source states. **Cancel**, or leaving the deck, asks before dropping unsaved changes. Making the slides again from the source starts from the AI's text, not the edited one.
 
 ### Edit the slides themselves
 
 In **Edit slides**, a rail of thumbnails runs down the left, one for every slide, with each part's title slide heading its group. The bar above the slides works on the slide in view:
 
 - **Move up** and **Move down** move it earlier or later, and across a part's edge into the next or the previous part. You can also drag a thumbnail in the rail: drop it on the upper or lower half of another slide, or on a part's title slide to make it that part's first slide. Only your own content slides move; the title, objectives, agenda, part, summary and limits slides are made from the deck.
-- **Hide** leaves the slide out when you present, print, share and export. It stays in the editor, dimmed and tagged **Hidden**; the button then reads **Show**. Hiding a slide never changes the layout of any other slide.
+- **Hide** leaves the slide out when you present, print and export. It stays in the editor, dimmed and tagged **Hidden**; the button then reads **Show**. Hiding a slide never changes the layout of any other slide.
 - **Duplicate** copies the slide just after itself. **Add slide** adds a blank bullet slide after it (after a part's title slide, at the start of the part). The new slide teaches the same ideas as its neighbour, so it stays tied to the source; click its text to write it.
 - **Delete** removes the slide.
 - **Layout…** shows every layout (bullet points, steps, compare two, columns, table, timeline, pyramid, funnel, key figures, quote) with what each one does. Choose one to preview your slide in it. A layout the slide cannot take says why: a pyramid needs three items, key figures must be numbers the source states, a quote needs the source's original words. When a change would cut or merge text, such as a fourth point that a two-column slide cannot hold, a warning lists it before you apply. Points and entries convert by their `Label: text` form where they have one; otherwise the app numbers them or adds placeholder headings for you to edit.
 - **Undo** and **Redo** step back and forward through up to 20 saved edits, including text saves. The bar counts the steps. Making the slides again from the source starts a new history.
 
 Each of these is saved at once, with no AI requests, and the editor opens again at the slide you changed. Text you have typed but not saved goes into the same step. Every rule that applies to the AI's slides still applies: a part keeps one to six slides, every slide keeps the ideas it teaches, and a figure on a key-figures slide must be a number the source states, so an edit that would break one is refused with the reason and changes nothing. Adding, deleting, duplicating or moving slides moves the rotation of layouts along with it, so the slides after the change may take different frames; hiding and showing do not. Two slides can end up with the same frame side by side when a hidden slide sits between them.
+
+### Arrange the blocks of a slide
+
+In **Edit slides**, click a title, a point, a column, a row, a picture or a figure to select it. A small toolbar appears on it. Click a text again to change it. Esc, or a click on the empty slide, clears the selection.
+
+- **Change the order.** Drag a point, a step, a column, a row, an objective or a takeaway along its list. The others make room, and a dashed box shows where it will land. Alt+Up and Alt+Down do the same. On a slide with arrows or a timeline the arrows and lines are drawn again for the new order.
+- **Move a block.** Drag a title, a picture or a quotation to another place on the slide. A figure, and a whole list, move by the six dots on the toolbar; for a list, first select the whole list with the corner brackets. The block snaps into line with the margins, the middle of the slide and the other blocks, and a thin line shows with what. Hold Alt to place it freely, or Shift to keep it on one line. The arrow keys move it one small step. Steps joined by arrows always move together.
+- A block cannot cover other text or leave the slide's safe area. The app refuses such a drop, says why, and puts the block back.
+- **Reset position** on the toolbar puts one block back. **Reset positions** in the bar above the slides puts every block of the slide back. A new layout does this too, and tells you.
+- **Add a block.** The round **+** at the end of a list adds a point, a step, a column, a row, an objective or a takeaway with placeholder text to type over. A full list has no **+**. A key-figures slide made from the source has none either, because each of its figures must be a number the source states.
+
+Each of these is one edit that **Undo** takes back. The new order shows in every copy of the deck. Moved positions show in the deck, the HTML file, the PDF and the pictures. The app checks a position when you drop the block, so look at the slide again after you make its text much longer or change its look.
+
+### Ask AI to write a text again
+
+In **Edit slides**, select a block and choose **Ask AI** on its toolbar. For all the texts of a slide, choose **Ask AI** in the bar above the slides. On an interactive page, click a text in **Edit page** and choose **Ask AI** above it.
+
+1. Choose **Shorter**, **Simpler**, **More formal** or **Fix the wording**, or type what to change.
+2. Wait, or choose **Stop**. The text cannot be changed while the AI works.
+3. Read the new text in its place. **Before** and **After** switch between the two.
+4. Choose **Apply**, **Try again** or **Discard**. Nothing is saved before you choose **Apply**. **Undo** then takes the new text back in one step. Changes you had not saved yet are saved with it, as a step of their own.
+
+What the AI can change, and what it cannot:
+
+- It changes words only. The number of blocks, their order and the layout stay. Quotes, the transcript, times, the figures of a key-figures slide, pictures and presenter notes never change.
+- It gets the selected text and the source's own words about that slide or idea. The app refuses an answer with a number or a name that is in neither, also when you asked for it. Type such a number yourself.
+- This check cannot find every mistake. It does not see a wrong statement without a new number or name, a source number in the wrong place, a small number written as a word, a new name that is only the first word of a sentence, or a name without a capital letter. Read the new text before you apply it.
+
+A text from the AI shows the mark **AI edit** in edit mode until you type in it or choose **Accept**. The mark is never in the presented slides, the page or an export.
+
+The provider that made the piece does the work, in the same queue as your other jobs. One request can take up to three tries. If that provider may charge, the app asks for your approval each time, unless you approved API use in Settings. If the piece changed after you asked, nothing is saved and the app says so.
 
 ### Export slides as PDF or pictures
 
@@ -80,17 +111,29 @@ When you present a deck, **Export** opens a dialog:
 
 PDF and pictures use the light colours, for paper and projectors, unless you choose **Dark**. They show every point of every slide, with no controls or motion, and leave out hidden slides. They are drawn on this computer with Microsoft Edge or Google Chrome, which Distill finds in their usual folders; set the `DISTILL_BROWSER` environment variable to the program's path to use another Chromium browser. Nothing is uploaded. Drawing takes a few seconds for the whole deck and about a second a picture, three at a time. If no browser is found, the dialog says so.
 
-### Present from a phone
+### Make a release copy
 
-To present from a phone and mirror its screen to a TV, open the slides and select **Share to phone**. Distill makes a phone copy of the deck from its saved slides, with no AI requests. Because mirroring shows everything on the phone, the copy shows only the slide, full height on black, and never shows presenter notes. Turn the phone sideways. Tap to go on, tap the left edge to go back, or swipe. **⋯** in the corner brings back the controls (slide list, light or dark, full screen where the phone allows it). Upright, the copy asks you to turn the phone. On an iPhone, **Share → Add to Home Screen** opens it without Safari's bars, so the slide is larger.
+A release copy is a file that you give to other people. **Export** has the switch **Release copy**, for a deck (PDF, PNG pictures and HTML) and for a page (HTML). It leaves out two things:
 
-The dialog shows a QR code and a link when [Tailscale](https://tailscale.com) on this computer serves Distill's share path to your tailnet. Scan it with a phone signed in to the same tailnet. Run this once on the computer, using the port Distill runs on (the dialog shows the exact command):
+- On a deck, the mark **Added by the presenter** at the foot of the slides you added.
+- The review notes. On a deck these are the lines "Source review: ..." and the line that the text of a slide "was read from the original frame by software", both in the presenter notes. On a page they are the notes "Source review: ...", the label "Overview needs source review" and, under an original frame, the line that the text "was read from this picture by software".
 
-```
-tailscale serve --bg --set-path /distill/share http://127.0.0.1:8767/share
-```
+Two texts have other words. In a comparison, an idea without a condition reads "No condition stated". On the slide with the limits, the sentence about added slides reads "Some slides were added by the presenter and were not checked against the source."
 
-Only shared phone copies are reachable this way, at `https://<computer>.<tailnet>.ts.net/distill/share/<id>`. The rest of Distill, including settings and API keys, still answers only on this computer, and other paths on the same Tailscale name keep serving whatever they served before. **Download phone HTML** saves the same phone copy as one file to send another way.
+These stay, because they tell the reader how far to trust the piece: the slide with the limits, the reasons why the overview is uncertain, the status badges such as **Uncertain**, **Source scope and limitations**, every other note, and the label **AI-made illustration**.
+
+The app draws the release copy from the saved piece. The piece in your library does not change. The name of the file ends in `-release`. The dialog remembers your last choice for each piece and always shows it before the download.
+
+Before the download the dialog tells you two things. You can go on in both cases:
+
+- The piece is not marked as reviewed (see below).
+- A blank slide still has a text that you did not fill in. The dialog gives the number of the slide and the text.
+
+### Mark a piece as reviewed
+
+When you have checked a piece, choose **Mark as reviewed** above it, or the check button on its card in the Library. The card and the reader then show **Reviewed** and the date. Choose it again to take the state back.
+
+The state ends when the content changes: a saved edit, Undo, Redo, a slide or a block added or removed, a moved or hidden part, or a text from the AI that you apply. Another look does not end it. **Accept** on a text from the AI does not end it, because no text changes.
 
 ## Figures for processes and machines
 
@@ -109,6 +152,8 @@ In a process figure, select **Compare a roast log** and choose an Artisan `.alog
 ## Captions and the spoken language
 
 The app uses the captions in the language the video is spoken in. Subtitles in other languages are often translations, and an auto-dubbed video lists captions for every dubbed audio track, so they are not used unless you choose that language under **Options for this page → Source caption language**. When a video has captions in several languages, the app asks yt-dlp for the spoken language first. If no captions in that language exist, the page says the captions may be a translation.
+
+The same choice is given to the speech engine when the audio is transcribed on this computer. If the local speech model does not support that language, the job stops and says so. Add the source again with another language or with the field empty, or choose a cloud service in Settings first.
 
 If YouTube blocks the caption request, the app tries a second, free route through yt-dlp before it suggests paid transcription. The source then notes that its captions came through yt-dlp.
 
@@ -141,9 +186,28 @@ Keys use the operating-system credential store. They do not appear in saved page
 
 Open **Generation details** on a completed job to see reported token usage. These records describe the latest processing run; earlier work reused from checkpoints may be missing. Subscription allowance and billed cost are shown as unknown or unavailable because the app cannot read those account details.
 
+## Edit an interactive page
+
+Open a saved page and select **Edit page**. The page stays at the place you were reading.
+
+**Change text.** Every text you can change has a dashed outline: the page title, the main question, the main conclusion, a view's title, an idea's title, summary and explanation, a note, and the limitations. Select an idea to change its texts; **All ideas** lists the ideas that no view shows. Quotes, the transcript and times are the source's own and cannot be changed. An empty or too long text cannot be saved. A new page title also changes the page's name in the library, and its exported file. The source keeps its own title: type that title again, or use **Undo**, to go back to it.
+
+**Ask AI.** The toolbar over a text has **Ask AI**, which writes that text again. See [Ask AI to write a text again](#ask-ai-to-write-a-text-again).
+
+**Hide a part.** Use the eye button on a view, a figure, an idea, a quote, a note, the text from the screen, or the original transcript. In edit mode the part stays in view, dimmed, with the tag **Hidden**, and **Show** brings it back. After **Save changes** a hidden part is not in the page or the exported file at all:
+
+- Hiding an idea also leaves out its connections, its place in every view, the figures that use it, and its text from the screen. Its details that are still visible move up.
+- Hiding a quote or a note hides every copy of it. The words of a hidden quote are replaced by `[…]` in the transcript.
+- Hiding the transcript keeps only the passages that a visible quote cites.
+- At least one idea and one view must stay visible.
+
+Hiding does not search the texts you can still see. If another idea or the conclusion says the same thing in its own words, change that text too.
+
+**Undo** and **Redo** step through the last 20 saved edits. **Cancel**, or leaving the page, asks before dropping unsaved changes. If the page changed in another window, nothing is saved and the app says so. Files you exported before an edit do not change. Your library and its backups keep the hidden parts, so that you can show them again. Lecture slides made from the page start from the AI's analysis: they do not use your text changes, and they can contain parts you hid.
+
 ## Save, export, and back up
 
-Select **Export HTML** to save one interactive file. For lecture slides, **Export** also saves a PDF or PNG pictures (see above). It works in a local browser without the app or an internet connection. Opening the original video still needs internet. Select **Print / PDF** in the reader to use your browser's print dialog.
+Select **Export HTML**, then **Download**, to save one interactive file. The dialog also offers a [release copy](#make-a-release-copy). For lecture slides, **Export** also saves a PDF or PNG pictures (see above). It works in a local browser without the app or an internet connection. Opening the original video still needs internet. Select **Print / PDF** in the reader to use your browser's print dialog.
 
 Your default Windows library is stored at `%LOCALAPPDATA%\VisualLearning`. It contains one SQLite database, saved interactive HTML pages, source transcripts, evidence and analysis records, processing jobs, and your preferences. SQLite needs no database server. The Settings view shows the exact location. Keep the database and files together.
 

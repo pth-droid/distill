@@ -212,6 +212,33 @@ test('AC-L1 and AC-L2 (ordinary browser): one dropped file is selected; two drop
   await expect(page.locator('#new-error')).toBeHidden();
 });
 
+test('ordinary browser: a file chosen before the format list arrives is judged when the list is there', async ({page}) => {
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  await page.route('**/api/formats', async route => { await held; await route.continue(); });
+  await page.goto('/#new');
+  await page.locator('[data-input="file"]').click();
+  await page.locator('#source-file').setInputFiles({name: 'early.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT)});
+  await expect(page.locator('#new-error')).toBeHidden();
+  answer();
+  await expect(page.locator('#chosen-file')).toBeVisible();
+  await expect(page.locator('#chosen-name')).toHaveText('early.srt');
+  await expect(page.locator('#new-error')).toBeHidden();
+});
+
+test('ordinary browser: a kind that is not supported, chosen before the format list arrives, is refused with the full list', async ({page}) => {
+  let answer;
+  const held = new Promise(resolve => { answer = resolve; });
+  await page.route('**/api/formats', async route => { await held; await route.continue(); });
+  await page.goto('/#new');
+  await page.locator('[data-input="file"]').click();
+  await page.locator('#source-file').setInputFiles({name: 'early.xyz', mimeType: 'application/octet-stream', buffer: Buffer.from('x')});
+  answer();
+  await expect(page.locator('#new-error')).toContainText('not supported');
+  await expect(page.locator('#new-error')).toContainText('.srt');
+  await expect(page.locator('#chosen-file')).toBeHidden();
+});
+
 test('N-02: a drag over the window that leaves without a drop keeps the file already chosen', async ({page}) => {
   await desktopPage(page);
   await testRoute(page, '/api/_test/next-pick', {path: scratchFile('kept.srt', SRT)});

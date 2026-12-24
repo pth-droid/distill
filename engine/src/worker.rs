@@ -14,6 +14,7 @@ use crate::pipeline::{Pipeline, PipelineFailure, RunResult, StageProgress};
 use crate::providers::{Cancelled, ProviderError};
 use crate::{AppState, ACTIVE_STATES};
 
+mod ask_step;
 mod pages_step;
 pub(crate) mod screen_step;
 use screen_step::ScreenSeams;
@@ -70,6 +71,22 @@ impl Failure {
     }
 }
 
+impl From<ProviderError> for Failure {
+    fn from(error: ProviderError) -> Self {
+        provider_failure(error)
+    }
+}
+
+/// None of the codes of a video is one that `handle_error` tries again by itself: a paid call is never repeated.
+impl From<crate::video::VideoError> for Failure {
+    fn from(error: crate::video::VideoError) -> Self {
+        if error.code == "cancelled" {
+            return Self::cancelled();
+        }
+        Self { diagnostics: error.details, ..Self::new(error.code, &error.message) }
+    }
+}
+
 fn unix_now() -> f64 {
     chrono::Utc::now().timestamp_millis() as f64 / 1000.0
 }
@@ -84,7 +101,7 @@ fn audio_failure(error: crate::audio::AudioError) -> Failure {
     }
 }
 
-fn states_sql() -> String {
+pub(crate) fn states_sql() -> String {
     vec!["?"; ACTIVE_STATES.len()].join(",")
 }
 
@@ -140,6 +157,10 @@ impl Worker {
         if let Err(failure) = result {
             self.handle_error(pool, &job_id, failure).await;
         }
+        // The person cancelled after the last check of the worker: what it wrote then was refused (`update_job`).
+        if self.cancel_is_open(pool, &job_id).await {
+            self.handle_error(pool, &job_id, Failure::cancelled()).await;
+        }
         release(pool, &job_id, &self.owner).await;
         Ok(true)
     }
@@ -158,6 +179,12 @@ impl Worker {
             .map_err(|_| Failure::new("storage", "The job folder could not be created."))?;
         if input.get("kind").and_then(Value::as_str) == Some("slide_add") {
             return self.add_slides(pool, &job_id, &input, &work_dir).await;
+        }
+        if input.get("kind").and_then(Value::as_str) == Some(crate::video::job::KIND) {
+            return self.make_video(pool, &job_id, &input, &work_dir).await;
+        }
+        if input.get("kind").and_then(Value::as_str) == Some(crate::ask_ai::KIND) {
+            return self.ask_text(pool, &job_id, &input, &work_dir).await;
         }
         // Task F3: a job kind that exists only in test builds with the switch on. It stands in for the later
         // screen pass, which will call `screen_read::read_frames_for_job` in the same way.
@@ -337,11 +364,12 @@ impl Worker {
                 let fetched = {
                     let _ = language;
                     CAPTION_FETCHES.lock().unwrap().push(job_id.clone());
+                    let limited = video_id == RATE_LIMITED_VIDEO;
                     Err(crate::downloader::CaptionError {
-                        code: "no_captions".into(),
+                        code: if limited { "rate_limited" } else { "no_captions" }.into(),
                         message: "Unit test: no captions. No network request was made.".into(),
                         languages: Vec::new(),
-                        retry_after: None,
+                        retry_after: limited.then_some(60),
                         diagnostics: Value::Null,
                     })
                 };
@@ -660,6 +688,50 @@ impl Worker {
         Ok(())
     }
 
+    /// The summary video of a finished piece (change summary-video). `video::job` has the steps; here they get the
+    /// worker's provider, its cancel check and its progress. The job points at the piece that the video is of.
+    async fn make_video(&self, pool: &SqlitePool, job_id: &str, input: &Value, work_dir: &Path) -> Result<(), Failure> {
+        let cancelled = self.cancel_check(pool, job_id);
+        let say = |step: &'static str, message: &str, more: Value| {
+            let stage = match step {
+                "script" => "analyzing",
+                "check" => "validating",
+                _ => "rendering",
+            };
+            let mut progress = json!({"stage": stage, "step": step, "message": message});
+            if let (Some(progress), Value::Object(more)) = (progress.as_object_mut(), more) {
+                progress.extend(more);
+            }
+            block_on(update_job(pool, job_id, &self.owner, &[("state", json!(stage)), ("progress", progress)]));
+        };
+        let preferences = input.get("preferences").cloned().unwrap_or_else(|| json!({}));
+        let steps = self.state.video.get();
+        crate::video::job::run(&crate::video::job::Job {
+            pool,
+            storage: &self.state.storage(),
+            input,
+            work: work_dir,
+            steps: steps.as_ref(),
+            cancelled: &cancelled,
+            say: &say,
+            provider: &|| self.job_provider(&preferences, &cancelled).map(|(provider, _)| provider),
+        })
+        .await?;
+        update_job(
+            pool,
+            job_id,
+            &self.owner,
+            &[
+                ("state", json!("complete")),
+                ("generation_id", input["generation_id"].clone()),
+                ("progress", json!({"stage": "complete", "step": "save", "message": "The summary video is ready."})),
+                ("error", Value::Null),
+            ],
+        )
+        .await;
+        Ok(())
+    }
+
     /// The test-only job of task F3: writes `frame_count` small JPEG files in the job folder, reads them with
     /// the picture fixture through `read_frames_for_job`, and ends the job. With the question on it stops
     /// with the card and ends after the answer, as the later screen pass will.
@@ -763,6 +835,16 @@ impl Worker {
             return true;
         };
         cancel_requested || owner.as_deref() != Some(self.owner.as_str())
+    }
+
+    /// Whether this worker holds a job that was cancelled and has not reached an end yet.
+    async fn cancel_is_open(&self, pool: &SqlitePool, job_id: &str) -> bool {
+        sqlx::query("SELECT 1 FROM jobs WHERE id=? AND lease_owner=? AND cancel_requested=1 AND state NOT IN ('cancelled','complete')")
+            .bind(job_id)
+            .bind(&self.owner)
+            .fetch_optional(pool)
+            .await
+            .is_ok_and(|row| row.is_some())
     }
 
     async fn handle_error(&self, pool: &SqlitePool, job_id: &str, failure: Failure) {
@@ -961,6 +1043,16 @@ enum PublishError {
 }
 
 #[allow(clippy::too_many_arguments)]
+/// What the estimate on the start page needs from a finished run: the provider, the seconds the run took, the length of its
+/// source, and whether it ran without reusing any cached stage. `None` when the run record lacks them (an older page).
+fn run_summary(generation_path: &std::path::Path, provider: &str) -> Option<Value> {
+    let record: Value = serde_json::from_str(&std::fs::read_to_string(generation_path).ok()?).ok()?;
+    let seconds = record.get("duration_seconds")?.as_f64()?;
+    let source_seconds = record.get("source_seconds")?.as_f64()?;
+    let fresh = record.get("cached_stages").and_then(Value::as_array).map_or(true, Vec::is_empty);
+    Some(json!({"provider": provider, "seconds": seconds, "source_seconds": source_seconds, "fresh": fresh}))
+}
+
 async fn publish_generation(
     storage: &Path,
     pool: &SqlitePool,
@@ -1014,6 +1106,10 @@ async fn publish_generation(
         .get("provider")
         .and_then(Value::as_str)
         .unwrap_or("codex");
+    // The time of this run, kept for the estimate on the start page (change estimate).
+    if let Some(run) = run_summary(&result.generation_path, provider) {
+        metadata.insert("run".into(), run);
+    }
     metadata.insert(
         "provider_name".into(),
         json!(crate::provider_config::provider_label(
@@ -1075,6 +1171,9 @@ async fn publish_generation(
     .await;
     match outcome {
         Ok(true) => {
+            // The video that was chosen with the piece waits from this very step on. If its row is refused, the piece
+            // is saved all the same: the video can be asked for from the finished piece.
+            let _ = crate::video::routes::queue_with_piece(&mut connection, &generation_id, &result.title, input).await;
             if sqlx::query("COMMIT")
                 .execute(&mut *connection)
                 .await
@@ -1279,16 +1378,22 @@ async fn release(pool: &SqlitePool, job_id: &str, owner: &str) {
         .await;
 }
 
+/// Writes the job while this worker holds it. After a cancel only an end is written: `cancelled`, or `complete`,
+/// which a step writes when its result is saved already. Any other state would put the cancelled job back to work
+/// or ask the person about it; `run_once` ends such a job.
 async fn update_job(
     pool: &SqlitePool,
     job_id: &str,
     owner: &str,
     fields: &[(&str, Value)],
 ) {
+    let state = fields.iter().find(|(key, _)| *key == "state").and_then(|(_, value)| value.as_str()).unwrap_or_default();
+    #[cfg(test)]
+    moment(job_id, &format!("write:{state}")).await;
     let mut keys: Vec<String> = fields.iter().map(|(key, _)| key.to_string()).collect();
     keys.push("updated_at".into());
     let sql = format!(
-        "UPDATE jobs SET {} WHERE id=? AND lease_owner=?",
+        "UPDATE jobs SET {} WHERE id=? AND lease_owner=? AND (cancel_requested=0 OR ? IN ('cancelled','complete'))",
         keys.iter()
             .map(|key| format!("{key}=?"))
             .collect::<Vec<_>>()
@@ -1310,6 +1415,7 @@ async fn update_job(
         .bind(crate::utcnow())
         .bind(job_id)
         .bind(owner)
+        .bind(state)
         .execute(pool)
         .await;
 }
@@ -1470,6 +1576,35 @@ pub(crate) fn caption_fetches(job_id: &str) -> usize {
     CAPTION_FETCHES.lock().unwrap().iter().filter(|id| *id == job_id).count()
 }
 
+/// Unit tests: the captions of this video are refused with "wait" (a rate limit), not with "no captions".
+#[cfg(test)]
+pub(crate) const RATE_LIMITED_VIDEO: &str = "ratelimited";
+
+/// Unit tests: what another request does at one exact moment of a job, so that a race is a fixed order and not a
+/// matter of time. The moments are `write:<state>` (the worker is about to write this state) and `cancel` (the
+/// cancel route is about to write). Each one runs once.
+#[cfg(test)]
+type Moment = (String, String, std::pin::Pin<Box<dyn Future<Output = ()> + Send>>);
+
+#[cfg(test)]
+static MOMENTS: std::sync::Mutex<Vec<Moment>> = std::sync::Mutex::new(Vec::new());
+
+#[cfg(test)]
+pub(crate) fn at_moment(job_id: &str, name: &str, act: impl Future<Output = ()> + Send + 'static) {
+    MOMENTS.lock().unwrap().push((job_id.into(), name.into(), Box::pin(act)));
+}
+
+#[cfg(test)]
+pub(crate) async fn moment(job_id: &str, name: &str) {
+    let act = {
+        let mut moments = MOMENTS.lock().unwrap();
+        moments.iter().position(|(job, at, _)| job == job_id && at == name).map(|index| moments.remove(index).2)
+    };
+    if let Some(act) = act {
+        act.await;
+    }
+}
+
 /// The extracted audio of the job (change local-sources), removed after a transcript unless audio is kept.
 fn remove_extracted_audio(work_dir: &Path) {
     if let Ok(entries) = std::fs::read_dir(work_dir) {
@@ -1527,6 +1662,7 @@ mod tests {
             ytdlp_updating: Arc::new(AtomicBool::new(false)),
             illustrations: Default::default(),
             local_files: Default::default(),
+            video: Default::default(),
         };
         let worker = Worker {
             state,
