@@ -150,7 +150,7 @@ fn measure_the_requests() {
         }
         println!("OWNERS of {} ideas", list(&knowledge, "units").len());
         for snippet in &crate::sections::read_by_ai(&source) {
-            for sentence in super::owner::sentences_of(text(snippet, "text"), "").iter().filter(|sentence| sentence.of_others || !sentence.marks.is_empty()) {
+            for sentence in super::owner::sentences_of(text(snippet, "text"), "", writer.raised()).iter().filter(|sentence| sentence.of_others || !sentence.marks.is_empty()) {
                 println!("SENTENCE {} of_others {} reported {} {:?} | {}", text(snippet, "id"), sentence.of_others, sentence.reported, sentence.marks, sentence.text);
             }
         }

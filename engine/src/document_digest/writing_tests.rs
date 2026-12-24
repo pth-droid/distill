@@ -35,7 +35,8 @@ fn the_texts_of_the_fixture_pass_and_make_its_record() {
             assert_eq!(writer.faults(id, item), Vec::<String>::new(), "{id}");
         }
         let record = writer.record(texts, &BTreeSet::new());
-        let kept = &knowledge[FIELD];
+        // The record has the numbers as the document prints them, and nothing else is changed.
+        let kept: Value = serde_json::from_str(&crate::pyjson::dumps(&knowledge[FIELD]).replace("91,4", "91.4").replace("62,8", "62.8").replace("1,2 m", "1.2 m")).unwrap();
         for part in ["card", "stops", "claims"] {
             assert_eq!(record[part], kept[part], "{part}");
         }
@@ -145,6 +146,35 @@ fn a_value_of_a_cited_work_is_never_a_result_of_this_study() {
         let found = json!({"field": "found", "text": "Theo Holm [3], Tg là −15,0 °C", "evidence": evidence});
         assert!(writer.faults("card:found", &found)[0].contains("another work"), "not even with the name of the work");
     });
+}
+
+/// F18, F19 and F22 at the texts of an answer.
+#[test]
+fn a_text_has_the_numbers_of_the_document_and_the_words_of_the_reader() {
+    with_writer(|writer, groups, texts, knowledge| {
+        assert_eq!(texts["stop:chapter_01"]["answer"], "Có. Lát sấy ở 45 °C giữ 91.4% màu vàng, lát sấy ở 65 °C chỉ giữ 62.8%.");
+        let mut answer = answer_of(&knowledge[FIELD]);
+        answer["stops"][0]["answer"] = json!("Có. Lát sấy ở 45 and 65 °C giữ màu vàng.");
+        let again = writer.texts(&groups[0], &answer);
+        assert!(writer.faults("stop:chapter_01", &again["stop:chapter_01"])[0].contains("output language"));
+        // A question about the wording goes back once and never takes a text away.
+        let mut item = texts["stop:chapter_01"].clone();
+        item["answer"] = json!("Nhiệt độ sấy có liên quan với màu vàng.");
+        assert_eq!(writer.faults("stop:chapter_01", &item), Vec::<String>::new());
+        assert!(writer.doubt("stop:chapter_01", &item).unwrap().contains("direction"));
+        assert_eq!(writer.doubt("stop:chapter_01", &texts["stop:chapter_01"]), None);
+    });
+}
+
+/// F18: the writer and the reviewer read the same rules.
+#[test]
+fn the_guidance_asks_for_sums_and_directions() {
+    let guidance = include_str!("../../../skills/paper-digest/SKILL.md");
+    let (rules, review) = guidance.split_once("## Review").unwrap();
+    for part in [rules, review] {
+        assert!(part.contains("total") && part.contains("direction"), "{part}");
+    }
+    assert!(rules.contains("tổng cộng") && rules.contains("raised number"));
 }
 
 /// Every passage that the AI reads of a stop is in a request, also when the document is long.

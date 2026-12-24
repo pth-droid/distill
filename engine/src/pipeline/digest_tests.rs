@@ -293,8 +293,8 @@ fn line_of<'v>(record: &'v Value, field: &str) -> &'v Value {
     list(record, "card").iter().find(|line| line["field"] == field).unwrap()
 }
 
-const EARLY: &str = "Slices dried at 45 °C kept 91.4% of their colour";
-const WHOLE: &str = "Slices dried at 45 °C kept 91.4% of their colour, and drying took 18.5 h";
+const EARLY: &str = "Lát sấy ở 45 °C giữ 91.4% màu";
+const WHOLE: &str = "Lát sấy ở 45 °C giữ 91.4% màu, và sấy mất 18.5 giờ";
 
 /// The line `found` of the first request, and the longer one of the request with the table and its text.
 fn found_by_parts(title: &str, body: &Value, mut answer: Value, later: &str) -> Value {
@@ -336,13 +336,13 @@ async fn the_card_of_a_long_document_rests_on_all_of_its_requests() {
 /// A later line that fails the checks twice does not take away the earlier one, which passed.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_later_card_line_that_fails_leaves_the_earlier_one() {
-    let (outcome, record, asked) = in_small_requests(|title, body, answer| found_by_parts(title, body, answer, "Slices dried at 45 °C kept 91.4% of their colour, and drying took 19 h")).await;
+    let (outcome, record, asked) = in_small_requests(|title, body, answer| found_by_parts(title, body, answer, "Lát sấy ở 45 °C giữ 91.4% màu, và sấy mất 19 giờ")).await;
     let sent_back = asked.iter().flat_map(|(_, body)| list(body, "sent_back")).find(|entry| entry["id"] == "card:found").unwrap();
     assert_eq!(sent_back["earlier"]["text"], EARLY, "the writer sees the line that stays");
     let found = line_of(&record, "found");
     assert_eq!((&found["state"], &found["text"]), (&json!("stated"), &json!(EARLY)));
     assert!(!outcome.left_out.contains("card:found") && !outcome.dropped.contains_key("card:found"));
-    assert!(outcome.kept["card:found"][0].contains("19 h"), "{:?}", outcome.kept);
+    assert!(outcome.kept["card:found"][0].contains("19 giờ"), "{:?}", outcome.kept);
 }
 
 /// A line that comes back the same is not read again, so it cannot be lost.

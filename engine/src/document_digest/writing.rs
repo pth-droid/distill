@@ -243,6 +243,8 @@ pub struct Writer<'a> {
     pub profile: &'static str,
     units: HashMap<String, Value>,
     chapters: Vec<(String, Vec<Value>)>,
+    /// The document cites with raised numbers.
+    raised: bool,
 }
 
 impl<'a> Writer<'a> {
@@ -252,11 +254,17 @@ impl<'a> Writer<'a> {
             document: Document::new(source, knowledge),
             units: list(knowledge, "units").iter().map(|unit| (text(unit, "id").to_string(), unit.clone())).collect(),
             chapters: ideas_by_chapter(knowledge),
+            raised: raised::style(crate::sections::read_by_ai(source).iter().map(|snippet| text(snippet, "text"))),
         }
     }
 
     fn language(&self) -> &str {
         text(self.knowledge, "language")
+    }
+
+    #[cfg(test)]
+    pub fn raised(&self) -> bool {
+        self.raised
     }
 
     fn body(&self) -> Map<String, Value> {
@@ -324,6 +332,7 @@ impl<'a> Writer<'a> {
         for stop in list(answer, "stops").iter().filter(|stop| stops.contains(text(stop, "stop_id"))) {
             let mut stop = stop.clone();
             stop["evidence"] = tidy_evidence(&stop["evidence"]);
+            self.tidy(&mut stop, &["question", "answer"]);
             texts.entry(format!("stop:{}", text(&stop, "stop_id"))).or_insert(stop);
         }
         if !has_card(self.profile) {
@@ -336,15 +345,27 @@ impl<'a> Writer<'a> {
         for term in list(answer, "terms").iter().filter(|term| !text(term, "term").is_empty()) {
             let mut term = term.clone();
             term["evidence"] = if term["source"] == "document" { tidy_evidence(&term["evidence"]) } else { json!([]) };
+            self.tidy(&mut term, &["meaning"]);
             texts.entry(format!("term:{}", text(&term, "term").to_lowercase())).or_insert(term);
         }
         let fields = card_fields(self.profile);
         for line in list(answer, "card").iter().filter(|line| fields.contains(&text(line, "field")) && !text(line, "text").is_empty()) {
             let mut line = line.clone();
             line["evidence"] = tidy_evidence(&line["evidence"]);
+            self.tidy(&mut line, &["text"]);
             texts.entry(format!("card:{}", text(&line, "field"))).or_insert(line);
         }
         texts
+    }
+
+    /// The numbers of a text get the form that its passages print, before anything is checked.
+    fn tidy(&self, item: &mut Value, fields: &[&str]) {
+        let cited = self.document.cited_text(item);
+        for field in fields {
+            if let Some(written) = item[*field].as_str() {
+                item[*field] = json!(wording::tidy(written, &cited, self.language()));
+            }
+        }
     }
 
     /// The stops that an answer forgot, as empty texts, so that they are asked for once more.
@@ -391,6 +412,7 @@ impl<'a> Writer<'a> {
                 faults.extend(cited.alarms(written, self.language()).iter().map(|alarm| alarm.reason()));
             }
             faults.extend(self.document.refused(written, &passages).map(|refusal| refusal.reason()));
+            faults.extend(wording::other_language(written, self.language()));
         }
         if id.starts_with("stop:") {
             faults.extend(result_fault(item));
@@ -415,7 +437,7 @@ impl<'a> Writer<'a> {
             let quoted = owner::only_of_others(&sentences);
             let marks = marks_of(sentences.iter().filter(|sentence| sentence.of_others && (sentence.quoted || !quoted)));
             format!("a cited sentence names another work ({}). If the text tells what that work says, say so in the text. If it tells what this study did or found, write the same text again", marks.join(", "))
-        })
+        }).or_else(|| wording::unclear([text(item, "answer"), text(item, "text")].concat().as_str()).map(str::to_string))
     }
 
     fn evidence_fault(&self, item: &Value) -> Result<(), String> {
@@ -432,7 +454,7 @@ impl<'a> Writer<'a> {
 
     /// The sentences of the passages that an item cites, for each quote: whose they are, and which ones are quoted.
     fn sentences(&self, item: &Value) -> Vec<owner::Sentence> {
-        list(item, "evidence").iter().flat_map(|entry| owner::sentences_of(&self.document.cited_text(&json!({"evidence": [entry]})), text(entry, "quote"))).collect()
+        list(item, "evidence").iter().flat_map(|entry| owner::sentences_of(&self.document.cited_text(&json!({"evidence": [entry]})), text(entry, "quote"), self.raised)).collect()
     }
 
     /// The numbers of a text that stand only in sentences about other works, and the marks of these works.
@@ -620,7 +642,7 @@ impl<'a> Writer<'a> {
         let owner = Some(text(&written, "owner")).filter(|owner| OWNERS.contains(owner)).unwrap_or("unclear");
         // The marks are read from the document: the ones that the AI names when they stand there, else all of the sentence.
         let stand = marks_of(self.sentences(unit).iter().filter(|sentence| sentence.quoted));
-        let named: Vec<String> = list(&written, "citations").iter().filter_map(Value::as_str).flat_map(owner::citations).filter(|mark| stand.contains(mark)).collect();
+        let named: Vec<String> = list(&written, "citations").iter().filter_map(Value::as_str).flat_map(|mark| owner::named_marks(mark, self.raised)).filter(|mark| stand.contains(mark)).collect();
         let mut marks = if owner != "other_study" { Vec::new() } else if named.is_empty() { stand } else { named };
         marks.truncate(MOST_CITATIONS);
         json!({"owner": owner, "citations": marks})
