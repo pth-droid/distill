@@ -32,10 +32,14 @@ pub struct Styled {
     pub up: bool,
     /// Characters of Latin 1 only.
     pub text: String,
+    /// How the letters are painted (`Tr`): 0 fills them, 3 does not draw them.
+    pub mode: i64,
+    /// The colour of the letters, from 0 (black) to 1 (white).
+    pub gray: f32,
 }
 
 pub fn styled(x: f32, y: f32, size: f32, font: &'static str, text: &str) -> Styled {
-    Styled { x, y, size, font, up: false, text: text.to_string() }
+    Styled { x, y, size, font, up: false, text: text.to_string(), mode: 0, gray: 0.0 }
 }
 
 /// One page: text runs placed on it (`x`, `y` in points from the bottom left), thin rules, and an optional picture
@@ -46,13 +50,16 @@ pub struct PageSpec {
     pub styled: Vec<Styled>,
     pub runs: Vec<(f32, f32, String)>,
     pub rules: Vec<(f32, f32, f32, f32)>,
+    /// Filled boxes `(x, y, width, height, gray)` under the styled runs, and over them.
+    pub under: Vec<(f32, f32, f32, f32, f32)>,
+    pub over: Vec<(f32, f32, f32, f32, f32)>,
     pub picture: bool,
     pub map: FontMap,
 }
 
 impl Default for PageSpec {
     fn default() -> Self {
-        Self { styled: Vec::new(), runs: Vec::new(), rules: Vec::new(), picture: false, map: FontMap::Unicode }
+        Self { styled: Vec::new(), runs: Vec::new(), rules: Vec::new(), under: Vec::new(), over: Vec::new(), picture: false, map: FontMap::Unicode }
     }
 }
 
@@ -174,15 +181,26 @@ fn page_content(page: &PageSpec, codes: &BTreeMap<char, u8>) -> Vec<u8> {
         operations.push(Operation::new("Tj", vec![Object::String(bytes, StringFormat::Literal)]));
         operations.push(Operation::new("ET", vec![]));
     }
+    let boxes = |list: &[(f32, f32, f32, f32, f32)], operations: &mut Vec<Operation>| {
+        for (x, y, width, height, gray) in list {
+            operations.push(Operation::new("g", vec![(*gray).into()]));
+            operations.push(Operation::new("re", vec![(*x).into(), (*y).into(), (*width).into(), (*height).into()]));
+            operations.push(Operation::new("f", vec![]));
+        }
+    };
+    boxes(&page.under, &mut operations);
     for run in &page.styled {
         let bytes: Vec<u8> = run.text.chars().map(|ch| u8::try_from(ch as u32).expect("a character of Latin 1")).collect();
         let (a, b, c, d) = if run.up { (0, 1, -1, 0) } else { (1, 0, 0, 1) };
         operations.push(Operation::new("BT", vec![]));
         operations.push(Operation::new("Tf", vec![run.font.into(), run.size.into()]));
+        operations.push(Operation::new("Tr", vec![run.mode.into()]));
+        operations.push(Operation::new("g", vec![run.gray.into()]));
         operations.push(Operation::new("Tm", vec![a.into(), b.into(), c.into(), d.into(), run.x.into(), run.y.into()]));
         operations.push(Operation::new("Tj", vec![Object::String(bytes, StringFormat::Literal)]));
         operations.push(Operation::new("ET", vec![]));
     }
+    boxes(&page.over, &mut operations);
     Content { operations }.encode().expect("content stream")
 }
 

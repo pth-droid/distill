@@ -212,7 +212,9 @@ pub fn analyse_with(pages: &[String], layout: Option<&Layout>) -> Result<PdfText
         detection.failed.retain(|(index, fault)| !(*fault == Fault::NoTextLayer && word_share(&cleaned[*index]).is_some_and(|share| share >= MIN_WORD_SHARE)));
     }
     let good_pages: Vec<usize> = (0..cleaned.len()).filter(|index| !detection.failed.iter().any(|(bad, _)| bad == index)).collect();
-    let mut lines: Vec<Vec<String>> = good_pages.iter().map(|index| lines_of(&cleaned[*index])).collect();
+    // Which pages are good is decided on the whole text; what is read from them is only what a person can see there.
+    let visible = |index: usize| layout.and_then(|layout| layout.pages.get(index)?.as_ref()?.visible.as_deref()).map(clean_page);
+    let mut lines: Vec<Vec<String>> = good_pages.iter().map(|index| lines_of(visible(*index).as_ref().unwrap_or(&cleaned[*index]))).collect();
     strip_repeated(&mut lines);
     // The paragraphs of each good page, with its page number: the text of the file when the pages fail in the
     // minority, and what the pictures of the failed pages are put between when they fail in the majority.
@@ -222,7 +224,9 @@ pub fn analyse_with(pages: &[String], layout: Option<&Layout>) -> Result<PdfText
         .zip(lines.iter().map(|page| paragraphs(page)))
         .filter(|(_, paragraphs)| !paragraphs.is_empty())
         .collect();
-    if detection.mostly_failed() || good.is_empty() {
+    // A file whose text is all hidden has pages with text and nothing to read; pictures of its pages would not help.
+    let all_hidden = good_pages.iter().any(|page| visible(*page).is_some());
+    if detection.mostly_failed() || good.is_empty() && !all_hidden {
         return Err(PdfError::NoReadableText(Unreadable { detection, good }));
     }
     let passages = passages_of(&good, &good_pages, &cleaned, layout);
@@ -868,7 +872,7 @@ mod tests {
     fn the_lines_of_the_pages_change_the_paragraphs_and_nothing_else() {
         let row = |base: f32, cells: Value, width: f32| json!([cells, 50.0, 50.0 + width, base, 10.0, 0, true, 20.0, ""]);
         let table = "Bảng giá tháng này của quán cà phê ở phố cổ Hà Nội\nCà phê sữa đá 45.000 và cà phê đen đá 35.000 cho một ly\nPhở bò 60.000";
-        let lines = json!({"w": 600.0, "h": 800.0, "turned": [], "lines": [
+        let lines = json!({"w": 600.0, "h": 800.0, "turned": [], "hidden": [], "turn": 0, "sides": [], "lines": [
             row(600.0, json!(["Bảng giá tháng này của quán cà phê ở phố cổ Hà Nội"]), 300.0),
             row(570.0, json!(["Cà phê sữa đá", "45.000 và cà phê đen đá", "35.000 cho một ly"]), 300.0),
             row(558.0, json!(["Phở bò", "60.000"]), 300.0),
@@ -887,6 +891,15 @@ mod tests {
         assert_eq!(texts.last().unwrap().0, 3);
         assert_eq!(with.text, texts.iter().map(|(_, text)| *text).collect::<Vec<_>>().join("\n\n"));
         assert_eq!((with.outline.len(), without.outline.len()), (1, 0));
+        // Hidden text is not read by the older rule either; a file with nothing else has an empty text.
+        let seen = |text: &str| json!({"w": 600.0, "h": 800.0, "turned": [], "hidden": ["Hidden order."], "visible": text, "turn": 0, "sides": [], "lines": [row(600.0, json!(["Not the letters of the page"]), 300.0)]});
+        let text = format!("Hidden order.\n{}", of_length(120));
+        let hidden = |visible: &str| {
+            let answer = json!({"layout": [seen(visible)], "fonts": [["Body", false]]});
+            analyse_with(&[text.clone()], Layout::from_answer(&answer, 1).as_ref()).unwrap().text
+        };
+        assert_eq!(hidden(&of_length(120)), of_length(120).trim());
+        assert_eq!(hidden(""), "");
         // More than half failed: the same answer, so the pictures of the pages go between the same paragraphs.
         let pages = vec![signs.clone(), table.to_string(), signs, String::new()];
         assert_eq!(analyse_with(&pages, layout.as_ref()), analyse(&pages));

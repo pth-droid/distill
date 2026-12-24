@@ -22,6 +22,10 @@ const MAX_FONTS: usize = 4000;
 const MAX_LETTERS: usize = 100_000;
 /// How often the document is read again without the pages that failed the check.
 const MAX_ROUNDS: usize = 5;
+/// A page is drawn (to see which letters can be seen) while there is more time left than this.
+const PICTURE_TIME: std::time::Duration = std::time::Duration::from_secs(20);
+/// Colours that differ by no more than this (of 255) look the same.
+const FAINT: u8 = 12;
 /// Between the cells of a table row, as for a Word table.
 const CELL: &str = " | ";
 
@@ -43,6 +47,8 @@ pub struct Glyph {
     pub turn: Option<u8>,
     /// A space or a line end that PDFium added.
     pub added: bool,
+    /// A reader of the page cannot see it.
+    pub hidden: bool,
 }
 
 /// One printed line, or one row of a table.
@@ -74,8 +80,17 @@ pub struct Page {
     pub width: f32,
     pub height: f32,
     pub lines: Vec<Line>,
-    /// Text at another angle than the page (a stamp in the margin).
+    /// Text at another angle than the page (a stamp in the margin, the label of an axis).
     pub turned: Vec<String>,
+    /// Text that a reader of the page cannot see.
+    pub hidden: Vec<String>,
+    /// The text of the page without the hidden part, when there is one: what the old rule reads.
+    pub visible: Option<String>,
+    /// How the lines stand on the page, in quarter turns as PDFium gives them. Width, height and lines are those of the
+    /// page held so that the lines stand upright.
+    pub turn: u8,
+    /// Text at another quarter turn that is more than a label (a table printed sideways): a page of its own lines.
+    pub sides: Vec<Page>,
 }
 
 /// A font of the document.
@@ -141,7 +156,11 @@ impl Fonts {
 pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until: std::time::Instant) -> Option<Page> {
     let (width, height) = (page.width().value, page.height().value);
     let text = page.text().ok()?;
+    let picture = Picture::of(page, width, height, until);
     let mut glyphs = Vec::new();
+    // For each letter that is not a space: whether the drawn page shows anything at its place, when that is known.
+    let mut inks: Vec<Ink> = Vec::new();
+    let mut run = (0, None);
     for (index, letter) in text.chars().iter().enumerate() {
         if index > MAX_LETTERS || (index % 256 == 0 && std::time::Instant::now() > until) {
             return None;
@@ -174,10 +193,135 @@ pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until:
             Some(1 | 3) => letter.unscaled_font_size().value * letter.matrix().map(|matrix| matrix.c().hypot(matrix.d())).unwrap_or(1.0),
             _ => letter.scaled_font_size().value.abs(),
         };
-        glyphs.push(Glyph { ch, left, right, base, size, font: if added { 0 } else { fonts.place(letter.font_name()) }, turn, added });
+        if !added && !ch.is_whitespace() {
+            let ink = picture.as_ref().filter(|_| ch.is_alphanumeric()).and_then(|picture| letter.tight_bounds().ok().and_then(|bounds| picture.has_ink(&bounds)));
+            let unseen = letter.render_mode().is_ok_and(|mode| mode == pdfium_render::prelude::PdfPageTextRenderMode::Invisible);
+            let look = Some((fonts.place(letter.font_name()), base.round() as i32, turn, letter.fill_color().ok().map(|color| (color.red(), color.green(), color.blue(), color.alpha()))));
+            if run.1 != look {
+                run = (run.0 + 1, look);
+            }
+            inks.push(Ink { letter: glyphs.len(), ink, unseen, run: run.0 });
+        }
+        glyphs.push(Glyph { ch, left, right, base, size, font: if added { 0 } else { fonts.place(letter.font_name()) }, turn, added, hidden: false });
+    }
+    for index in hidden_letters(&inks) {
+        glyphs[index].hidden = true;
     }
     // A page without letters (a scan) has no lines to send.
     glyphs.iter().any(|glyph| !glyph.ch.is_whitespace()).then(|| lines_of(&glyphs, width, height))
+}
+
+/// The page as it is drawn, small: to see whether a letter can be seen.
+struct Picture {
+    width: usize,
+    height: usize,
+    /// Four bytes for each point.
+    points: Vec<u8>,
+    /// From a place on the page to a point of the picture: `x = m[0] + m[1] * px + m[2] * py`, and the same for y.
+    map: [[f32; 3]; 2],
+}
+
+impl Picture {
+    /// `None` when there is too little time left or the page cannot be drawn.
+    fn of(page: &pdfium_render::prelude::PdfPage, width: f32, height: f32, until: std::time::Instant) -> Option<Picture> {
+        use pdfium_render::prelude::{PdfPoints, PdfRenderConfig};
+        if until.saturating_duration_since(std::time::Instant::now()) < PICTURE_TIME || width < 1.0 || height < 1.0 {
+            return None;
+        }
+        let config = PdfRenderConfig::new().set_target_width((width * 1.5).clamp(200.0, 1600.0) as i32).set_maximum_height(2400);
+        let at = |x: f32, y: f32| page.points_to_pixels(PdfPoints::new(x), PdfPoints::new(y), &config).ok().map(|(x, y)| (x as f32, y as f32));
+        let (zero, right, up) = (at(0.0, 0.0)?, at(width, 0.0)?, at(0.0, height)?);
+        let map = [[zero.0, (right.0 - zero.0) / width, (up.0 - zero.0) / height], [zero.1, (right.1 - zero.1) / width, (up.1 - zero.1) / height]];
+        let bitmap = page.render_with_config(&config).ok()?;
+        let (width, height) = (bitmap.width() as usize, bitmap.height() as usize);
+        let points = bitmap.as_rgba_bytes();
+        (points.len() >= width * height * 4).then_some(Picture { width, height, points, map })
+    }
+
+    /// Whether something with the form of a letter stands in the box: the points change along a row and along a column. (A thin
+    /// rule or the edge of a dark box changes in one direction only.) `None` for a box without a size or outside the picture.
+    fn has_ink(&self, bounds: &pdfium_render::prelude::PdfRect) -> Option<bool> {
+        let point = |x: f32, y: f32| [0, 1].map(|axis| self.map[axis][0] + self.map[axis][1] * x + self.map[axis][2] * y);
+        let (one, other) = (point(bounds.left().value, bounds.bottom().value), point(bounds.right().value, bounds.top().value));
+        if !one.iter().chain(&other).all(|value| value.is_finite()) || (one[0] - other[0]).abs() < 0.3 || (one[1] - other[1]).abs() < 0.3 {
+            return None;
+        }
+        let span = |axis: usize, size: usize| (one[axis].min(other[axis]).floor().max(1.0) as usize - 1, ((one[axis].max(other[axis]).ceil() as usize).saturating_add(2)).min(size));
+        let ((left, right), (top, bottom)) = (span(0, self.width), span(1, self.height));
+        if left >= right || top >= bottom {
+            return None;
+        }
+        let along = (top..bottom).any(|y| self.changes((left..right).map(|x| y * self.width + x)));
+        Some(along && (left..right).any(|x| self.changes((top..bottom).map(|y| y * self.width + x))))
+    }
+
+    fn changes(&self, mut points: impl Iterator<Item = usize>) -> bool {
+        let (mut low, mut high) = ([u8::MAX; 3], [0u8; 3]);
+        points.any(|at| {
+            (0..3).any(|color| {
+                low[color] = low[color].min(self.points[at * 4 + color]);
+                high[color] = high[color].max(self.points[at * 4 + color]);
+                high[color] - low[color] > FAINT
+            })
+        })
+    }
+}
+
+/// What is known about whether a letter can be seen.
+#[derive(Debug, Clone, Copy)]
+struct Ink {
+    /// Its index among the letters of the page.
+    letter: usize,
+    /// Whether the drawn page shows anything at its place, when that is known.
+    ink: Option<bool>,
+    /// The file says not to draw it.
+    unseen: bool,
+    /// The number of its run: letters after each other on one line, in one font and one colour.
+    run: usize,
+}
+
+/// The letters that a reader cannot see: those that the file says not to draw, and runs of letters where most places on the
+/// drawn page are empty (white on white, transparent, covered, cut off, in a layer that is off).
+///
+/// Two things are kept. The text layer of a scan: most letters of the page are not drawn, and most of them stand over ink, the
+/// words of the picture. And, when in doubt, a page whose drawn letters mostly seem to have no ink: a font that could not be
+/// drawn here.
+fn hidden_letters(inks: &[Ink]) -> Vec<usize> {
+    const RUN: usize = 4;
+    let (unseen, drawn): (Vec<Ink>, Vec<Ink>) = inks.iter().partition(|one| one.unseen);
+    let over_ink = unseen.iter().filter(|one| one.ink != Some(false)).count();
+    let scan = unseen.len() * 2 > inks.len() && over_ink * 2 > unseen.len();
+    let mut found: Vec<usize> = if scan { Vec::new() } else { unseen.iter().map(|one| one.letter).collect() };
+    // For each run: its letters, and how many of them stand on an empty place and over ink.
+    let runs: Vec<(&[Ink], usize, usize)> = drawn
+        .chunk_by(|one, other| one.run == other.run)
+        .map(|run| (run, run.iter().filter(|one| one.ink == Some(false)).count(), run.iter().filter(|one| one.ink == Some(true)).count()))
+        .collect();
+    let mut hidden: Vec<bool> = runs.iter().map(|(_, empty, inked)| *empty >= RUN && empty > inked).collect();
+    // A few empty letters are no proof alone, but they are beside a hidden run ("2021" in another font). Then a comma goes
+    // with the runs on both sides of it.
+    for signs in [false, true] {
+        for at in (0..runs.len()).chain((0..runs.len()).rev()) {
+            // Beside: the next run, or the one behind a comma.
+            let near = |step: isize| {
+                let mut other = at as isize + step;
+                while !signs && other.abs_diff(at as isize) < 4 && usize::try_from(other).ok().and_then(|other| runs.get(other)).is_some_and(|(_, empty, inked)| empty + inked == 0) {
+                    other += step;
+                }
+                usize::try_from(other).ok().and_then(|other| hidden.get(other)).copied().unwrap_or(false)
+            };
+            let (before, after) = (near(-1), near(1));
+            let (_, empty, inked) = runs[at];
+            if !hidden[at] && inked == 0 && if signs { before && after } else { empty > 0 && (before || after) } {
+                hidden[at] = true;
+            }
+        }
+    }
+    let empty: Vec<usize> = runs.iter().zip(&hidden).filter(|(_, hidden)| **hidden).flat_map(|(run, _)| run.0.iter().map(|one| one.letter)).collect();
+    if empty.len() * 2 <= drawn.len() {
+        found.extend(empty);
+    }
+    found
 }
 
 /// A digit or a sign as a raised character; anything else (letters too) stays as it is.
@@ -297,16 +441,66 @@ fn row_of(open: Open) -> Row {
     Row { pieces, base: open.base, size: open.size }
 }
 
-/// The lines of a page from its letters, in the order of the file. Two columns whose lines come in turns are put one
-/// after the other. The angle that most letters have is the page's own; text at another angle is kept apart.
+/// The lines of a page from its letters, in the order of the file. The angle that most letters have is the page's own. Text at
+/// another quarter turn is kept as lines of its own when it is a table or prose, and apart when it is a label or a stamp.
+/// Hidden letters are kept apart, too.
 pub fn lines_of(glyphs: &[Glyph], width: f32, height: f32) -> Page {
     let mut turns: BTreeMap<Option<u8>, usize> = BTreeMap::new();
-    for glyph in glyphs.iter().filter(|glyph| !glyph.added && glyph.ch.is_alphanumeric()) {
+    for glyph in glyphs.iter().filter(|glyph| !glyph.added && !glyph.hidden && glyph.ch.is_alphanumeric()) {
         *turns.entry(glyph.turn).or_default() += 1;
     }
-    let own = turns.iter().filter(|(turn, _)| turn.is_some()).max_by_key(|(turn, count)| (**count, **turn == Some(0))).map_or(Some(0), |(turn, _)| *turn);
+    let own = turns.iter().filter(|(turn, _)| turn.is_some()).max_by_key(|(turn, count)| (**count, **turn == Some(0))).map_or(0, |(turn, _)| turn.unwrap_or(0));
+    // A space belongs to the letter before it.
+    let mut parts: BTreeMap<Option<u8>, Vec<&Glyph>> = BTreeMap::new();
+    let mut hidden: Vec<String> = Vec::new();
+    let mut place = Some(own);
+    let mut last_hidden = false;
+    for glyph in glyphs {
+        let empty = glyph.added || glyph.ch.is_whitespace() || glyph.ch == '\u{200b}';
+        if glyph.hidden || last_hidden && empty {
+            if !last_hidden {
+                hidden.push(String::new());
+            }
+            if let Some(text) = hidden.last_mut() {
+                text.push(if glyph.ch == DIVIDED { '-' } else if glyph.ch.is_whitespace() { ' ' } else { glyph.ch });
+            }
+            last_hidden = true;
+            continue;
+        }
+        last_hidden = false;
+        if !empty {
+            place = glyph.turn;
+        }
+        parts.entry(place).or_default().push(glyph);
+    }
+    let size = |turn: u8| if turn % 2 == 1 { (height, width) } else { (width, height) };
     let mut turned: Vec<String> = Vec::new();
-    let mut last_turned = false;
+    let mut sides = Vec::new();
+    for (turn, letters) in parts.iter().filter(|(turn, _)| **turn != Some(own)) {
+        let Some(turn) = turn else {
+            let text: String = letters.iter().map(|glyph| if glyph.ch == DIVIDED { '-' } else if glyph.ch.is_control() { ' ' } else { glyph.ch }).collect();
+            turned.push(text.trim().to_string());
+            continue;
+        };
+        let (width, height) = size(*turn);
+        let (lines, labels) = (Vec::new(), upright(letters, width, &[]));
+        let _ = height;
+        turned.extend(labels.iter().map(|line| format!("{}{}", line.text().replace(DIVIDED, "-"), line.as_sign)));
+        if !lines.is_empty() {
+            sides.push(Page { width, height, lines, turn: *turn, ..Page::default() });
+        }
+    }
+    let under: Vec<f32> = glyphs.iter().filter(|glyph| glyph.hidden && glyph.turn == Some(own)).map(|glyph| glyph.base).collect::<Vec<_>>().chunk_by(|one, other| (one - other).abs() < 0.5).map(|same| same[0]).collect();
+    let visible = (!hidden.is_empty()).then(|| glyphs.iter().filter(|glyph| !glyph.hidden).map(|glyph| glyph.ch).collect());
+    let lines = parts.get(&Some(own)).map(|letters| upright(letters, size(own).0, &under)).unwrap_or_default();
+    let (width, height) = size(own);
+    Page { width, height, lines, turned, hidden, visible, turn: own, sides }
+}
+
+/// The lines from letters that all stand upright. Two columns whose lines come in turns are put one after the other.
+///
+/// `under` are the baselines with hidden text over them: there PDFium leaves out spaces, so a smaller gap parts two words.
+fn upright(glyphs: &[&Glyph], width: f32, under: &[f32]) -> Vec<Line> {
     let mut done: Vec<Open> = Vec::new();
     // The line that the letters go to, and the one before it: a note printed over a line comes in turns with it.
     let mut open: Option<Open> = None;
@@ -319,23 +513,11 @@ pub fn lines_of(glyphs: &[Glyph], width: f32, height: f32) -> Page {
             if glyph.ch.is_whitespace() && !matches!(glyph.ch, '\r' | '\n') {
                 space = true;
             }
-            last_turned &= glyph.ch != '\n';
             continue;
         }
         if (glyph.ch.is_control() && glyph.ch != DIVIDED) || glyph.ch == '\u{FFFD}' {
             continue;
         }
-        if glyph.turn != own {
-            if !last_turned {
-                turned.push(String::new());
-            }
-            last_turned = true;
-            if let Some(text) = turned.last_mut() {
-                text.push(if glyph.ch == DIVIDED { '-' } else { glyph.ch });
-            }
-            continue;
-        }
-        last_turned = false;
         let mut turned_back = false;
         if let (Some(line), Some(other)) = (&open, &before) {
             let last = |line: &Open| line.letters.last().map(|(last, _)| last.font);
@@ -348,7 +530,7 @@ pub fn lines_of(glyphs: &[Glyph], width: f32, height: f32) -> Page {
             Some(line) if line.takes(glyph) && !line.is_drawn_over_by(glyph) => {
                 let gap = glyph.left - line.right;
                 // PDFium adds a space at a change of font or height where nothing is printed; and none at some gaps.
-                let apart = if space { gap > 0.04 * line.size } else { gap > if turned_back { 0.12 } else { 0.25 } * line.size };
+                let apart = if space { gap > 0.04 * line.size } else { gap > if turned_back || under.iter().any(|base| (base - line.base).abs() < 0.3 * line.size) { 0.12 } else { 0.25 } * line.size };
                 line.add(glyph, apart);
             }
             _ => {
@@ -363,9 +545,7 @@ pub fn lines_of(glyphs: &[Glyph], width: f32, height: f32) -> Page {
     done.extend(open);
     done.sort_by_key(|line| line.order);
     let rows: Vec<Row> = done.into_iter().map(row_of).collect();
-    let (width, height) = if matches!(own, Some(1 | 3)) { (height, width) } else { (width, height) };
-    let lines = columns(rows, width).into_iter().filter_map(line_of).collect();
-    Page { width, height, lines, turned }
+    columns(rows, width).into_iter().filter_map(line_of).collect()
 }
 
 /// Two columns of prose whose lines come in turns (left, right, left, right) are put one after the other. A table also
@@ -546,6 +726,10 @@ pub fn page_to_value(page: &Page) -> Value {
             line.cells, short(line.left), short(line.right), short(line.base), short(line.size), line.font, line.pure, short(line.first_word), line.as_sign,
         ])).collect::<Vec<_>>(),
         "turned": page.turned,
+        "hidden": page.hidden,
+        "visible": page.visible,
+        "turn": page.turn,
+        "sides": page.sides.iter().map(page_to_value).collect::<Vec<_>>(),
     })
 }
 
@@ -569,7 +753,16 @@ pub fn page_from_value(value: &Value) -> Option<Page> {
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    Some(Page { width: number(&value["w"])?, height: number(&value["h"])?, lines, turned: strings(&value["turned"])? })
+    Some(Page {
+        width: number(&value["w"])?,
+        height: number(&value["h"])?,
+        lines,
+        turned: strings(&value["turned"])?,
+        hidden: strings(&value["hidden"])?,
+        visible: value["visible"].as_str().map(str::to_string),
+        turn: value["turn"].as_u64().filter(|turn| *turn < 4)? as u8,
+        sides: value["sides"].as_array()?.iter().map(page_from_value).collect::<Option<_>>()?,
+    })
 }
 
 impl Layout {
@@ -591,7 +784,7 @@ impl Layout {
                     .collect()
             })
             .unwrap_or_default();
-        let pages = list.iter().map(page_from_value).map(|page| page.filter(|page| page.lines.iter().all(|line| line.font < fonts.len()))).collect();
+        let pages = list.iter().map(page_from_value).map(|page| page.filter(|page| page.lines.iter().chain(page.sides.iter().flat_map(|side| &side.lines)).all(|line| line.font < fonts.len()))).collect();
         Some(Layout { fonts, pages, outline })
     }
 }
@@ -634,6 +827,8 @@ pub enum Why {
     HeaderOrFooter,
     SecondLayer,
     Turned,
+    /// A reader of the page cannot see it.
+    Hidden,
     /// An accent that stands alone, away from its letter: it would cut a paragraph in two.
     LooseAccent,
     /// A letter that was written as a sign (a raised `o` as a degree sign).
@@ -669,7 +864,26 @@ fn read_with(layout: &Layout, texts: &[String], wanted: &[usize], between: &dyn 
     let mut old: Vec<usize> = wanted.iter().copied().filter(|page| layout.pages.get(*page).is_none_or(Option::is_none)).collect();
     for _ in 0..MAX_ROUNDS {
         let pages: Vec<usize> = wanted.iter().copied().filter(|page| !old.contains(page)).collect();
-        let mut reading = Reader::new(layout, &pages).read();
+        let reader = Reader::new(layout, &pages);
+        let body = (reader.body_size, reader.body_font);
+        let mut reading = reader.read();
+        for page in &pages {
+            for side in layout.pages[*page].iter().flat_map(|page| &page.sides) {
+                let sheet = Layout { fonts: layout.fonts.clone(), pages: vec![Some(side.clone())], outline: Vec::new() };
+                let mut reader = Reader::new(&sheet, &[0]);
+                (reader.body_size, reader.body_font) = body;
+                let aside = reader.read();
+                reading.removed.extend(aside.removed.into_iter().map(|line| Removed { page: *page, ..line }));
+                reading.passages.extend(aside.passages.into_iter().map(|mut passage| {
+                    passage.page = *page;
+                    passage.parts.iter_mut().for_each(|part| part.0 = *page);
+                    passage.places.iter_mut().for_each(|place| place.page = *page);
+                    passage
+                }));
+            }
+        }
+        // After the upright text of its page.
+        reading.passages.sort_by_key(|passage| passage.page);
         between(&mut reading.passages);
         let lost = pages_that_differ(&reading, texts, &pages);
         if lost.is_empty() {
@@ -822,6 +1036,7 @@ impl<'a> Reader<'a> {
         for page in self.pages {
             let page_lines = self.page(*page);
             removed.extend(page_lines.turned.iter().map(|text| Removed { page: *page, text: text.clone(), why: Why::Turned }));
+            removed.extend(page_lines.hidden.iter().map(|text| Removed { page: *page, text: text.clone(), why: Why::Hidden }));
             removed.extend(page_lines.lines.iter().filter(|line| !line.as_sign.is_empty()).map(|line| Removed { page: *page, text: line.as_sign.clone(), why: Why::AsSign }));
         }
         let mut out: HashMap<(usize, usize), Why> = self.headers_and_footers().into_iter().map(|place| (place, Why::HeaderOrFooter)).collect();
@@ -909,6 +1124,8 @@ impl<'a> Reader<'a> {
                 }
             }
         }
+        // A line printed over another one is a leftover of an older print.
+        let over = |one: &Line, other: &Line| (one.base - other.base).abs() < 0.9 * one.size && one.left < other.right && other.left < one.right;
         // Outermost: no line of the text stands further out.
         let mut found = HashSet::new();
         for page in self.pages {
@@ -918,12 +1135,14 @@ impl<'a> Reader<'a> {
                 let top = line.base > middle;
                 let outside = lines.iter().enumerate().any(|(other, text)| {
                     let further = if top { text.base > line.base + 0.5 * line.size } else { text.base < line.base - 0.5 * line.size };
-                    further && !repeated.contains(&(*page, other))
+                    further && !repeated.contains(&(*page, other)) && !over(text, line)
                 });
                 if !outside {
                     found.insert((*page, index));
                 }
             }
+            let more: Vec<usize> = (0..lines.len()).filter(|index| !found.contains(&(*page, *index)) && lines.iter().enumerate().any(|(other, line)| found.contains(&(*page, other)) && over(&lines[*index], line))).collect();
+            found.extend(more.into_iter().map(|index| (*page, index)));
         }
         found
     }
@@ -1100,8 +1319,7 @@ impl<'a> Reader<'a> {
             return shift > -5.0 * last.size;
         }
         // The second line starts further right: the entry of a list whose other lines hang under it, or the first line of a new
-        // paragraph. The end of a
-        // sentence tells, or an entry before it on the page.
+        // paragraph. The end of a sentence tells, or an entry before it on the page.
         let known = |other: &Block| other.lines.len() > 1 && (other.lines[0].line.left - last.left).abs() <= 0.3 * step && (other.lines[1].line.left - next.left).abs() <= 0.3 * step;
         starts_an_entry(&text) || open || blocks.iter().any(known)
     }
@@ -1192,6 +1410,9 @@ impl<'a> Reader<'a> {
             text.pop();
             text.push('-');
         }
+        for place in &mut places {
+            *place = on_the_page(*place, self.page(place.page));
+        }
         let first = block.lines[0];
         let font = &self.layout.fonts[fonts.iter().max_by_key(|(_, count)| **count).map_or(first.line.font, |(font, _)| *font)];
         Passage {
@@ -1223,6 +1444,18 @@ impl<'a> Reader<'a> {
         }
         !head.chars().last().is_some_and(char::is_alphabetic) || !next.chars().next().is_some_and(char::is_lowercase)
     }
+}
+
+/// A place among upright lines as a place on the page itself, which holds them turned.
+fn on_the_page(place: Place, page: &Page) -> Place {
+    let Place { left, bottom, right, top, .. } = place;
+    let (left, bottom, right, top) = match page.turn {
+        1 => (bottom, page.width - right, top, page.width - left),
+        2 => (page.width - right, page.height - top, page.width - left, page.height - bottom),
+        3 => (page.height - top, left, page.height - bottom, right),
+        _ => (left, bottom, right, top),
+    };
+    Place { left, bottom, right, top, ..place }
 }
 
 fn is_loose_accent(line: &Line) -> bool {
@@ -1265,7 +1498,7 @@ mod tests {
     }
 
     fn page(lines: Vec<Line>) -> Option<Page> {
-        Some(Page { width: WIDTH, height: HEIGHT, lines, turned: Vec::new() })
+        Some(Page { width: WIDTH, height: HEIGHT, lines, ..Page::default() })
     }
 
     fn layout(pages: Vec<Option<Page>>) -> Layout {
@@ -1376,6 +1609,9 @@ mod tests {
         let mut first = page(sentence(600.0, "amber")).unwrap();
         first.lines.push(Line { as_sign: "o".into(), font: 1, pure: false, ..line(50.5, 500.1, "Green | 1.2") });
         first.turned.push("Stamp".into());
+        first.hidden.push("Note".into());
+        first.visible = Some("The amber sample".into());
+        first.sides.push(Page { turn: 3, ..page(sentence(300.0, "brown")).unwrap() });
         let answer = json!({"layout": [page_to_value(&first), null, {"lines": "none"}], "fonts": [["Body", false], ["Head", true]], "outline": [["Results", 1, 4], ["Lost", 0, null]]});
         let read = Layout::from_answer(&answer, 3).unwrap();
         assert_eq!(read.pages, [Some(first.clone()), None, None]);
