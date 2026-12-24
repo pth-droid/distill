@@ -106,6 +106,9 @@ pub struct Page {
     /// What became of each sign of the page that the file cannot name, in the order of the file: the sign itself, or a space
     /// when it was taken out.
     pub signs: String,
+    /// Where the part of the sheet that the page shows begins: from the left and from the foot of the sheet. The places of the
+    /// lines count from there.
+    pub start: [f32; 2],
 }
 
 /// A font of the document.
@@ -167,11 +170,49 @@ impl Fonts {
     }
 }
 
+/// The part of the sheet that the page shows, as places on the sheet. It can begin anywhere, and it does not turn with the
+/// page (`page_size` of PDFium begins at zero and turns).
+pub fn shown_part(page: &pdfium_render::prelude::PdfPage) -> pdfium_render::prelude::PdfRect {
+    page.boundaries().bounding().map(|part| part.bounds).unwrap_or_else(|_| page.page_size())
+}
+
+/// The page as it is drawn, without drawing it: where a place on the sheet comes to stand. This way knows nothing of
+/// `shown_part`, so the check of the letters sees when one of the two is wrong.
+struct Drawing {
+    map: [[f32; 3]; 2],
+    size: [f32; 2],
+}
+
+impl Drawing {
+    fn of(page: &pdfium_render::prelude::PdfPage) -> Option<Drawing> {
+        use pdfium_render::prelude::{PdfPoints, PdfRenderConfig};
+        let size = [page.width().value, page.height().value];
+        // PDFium answers in whole points of the picture: a picture a hundred times as large, and places far apart.
+        const LARGE: f32 = 100.0;
+        const FAR: f32 = 1000.0;
+        let config = PdfRenderConfig::new().set_target_width((size[0] * LARGE) as i32);
+        let at = |x: f32, y: f32| page.points_to_pixels(PdfPoints::new(x), PdfPoints::new(y), &config).ok().map(|(x, y)| [x as f32 / LARGE, y as f32 / LARGE]);
+        let (zero, right, up) = (at(0.0, 0.0)?, at(FAR, 0.0)?, at(0.0, FAR)?);
+        Some(Drawing { map: [0, 1].map(|axis| [zero[axis], (right[axis] - zero[axis]) / FAR, (up[axis] - zero[axis]) / FAR]), size })
+    }
+
+    /// Whether a part of the box is on the drawn page.
+    fn shows(&self, bounds: &pdfium_render::prelude::PdfRect) -> bool {
+        (0..2).all(|axis| {
+            let at = |x: f32, y: f32| self.map[axis][0] + self.map[axis][1] * x + self.map[axis][2] * y;
+            let (one, other) = (at(bounds.left().value, bounds.bottom().value), at(bounds.right().value, bounds.top().value));
+            one.min(other) < self.size[axis] && one.max(other) > 0.0
+        })
+    }
+}
+
 /// The lines of one page. `None` when the time is over.
 pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until: std::time::Instant) -> Option<Page> {
-    let (width, height) = (page.width().value, page.height().value);
     let text = page.text().ok()?;
-    let picture = Picture::of(page, width, height, until);
+    let picture = Picture::of(page, page.width().value, page.height().value, until);
+    let (part, drawing) = (shown_part(page), Drawing::of(page)?);
+    let start = [part.left().value, part.bottom().value];
+    let (width, height) = (part.width().value, part.height().value);
     let mut glyphs = Vec::new();
     // For each letter that is not a space: whether the drawn page shows anything at its place, when that is known.
     let mut inks: Vec<Ink> = Vec::new();
@@ -188,16 +229,16 @@ pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until:
             code => char::from_u32(code).unwrap_or('\0'),
         };
         let added = letter.is_generated().unwrap_or(false);
-        let (left, right) = letter.loose_bounds().map(|bounds| (bounds.left().value, bounds.right().value)).unwrap_or((0.0, 0.0));
+        // From here on places count from the start of the part that the page shows.
+        let (left, right) = letter.loose_bounds().map(|bounds| (bounds.left().value - start[0], bounds.right().value - start[0])).unwrap_or((0.0, 0.0));
         // Letters outside of the page are not seen by a reader, and the plain text of PDFium does not have them.
-        let seen = letter.loose_bounds().is_ok_and(|bounds| bounds.left().value < width && bounds.right().value > 0.0 && bounds.bottom().value < height && bounds.top().value > 0.0);
-        if !added && !seen {
+        if !added && !letter.loose_bounds().is_ok_and(|bounds| drawing.shows(&bounds)) {
             continue;
         }
         let angle = letter.angle_degrees().unwrap_or(0.0).rem_euclid(360.0);
         let turn = (0..=4u8).find(|turn| (angle - f32::from(*turn) * 90.0).abs() < 3.0).map(|turn| turn % 4);
-        let (x, y) = letter.origin().map(|(x, y)| (x.value, y.value)).unwrap_or((0.0, 0.0));
-        let (low, high) = letter.loose_bounds().map(|bounds| (bounds.bottom().value, bounds.top().value)).unwrap_or((0.0, 0.0));
+        let (x, y) = letter.origin().map(|(x, y)| (x.value - start[0], y.value - start[1])).unwrap_or((0.0, 0.0));
+        let (low, high) = letter.loose_bounds().map(|bounds| (bounds.bottom().value - start[1], bounds.top().value - start[1])).unwrap_or((0.0, 0.0));
         // The box and the baseline as they are when the page is held so that the letter stands upright. PDFium gives 270
         // degrees for a line that runs up the page and 90 degrees for one that runs down.
         let (left, right, base) = match turn {
@@ -236,7 +277,8 @@ pub fn page_of(page: &pdfium_render::prelude::PdfPage, fonts: &mut Fonts, until:
         if page.visible.is_none() && !signs.trim().is_empty() {
             page.visible = Some(glyphs.iter().map(|glyph| glyph.ch).collect());
         }
-        Page { signs, ..page }
+        page.sides.iter_mut().for_each(|side| side.start = start);
+        Page { signs, start, ..page }
     })
 }
 
@@ -557,7 +599,7 @@ pub fn lines_of(glyphs: &[Glyph], width: f32, height: f32) -> Page {
     let visible = (!hidden.is_empty()).then(|| glyphs.iter().filter(|glyph| !glyph.hidden).map(|glyph| glyph.ch).collect());
     let lines = parts.get(&Some(own)).map(|letters| upright(letters, size(own).0, &under)).unwrap_or_default();
     let (width, height) = size(own);
-    Page { width, height, lines, turned, hidden, visible, turn: own, sides, signs: String::new() }
+    Page { width, height, lines, turned, hidden, visible, turn: own, sides, signs: String::new(), start: [0.0; 2] }
 }
 
 /// Lines at another quarter turn than the page: those of a table or of prose, and the labels. At least three lines under
@@ -820,6 +862,7 @@ pub fn page_to_value(page: &Page) -> Value {
         "turn": page.turn,
         "sides": page.sides.iter().map(page_to_value).collect::<Vec<_>>(),
         "signs": page.signs,
+        "start": page.start.map(short),
     })
 }
 
@@ -853,6 +896,7 @@ pub fn page_from_value(value: &Value) -> Option<Page> {
         turn: value["turn"].as_u64().filter(|turn| *turn < 4)? as u8,
         sides: value["sides"].as_array()?.iter().map(page_from_value).collect::<Option<_>>()?,
         signs: value["signs"].as_str().unwrap_or_default().to_string(),
+        start: [0, 1].map(|axis| value["start"][axis].as_f64().unwrap_or(0.0) as f32),
     })
 }
 
@@ -1562,7 +1606,7 @@ fn goes_on_below(before: &Place, line: &Place, size: f32) -> bool {
     line.page == before.page && line.left < before.right && line.right > before.left && line.top <= before.bottom + 1.5 * size && line.top > before.bottom - 3.0 * size
 }
 
-/// A place among upright lines as a place on the page itself, which holds them turned.
+/// A place among upright lines as a place on the sheet itself, which holds them turned and can begin before the page.
 fn on_the_page(place: Place, page: &Page) -> Place {
     let Place { left, bottom, right, top, .. } = place;
     let (left, bottom, right, top) = match page.turn {
@@ -1571,7 +1615,8 @@ fn on_the_page(place: Place, page: &Page) -> Place {
         3 => (page.height - top, left, page.height - bottom, right),
         _ => (left, bottom, right, top),
     };
-    Place { left, bottom, right, top, ..place }
+    let [x, y] = page.start;
+    Place { left: left + x, bottom: bottom + y, right: right + x, top: top + y, ..place }
 }
 
 fn is_loose_accent(line: &Line) -> bool {

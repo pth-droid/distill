@@ -444,7 +444,7 @@ fn pages_of(path: &std::path::Path) -> Value {
             .pages()
             .get(index as u16)
             .ok()
-            .and_then(|page| page.text().ok().map(|text| text.all()))
+            .and_then(|page| page.text().ok().map(|text| text.inside_rect(pdf_layout::shown_part(&page))))
             .unwrap_or_default();
         total += text.len();
         if total > crate::IMPORT_LIMIT {

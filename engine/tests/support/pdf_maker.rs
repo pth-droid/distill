@@ -319,6 +319,14 @@ pub fn document(pages: &[PageSpec]) -> Document {
     doc
 }
 
+/// Sets how a page (from 0) is shown: the part of the sheet (left, bottom, right, top) and the turn in degrees.
+pub fn show_as(doc: &mut Document, page: usize, part: [i64; 4], turn: i64) {
+    let id = *doc.get_pages().get(&(page as u32 + 1)).expect("the page is there");
+    let page = doc.get_object_mut(id).and_then(Object::as_dict_mut).expect("a page is a dictionary");
+    page.set("CropBox", part.map(Object::Integer).to_vec());
+    page.set("Rotate", turn);
+}
+
 pub fn bytes_of(mut doc: Document) -> Vec<u8> {
     let mut out = Vec::new();
     doc.save_to(&mut out).expect("save the test PDF");

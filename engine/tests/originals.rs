@@ -143,10 +143,12 @@ async fn the_mark_is_on_the_words_of_a_turned_and_of_a_cut_page() {
     let scratch = Scratch::new("turned");
     let engine = Engine::start_with(&scratch, false, Some(&pdfium_for_tests::dll()), true).await;
     let up: Vec<Styled> = paragraph(0.0, 0.0, "amber").into_iter().map(|line| Styled { up: true, x: 200.0 - line.y, y: 100.0, ..line }).collect();
-    let mut doc = pdf_maker::document(&[PageSpec::styled(up), PageSpec::styled(paragraph(110.0, 500.0, "brown"))]);
-    let pages: Vec<lopdf::ObjectId> = doc.get_pages().into_values().collect();
-    doc.get_object_mut(pages[0]).unwrap().as_dict_mut().unwrap().set("Rotate", 90);
-    doc.get_object_mut(pages[1]).unwrap().as_dict_mut().unwrap().set("CropBox", vec![100.into(), 200.into(), 500.into(), 800.into()]);
+    let both: Vec<Styled> = paragraph(0.0, 0.0, "coral").into_iter().map(|line| Styled { up: true, x: 450.0 - line.y, y: 320.0, ..line }).collect();
+    let mut doc = pdf_maker::document(&[PageSpec::styled(up), PageSpec::styled(paragraph(110.0, 500.0, "brown")), PageSpec::styled(both), PageSpec::styled(paragraph(230.0, 780.0, "dusty"))]);
+    pdf_maker::show_as(&mut doc, 0, [0, 0, 595, 842], 90);
+    pdf_maker::show_as(&mut doc, 1, [100, 200, 500, 800], 0);
+    pdf_maker::show_as(&mut doc, 2, [150, 300, 560, 800], 90);
+    pdf_maker::show_as(&mut doc, 3, [220, 400, 595, 842], 0);
     let (id, _, source) = piece(&engine, engine.upload("turned.pdf", pdf_maker::bytes_of(doc), &[]).await).await;
     let mark = |words: &str| {
         let path = format!("/api/generations/{id}/original?ids={}", id_of(&source, words));
@@ -166,6 +168,13 @@ async fn the_mark_is_on_the_words_of_a_turned_and_of_a_cut_page() {
     let (left, top, shape) = mark("The brown sample").await;
     assert!((shape - 400.0 / 600.0).abs() < 0.01, "{shape}");
     assert!((left - 8.0 / 400.0).abs() < 0.02 && (top - 292.0 / 600.0).abs() < 0.02, "{left} {top}");
+    // Cut and turned: 500 wide and 410 high; the first line starts 20 from the left and 300 from the top, less its height.
+    let (left, top, shape) = mark("The coral sample").await;
+    assert!((shape - 500.0 / 410.0).abs() < 0.01, "{shape}");
+    assert!((left - 18.0 / 500.0).abs() < 0.01 && (top - 290.5 / 410.0).abs() < 0.01, "{left} {top}");
+    // Cut from the left and the foot, with text past the width of what is shown.
+    let (left, top, _) = mark("The dusty sample").await;
+    assert!((left - 8.0 / 375.0).abs() < 0.01 && (top - 52.5 / 442.0).abs() < 0.01, "{left} {top}");
 }
 
 /// Private file: nothing that comes from outside names a file, and what is not of this piece gives nothing.

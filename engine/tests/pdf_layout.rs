@@ -49,8 +49,11 @@ fn reading_of(answer: &Value) -> (Layout, Reading) {
 /// The passages that the engine keeps for a PDF, and what its reading by geometry took out. Every letter and digit is in one
 /// of the two (AC-P3).
 async fn passages(name: &str, pages: &[PageSpec]) -> (Vec<String>, Reading) {
+    passages_of(name, pdf_maker::pdf(pages)).await
+}
+
+async fn passages_of(name: &str, bytes: Vec<u8>) -> (Vec<String>, Reading) {
     let scratch = Scratch::new(name);
-    let bytes = pdf_maker::pdf(pages);
     let engine = Engine::start(&scratch, false, Some(&pdfium_for_tests::dll())).await;
     let (status, job) = engine.upload("paper.pdf", bytes.clone(), &[]).await;
     assert_eq!(status, 201, "{job}");
@@ -361,6 +364,66 @@ async fn only_a_sure_shape_gives_a_sign_its_name() {
     expected.extend([line('≥'), line('≤'), line('\u{FFFD}'), line('≥'), line('≤')]);
     assert_eq!(texts, expected);
     assert!(reading.removed.is_empty(), "{:?}", reading.removed);
+}
+
+/// Lines that run up the sheet: a page that is shown with a quarter turn has them upright. `x` and `top` are the place that
+/// the first line would have on the turned page, seen from the left and the foot of the sheet.
+fn standing(lines: Vec<Styled>, first: f32, foot: f32) -> Vec<Styled> {
+    let (x, y) = (lines[0].x, lines[0].y);
+    lines.into_iter().map(|line| Styled { up: true, x: first + y - line.y, y: foot + line.x - x, ..line }).collect()
+}
+
+/// A sheet with a paragraph in each corner of the part that is shown (left, bottom, right, top), and words outside of it.
+fn cut_sheet(part: [f32; 4], words: [&str; 2]) -> PageSpec {
+    let [left, bottom, right, top] = part;
+    let mut runs = paragraph(left + 10.0, top - 20.0, words[0]);
+    runs.extend(lines(right - 130.0, bottom + 80.0, &[&format!("The {} end.", words[1])]));
+    for (x, y) in [(left - 60.0, top - 100.0), (right + 5.0, top - 100.0), (left + 10.0, bottom - 15.0), (left + 10.0, top + 5.0)] {
+        runs.push(styled(x, y, 10.0, BODY, "Trim mark"));
+    }
+    PageSpec::styled(runs)
+}
+
+/// F8: a page can show a part of its sheet that starts anywhere, and can be turned. PDFium was asked for the text of a part
+/// that starts at zero and has the width and height of the turned page, so the letters beyond it were lost. Every letter
+/// that a person sees is there, and none that is cut away.
+#[tokio::test]
+async fn a_page_that_shows_a_part_of_its_sheet_keeps_all_that_is_seen() {
+    let parts = [[190, 0, 595, 842], [0, 300, 380, 842], [150, 250, 540, 800]];
+    let words = [["amber", "right"], ["brown", "upper"], ["coral", "inner"]];
+    let mut pages: Vec<PageSpec> = parts.iter().zip(words).map(|(part, words)| cut_sheet(part.map(|side| side as f32), words)).collect();
+    // Turned by 90 degrees: the whole sheet, with lines past the width of the shown page; and a part of it.
+    pages.push(PageSpec::styled([standing(paragraph(0.0, 0.0, "dusty"), 100.0, 80.0), standing(lines(0.0, 0.0, &["The turned end."]), 400.0, 700.0)].concat()));
+    pages.push(PageSpec::styled([standing(paragraph(0.0, 0.0, "ebony"), 200.0, 320.0), standing(lines(0.0, 0.0, &["The both end."]), 500.0, 680.0), lines(20.0, 100.0, &["Trim mark"])].concat()));
+    let mut doc = pdf_maker::document(&pages);
+    for (index, part) in parts.into_iter().enumerate() {
+        pdf_maker::show_as(&mut doc, index, part, 0);
+    }
+    pdf_maker::show_as(&mut doc, 3, [0, 0, 595, 842], 90);
+    pdf_maker::show_as(&mut doc, 4, [150, 300, 560, 800], 90);
+    let bytes = pdf_maker::bytes_of(doc);
+    let (texts, reading) = passages_of("cut", bytes.clone()).await;
+    let expected: Vec<String> = [("amber", "right"), ("brown", "upper"), ("coral", "inner"), ("dusty", "turned"), ("ebony", "both")].iter().flat_map(|(word, end)| [whole(word), format!("The {end} end.")]).collect();
+    assert_eq!(texts, expected);
+    assert!(reading.removed.is_empty(), "{:?}", reading.removed);
+    // The boxes are on the sheet itself, where the letters are.
+    let first = |index: usize| reading.passages[index].places[0];
+    for (index, left, base) in [(0, 200.0, 822.0), (1, 465.0, 80.0), (2, 10.0, 822.0), (4, 160.0, 780.0), (5, 410.0, 330.0)] {
+        assert!((first(index).left - left).abs() < 2.0 && (first(index).top - base - 7.5).abs() < 2.0, "{index}: {:?}", first(index));
+    }
+    let up = first(8);
+    assert!((up.left - 192.5).abs() < 2.0 && (up.bottom - 320.0).abs() < 2.0 && (up.right - 240.0).abs() < 2.0, "{up:?}");
+
+    // The check of the letters sees such a loss: the letters of the lines are chosen by the page as it is drawn, and the text
+    // of PDFium by the box of the page, so a letter that one of the two loses is a difference.
+    let scratch = Scratch::new("cut-loss");
+    let mut answer = answer_of(&scratch, &bytes);
+    for (page, end) in ["The right end.", "The upper end.", "The inner end.", "The turned end.", "The both end."].iter().enumerate() {
+        let text = answer["pages"][page].as_str().unwrap().to_string();
+        assert!(text.contains(end) && !text.contains("Trim"), "{page}: {text}");
+        answer["pages"][page] = Value::from(text.replace(end, ""));
+    }
+    assert_eq!(reading_of(&answer).1.old, [0, 1, 2, 3, 4]);
 }
 
 /// The child also gives the outline of the file, as it is written there, and an answer for a file without one has none.
