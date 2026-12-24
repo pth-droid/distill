@@ -1,0 +1,193 @@
+//! The requests and the checks of the digest: AC-P14, AC-P15, AC-P16 at the texts of a digest.
+
+use super::super::tests::piece;
+use super::*;
+
+/// An answer of the AI that says what the digest of the fixture piece says.
+pub(crate) fn answer_of(digest: &Value) -> Value {
+    let stops: Vec<Value> = list(digest, "stops").iter().map(|stop| {
+        let mut stop = stop.clone();
+        let map = stop.as_object_mut().unwrap();
+        let id = map.shift_remove("chapter_id").unwrap();
+        map.insert("stop_id".into(), id);
+        stop
+    }).collect();
+    let claims: Vec<Value> = digest["claims"].as_object().unwrap().iter().map(|(id, claim)| json!({"idea_id": id, "owner": claim["owner"], "citations": claim["citations"]})).collect();
+    let card: Vec<Value> = list(digest, "card").iter().map(|line| json!({"field": line["field"], "text": line["text"], "evidence": line["evidence"]})).collect();
+    json!({"stops": stops, "claims": claims, "terms": digest["terms"], "card": card})
+}
+
+fn with_writer(check: impl FnOnce(&Writer, &[Group], &Texts, &Value)) {
+    let (source, knowledge, _) = piece();
+    let writer = Writer::new(&source, &knowledge, "research");
+    let groups = groups(&source, &knowledge, 100_000);
+    let mut answer = answer_of(&knowledge[FIELD]);
+    normalize_draft(&mut answer).unwrap();
+    let texts = writer.texts(&groups[0], &answer);
+    check(&writer, &groups, &texts, &knowledge);
+}
+
+#[test]
+fn the_texts_of_the_fixture_pass_and_make_its_record() {
+    with_writer(|writer, groups, texts, knowledge| {
+        assert_eq!(groups.len(), 1);
+        for (id, item) in texts {
+            assert_eq!(writer.faults(id, item), Vec::<String>::new(), "{id}");
+        }
+        let record = writer.record(texts, &BTreeSet::new());
+        let kept = &knowledge[FIELD];
+        for part in ["card", "stops", "claims"] {
+            assert_eq!(record[part], kept[part], "{part}");
+        }
+        assert_eq!(list(&record, "terms").len(), 2);
+        let mut saved = with_digest(knowledge, Some(&record));
+        models::normalize_knowledge(&mut saved).unwrap();
+        check_stored(writer.source, &saved).unwrap();
+    });
+}
+
+/// AC-P14: each wrong form of a number is refused in an answer, a question, a card line and a meaning; a decimal comma passes.
+#[test]
+fn a_wrong_form_of_a_number_is_refused_in_every_text() {
+    with_writer(|writer, _, texts, _| {
+        let refused = |id: &str, field: &str, text: &str| {
+            let mut item = texts[id].clone();
+            item[field] = json!(text);
+            assert!(!writer.faults(id, &item).is_empty(), "{id} {field}: {text}");
+        };
+        refused("stop:chapter_01", "answer", "Có. Lát sấy ở 45 °C giữ 92,4% màu vàng.");
+        refused("stop:chapter_01", "answer", "Có. Lát sấy ở 45 °C giữ khoảng 90% màu vàng.");
+        refused("stop:chapter_01", "answer", "Có. Lát sấy ở 45 °F giữ 91,4% màu vàng.");
+        refused("stop:chapter_01", "answer", "Có. Lát sấy ở 45 °C giữ thêm 28,6% màu vàng.");
+        refused("stop:chapter_01", "question", "Vì sao sấy ở 50 °C giữ được màu?");
+        refused("card:found", "text", "Lát sấy ở 45 °C giữ 91% màu vàng");
+        refused("term:dsc", "meaning", "Cách đo dòng nhiệt ở 25 mẫu.");
+        refused("term:tg", "meaning", "Nhiệt độ mà chất rắn mềm ra, thường dưới 0 °C.");
+        let mut item = texts["stop:chapter_04"].clone();
+        item["question"] = json!("Màu mất theo quy luật nào?");
+        let quote = "a rate factor of 3.2·10⁻³ at 45 °C and 1.1·10⁻² at 65 °C";
+        item["evidence"] = json!([{"snippet_ids": ["s000016"], "quote": quote}]);
+        let faults = |answer: &str, item: &mut Value| {
+            item["answer"] = json!(answer);
+            writer.faults("stop:chapter_04", item)
+        };
+        assert_eq!(faults("Hệ số tốc độ là 3,2·10⁻³ ở 45 °C.", &mut item), Vec::<String>::new(), "a decimal comma passes");
+        assert_eq!(faults("Hệ số tốc độ là 3,2·103 ở 45 °C.", &mut item).len(), 2, "a flattened power");
+        assert_eq!(faults("Theo Holm và cộng sự [3], đu đủ có Tg 15,0 °C.", &mut item).len(), 1, "a lost minus sign");
+    });
+}
+
+#[test]
+fn a_text_needs_its_words_in_the_document() {
+    with_writer(|writer, _, texts, _| {
+        let mut item = texts["stop:chapter_01"].clone();
+        item["evidence"][0]["quote"] = json!("Slices dried at 45 °C kept almost all of their colour.");
+        assert!(writer.faults("stop:chapter_01", &item)[0].contains("word for word"));
+        item["evidence"] = json!([{"snippet_ids": ["s000021"], "quote": "Mango Board."}]);
+        assert!(writer.faults("stop:chapter_01", &item)[0].contains("does not exist"), "a passage that is set aside");
+        item["evidence"] = json!([]);
+        assert!(!writer.faults("stop:chapter_01", &item).is_empty());
+        let mut item = texts["stop:chapter_01"].clone();
+        item["result"] = json!("no");
+        assert!(writer.faults("stop:chapter_01", &item)[0].contains("opposite"));
+        item["result"] = Value::Null;
+        item["answer"] = json!("Các đoạn được cung cấp không nêu nhiệt độ sấy.");
+        assert!(!writer.faults("stop:chapter_01", &item).is_empty());
+    });
+}
+
+/// AC-P15: a field that nothing supports is null, and one whose text failed says so: it is not "not stated".
+#[test]
+fn a_card_field_without_support_is_null() {
+    with_writer(|writer, _, texts, _| {
+        let mut texts = texts.clone();
+        texts.remove("card:limits");
+        texts.remove("card:how");
+        let record = writer.record(&texts, &["card:how".to_string()].into());
+        let line = |field: &str| list(&record, "card").iter().find(|line| line["field"] == field).unwrap().clone();
+        assert_eq!(line("limits"), json!({"field": "limits", "state": "not_stated", "text": null, "evidence": []}));
+        assert_eq!(line("how"), json!({"field": "how", "state": "left_out", "text": null, "evidence": []}));
+        // The AI gives null for what it does not find: such a line is no text.
+        let mut answer = json!({"card": [{"field": "limits", "text": null, "evidence": []}]});
+        normalize_draft(&mut answer).unwrap();
+        assert!(writer.texts(&groups(writer.source, writer.knowledge, 100_000)[0], &answer).is_empty());
+    });
+}
+
+/// AC-P16: a value of a cited work is marked as such, and no text gives it as a result of this study.
+#[test]
+fn a_value_of_a_cited_work_is_never_a_result_of_this_study() {
+    with_writer(|writer, _, texts, _| {
+        let mut claim = texts["claim:u_papaya"].clone();
+        claim["owner"] = json!("this_study");
+        assert!(writer.faults("claim:u_papaya", &claim)[0].contains("[3]"));
+        assert_eq!(writer.record(texts, &BTreeSet::new())["claims"]["u_papaya"], json!({"owner": "other_study", "citations": ["[3]"]}));
+        // A passage of this study with one sentence about another work is not only of others.
+        let mut item = texts["stop:chapter_04"].clone();
+        item["evidence"] = json!([{"snippet_ids": ["s000016"], "quote": "Figure 1 shows the colour curves. Holm et al. [3] reported a Tg of −15.0 °C for papaya"}]);
+        assert_eq!(writer.owner_fault("card:found", &item), None);
+        // A mark that is not in the sentence is replaced by the one that is.
+        let mut texts = texts.clone();
+        texts.get_mut("claim:u_papaya").unwrap()["citations"] = json!(["[9]"]);
+        assert_eq!(writer.record(&texts, &BTreeSet::new())["claims"]["u_papaya"]["citations"], json!(["[3]"]));
+        let evidence = json!([{"snippet_ids": ["s000016"], "quote": "a Tg of −15.0 °C for papaya"}]);
+        let stop = |answer: &str| json!({"stop_id": "chapter_04", "question": "Tg của đu đủ là bao nhiêu?", "answer": answer, "result": null, "evidence": evidence, "idea_ids": []});
+        assert!(writer.faults("stop:chapter_04", &stop("Tg của đu đủ là −15,0 °C."))[0].contains("say so"));
+        assert_eq!(writer.faults("stop:chapter_04", &stop("Theo Holm và cộng sự [3], Tg của đu đủ là −15,0 °C.")), Vec::<String>::new());
+        let found = json!({"field": "found", "text": "Theo Holm [3], Tg là −15,0 °C", "evidence": evidence});
+        assert!(writer.faults("card:found", &found)[0].contains("another work"), "not even with the name of the work");
+    });
+}
+
+/// Every passage that the AI reads of a stop is in a request, also when the document is long.
+#[test]
+fn a_long_document_is_written_in_groups_that_hold_every_passage() {
+    let (source, knowledge, _) = piece();
+    let all: Vec<String> = crate::sections::read_by_ai(&source).iter().map(|snippet| text(snippet, "id").to_string()).collect();
+    for room in [900, 1500, 2500, 100_000] {
+        let groups = groups(&source, &knowledge, room);
+        let sent: Vec<String> = groups.iter().flatten().flat_map(|part| &part.passages).map(|passage| text(passage, "id").to_string()).collect();
+        assert_eq!(sent, all, "{room}");
+        let ideas: BTreeSet<String> = groups.iter().flatten().flat_map(|part| &part.ideas).map(|idea| text(idea, "id").to_string()).collect();
+        assert_eq!(ideas.len(), list(&knowledge, "units").len(), "{room}");
+    }
+    let small = groups(&source, &knowledge, 900);
+    assert!(small.len() > 3 && small.iter().flatten().any(|part| part.of.is_some()), "a long stop is cut into parts");
+    // The second part of a stop gets what was written for the first one.
+    let writer = Writer::new(&source, &knowledge, "research");
+    let texts = writer.texts(&groups(&source, &knowledge, 100_000)[0], &answer_of(&knowledge[FIELD]));
+    let second = small.iter().find(|group| group[0].of.is_some_and(|(number, _)| number == 2)).unwrap();
+    assert_eq!(writer.write_body(second, &texts)["stops"][0]["earlier"]["question"], texts[&format!("stop:{}", second[0].chapter)]["question"]);
+}
+
+#[test]
+fn a_document_of_another_kind_is_asked_for_questions_only() {
+    let (source, knowledge, _) = piece();
+    let writer = Writer::new(&source, &knowledge, "other");
+    let groups = groups(&source, &knowledge, 100_000);
+    let body = writer.write_body(&groups[0], &Texts::new());
+    assert_eq!((&body["card_fields"], &body["claims_wanted"], &body["terms_wanted"]), (&json!([]), &json!(false), &json!(false)));
+    let texts = writer.texts(&groups[0], &answer_of(&knowledge[FIELD]));
+    assert!(texts.keys().all(|id| id.starts_with("stop:")));
+    let record = writer.record(&texts, &BTreeSet::new());
+    assert_eq!((&record["card"], &record["claims"], &record["terms"]), (&Value::Null, &json!({}), &json!([])));
+    assert!(normalize_stored(&record).unwrap());
+    let review = Writer::new(&source, &knowledge, "review");
+    assert!(!list(&review.write_body(&groups[0], &Texts::new()), "card_fields").contains(&json!("how")));
+}
+
+/// The filled example of the guidance keeps the shape that the app asks for.
+#[test]
+fn the_example_of_the_guidance_has_the_shape_of_an_answer() {
+    let guidance = crate::skills::instructions("digest");
+    let example = guidance.split("```json").nth(1).unwrap().split("```").next().unwrap();
+    let mut answer: Value = serde_json::from_str(example).unwrap();
+    normalize_draft(&mut answer).unwrap();
+    let schema = draft_schema();
+    for (list_name, definition) in [("stops", "DigestStop"), ("claims", "DigestClaim"), ("terms", "DigestTerm"), ("card", "DigestCardLine")] {
+        let known: BTreeSet<&String> = schema["$defs"][definition]["properties"].as_object().unwrap().keys().collect();
+        for item in list(&answer, list_name) {
+            assert_eq!(item.as_object().unwrap().keys().collect::<BTreeSet<_>>(), known, "{list_name}");
+        }
+    }
+}

@@ -20,6 +20,7 @@ pub mod limits;
 pub mod numbers;
 pub mod owner;
 pub mod profile;
+pub mod writing;
 
 use std::collections::HashSet;
 

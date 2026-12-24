@@ -253,6 +253,11 @@ impl Document {
         Passages::new(&self.cited_text(item), &self.whole, &self.language)
     }
 
+    /// The ids of the passages that the AI has read.
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        self.by_id.keys().map(String::as_str)
+    }
+
     /// The numbers of its figures, from their captions.
     pub fn figures(&self) -> &[u32] {
         &self.figures

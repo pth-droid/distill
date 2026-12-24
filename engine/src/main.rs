@@ -1691,13 +1691,13 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
     let mut fields: Vec<String> = Vec::new();
     let mut preferences = Map::new();
     let mut reserved = false;
-    const PREF_KEYS: [&str; 25] = [
+    const PREF_KEYS: [&str; 26] = [
         "provider", "language", "output_language", "source_language", "knowledge_level",
         "learning_goal", "codex_model", "claude_code_model", "deepseek_model", "api_connections",
         "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
         "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
         "picture_provider", "picture_ask_before_send", "picture_price",
-        "illustration_style", "illustration_provider", "voice_service",
+        "illustration_style", "illustration_provider", "voice_service", "document_type",
     ];
     for (key, item) in object {
         // Pydantic accepts null for every optional field; exclude_none then drops it.
@@ -1864,6 +1864,13 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
             },
             "illustration_provider" => match item {
                 Value::String(text) if text == "off" || provider_id(text) => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            // The kind of a document (change paper-profile, 4e); "auto" lets the app find it.
+            "document_type" => match item.as_str() {
+                Some(kind) if kind == "auto" || kind != "none" && document_digest::PROFILES.contains(&kind) => {
                     preferences.insert(key.clone(), item.clone());
                 }
                 _ => fields.push(field),

@@ -91,9 +91,22 @@ pub fn quoted_sentences(cited: &str, quote: &str) -> String {
     found.trim().to_string()
 }
 
-/// Every quoted sentence names a cited work, and none names this study.
+/// Verbs with which a sentence hands its value to the work that it names.
+const REPORTS: [&str; 14] = [" reported", " report ", " found", " observed", " showed", " measured", " obtained", " determined", " described", " noted", " ghi nhận", " báo cáo", " cho thấy", " tìm thấy"];
+
+/// "Holm et al. [3] reported 5 °C, lower than our values": the value is Holm's, although the sentence also names this study.
+/// "Compared with Holm [3], our values were lower" is not such a sentence.
+fn another_work_reports(sentence: &str) -> bool {
+    let small = format!(" {} ", sentence.to_lowercase());
+    let bracket = small.match_indices('[').find(|(at, _)| small[at + 1..].starts_with(|next: char| next.is_ascii_digit())).map(|(at, _)| at);
+    let Some(mark) = [small.find(" et al"), bracket].into_iter().flatten().min() else { return false };
+    let own = OWN.iter().filter_map(|words| small.find(words)).min().unwrap_or(small.len());
+    own > mark && REPORTS.iter().any(|verb| small[mark..own].contains(verb))
+}
+
+/// Every quoted sentence names a cited work, and none gives its value to this study.
 pub fn only_of_others(sentences: &[String]) -> bool {
-    !sentences.is_empty() && sentences.iter().all(|sentence| (!citations(sentence).is_empty() || sentence.contains(" et al")) && !speaks_of_this_study(sentence))
+    !sentences.is_empty() && sentences.iter().all(|sentence| (!citations(sentence).is_empty() || sentence.contains(" et al")) && (!speaks_of_this_study(sentence) || another_work_reports(sentence)))
 }
 
 /// The text says that what it tells comes from another work.
@@ -105,6 +118,16 @@ pub fn says_so(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_comparison_with_this_study_leaves_the_value_with_the_work_that_reports_it() {
+        let only = |sentence: &str| only_of_others(&[sentence.to_string()]);
+        assert!(only("Holm et al. [3] reported a Tg of −15.0 °C for papaya, which is lower than any of our values."));
+        assert!(only("Dahl [44] found 7.1%, more than in this study."));
+        assert!(!only("Compared with Holm et al. [3], our values were lower."));
+        assert!(!only("Our samples had 5.1%, and Holm et al. [3] reported 7%."));
+        assert!(!only("In this study the Tg was 5 °C, as Dahl [44] found."));
+    }
 
     const PASSAGE: &str = "The midpoint varied from –11.2 to –11.9 °C. Holm et al. [24] reported a range between –5.8 and –4.1 °C for beans of another island. Our result confirms the finding of Dahl [44].";
 

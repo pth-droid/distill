@@ -220,12 +220,14 @@ impl Provider {
                     .await
             }
             #[cfg(any(test, feature = "test-fixtures"))]
-            Kind::Fixture(handler) => Ok(ProviderResult {
-                data: handler(prompt, schema),
-                usage: json!({}),
-                model: self.model.clone(),
-                provider: self.name.clone(),
-            }),
+            Kind::Fixture(handler) => {
+                let data = handler(prompt, schema);
+                // A handler can also stand for a provider that refuses: {"fixture_error": "code"}.
+                if let Some(code) = data.get("fixture_error").and_then(Value::as_str) {
+                    return Err(ProviderError::new(code, "The fixture refused."));
+                }
+                Ok(ProviderResult { data, usage: json!({}), model: self.model.clone(), provider: self.name.clone() })
+            }
             #[cfg(any(test, feature = "test-fixtures"))]
             Kind::PictureFixture { .. } => Err(ProviderError::new(
                 "provider_failed",

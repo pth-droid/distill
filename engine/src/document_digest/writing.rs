@@ -1,0 +1,589 @@
+//! The digest as the AI writes it (change `paper-profile`, T7): what a request holds, what an answer may look like, the
+//! checks of each text, and the record that is made from the texts that pass. No request is made here (`pipeline::digest_pass`).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+
+use serde_json::{json, Map, Value};
+
+use super::absence::Document;
+use super::owner;
+use super::*;
+
+/// The most ideas in one request: each needs its owner in the answer.
+const MOST_IDEAS_IN_A_GROUP: usize = 45;
+
+pub const WRITE: &str = "Write the digest of the supplied stops, as the guidance says: one entry in stops for each supplied stop, one entry in claims for each supplied idea (an empty list when claims_wanted is false), the terms of these stops (an empty list when terms_wanted is false), and one entry in card for each field in card_fields (an empty list when there is none). Read every passage first. A stop with \"part\" is one part of a long section: answer for the whole section so far; earlier holds what was written for the parts before, and its evidence may be used again. Write all texts in the output language named in language. A field of the card that these passages do not support has text null. Return only the JSON object.";
+pub const REPAIR: &str = "Some texts of a digest were sent back. For each entry in sent_back, write the text again so that no reason stands any more, with the same id, in the same list of the answer (stops, card, terms or claims). Copy numbers, signs and units from the passages and cite the passage that has them. When the passages do not support a right text, leave question and answer empty, or give null as the text of a card field, or leave the term out, or give the owner unclear. Return only the entries that were sent back; every other list is empty. Write in the output language named in language.";
+pub const REVIEW: &str = "Review the supplied texts of a digest against the original passages, as the part Review of the guidance says. Report only a fault that you can name, by item_id. Return an empty list when every text is right.";
+
+pub fn draft_schema() -> Value {
+    let evidence = crate::schemas::extraction()["$defs"]["Evidence"].clone();
+    let texts = |most: usize| json!({"type": "string", "maxLength": most});
+    let citing = |most: usize| json!({"type": "array", "items": {"$ref": "#/$defs/Evidence"}, "maxItems": most});
+    let object = |title: &str, properties: Value| {
+        let required: Vec<String> = properties.as_object().into_iter().flat_map(|map| map.keys().cloned()).collect();
+        json!({"title": title, "type": "object", "additionalProperties": false, "properties": properties, "required": required})
+    };
+    json!({
+        "$defs": {
+            "Evidence": evidence,
+            "DigestStop": object("DigestStop", json!({
+                "stop_id": texts(100), "question": texts(QUESTION_CHARS), "answer": texts(ANSWER_CHARS),
+                "result": {"anyOf": [{"type": "string", "enum": RESULTS}, {"type": "null"}]},
+                "evidence": citing(MOST_EVIDENCE), "idea_ids": {"type": "array", "items": {"type": "string"}, "maxItems": MOST_IDEAS},
+            })),
+            "DigestClaim": object("DigestClaim", json!({
+                "idea_id": texts(100), "owner": {"type": "string", "enum": OWNERS}, "citations": {"type": "array", "items": {"type": "string"}, "maxItems": MOST_CITATIONS},
+            })),
+            "DigestTerm": object("DigestTerm", json!({
+                "term": texts(TERM_CHARS), "meaning": texts(MEANING_CHARS), "source": {"type": "string", "enum": ["document", "distill"]}, "evidence": citing(MOST_EVIDENCE),
+            })),
+            "DigestCardLine": object("DigestCardLine", json!({
+                "field": {"type": "string", "enum": CARD_FIELDS}, "text": {"anyOf": [texts(CARD_CHARS), {"type": "null"}]}, "evidence": citing(MOST_EVIDENCE),
+            })),
+        },
+        "title": "DigestDraft", "type": "object", "additionalProperties": false,
+        "properties": {
+            "stops": {"type": "array", "items": {"$ref": "#/$defs/DigestStop"}, "maxItems": 40},
+            "claims": {"type": "array", "items": {"$ref": "#/$defs/DigestClaim"}, "maxItems": 200},
+            "terms": {"type": "array", "items": {"$ref": "#/$defs/DigestTerm"}, "maxItems": 40},
+            "card": {"type": "array", "items": {"$ref": "#/$defs/DigestCardLine"}, "maxItems": CARD_FIELDS.len()},
+        },
+        "required": ["stops", "claims", "terms", "card"],
+    })
+}
+
+pub fn review_schema() -> Value {
+    json!({
+        "$defs": {"DigestIssue": {
+            "title": "DigestIssue", "type": "object", "additionalProperties": false,
+            "properties": {
+                "item_id": {"type": "string", "maxLength": 200},
+                "verdict": {"type": "string", "enum": ["unsupported", "wrong_number", "wrong_owner", "overstated", "denies"]},
+                "reason": {"type": "string", "maxLength": 600},
+                "owner": {"anyOf": [{"type": "string", "enum": OWNERS}, {"type": "null"}]},
+            },
+            "required": ["item_id", "verdict", "reason", "owner"],
+        }},
+        "title": "DigestReview", "type": "object", "additionalProperties": false,
+        "properties": {"issues": {"type": "array", "items": {"$ref": "#/$defs/DigestIssue"}, "maxItems": 200}},
+        "required": ["issues"],
+    })
+}
+
+/// The envelope of an answer: lists of objects under the known names. A text that is wrong in itself is sent back alone, so
+/// it does not refuse the whole answer.
+pub fn normalize_draft(value: &mut Value) -> Result<(), String> {
+    envelope(value, &["stops", "claims", "terms", "card"])
+}
+
+pub fn normalize_review(value: &mut Value) -> Result<(), String> {
+    envelope(value, &["issues"])
+}
+
+fn envelope(value: &mut Value, names: &[&str]) -> Result<(), String> {
+    models::strip(value);
+    let map = value.as_object_mut().ok_or("Expected an object")?;
+    if let Some(key) = map.keys().find(|key| !names.contains(&key.as_str())) {
+        return Err(format!("Extra inputs are not permitted: {key}"));
+    }
+    for name in names {
+        let list = map.entry(name.to_string()).or_insert_with(|| json!([]));
+        if list.is_null() {
+            *list = json!([]);
+        }
+        if !list.as_array().is_some_and(|items| items.iter().all(Value::is_object)) {
+            return Err(format!("{name} must be a list of objects"));
+        }
+    }
+    Ok(())
+}
+
+/// One stop of the document with what the AI reads for it, or one part of a stop that is too long for a request.
+#[derive(Debug, Clone)]
+pub struct Part {
+    pub chapter: String,
+    title: String,
+    /// (this part, all parts); None for a whole stop.
+    of: Option<(usize, usize)>,
+    passages: Vec<Value>,
+    ideas: Vec<Value>,
+}
+
+/// The stops that go into one request.
+pub type Group = Vec<Part>;
+
+fn size(value: &Value) -> usize {
+    crate::pyjson::dumps(value).chars().count() + 2
+}
+
+/// The ideas of each chapter: those of its sections and the ones they are joined in, each idea in its first chapter.
+pub fn ideas_by_chapter(knowledge: &Value) -> Vec<(String, Vec<Value>)> {
+    let units: HashMap<&str, &Value> = list(knowledge, "units").iter().map(|unit| (text(unit, "id"), unit)).collect();
+    let sections: HashMap<&str, &Value> = list(knowledge, "sections").iter().map(|section| (text(section, "id"), section)).collect();
+    let mut seen: HashSet<String> = HashSet::new();
+    let mut chapters: Vec<(String, Vec<Value>)> = Vec::new();
+    let mut passages: Vec<HashSet<String>> = Vec::new();
+    for chapter in list(knowledge, "chapters") {
+        let own: Vec<&Value> = list(chapter, "section_ids").iter().filter_map(|id| sections.get(id.as_str()?).copied()).collect();
+        let mut ids: Vec<String> = list(chapter, "unit_ids").iter().filter_map(Value::as_str).map(str::to_string).collect();
+        ids.extend(own.iter().flat_map(|section| list(section, "unit_ids")).filter_map(Value::as_str).map(str::to_string));
+        let mut at = 0;
+        let mut ideas = Vec::new();
+        while at < ids.len() {
+            let id = ids[at].clone();
+            at += 1;
+            if let Some(unit) = units.get(id.as_str()).filter(|_| seen.insert(id.clone())) {
+                ids.extend(list(unit, "child_ids").iter().filter_map(Value::as_str).map(str::to_string));
+                ideas.push((*unit).clone());
+            }
+        }
+        chapters.push((text(chapter, "id").to_string(), ideas));
+        passages.push(own.iter().flat_map(|section| list(section, "snippet_ids")).filter_map(Value::as_str).map(str::to_string).collect());
+    }
+    // An idea that no chapter names belongs where its first quote stands.
+    for unit in list(knowledge, "units").iter().filter(|unit| !seen.contains(text(unit, "id"))) {
+        let first = unit.pointer("/evidence/0/snippet_ids/0").and_then(Value::as_str).unwrap_or_default();
+        let at = passages.iter().position(|ids| ids.contains(first)).unwrap_or(0);
+        if let Some((_, ideas)) = chapters.get_mut(at) {
+            ideas.push(unit.clone());
+        }
+    }
+    chapters
+}
+
+fn idea_for_the_ai(unit: &Value) -> Value {
+    json!({"id": unit["id"], "title": unit["title"], "summary": unit["summary"], "status": unit["status"],
+        "passages": list(unit, "evidence").iter().flat_map(|entry| list(entry, "snippet_ids")).cloned().collect::<Vec<_>>()})
+}
+
+/// The stops of a document in groups that fit into a request. `room` counts the characters for passages and ideas. Every
+/// passage that the AI reads of a stop is in one of its parts, whole.
+pub fn groups(source: &Value, knowledge: &Value, room: usize) -> Vec<Group> {
+    let read = crate::sections::read_by_ai(source);
+    let sections: HashMap<&str, &Value> = list(knowledge, "sections").iter().map(|section| (text(section, "id"), section)).collect();
+    let titles: HashMap<&str, &Value> = list(knowledge, "chapters").iter().map(|chapter| (text(chapter, "id"), chapter)).collect();
+    let mut groups: Vec<Group> = Vec::new();
+    let (mut filled, mut ideas_in_group) = (0, 0);
+    for (chapter, ideas) in ideas_by_chapter(knowledge) {
+        let record = titles[chapter.as_str()];
+        let own: HashSet<&str> = list(record, "section_ids").iter().filter_map(|id| sections.get(id.as_str()?)).flat_map(|section| list(section, "snippet_ids")).filter_map(Value::as_str).collect();
+        let passages: Vec<Value> = read.iter().filter(|snippet| own.contains(text(snippet, "id"))).map(models::semantic_snippet).collect();
+        let ideas: Vec<Value> = ideas.iter().map(idea_for_the_ai).collect();
+        let parts = parts_of(passages, ideas, room);
+        let count = parts.len();
+        for (number, (passages, ideas)) in parts.into_iter().enumerate() {
+            let part = Part { chapter: chapter.clone(), title: text(record, "title").to_string(), of: (count > 1).then_some((number + 1, count)), passages, ideas };
+            let needed: usize = part.passages.iter().chain(&part.ideas).map(size).sum();
+            // Two parts of one stop never share a request: the second one builds on the first.
+            let own_group = number > 0;
+            match groups.last_mut().filter(|_| !own_group && filled + needed <= room && ideas_in_group + part.ideas.len() <= MOST_IDEAS_IN_A_GROUP) {
+                Some(group) => {
+                    filled += needed;
+                    ideas_in_group += part.ideas.len();
+                    group.push(part);
+                }
+                None => {
+                    (filled, ideas_in_group) = (needed, part.ideas.len());
+                    groups.push(vec![part]);
+                }
+            }
+        }
+    }
+    groups
+}
+
+fn parts_of(passages: Vec<Value>, ideas: Vec<Value>, room: usize) -> Vec<(Vec<Value>, Vec<Value>)> {
+    let all: usize = passages.iter().chain(&ideas).map(size).sum();
+    if all <= room && ideas.len() <= MOST_IDEAS_IN_A_GROUP {
+        return vec![(passages, ideas)];
+    }
+    // The ideas go with the passages that they cite; the passages keep at least half of the room.
+    let mut parts: Vec<(Vec<Value>, Vec<Value>)> = Vec::new();
+    let mut left = ideas;
+    let (mut current, mut filled) = (Vec::new(), 0);
+    let mut close = |current: &mut Vec<Value>, last: bool| {
+        let here: HashSet<&str> = current.iter().map(|passage| text(passage, "id")).collect();
+        let (mut own, mut rest, mut used) = (Vec::new(), Vec::new(), 0);
+        for idea in left.drain(..) {
+            let fits = used + size(&idea) <= room / 2 && own.len() < MOST_IDEAS_IN_A_GROUP;
+            if fits && (last || list(&idea, "passages").iter().any(|id| here.contains(id.as_str().unwrap_or_default()))) {
+                used += size(&idea);
+                own.push(idea);
+            } else {
+                rest.push(idea);
+            }
+        }
+        left = rest;
+        parts.push((std::mem::take(current), own));
+    };
+    for passage in passages {
+        if filled + size(&passage) > room / 2 && !current.is_empty() {
+            close(&mut current, false);
+            filled = 0;
+        }
+        filled += size(&passage);
+        current.push(passage);
+    }
+    close(&mut current, true);
+    parts
+}
+
+/// A text of the digest while it is written: `stop:chapter_01`, `card:found`, `term:tg`, `claim:u1`.
+pub type Texts = BTreeMap<String, Value>;
+
+/// What the requests of a document share.
+pub struct Writer<'a> {
+    pub source: &'a Value,
+    pub knowledge: &'a Value,
+    pub document: Document,
+    pub profile: &'static str,
+    units: HashMap<String, Value>,
+    chapters: Vec<(String, Vec<Value>)>,
+}
+
+impl<'a> Writer<'a> {
+    pub fn new(source: &'a Value, knowledge: &'a Value, profile: &'static str) -> Self {
+        Self {
+            source, knowledge, profile,
+            document: Document::new(source, knowledge),
+            units: list(knowledge, "units").iter().map(|unit| (text(unit, "id").to_string(), unit.clone())).collect(),
+            chapters: ideas_by_chapter(knowledge),
+        }
+    }
+
+    fn language(&self) -> &str {
+        text(self.knowledge, "language")
+    }
+
+    fn body(&self) -> Map<String, Value> {
+        let mut body = Map::new();
+        body.insert("language".into(), json!(self.language()));
+        body.insert("title".into(), self.source["title"].clone());
+        body.insert("profile".into(), json!(self.profile));
+        body
+    }
+
+    /// The request for the texts of a group. `written` holds the texts of the groups before.
+    pub fn write_body(&self, group: &[Part], written: &Texts) -> Value {
+        let stops: Vec<Value> = group.iter().map(|part| {
+            let mut stop = json!({"stop_id": part.chapter, "title": part.title, "passages": part.passages.iter().map(|passage| passage["id"].clone()).collect::<Vec<_>>(),
+                "ideas": part.ideas});
+            if let Some((number, count)) = part.of {
+                stop["part"] = json!(format!("{number} of {count}"));
+                if let Some(earlier) = written.get(&format!("stop:{}", part.chapter)) {
+                    stop["earlier"] = earlier.clone();
+                }
+            }
+            stop
+        }).collect();
+        let marks = has_card(self.profile);
+        let mut body = self.body();
+        body.insert("card_fields".into(), json!(card_fields(self.profile)));
+        body.insert("claims_wanted".into(), json!(marks));
+        body.insert("terms_wanted".into(), json!(marks));
+        body.insert("known_terms".into(), json!(written.iter().filter(|(id, _)| id.starts_with("term:")).map(|(_, term)| term["term"].clone()).collect::<Vec<_>>()));
+        body.insert("stops".into(), json!(stops));
+        body.insert("original_passages".into(), json!(self.passages(group, stops_evidence(&stops))));
+        Value::Object(body)
+    }
+
+    fn passages(&self, group: &[Part], more: BTreeSet<String>) -> Vec<Value> {
+        let mut ids: HashSet<String> = group.iter().flat_map(|part| part.passages.iter()).map(|passage| text(passage, "id").to_string()).collect();
+        ids.extend(more);
+        crate::sections::read_by_ai(self.source).iter().filter(|snippet| ids.contains(text(snippet, "id"))).map(models::semantic_snippet).collect()
+    }
+
+    /// The texts of an answer under their names. What the request did not ask for is left out.
+    pub fn texts(&self, group: &[Part], answer: &Value) -> Texts {
+        let mut texts = Texts::new();
+        let stops: HashSet<&str> = group.iter().map(|part| part.chapter.as_str()).collect();
+        for stop in list(answer, "stops").iter().filter(|stop| stops.contains(text(stop, "stop_id"))) {
+            let mut stop = stop.clone();
+            stop["evidence"] = tidy_evidence(&stop["evidence"]);
+            texts.entry(format!("stop:{}", text(&stop, "stop_id"))).or_insert(stop);
+        }
+        if !has_card(self.profile) {
+            return texts;
+        }
+        let ideas: HashSet<&str> = group.iter().flat_map(|part| part.ideas.iter()).map(|idea| text(idea, "id")).collect();
+        for claim in list(answer, "claims").iter().filter(|claim| ideas.contains(text(claim, "idea_id"))) {
+            texts.entry(format!("claim:{}", text(claim, "idea_id"))).or_insert_with(|| claim.clone());
+        }
+        for term in list(answer, "terms").iter().filter(|term| !text(term, "term").is_empty()) {
+            let mut term = term.clone();
+            term["evidence"] = if term["source"] == "document" { tidy_evidence(&term["evidence"]) } else { json!([]) };
+            texts.entry(format!("term:{}", text(&term, "term").to_lowercase())).or_insert(term);
+        }
+        let fields = card_fields(self.profile);
+        for line in list(answer, "card").iter().filter(|line| fields.contains(&text(line, "field")) && !text(line, "text").is_empty()) {
+            let mut line = line.clone();
+            line["evidence"] = tidy_evidence(&line["evidence"]);
+            texts.entry(format!("card:{}", text(&line, "field"))).or_insert(line);
+        }
+        texts
+    }
+
+    /// Every reason why a text may not be shown.
+    pub fn faults(&self, id: &str, item: &Value) -> Vec<String> {
+        match id.split_once(':').map(|(kind, _)| kind) {
+            Some("claim") => return self.claim_faults(item).into_iter().collect(),
+            Some("stop") if text(item, "answer").is_empty() => return Vec::new(),
+            _ => {}
+        }
+        let (texts, most): (&[&str], &[usize]) = match id.split_once(':').map(|(kind, _)| kind) {
+            Some("stop") => (&["question", "answer"], &[QUESTION_CHARS, ANSWER_CHARS]),
+            Some("term") => (&["term", "meaning"], &[TERM_CHARS, MEANING_CHARS]),
+            _ => (&["text"], &[CARD_CHARS]),
+        };
+        let mut faults = Vec::new();
+        for (name, most) in texts.iter().zip(most) {
+            let length = text(item, name).chars().count();
+            if length == 0 || length > *most {
+                faults.push(format!("{name} is empty or longer than {most} characters"));
+            }
+        }
+        let added = item["source"] == "distill";
+        if added {
+            // Nothing proves a number of a meaning that is not from the document.
+            if text(item, "meaning").chars().any(|character| character.is_ascii_digit()) {
+                faults.push("a meaning that is not from the document may have no number".into());
+            }
+        } else if let Err(fault) = self.evidence_fault(item) {
+            faults.push(fault);
+            return faults;
+        }
+        let cited = self.document.cited(item);
+        for name in texts.iter().filter(|name| **name != "term") {
+            let written = text(item, name);
+            if !added {
+                faults.extend(cited.alarms(written, self.language()).iter().map(|alarm| alarm.reason()));
+            }
+            faults.extend(self.document.refused(written).map(|refusal| refusal.reason()));
+        }
+        if id.starts_with("stop:") {
+            faults.extend(result_fault(item));
+        }
+        if !added {
+            faults.extend(self.owner_fault(id, item));
+        }
+        faults
+    }
+
+    fn evidence_fault(&self, item: &Value) -> Result<(), String> {
+        if list(item, "evidence").is_empty() {
+            return Err("it cites no passage".into());
+        }
+        let known: HashSet<String> = self.document.ids().map(str::to_string).collect();
+        if list(item, "evidence").iter().flat_map(|entry| list(entry, "snippet_ids")).any(|id| !known.contains(id.as_str().unwrap_or_default())) {
+            return Err("it cites a passage that does not exist".into());
+        }
+        let quoted = json!({"id": "text", "evidence": item["evidence"]});
+        models::validate_grounding(self.source, &[quoted], &[]).map_err(|_| "a quote is not in its passages word for word, or its passages do not stand one after another".into())
+    }
+
+    /// The sentences of the document that the quotes of an item stand in, one by one: a passage about this study may name
+    /// another work in its last sentence.
+    fn sentences(&self, item: &Value) -> Vec<String> {
+        let quoted = list(item, "evidence").iter().map(|entry| owner::quoted_sentences(&self.document.cited_text(&json!({"evidence": [entry]})), text(entry, "quote")));
+        quoted.flat_map(|found| super::absence::sentences(&found).into_iter().map(|sentence| sentence.trim().to_string()).collect::<Vec<_>>()).filter(|sentence| !sentence.is_empty()).collect()
+    }
+
+    /// A value of a cited work may be told, and the text must say whose it is. It is never what this study found or did.
+    fn owner_fault(&self, id: &str, item: &Value) -> Option<String> {
+        let sentences = self.sentences(item);
+        if !owner::only_of_others(&sentences) || id.starts_with("term:") {
+            return None;
+        }
+        let marks = owner::citations(&sentences.join(" ")).join(", ");
+        match id {
+            "card:studied" | "card:how" | "card:found" | "card:concluded" | "card:limits" => Some(format!("the cited sentence is about another work ({marks}), not about this study")),
+            _ if owner::says_so(text(item, "answer")) || owner::says_so(text(item, "text")) => None,
+            _ => Some(format!("the cited sentence is about another work ({marks}); say so in the text")),
+        }
+    }
+
+    fn claim_faults(&self, claim: &Value) -> Option<String> {
+        let unit = self.units.get(text(claim, "idea_id"))?;
+        let sentences = self.sentences(unit);
+        let marks = owner::citations(&sentences.join(" "));
+        match text(claim, "owner") {
+            "this_study" if owner::only_of_others(&sentences) => Some(format!("every sentence that this idea cites names another work ({}); is it a result of this study?", marks.join(", "))),
+            "other_study" if marks.is_empty() && !sentences.iter().any(|sentence| sentence.contains("et al")) => Some("no sentence that this idea cites names another work".into()),
+            "distill" if !sentences.is_empty() => Some("this idea cites the document, so it is not added by the app".into()),
+            owner if !OWNERS.contains(&owner) => Some("the owner is unknown".into()),
+            _ => None,
+        }
+    }
+
+    /// The request that sends texts back, with every reason. Their stops come with all their passages.
+    pub fn repair_body(&self, group: &[Part], texts: &Texts, reasons: &BTreeMap<String, Vec<String>>) -> Value {
+        let sent_back: Vec<Value> = reasons.iter().filter_map(|(id, reasons)| {
+            let mut entry = json!({"id": id, "text": texts.get(id)?, "reasons": reasons});
+            if let Some(unit) = id.strip_prefix("claim:").and_then(|id| self.units.get(id)) {
+                entry["idea"] = idea_for_the_ai(unit);
+            }
+            Some(entry)
+        }).collect();
+        let mut body = self.body();
+        body.insert("sent_back".into(), json!(sent_back));
+        body.insert("original_passages".into(), json!(self.passages(group, stops_evidence(&texts.values().cloned().collect::<Vec<_>>()))));
+        Value::Object(body)
+    }
+
+    pub fn review_body(&self, group: &[Part], texts: &Texts) -> Value {
+        let items: Vec<Value> = texts.iter().map(|(id, item)| {
+            let mut entry = json!({"item_id": id});
+            for (key, value) in item.as_object().into_iter().flatten().filter(|(key, value)| !matches!(key.as_str(), "stop_id" | "idea_id" | "idea_ids" | "field" | "evidence") && !value.is_null()) {
+                entry[key] = value.clone();
+            }
+            let cited = if let Some(unit) = self.units.get(text(item, "idea_id")) {
+                (entry["idea"], entry["summary"]) = (unit["title"].clone(), unit["summary"].clone());
+                unit
+            } else {
+                item
+            };
+            entry["cited"] = json!(list(cited, "evidence").iter().flat_map(|entry| list(entry, "snippet_ids")).collect::<Vec<_>>());
+            entry
+        }).collect();
+        let mut body = self.body();
+        body.insert("items".into(), json!(items));
+        body.insert("original_passages".into(), json!(self.passages(group, stops_evidence(&texts.values().cloned().collect::<Vec<_>>()))));
+        Value::Object(body)
+    }
+
+    /// The faults that a review names, by text. The reviewer's owner of a claim is kept beside them.
+    pub fn issues(&self, texts: &Texts, answer: &Value) -> (BTreeMap<String, Vec<String>>, BTreeMap<String, String>) {
+        let (mut faults, mut owners): (BTreeMap<String, Vec<String>>, BTreeMap<String, String>) = Default::default();
+        for issue in list(answer, "issues").iter().filter(|issue| texts.contains_key(text(issue, "item_id"))) {
+            let id = text(issue, "item_id").to_string();
+            let owner = text(issue, "owner");
+            if id.starts_with("claim:") {
+                // Only the owner of an idea is asked here; its text was reviewed when it was written.
+                if OWNERS.contains(&owner) && texts[&id]["owner"] != owner {
+                    faults.entry(id.clone()).or_default().push(format!("a review says {owner}: {}", text(issue, "reason")));
+                    owners.insert(id, owner.to_string());
+                }
+                continue;
+            }
+            faults.entry(id).or_default().push(format!("a review says {}: {}", text(issue, "verdict"), text(issue, "reason")));
+        }
+        (faults, owners)
+    }
+
+    /// The digest from the texts that passed. `left_out` names the lines of the card whose text did not pass.
+    pub fn record(&self, texts: &Texts, left_out: &BTreeSet<String>) -> Value {
+        let marks = has_card(self.profile);
+        let stops: Vec<Value> = self.chapters.iter().map(|(chapter, ideas)| {
+            let written = texts.get(&format!("stop:{chapter}")).cloned().unwrap_or(Value::Null);
+            let answered = !text(&written, "answer").is_empty() && !text(&written, "question").is_empty();
+            let own: HashSet<&str> = ideas.iter().map(|idea| text(idea, "id")).collect();
+            let mut chosen: Vec<&str> = Vec::new();
+            for id in list(&written, "idea_ids").iter().filter_map(Value::as_str).filter(|id| own.contains(id)) {
+                if !chosen.contains(&id) {
+                    chosen.push(id);
+                }
+            }
+            if chosen.is_empty() {
+                chosen = main_ideas(self.knowledge, chapter, ideas);
+            }
+            chosen.truncate(MOST_IDEAS);
+            json!({
+                "chapter_id": chapter,
+                "question": if answered { text(&written, "question") } else { "" },
+                "result": if answered && RESULTS.contains(&text(&written, "result")) { written["result"].clone() } else { Value::Null },
+                "answer": if answered { text(&written, "answer") } else { "" },
+                "evidence": if answered { written["evidence"].clone() } else { json!([]) },
+                "idea_ids": chosen,
+            })
+        }).collect();
+        let card = marks.then(|| card_fields(self.profile).into_iter().map(|field| {
+            let id = format!("card:{field}");
+            match texts.get(&id) {
+                Some(line) => json!({"field": field, "state": STATED, "text": line["text"], "evidence": line["evidence"]}),
+                None => json!({"field": field, "state": if left_out.contains(&id) { LEFT_OUT } else { NOT_STATED }, "text": null, "evidence": []}),
+            }
+        }).collect::<Vec<_>>());
+        let mut claims = Map::new();
+        for unit in list(self.knowledge, "units").iter().filter(|_| marks) {
+            claims.insert(text(unit, "id").into(), self.claim(unit, texts));
+        }
+        let mut terms: Vec<Value> = texts.iter().filter(|(id, _)| marks && id.starts_with("term:")).map(|(_, term)| json!({"term": term["term"], "meaning": term["meaning"], "source": term["source"], "evidence": term["evidence"]})).collect();
+        // A meaning of the document comes first when there are too many.
+        terms.sort_by_key(|term| term["source"] != "document");
+        terms.truncate(MOST_TERMS);
+        json!({"version": VERSION, "profile": self.profile, "card": card, "stops": stops, "claims": claims, "terms": terms, "failed": null})
+    }
+
+    fn claim(&self, unit: &Value, texts: &Texts) -> Value {
+        if list(unit, "evidence").is_empty() {
+            return json!({"owner": "distill", "citations": []});
+        }
+        let written = texts.get(&format!("claim:{}", text(unit, "id"))).cloned().unwrap_or(Value::Null);
+        let owner = Some(text(&written, "owner")).filter(|owner| OWNERS.contains(owner)).unwrap_or("unclear");
+        // The marks are read from the document: the ones that the AI names when they stand there, else all of the sentence.
+        let stand = owner::citations(&self.sentences(unit).join(" "));
+        let named: Vec<String> = list(&written, "citations").iter().filter_map(Value::as_str).flat_map(owner::citations).filter(|mark| stand.contains(mark)).collect();
+        let mut marks = if owner != "other_study" { Vec::new() } else if named.is_empty() { stand } else { named };
+        marks.truncate(MOST_CITATIONS);
+        json!({"owner": owner, "citations": marks})
+    }
+}
+
+/// The ideas of a chapter that stand for it when nobody chose: the ones that the chapter names, checked ones first.
+fn main_ideas<'v>(knowledge: &'v Value, chapter: &str, ideas: &'v [Value]) -> Vec<&'v str> {
+    let named: Vec<&str> = list(knowledge, "chapters").iter().find(|item| text(item, "id") == chapter).map(|item| list(item, "unit_ids").iter().filter_map(Value::as_str).collect()).unwrap_or_default();
+    let mut chosen: Vec<&Value> = ideas.iter().filter(|idea| named.contains(&text(idea, "id"))).collect();
+    if chosen.is_empty() {
+        chosen = ideas.iter().collect();
+    }
+    chosen.sort_by_key(|idea| idea["status"] != "source");
+    chosen.into_iter().map(|idea| text(idea, "id")).collect()
+}
+
+/// The stops of a piece without a digest: their ideas, and no text.
+pub fn bare_stops(knowledge: &Value) -> Vec<Value> {
+    ideas_by_chapter(knowledge).iter().map(|(chapter, ideas)| {
+        let ideas: Vec<&str> = main_ideas(knowledge, chapter, ideas).into_iter().take(MOST_IDEAS).collect();
+        json!({"chapter_id": chapter, "question": "", "result": null, "answer": "", "evidence": [], "idea_ids": ideas})
+    }).collect()
+}
+
+/// Adds the texts of a group. A card field that more than one group wrote keeps the better line: the first group has the
+/// abstract and the introduction, the last one the conclusion and the limits. The next part of a stop answers for all of it.
+pub fn join(texts: &mut Texts, new: Texts) {
+    for (id, item) in new {
+        let later = matches!(id.as_str(), "card:concluded" | "card:limits") || id.starts_with("stop:") && !text(&item, "answer").is_empty();
+        if later || !texts.contains_key(&id) {
+            texts.insert(id, item);
+        }
+    }
+}
+
+fn result_fault(stop: &Value) -> Option<String> {
+    let result = stop["result"].as_str()?;
+    let first = text(stop, "answer").to_lowercase().split(|character: char| !character.is_alphabetic()).next().unwrap_or_default().to_string();
+    let says = |words: &[&str]| words.contains(&first.as_str());
+    let against = match result {
+        "yes" => says(&["không", "no", "not"]),
+        "no" => says(&["có", "yes"]),
+        "very_little" | "partly" | "not_stated" => false,
+        _ => return Some("result has an unknown value".into()),
+    };
+    against.then(|| format!("result says {result} and the answer says the opposite"))
+}
+
+fn stops_evidence(items: &[Value]) -> BTreeSet<String> {
+    let of = |item: &Value| list(item, "evidence").iter().flat_map(|entry| list(entry, "snippet_ids")).filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>();
+    items.iter().flat_map(|item| of(item).into_iter().chain(item.get("earlier").map(of).unwrap_or_default())).collect()
+}
+
+/// Evidence in the shape of the record: only its two fields, and no empty entry.
+fn tidy_evidence(evidence: &Value) -> Value {
+    let entries = evidence.as_array().into_iter().flatten().filter(|entry| entry["snippet_ids"].as_array().is_some_and(|ids| !ids.is_empty()) && !text(entry, "quote").is_empty());
+    Value::Array(entries.take(MOST_EVIDENCE).map(|entry| json!({"snippet_ids": entry["snippet_ids"], "quote": entry["quote"]})).collect())
+}
+
+#[cfg(test)]
+#[path = "writing_tests.rs"]
+mod tests;

@@ -16,6 +16,7 @@ use crate::providers::{Cancelled, Progress, Provider, ProviderError};
 use crate::pyjson;
 use crate::skills;
 
+mod digest_pass;
 mod screen_pass;
 
 pub const PIPELINE_REVISION: &str = "2.0";
@@ -57,6 +58,7 @@ pub fn all_instructions() -> String {
     [
         LECTURE_PARTS_INSTRUCTION, ADDED_SLIDES_INSTRUCTION, LECTURE_FRAME_INSTRUCTION, EXTRACTION_INSTRUCTION, REVIEW_INSTRUCTION, CORRECTIONS_INSTRUCTION,
         SYNTHESIS_INSTRUCTION_SUFFIX, HEADLINE_INSTRUCTION, PRESENTATION_INSTRUCTION, FIGURE_INSTRUCTION, crate::ask_ai::INSTRUCTION,
+        crate::document_digest::writing::WRITE, crate::document_digest::writing::REPAIR, crate::document_digest::writing::REVIEW,
     ]
     .join("\n")
 }
@@ -154,6 +156,8 @@ enum Contract {
     AddedSlides,
     ScreenAdditions,
     TextRewrite,
+    DigestDraft,
+    DigestReview,
 }
 
 impl Contract {
@@ -170,6 +174,8 @@ impl Contract {
             Self::AddedSlides => crate::schemas::added_slides(),
             Self::ScreenAdditions => crate::screen_additions::schema(),
             Self::TextRewrite => crate::schemas::text_rewrite(),
+            Self::DigestDraft => crate::document_digest::writing::draft_schema(),
+            Self::DigestReview => crate::document_digest::writing::review_schema(),
         }
     }
 
@@ -186,6 +192,8 @@ impl Contract {
             Self::AddedSlides => models::normalize_added_slides(value),
             Self::ScreenAdditions => crate::screen_additions::normalize_answer(value),
             Self::TextRewrite => crate::ask_ai::normalize_answer(value),
+            Self::DigestDraft => crate::document_digest::writing::normalize_draft(value),
+            Self::DigestReview => crate::document_digest::writing::normalize_review(value),
         }
     }
 }
@@ -2046,6 +2054,8 @@ impl Pipeline {
         {
             limitations.push("Some source passages have no verified timestamp.".into());
         }
+        // The lines of the app stand behind the ones of the AI.
+        let own_limits = limitations.len();
         // A written document with pages that could not be read (change local-sources-r2): the piece says so.
         if let Some(note) = source.pointer("/metadata/document_note").and_then(Value::as_str) {
             limitations.push(format!("{note}."));
@@ -2054,6 +2064,7 @@ impl Pipeline {
             true => crate::document_words::checked_against(language == "vi").into(),
             false => "Source grounding was checked against the supplied transcript; speaker claims were not externally fact-checked.".into(),
         });
+        let own_limits = limitations[own_limits..].to_vec();
         let mut chapters = Vec::new();
         for (index, group) in chapter_sections.iter().enumerate() {
             let (depth, share) = chapter_profile(group);
@@ -2136,8 +2147,12 @@ impl Pipeline {
         // The screen pass (video-analysis F4) runs only for a source with a screen track. It reads the
         // finished knowledge and returns additions that are saved beside it: no later stage sees them.
         let screen = screen_pass::run(self, &source, &mut knowledge, work_dir).await?;
+        // The digest of a document (paper-profile T7): the notes of its ideas are checked against the whole text, its limits
+        // become at most eight, and each stop gets a question with its answer. No other source comes in here.
+        let document_type = preferences.get("document_type").and_then(Value::as_str);
+        let mut digest = digest_pass::run(self, &source, &mut knowledge, &own_limits, document_type, work_dir).await?;
         let knowledge_path = work_dir.join("knowledge.json");
-        write_json(&knowledge_path, &screen.saved(&knowledge)?)?;
+        write_json(&knowledge_path, &digest.saved(&screen.saved(&knowledge)?))?;
         // The frame of each kept addition is saved into the piece now; every other frame is deleted.
         let frames = self.screen_frames.lock().ok().and_then(|mut slot| slot.take()).unwrap_or_default();
         crate::screen_frames::keep(frames, work_dir, screen.additions(), self.cancelled.as_ref()).await;
@@ -2243,17 +2258,14 @@ impl Pipeline {
             .await?;
         let dropped_charts = array(&figures, "dropped");
         for line in dropped_charts_limitation(&dropped_charts) {
-            if let Some(items) = knowledge.get_mut("limitations").and_then(Value::as_array_mut) {
-                if !items.contains(&json!(line)) {
-                    items.push(json!(line));
-                    write_json(&knowledge_path, &screen.saved(&knowledge)?)?;
-                }
+            if digest.add_limitation(&mut knowledge, &line) {
+                write_json(&knowledge_path, &digest.saved(&screen.saved(&knowledge)?))?;
             }
         }
         let mut lecture: Option<Value> = None;
         // The page and the deck show the screen additions, with their frames: they are drawn from the saved
         // knowledge (the knowledge and its additions), and from a source record that carries the frames.
-        let shown = screen.saved(&knowledge)?;
+        let shown = digest.saved(&screen.saved(&knowledge)?);
         let mut shown_source = source.clone();
         crate::screen_frames::attach(&mut shown_source, work_dir, &shown);
         let page_path = if output_format == "lecture" {
@@ -2329,6 +2341,9 @@ impl Pipeline {
         });
         if let Some(entry) = screen.record() {
             record["screen_pass"] = entry.clone();
+        }
+        if let Some(entry) = digest.record() {
+            record["document_checks"] = entry.clone();
         }
         let generation_path = work_dir.join("generation.json");
         write_json(&generation_path, &record)?;
