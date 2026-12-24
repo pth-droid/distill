@@ -522,3 +522,56 @@ test('Alt+Up and Alt+Down on a selected thumbnail move the whole selection one p
   await expect.poll(titles).toEqual([a, b, c, d]);
   expect(ops[1]).toEqual({type: 'move', slides: [[0, 2], [0, 3]], to: [0, 1]});
 });
+
+// A new page can learn late that its window is wide: the browser first reports a narrow one, and corrects that after the
+// page has asked for its slide (measured in docs/changes/timing-faults.md). Here the correction comes at the worst
+// moment every time: just before the deck hears of the new address.
+async function lateWidth(page) {
+  await page.addInitScript(() => {
+    if (!/\/slides\/edit\?r=/.test(location.href)) return;
+    const real = window.matchMedia.bind(window);
+    window.matchMedia = query => {
+      const list = real(query), heard = [];
+      if (!query.includes('min-width: 761px')) return list;
+      let known = false;
+      const report = () => {
+        if (known) return;
+        known = true;
+        heard.forEach(listener => listener());
+        document.documentElement.dataset.width = 'reported late';
+      };
+      addEventListener('hashchange', event => { if (event.isTrusted) report(); }, true);
+      addEventListener('load', report);
+      return {get matches() { return known && list.matches; }, addEventListener: (type, listener) => heard.push(listener)};
+    };
+  });
+}
+
+test('a structure edit opens the new page at its slide, also when the page learns its width late', async ({page}) => {
+  const deck = await openEditor(page, 'Late width deck');
+  await lateWidth(page);
+  const slides = deck.locator('.rail-slide');
+  const opensAt = async (notice, slide) => {
+    await expect(page.locator('#notice')).toContainText(notice);
+    await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
+    await expect(deck.locator('html')).toHaveAttribute('data-width', 'reported late');
+    await expect(deck.locator('.slide-frame.is-current')).toHaveAttribute('data-slide', slide);
+    await expect(deck.locator('.rail-slide.is-current')).toHaveAttribute('data-at', slide);
+  };
+  // The server names the slide: the new one, then the hidden one.
+  await slides.last().locator('.rail-open').click();
+  await deck.locator('[data-tool="add"]').click();
+  await page.locator('#insert-dialog [data-template="points"]').click();
+  await opensAt('Blank slide added', '0.2');
+  await slides.first().locator('.rail-open').click();
+  await deck.locator('[data-tool="hide"]').click();
+  await opensAt('Slide hidden', '0.0');
+  // Undo opens at the slide in view. Its number leaves the hidden slide out, so the page has to find its place too.
+  await slides.last().locator('.rail-open').click();
+  await deck.locator('[data-tool="duplicate"]').click();
+  await opensAt('Slide duplicated', '0.3');
+  await slides.nth(2).locator('.rail-open').click();
+  await expect(deck.locator('.rail-slide.is-current')).toHaveAttribute('data-at', '0.2');
+  await deck.locator('[data-tool="undo"]').click();
+  await opensAt('Undone', '0.2');
+});

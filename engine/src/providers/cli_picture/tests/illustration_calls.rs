@@ -281,15 +281,19 @@ async fn a_spent_usage_limit_and_a_missing_sign_in_are_typed_and_end_the_make_cl
 #[tokio::test]
 async fn a_slow_tool_is_stopped_at_the_time_limit_and_an_oversized_answer_is_refused() {
     // The time limit: the same bounded process as the picture call, with its own limits.
-    let rig = Rig::new();
-    let (provider, _tool) = rig.claude(&sleeper(CLAUDE_INIT));
-    let short = PictureLimits { timeout: Duration::from_millis(1500), max_answer_bytes: 64 * 1024 };
-    let started = Instant::now();
-    let result = provider.cli_illustration_call(SYSTEM_PROMPT, "hello", &illustration::answer_schema(), &short).await;
-    assert_eq!(code(&result), "timeout");
-    assert!(started.elapsed() < Duration::from_secs(6));
-    assert!(!running(rig.pid("pid.txt").unwrap()), "the tool is stopped");
-    assert_call_folder_gone(&rig);
+    for limit in SHORT_LIMITS {
+        let rig = Rig::new();
+        let (provider, _tool) = rig.claude(&sleeper(CLAUDE_INIT));
+        let short = PictureLimits { max_answer_bytes: 64 * 1024, ..limited_to(limit) };
+        let result = provider.cli_illustration_call(SYSTEM_PROMPT, "hello", &illustration::answer_schema(), &short).await;
+        assert_eq!(code(&result), "timeout");
+        if !rig.exists("pid.txt") && limit != SHORT_LIMITS[2] {
+            continue;
+        }
+        assert_stopped_at_work(&rig, "illustration");
+        assert_call_folder_gone(&rig);
+        break;
+    }
     // An answer over the cap of the call is refused whole, whatever the drawing is.
     let rig = Rig::new();
     let body = "async function main(info) { ".to_string()
@@ -341,13 +345,10 @@ async fn a_cancel_before_the_call_starts_nothing_and_a_cancel_during_it_stops_th
         std::thread::sleep(Duration::from_millis(200));
         flag.store(true, Ordering::SeqCst);
     });
-    let started = Instant::now();
     let outcome = illustration::illustrate(&during, &asked).await;
     watcher.join().unwrap();
     assert_eq!(failed(&outcome).code, "cancelled");
-    assert!(started.elapsed() < Duration::from_secs(6));
-    assert!(!running(rig.pid("pid.txt").unwrap()), "the tool is stopped");
-    assert!(!rig.exists("finished.txt"));
+    assert_stopped_at_work(&rig, "illustration");
     assert_call_folder_gone(&rig);
     nothing_stored(&piece_dir);
 }

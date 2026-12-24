@@ -599,10 +599,13 @@ async fn a_look_change_that_cannot_happen_says_why() {
     assert_eq!(generation_record(&pool, &id).await.unwrap()["metadata"]["slide_theme"], "forest", "nothing was saved");
 }
 
-/// Tests that change process-wide environment variables (PATH, ProgramFiles, the browser folders) hold this lock
+/// Tests that change process-wide environment variables (ProgramFiles, the browser folders) hold this lock
 /// for writing (`env_changes`), and so run alone. Tests that start a program by name need PATH as it is (a fake
 /// tool of `screen_fetch` starts `powershell`, the launch test starts `cmd`): they hold it for reading
 /// (`env_as_it_is`), so they still run beside each other, and never while a test changes PATH.
+///
+/// PATH itself is changed only in a process of its own (`alone`). Every test that uses FFmpeg finds it by PATH, and
+/// a child process gets the PATH of the moment; a lock helps only the tests that remember to take it.
 pub(crate) static ENV_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
 
 pub(crate) fn env_changes() -> std::sync::RwLockWriteGuard<'static, ()> {
@@ -611,6 +614,25 @@ pub(crate) fn env_changes() -> std::sync::RwLockWriteGuard<'static, ()> {
 
 pub(crate) fn env_as_it_is() -> std::sync::RwLockReadGuard<'static, ()> {
     ENV_LOCK.read().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+const ALONE: &str = "DISTILL_TEST_ALONE";
+
+/// For a test that changes what the whole process uses. In the shared process it runs the named test (the caller)
+/// again in a process of its own, fails when that fails, and says `false`: the caller has nothing more to do. In
+/// that other process it says `true`.
+pub(crate) fn alone(test: &str) -> bool {
+    if std::env::var(ALONE).is_ok_and(|name| name == test) {
+        return true;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([test, "--exact", "--nocapture"])
+        .env(ALONE, test)
+        .output()
+        .unwrap();
+    let said = format!("{}\n{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    assert!(output.status.success() && said.contains("1 passed"), "{test} in a process of its own:\n{said}");
+    false
 }
 
 /// Sets environment variables for one test and puts the old values back when dropped.
@@ -622,6 +644,7 @@ impl EnvChange {
     }
 
     pub(crate) fn set(&mut self, name: &str, value: Option<&std::ffi::OsStr>) {
+        assert!(!name.eq_ignore_ascii_case("PATH") || std::env::var_os(ALONE).is_some(), "a test that changes PATH runs alone (see `alone`)");
         if !self.0.iter().any(|(saved, _)| saved == name) {
             self.0.push((name.to_string(), std::env::var_os(name)));
         }

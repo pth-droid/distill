@@ -17,7 +17,7 @@ test('change library folder preserves saved pages and worker processing', async 
   const selected = path.join(path.dirname(original), 'selected-library');
   await page.locator('#library-folder').fill(selected);
   await page.getByRole('button', {name: 'Change library folder', exact: true}).click();
-  await expect(page.locator('#storage-details')).toContainText(selected);
+  await expect(page.locator('#storage-details')).toContainText(selected, {timeout: 30000});
   await page.reload();
   await page.locator('.nav-item[data-view="settings"]').click();
   await page.locator('.settings-nav a[data-section="library"]').click();

@@ -1260,6 +1260,9 @@ exit 0
     /// run meanwhile. Here a stand-in for that test keeps PATH empty for a second and the tool starts inside it.
     #[tokio::test]
     async fn a_tool_started_while_another_test_changes_path_still_runs() {
+        if !crate::api_tests::alone("screen_fetch::tests::a_tool_started_while_another_test_changes_path_still_runs") {
+            return;
+        }
         let folder = test_folder("path-race");
         let tool = fake_tool(&folder, "yt-dlp", "exit 0\n");
         let (inside, inside_signal) = std::sync::mpsc::channel();

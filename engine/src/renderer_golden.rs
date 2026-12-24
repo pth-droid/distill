@@ -39,11 +39,15 @@ const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "
 /// The removal of Share to phone (M4) took the pages of the phone copy out of every group, so all five have new
 /// hashes. They were taken on `d89b710`, the commit before the removal, by running this file there with those pages left
 /// out: the deck and the edit page have the bytes of before the removal.
+///
+/// Merging `timing-faults` into `editor-finishing` re-pinned the three edit-page groups, because that change opens a slide
+/// in another way (`jump` in `lecture-edit.js`). With the `lecture-edit.js` of `8c370a7` in the merged tree this test gave
+/// the hashes of before the merge, so no other asset of the pages changed. `overflow` and `presented` kept theirs.
 const GOLDEN: &[(&str, &str)] = &[
-    ("figures", "3aa24e1449c1492d2bbcf0fb63c9f1c83bce0a9526473cdf42eae3503d925fdc"),
-    ("variants", "5cbdb92e5aeb5ded2128ae897774a3aba3c75b35fbe23dd18135992a54d6a64e"),
+    ("figures", "88e86740b4cd3a1347e003ec4d89caf0b1f4f283cc6d0b057c1f92835a137591"),
+    ("variants", "c08f70fd569568030debdb63d6c4244783b87d1e07c5a0560a32b4c8075e3e5e"),
     ("overflow", "1facd7251728df317dbfd1f59da176b99e53efaaadaf6ff7cda8e13d0804af47"),
-    ("screen", "f7dfc68c9eff4aedb9325fe9c0360f6db952669f5dfa0dc750e3dedd971d33d5"),
+    ("screen", "b653e1a747eb2322b6958025f8796729effb88a67b6de7dcbc46827e289f0357"),
     ("presented", "b0b1a400eb59fe1c9b76d1a6728f6494c4aaf390cb35b2d8550a674a75554694"),
 ];
 
