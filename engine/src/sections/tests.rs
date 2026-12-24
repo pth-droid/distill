@@ -1,7 +1,7 @@
 use super::*;
 
 /// A sentence of the body with this many characters.
-fn prose(word: &str, count: usize) -> String {
+pub fn prose(word: &str, count: usize) -> String {
     let mut text = format!("{word} was measured in the same way as before");
     while text.chars().count() < count {
         text.push_str(" and it was written down");
@@ -9,7 +9,7 @@ fn prose(word: &str, count: usize) -> String {
     format!("{}.", text.chars().take(count - 1).collect::<String>().trim_end())
 }
 
-fn plain(text: &str, page: usize) -> Paragraph {
+pub fn plain(text: &str, page: usize) -> Paragraph {
     Paragraph { text: text.into(), pages: vec![page], ..Paragraph::default() }
 }
 
@@ -43,7 +43,7 @@ fn names(structure: &Structure) -> Vec<String> {
 }
 
 /// A paper without any style: its headings are lines like the others.
-fn paper(blocks: &[(&str, usize)]) -> Vec<Paragraph> {
+pub fn paper(blocks: &[(&str, usize)]) -> Vec<Paragraph> {
     blocks.iter().enumerate().flat_map(|(page, (title, length))| [plain(title, page), plain(&prose(title, *length), page)]).collect()
 }
 
@@ -337,7 +337,7 @@ fn a_part_and_a_figure_are_named_in_the_language_of_the_piece() {
 }
 
 /// A source of a document: its passages with the record beside them.
-fn source_of(paragraphs: &[Paragraph], outline: &[Entry]) -> Value {
+pub fn source_of(paragraphs: &[Paragraph], outline: &[Entry]) -> Value {
     let snippets: Vec<Value> = paragraphs.iter().enumerate().map(|(at, paragraph)| json!({"id": format!("s{:06}", at + 1), "text": paragraph.text})).collect();
     let mut source = json!({"snippets": snippets, "metadata": {"document_kind": "pdf"}});
     attach(&mut source, paragraphs, outline);
@@ -421,9 +421,7 @@ fn the_page_knows_what_distill_divided_itself() {
     let groups = full_text(&source, true);
     assert!(!divided_by_distill(&source));
     assert_eq!(groups.iter().map(|group| (group.title.as_str(), group.by_figures)).collect::<Vec<_>>(), [("Introduction", false), ("Results", true), ("Results, Hình 2", true), ("Conclusions", false)]);
-    let knowledge = json!({"sections": [{"id": "a", "snippet_ids": ["s000003", "s000004"]}, {"id": "b", "snippet_ids": ["s000009"]}], "chapters": [{"id": "one", "section_ids": ["a"]}, {"id": "two", "section_ids": ["b"]}]});
-    let data = page_data(&source, &source, &knowledge, true).unwrap();
-    assert_eq!(data["chapters"], json!({"one": {"pages": "trang 2", "by_figures": true}, "two": {"pages": "trang 1", "by_figures": false}}));
+    let data = page_data(&source, &source, &json!({}), &[], true).unwrap();
     assert_eq!((&data["kind"], &data["divided"]), (&json!("PDF"), &json!(false)));
     let even: Vec<Paragraph> = (0..20).map(|at| plain(&prose("Bean", 900), at / 4)).collect();
     assert!(divided_by_distill(&source_of(&even, &[])));

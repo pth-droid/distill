@@ -47,7 +47,7 @@ pub fn instructions(text: &str) -> String {
 const ORIGIN: &str = "    const origins={generated_captions:t('Automatic captions','Phụ đề tự động'),manual_captions:t('Publisher captions','Phụ đề của tác giả'),groq:t('Audio transcription','Chép lời từ âm thanh'),import:t('Imported text','Văn bản đã nhập')};\n";
 
 /// The words and the marks of a talk in the script of the page, each with what the page of a document has there.
-const SCRIPT: [(&str, &str); 16] = [
+const SCRIPT: [(&str, &str); 20] = [
     // A language that nobody named is not worth a line.
     (
         "    meta.append(el('span','',t('Source language: '",
@@ -56,7 +56,7 @@ const SCRIPT: [(&str, &str); 16] = [
     (ORIGIN, ""),
     ("t('Transcript: ','Bản chép lời: ')+(origins[source.origin]||t('Saved source','Nguồn đã lưu'))", "t('Document: ','Tài liệu: ')+doc.kind"),
     ("t('Read source at ','Đọc nguồn tại ')+label", "t('Read the passage: ','Đọc đoạn gốc: ')+placeOf(e.snippet_ids)"),
-    ("videoLink(start,t('Open source','Mở nguồn'))", "el('span','source-link',placeOf(s.snippet_ids))"),
+    ("videoLink(start,t('Open source','Mở nguồn'))", "placeMark(s.snippet_ids)"),
     ("The transcript is not evidence for this statement.", "The document is not evidence for this statement."),
     ("Bản chép lời không phải bằng chứng cho thông tin này.", "Tài liệu không phải bằng chứng cho thông tin này."),
     ("start===undefined?t('Untimed source','Nguồn không có mốc'):time(start)+(end!==undefined?`–${time(end)}`:'')", "placeOf(e.snippet_ids)"),
@@ -65,9 +65,15 @@ const SCRIPT: [(&str, &str); 16] = [
     ("Ý tưởng này liên quan đến hình ảnh hoặc thao tác mà bản chép lời chưa mô tả đầy đủ. Cần xem video gốc.", "Ý tưởng này liên quan đến hình, bảng hoặc công thức mà phần chữ chưa mô tả đầy đủ. Cần xem tài liệu gốc."),
     ("specialist chapters keep their details; conversation stays short.", "specialist chapters keep their details; simple ones stay short."),
     ("chương chuyên sâu giữ chi tiết, đoạn trò chuyện được rút gọn.", "chương chuyên sâu giữ chi tiết, chương đơn giản được rút gọn."),
-    ("head.append(videoLink(start,start===undefined?t(`Chapter ${i+1}`,`Chương ${i+1}`):time(start)),", "head.append(el('span','source-link',chapterPlace(c,i)),"),
+    ("head.append(videoLink(start,start===undefined?t(`Chapter ${i+1}`,`Chương ${i+1}`):time(start)),", "head.append(el('span','source-link',chapterPlace(c)),"),
     ("t('Untimed','Không có mốc')", "''"),
     ("banter:t('conversation','trò chuyện')", "banter:t('aside','ngoài lề')"),
+    // The place of a quote carries its passages, the quotes of an idea stand under it, and the chapters become the stops of the
+    // route (reader-document.js).
+    ("box.append(videoLink(start,caption),", "box.append(placeMark(e.snippet_ids,caption),"),
+    ("item.append(head,citedText('p','note-summary',u.summary,u));", "item.append(head,citedText('p','note-summary',u.summary,u),quotesOf(u));"),
+    ("'note-idea-title'),citedText('p','note-summary',u.summary,u));", "'note-idea-title'),citedText('p','note-summary',u.summary,u),quotesOf(u));"),
+    ("article.append(ideas);list.append(article);});}", "article.append(ideas);list.append(article);});drawStops(list);}"),
 ];
 /// The same for the script of the editor of the page.
 const EDIT_SCRIPT: [(&str, &str); 3] = [
@@ -108,16 +114,16 @@ pub struct PageWords {
 pub fn page(vi: bool) -> PageWords {
     if vi {
         PageWords {
-            full_text: "Toàn văn tài liệu",
-            about_full_text: "Nguyên văn của tài liệu, theo từng mục. Phần AI không đọc nằm ở cuối.",
+            full_text: "Tìm trong toàn văn và phần để riêng",
+            about_full_text: "Nguyên văn của mỗi mục nằm trong chặng của mục đó. Phần AI không đọc nằm ở đây.",
             search: "Tìm trong toàn văn",
             footer: "Một mô hình để khám phá tài liệu. Trang này đọc được khi không có Internet.",
             not_read: "AI không đọc phần này",
         }
     } else {
         PageWords {
-            full_text: "Full text of the document",
-            about_full_text: "The document’s own words, section by section. What the AI did not read stands at the end.",
+            full_text: "Search the full text, and the parts set aside",
+            about_full_text: "The document’s own words stand in the stop of their section. What the AI did not read stands here.",
             search: "Search the full text",
             footer: "A mental model for exploring the document. This page needs no internet connection.",
             not_read: "Not read by the AI",

@@ -77,7 +77,7 @@ fn section_label(title: &str, vi: bool) -> String {
 }
 
 /// The pages of a passage in the record: the first and the last.
-fn pages_of(record: &Value, id: &str) -> Option<(u64, u64)> {
+pub fn pages_of(record: &Value, id: &str) -> Option<(u64, u64)> {
     let pages: Vec<u64> = record["places"][whole_id(id)].as_array()?.iter().filter_map(|place| place[0].as_u64()).collect();
     Some((*pages.iter().min()?, *pages.iter().max()?))
 }
@@ -176,6 +176,8 @@ impl Places {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TextGroup {
     pub title: String,
+    /// The title is a heading of the document; a name that Distill gives is none.
+    pub heading: bool,
     pub level: usize,
     /// "page 8", "pages 8–10", "pages 1, 10"; `None` for a document without pages.
     pub pages: Option<String>,
@@ -192,7 +194,7 @@ pub struct TextGroup {
 pub fn full_text(source: &Value, vi: bool) -> Vec<TextGroup> {
     let Some(record) = record(source) else { return Vec::new() };
     let (sections, stops) = (starts(record, "sections"), starts(record, "stops"));
-    let group = |title: String, level: usize| TextGroup { title, level, pages: None, aside: false, by_figures: false, head: None, ids: Vec::new() };
+    let group = |title: String, level: usize| TextGroup { title, heading: false, level, pages: None, aside: false, by_figures: false, head: None, ids: Vec::new() };
     let mut asides = [("title_page", "Title page details", "Thông tin trang đầu"), ("author_statements", "Author statements", "Phần ghi của tác giả"), ("references", "References", "Tài liệu tham khảo")]
         .map(|(code, en, vietnamese)| (code, TextGroup { aside: true, ..group(if vi { vietnamese } else { en }.into(), 1) }));
     let mut groups: Vec<TextGroup> = Vec::new();
@@ -215,7 +217,7 @@ pub fn full_text(source: &Value, vi: bool) -> Vec<TextGroup> {
             level = section["level"].as_u64().unwrap_or(1).clamp(1, 4) as usize;
             // A heading that shares its passage with other text stays in the text too.
             let alone = key(text) == key(title);
-            groups.push(TextGroup { by_figures, head: alone.then(|| id.to_string()), ..group(title.to_string(), level) });
+            groups.push(TextGroup { heading: true, by_figures, head: alone.then(|| id.to_string()), ..group(title.to_string(), level) });
             if alone {
                 continue;
             }
@@ -238,25 +240,13 @@ pub fn full_text(source: &Value, vi: bool) -> Vec<TextGroup> {
     groups
 }
 
-/// What the page of a document needs beside its records: the groups of the full text, the place of each passage, and for each
-/// chapter its pages and whether Distill made it at the figures. `whole` is the piece before anything was hidden on the page.
-pub fn page_data(source: &Value, whole: &Value, knowledge: &Value, vi: bool) -> Option<Value> {
-    let record = record(whole)?;
+/// What the page of a document needs beside its records: the stops of the route, the groups of the full text, the place of each
+/// passage, and the stop of each figure. `whole` and `knowledge` are the piece before anything was hidden on the page; `needs`
+/// has the ideas of each figure.
+pub fn page_data(source: &Value, whole: &Value, knowledge: &Value, needs: &[Vec<String>], vi: bool) -> Option<Value> {
     let places = Places::new(source, vi)?;
-    let figure_stops: Vec<&str> = record["stops"].as_array().into_iter().flatten().filter(|stop| stop["kind"] == "figures").filter_map(|stop| stop["from"].as_str()).collect();
-    let list = |value: &Value, key: &str| -> Vec<Value> { value.get(key).and_then(Value::as_array).cloned().unwrap_or_default() };
-    let sections: HashMap<String, Value> = list(knowledge, "sections").into_iter().map(|section| (id_of(&section).to_string(), section)).collect();
-    let mut chapters = Map::new();
-    for chapter in list(knowledge, "chapters") {
-        let ids: Vec<String> = list(&chapter, "section_ids").iter().filter_map(|id| sections.get(id.as_str()?)).flat_map(|section| list(section, "snippet_ids")).filter_map(|id| id.as_str().map(str::to_string)).collect();
-        let pages = ids.iter().fold(None, |pages, id| wider(pages, pages_of(record, id))).map(|(first, last)| pages_word(first, last, vi));
-        let by_figures = ids.iter().any(|id| figure_stops.contains(&whole_id(id)));
-        chapters.insert(id_of(&chapter).to_string(), json!({"pages": pages, "by_figures": by_figures}));
-    }
-    let groups: Vec<Value> = full_text(source, vi)
-        .into_iter()
-        .map(|group| json!({"title": group.title, "level": group.level, "pages": group.pages, "aside": group.aside, "by_figures": group.by_figures, "head": group.head, "ids": group.ids}))
-        .collect();
+    let mut route = route::Route::new(whole, knowledge, needs, vi)?;
+    let groups = route.groups(whole, full_text(source, vi), vi);
     let kind = match whole.pointer("/metadata/document_kind").and_then(Value::as_str) {
         Some("pdf") => "PDF",
         Some("docx") => "Word",
@@ -264,5 +254,5 @@ pub fn page_data(source: &Value, whole: &Value, knowledge: &Value, vi: bool) -> 
         Some("md") => "Markdown",
         _ => if vi { "Văn bản" } else { "Text" },
     };
-    Some(json!({"kind": kind, "divided": divided_by_distill(whole), "groups": groups, "places": places.to_value(), "chapters": chapters}))
+    Some(json!({"kind": kind, "divided": divided_by_distill(whole), "stops": route.stops, "figures": route.figures, "groups": groups, "places": places.to_value()}))
 }

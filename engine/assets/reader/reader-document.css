@@ -1,11 +1,6 @@
-/* The full text of a document by section (change paper-profile, T3). */
+/* What the AI did not read, at the end of the page of a document (change paper-profile, T3). */
 .source-group{margin:22px 0 0}
 .source-group-title{margin:0 0 10px;font-size:1.02rem;overflow-wrap:anywhere;border-radius:6px}
-h4.source-group-title{font-size:.95rem}
-h5.source-group-title,h6.source-group-title{font-size:.88rem}
 .source-group-title:focus{outline:2px solid var(--accent);outline-offset:3px}
-.source-group-title.highlight{background:var(--tint)}
 .source-group-note{display:block;margin:3px 0 0;font-size:.78rem;font-weight:400;color:var(--muted)}
-.source-group .source-row p{overflow-wrap:anywhere;white-space:pre-line}
-.source-group .source-link{margin-right:0}
 .source-aside{border-left:3px solid var(--line);padding-left:14px}

@@ -1013,7 +1013,13 @@ fn title_of(stop: &Value, vi: bool) -> String {
 mod places;
 #[cfg(test)]
 use places::divided_by_distill;
+use places::TextGroup;
 pub use places::{full_text, is_document, page_data, Places};
+
+#[path = "sections/route.rs"]
+mod route;
+#[cfg(test)]
+use route::label;
 
 #[path = "sections/title.rs"]
 mod title;
@@ -1022,3 +1028,6 @@ pub use title::title_of_document;
 #[cfg(test)]
 #[path = "sections/tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "sections/route_tests.rs"]
+mod route_tests;

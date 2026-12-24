@@ -105,8 +105,20 @@ pub fn numbered(text: &str) -> Option<Numbered> {
     (parts.len() <= 5 && parts[0] <= 60 && starts_big).then(|| Numbered { number: parts, chapter: false, rest: rest.to_string() })
 }
 
+/// The number of a heading as it is written, without its point ("3.1", "IV", "Chapter 2"), and the words after it.
+pub fn parted(title: &str) -> (Option<String>, String) {
+    let numbered = numbered(title).map(|numbered| numbered.rest).filter(|rest| !rest.is_empty() && title.ends_with(rest.as_str()));
+    let rest = match (numbered, title.split_once(". ")) {
+        (Some(rest), _) => rest,
+        (None, Some((number, after))) if roman(number).is_some() => after.to_string(),
+        _ => return (None, title.trim_end_matches([':', '.', ' ']).to_string()),
+    };
+    let number = title[..title.len() - rest.len()].trim_end_matches([' ', '.', ':', ')', '-', '–', '—']).to_string();
+    (Some(number), rest.trim_end_matches([':', '.', ' ']).to_string())
+}
+
 /// The words of a heading without its number and its last sign, in small letters.
-fn bare(title: &str) -> String {
+pub fn bare(title: &str) -> String {
     let words = title.split_whitespace().collect::<Vec<_>>().join(" ");
     let rest = numbered(&words).map(|numbered| numbered.rest).filter(|rest| !rest.is_empty()).unwrap_or(words);
     // "IV. RESULTS": a number in Roman letters counts only in front of its point.

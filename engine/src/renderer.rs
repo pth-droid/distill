@@ -27,6 +27,8 @@ const READER_CUT_JS: &str = include_str!("../assets/reader/reader-cut.js");
 /// The page of a piece made from a document: its full text by section (change `paper-profile`, T3).
 const READER_DOCUMENT_JS: &str = include_str!("../assets/reader/reader-document.js");
 const READER_DOCUMENT_CSS: &str = include_str!("../assets/reader/reader-document.css");
+const READER_ROUTE_JS: &str = include_str!("../assets/reader/reader-route.js");
+const READER_ROUTE_CSS: &str = include_str!("../assets/reader/reader-route.css");
 /// Tells the app where the person is reading, and goes back there. Never in a saved or exported page.
 const READER_PLACE_JS: &str = include_str!("../assets/reader/reader-place.js");
 /// The line of reader.js that draws the page. The code of a changed page goes in before it, inside the same function.
@@ -282,14 +284,15 @@ fn draw_study_page(
         .collect();
     let vi = knowledge.get("language").and_then(Value::as_str) == Some("vi");
     // A document has its own words and its full text by section; every other page is drawn as before.
-    let mut document = crate::sections::page_data(source, whole_source, whole_knowledge, vi);
+    let needs: Vec<Vec<String>> = figures.map(|plan| array(plan, "figures")).unwrap_or_default().iter().map(|figure| crate::page_hidden::figure_needs(figure, whole_knowledge)).collect();
+    let mut document = crate::sections::page_data(source, whole_source, whole_knowledge, &needs, vi);
     // A page whose full text a person hid carries no headings of it either.
     if let Some(document) = document.as_mut().filter(|_| no_transcript) {
         document["groups"] = json!([]);
     }
     let document_words = document.is_some().then(|| crate::document_words::page(vi));
     let reader_js = match document {
-        Some(_) => crate::document_words::script(&reader_js).replacen(READER_BOOT, &format!("{READER_DOCUMENT_JS}\n{READER_BOOT}"), 1),
+        Some(_) => crate::document_words::script(&reader_js).replacen(READER_BOOT, &format!("{READER_DOCUMENT_JS}\n{READER_ROUTE_JS}\n{READER_BOOT}"), 1),
         None => reader_js,
     };
     let encoded = learning_data_json(source, knowledge, presentation, &replayed_sections, left_out, document.as_ref());
@@ -351,6 +354,8 @@ fn draw_study_page(
     if document.is_some() {
         css.push('\n');
         css.push_str(READER_DOCUMENT_CSS);
+        css.push('\n');
+        css.push_str(READER_ROUTE_CSS);
     }
     if figures.is_some_and(|plan| !array(plan, "figures").is_empty()) {
         css.push('\n');
