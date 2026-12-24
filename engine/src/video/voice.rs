@@ -248,9 +248,10 @@ pub async fn clips(at: &VoiceService, reading: &Reading<'_>) -> Result<BTreeMap<
                 files.not_paid();
                 VideoError::new("voice_failed", "The voice service could not be reached, so nothing was sent. Check the internet connection, and then choose Try again.")
             }
-            call::Trouble::Refused(status) => {
+            call::Trouble::Refused { status, code } => {
                 files.not_paid();
-                refused(service, status, number)
+                // The person can cancel while the reason is read.
+                check_cancelled().err().unwrap_or_else(|| refused(service, status, code, number))
             }
             call::Trouble::Unusable => {
                 files.mark_bad(press);
@@ -304,7 +305,36 @@ fn key_refused(service: Service) -> VideoError {
     VideoError::new("voice_key_refused", format!("The voice service did not accept the key. Replace it in {}, and then choose Try again.", service.key_place()))
 }
 
-fn refused(service: Service, status: u16, scene: usize) -> VideoError {
+/// The message for a refusal. `code` is the service's own name for it, from the error pages of both services (read
+/// 2026-12-24). A name that is not known here leaves the status to speak alone.
+fn refused(service: Service, status: u16, code: Option<String>, scene: usize) -> VideoError {
+    let name = service.name();
+    let named = code.as_deref().filter(|_| matches!(status, 402 | 403 | 429));
+    let mut error = match (named, status) {
+        // `limit_exceeded` of Soniox: for speech these are the requests in a minute and at the same time.
+        (Some("rate_limit_exceeded" | "too_many_requests" | "limit_exceeded"), _) => {
+            VideoError::new("voice_limit_short", format!("{name} says that it got too many requests in a short time. Wait a minute, and then choose Try again."))
+        }
+        (Some("quota_exceeded"), _) => {
+            VideoError::new("voice_limit_day", format!("{name} says that the limit of your account for today is used up. Choose Try again tomorrow, or change to a paid or higher plan at {name}."))
+        }
+        (Some("payment_required" | "organization_balance_exhausted" | "organization_monthly_budget_exhausted" | "project_monthly_budget_exhausted"), _) => {
+            VideoError::new("voice_no_credit", format!("{name} says that your account has no credit left, or that its budget is used up. Add credit or check the billing at {name}, and then choose Try again."))
+        }
+        (Some("permission_denied" | "PERMISSION_DENIED"), _) => {
+            VideoError::new("voice_not_allowed", format!("{name} does not allow this use for your account. Check the billing and the permissions of the key at {name}, and then choose Try again."))
+        }
+        (_, status) => refused_by_status(service, status, scene),
+    };
+    let mut details = json!({"service": name, "status": status});
+    if let Some(code) = code {
+        details["code"] = json!(code);
+    }
+    error.details = Some(details);
+    error
+}
+
+fn refused_by_status(service: Service, status: u16, scene: usize) -> VideoError {
     match status {
         401 | 403 => key_refused(service),
         402 | 429 => VideoError::new("voice_limit", "The voice service says that a limit of your account is reached. Wait, or check the account, and then choose Try again."),

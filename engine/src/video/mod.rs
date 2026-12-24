@@ -21,11 +21,13 @@ pub mod voice;
 pub struct VideoError {
     pub code: &'static str,
     pub message: String,
+    /// What a person who helps needs beside the message: names and numbers only, under the same rule as the message.
+    pub details: Option<serde_json::Value>,
 }
 
 impl VideoError {
     pub fn new(code: &'static str, message: impl Into<String>) -> Self {
-        Self { code, message: message.into() }
+        Self { code, message: message.into(), details: None }
     }
 
     pub fn cancelled() -> Self {

@@ -493,6 +493,29 @@ async fn the_worker_never_repeats_a_paid_step_by_itself() {
     assert_eq!(studio.asked().len(), 1);
 }
 
+/// A person who helps sees which refusal it was: the job keeps the service, the status and the service's own code, and
+/// nothing else of the answer. The person is told what to do, and the app does not ask again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_keeps_the_code_of_a_refusal_and_none_of_its_words() {
+    let studio = Studio::new().await;
+    let refusal = |status: u16, code: &str| Answer::Refusal(status, json!({"error": {"code": code, "message": format!("SERVICE WORDS {KEY}")}}).to_string().into_bytes());
+    for (answer, code, kept) in [
+        (refusal(429, "quota_exceeded"), "voice_limit_day", json!({"service": "Gemini", "status": 429, "code": "quota_exceeded"})),
+        (refusal(429, "rate_limit_exceeded"), "voice_limit_short", json!({"service": "Gemini", "status": 429, "code": "rate_limit_exceeded"})),
+        (refusal(402, "not a code"), "voice_limit", json!({"service": "Gemini", "status": 402})),
+    ] {
+        studio.voice.answer_next([answer]);
+        let asked = studio.voice.seen().len();
+        let job = studio.made(spoken("upright")).await;
+        assert_eq!((job["state"].as_str(), job["error"]["code"].as_str(), &job["error"]["diagnostics"]), (Some("failed"), Some(code), &kept), "{job}");
+        let error = job["error"].to_string();
+        assert!(!error.contains("SERVICE") && !error.contains(KEY), "{error}");
+        assert!(!studio.run().await, "something is left in the queue");
+        assert_eq!(studio.voice.seen().len(), asked + 1);
+        assert!(!studio.left_in(job["id"].as_str().unwrap()).iter().any(|name| std::fs::read(studio.library.root.join("jobs").join(job["id"].as_str().unwrap()).join(name)).is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains("SERVICE"))));
+    }
+}
+
 /// A wait of the text AI keeps today's behaviour, and it is safe: the script comes before every paid call, so nothing has
 /// been paid for when it fails.
 #[tokio::test(flavor = "multi_thread")]
