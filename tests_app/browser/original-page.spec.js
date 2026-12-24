@@ -42,15 +42,15 @@ function watch(page) {
 }
 const appWindow = page => page.addInitScript(() => { window.distillDesktop = true; });
 /** Makes a piece from the PDF (or from Markdown), and opens it as a person does. */
-async function piece(page, {name = 'paper.pdf', text = pdf(PAGES), type = 'application/pdf'} = {}) {
+async function piece(page, {name = 'paper.pdf', text = pdf(PAGES), type = 'application/pdf', language = 'en'} = {}) {
   await page.goto('/#new');
   await expect(page.locator('#create-button')).toBeEnabled();
-  const id = await page.evaluate(async ({name, text, type}) => {
+  const id = await page.evaluate(async ({name, text, type, language}) => {
     const form = new FormData();
     form.append('file', new File([text], name, {type}));
     form.append('title', 'Dried samples');
     form.append('language', 'unknown');
-    form.append('preference_json', JSON.stringify({language: 'en'}));
+    form.append('preference_json', JSON.stringify({language}));
     form.append('paid_usage_approved', 'true');
     const answer = await fetch('/api/import', {method: 'POST', headers: {'x-distill': token}, body: form}), made = await answer.json();
     if (!answer.ok) throw new Error(JSON.stringify(made));
@@ -61,7 +61,7 @@ async function piece(page, {name = 'paper.pdf', text = pdf(PAGES), type = 'appli
       await new Promise(done => setTimeout(done, 200));
     }
     throw new Error('the job did not finish');
-  }, {name, text, type});
+  }, {name, text, type, language});
   made.push(id);
   await page.evaluate(async id => { await loadLibrary(); openPage(id); }, id);
   const frame = page.frameLocator('#reader-frame');
@@ -148,14 +148,7 @@ test('AC-P11: a place opens the page of the original with the passage marked: in
   await picture(page, 'panel-middle');
 
   // Over a page break: a mark on each page, and the steps go from one to the other and end at the last page.
-  // At its own point in the middle of this button the test tool finds the place around it. The page does not: the middle is the
-  // button's, so the click goes to another point of it.
-  expect(await button(frame, 'The green sample').evaluate(item => {
-    item.scrollIntoView({block: 'center', behavior: 'instant'});
-    const box = item.getBoundingClientRect();
-    return document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2) === item;
-  })).toBe(true);
-  await button(frame, 'The green sample').click({position: {x: 12, y: 8}});
+  await button(frame, 'The green sample').click();
   await expect(page.locator('#original-status')).toHaveText('The passage is on pages 1, 2.');
   await expect(button(frame, 'The brown sample')).toHaveAttribute('aria-expanded', 'false');
   found = await marks(page);
@@ -222,6 +215,62 @@ test('AC-P11: a place that is drawn later has a button too, and in a place that 
   await expect(frame.locator('.source-row')).toHaveCount(5);
   await expect(frame.locator('.source-row .open-original')).toHaveCount(5);
   await oneButtonEach(frame);
+});
+
+test('AC-P11: in the rows of the full text the place itself is the button, and it can be seen, named and pressed', async ({page}) => {
+  await appWindow(page);
+  const {frame} = await piece(page), place = row(frame, 'The green sample').locator('.source-link'), press = button(frame, 'The green sample');
+  await expect(place).toHaveText('pages 1–2');
+  await expect(frame.locator('.source-row').getByText('Open the original')).toHaveCount(0);
+  await expect(press).toHaveAccessibleName('Pages 1–2, open the original');
+  await expect(press).toHaveAttribute('title', 'Pages 1–2, open the original');
+  // It looks like something to press before a mouse is over it, on both grounds.
+  await expect(press.locator('svg')).toBeVisible();
+  for (const theme of ['light', 'dark']) {
+    const [line, contrast] = await press.evaluate((item, theme) => {
+      document.documentElement.dataset.theme = theme;
+      const light = colour => { const [r, g, b] = colour.match(/[\d.]+/g).map(part => part / 255).map(part => part <= .04045 ? part / 12.92 : ((part + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+      const [high, low] = [light(getComputedStyle(item).color), light(getComputedStyle(document.body).backgroundColor)].sort((one, other) => other - one);
+      return [getComputedStyle(item).textDecorationLine, (high + .05) / (low + .05)];
+    }, theme);
+    expect(line).toBe('underline');
+    expect(contrast).toBeGreaterThanOrEqual(4.5);
+  }
+  await frame.locator('.source-row .open-original').first().focus();
+  await page.keyboard.press('Tab');
+  expect(await frame.locator('.source-row .open-original').nth(1).evaluate(item => [item.matches(':focus-visible'), parseFloat(getComputedStyle(item).outlineWidth) >= 2])).toEqual([true, true]);
+  // A row of one word is one line high.
+  expect(await row(frame, 'The white sample').evaluate(item => {
+    const words = item.querySelector('p'), kept = words.textContent, style = getComputedStyle(item);
+    words.textContent = 'applied';
+    const lines = (item.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)) / parseFloat(getComputedStyle(words).lineHeight);
+    words.textContent = kept;
+    return lines;
+  })).toBeLessThan(1.1);
+  // Without its passages it is plain text again.
+  const ids = await place.getAttribute('data-place-ids');
+  await place.evaluate(item => { delete item.dataset.placeIds; });
+  await expect(press).toHaveCount(0);
+  await expect(place).toHaveText('pages 1–2');
+  await place.evaluate((item, ids) => { item.dataset.placeIds = ids; }, ids);
+  await press.press('Enter');
+  await expect(page.locator('#original-status')).toHaveText('The passage is on pages 1, 2.');
+  await page.locator('#original-close').click();
+  // On a narrow window it is large enough for a finger, and it does not lie on the words under it.
+  await page.setViewportSize({width: 375, height: 780});
+  const [width, height, room] = await press.evaluate(item => {
+    const box = item.getBoundingClientRect();
+    return [box.width, box.height, item.closest('.source-row').querySelector('p').getBoundingClientRect().top - box.bottom];
+  });
+  expect(Math.min(width, height)).toBeGreaterThanOrEqual(44);
+  expect(room).toBeGreaterThanOrEqual(0);
+});
+
+test('AC-P11: the place in a row has Vietnamese words in a Vietnamese piece', async ({page}) => {
+  await appWindow(page);
+  const {frame} = await piece(page, {language: 'vi'});
+  await expect(row(frame, 'The brown sample').locator('.source-link')).toHaveText('trang 1');
+  await expect(button(frame, 'The brown sample')).toHaveAccessibleName('Trang 1, xem trang gốc');
 });
 
 test('AC-P11: the evidence of an idea has one button for each place, and several quotes open their first page with all passages marked', async ({page}) => {
@@ -311,6 +360,8 @@ test('AC-P11: on a narrow window the panel covers the page, keeps the keyboard a
   await page.setViewportSize({width: 390, height: 780});
   await appWindow(page);
   const {frame} = await piece(page);
+  // The bar of the app lies over the lower edge of the window: the row comes to the middle first, as a person brings it.
+  await button(frame, 'The brown sample').evaluate(item => item.scrollIntoView({block: 'center', behavior: 'instant'}));
   await button(frame, 'The brown sample').click();
   await expect(page.locator('#original-title')).toHaveText('Original, page 1 of 3');
   const box = await page.locator('#original-panel').boundingBox();
@@ -362,9 +413,17 @@ test('AC-P12: a browser, a printed page, an exported page, an edited page and a 
   await appWindow(page);
   const {id, frame} = await piece(page);
   await expect(button(frame, 'The brown sample')).toBeVisible();
+  // On paper a place in the full text is plain text again, like the words beside it; every other button is gone.
   await page.emulateMedia({media: 'print'});
-  await expect(button(frame, 'The brown sample')).toBeHidden();
-  await expect(row(frame, 'The brown sample').locator('.source-link')).toContainText('page 1');
+  await expect(row(frame, 'The brown sample').locator('.source-link')).toHaveText('page 1');
+  await expect(row(frame, 'The brown sample').locator('.source-link')).toBeVisible();
+  await expect(button(frame, 'The brown sample').locator('svg')).toBeHidden();
+  expect(await button(frame, 'The brown sample').evaluate(item => {
+    const own = getComputedStyle(item), text = getComputedStyle(item.closest('.source-row').querySelector('p'));
+    return [own.textDecorationLine, own.borderTopWidth, own.color === text.color, own.fontWeight === text.fontWeight, own.backgroundColor];
+  })).toEqual(['none', '0px', true, true, 'rgba(0, 0, 0, 0)']);
+  await expect(frame.locator('.open-original').filter({hasText: 'Open the original'})).not.toHaveCount(0);
+  await expect(frame.locator('.open-original:visible').filter({hasText: 'Open the original'})).toHaveCount(0);
   await page.emulateMedia({media: null});
 
   // The panel goes when the person starts to edit, and the page in edit mode has no buttons.
