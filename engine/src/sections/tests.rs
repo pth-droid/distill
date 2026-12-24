@@ -288,6 +288,19 @@ fn a_document_of_references_keeps_them() {
     assert!(structure(&text, &[]).aside.iter().all(Option::is_none));
 }
 
+/// A wrong "References" in the middle of a document may not keep most of it from the AI in silence: when more than half of the
+/// text would be set aside, nothing is. Under a half, the list is set aside as usual.
+#[test]
+fn more_than_half_of_a_document_is_never_set_aside() {
+    let with_list = |entries: usize| {
+        let mut text = paper(&[("Introduction", 1500), ("Conclusions", 1500), ("References", 100)]);
+        text.extend((1..=entries).map(|at| plain(&format!("{at}. Smith, A. Heat and water in the bean, and the salt under it. J. Food 2014, 11, {at}–99."), 3)));
+        structure(&text, &[]).aside.iter().filter(|group| group.is_some()).count()
+    };
+    assert_eq!(with_list(25), 27, "the heading, its first line and the entries: under a half");
+    assert_eq!(with_list(45), 0, "more than a half");
+}
+
 /// The record beside the passages: pages from 1, ids of the passages, and the chapters in the language of the piece. A passage
 /// that was cut for the AI keeps its mark, and passages that are not the ones of the document give no record.
 #[test]

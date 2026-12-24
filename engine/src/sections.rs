@@ -26,8 +26,9 @@ const OWN_TEXT: f64 = 0.04;
 /// Even parts have about this many characters.
 const PART: f64 = 7500.0;
 pub const MAXIMUM_STOPS: usize = 12;
-/// When less than this share of a document would be left for the AI, nothing is set aside.
-const LEAST_LEFT: f64 = 0.2;
+/// When less than this share of a document would be left for the AI, nothing is set aside: a wrong heading may not keep most of
+/// a document from the AI in silence.
+const LEAST_LEFT: f64 = 0.5;
 /// A start with fewer characters than this (only a title) is no stop of its own.
 const SHORT_START: usize = 200;
 /// The most headings that are compared with each other.
