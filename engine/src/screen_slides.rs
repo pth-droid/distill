@@ -68,8 +68,9 @@ fn item_characters(item: &Value) -> usize {
 }
 
 /// The screen slides of the deck, in the order of the stored additions. `source` carries the frames (in memory)
-/// and the screen track; `lecture` is the plan whose slides they follow.
-pub fn plan(source: &Value, knowledge: &Value, lecture: &Value) -> Vec<Planned> {
+/// and the screen track; `lecture` is the plan whose slides they follow. A release copy has no note about how the text
+/// was read (`release_copy`).
+pub fn plan(source: &Value, knowledge: &Value, lecture: &Value, release: bool) -> Vec<Planned> {
     let additions = list(knowledge, ADDITIONS_FIELD);
     if additions.is_empty() {
         return Vec::new();
@@ -101,7 +102,7 @@ pub fn plan(source: &Value, knowledge: &Value, lecture: &Value) -> Vec<Planned> 
         let Some(uri) = frames.and_then(|frames| frames.get(string(addition, "screen_id"))).and_then(picture) else { continue };
         let Some((after, hidden)) = anchor(lecture, string(addition, "unit_id")) else { continue };
         let idea = titles.get(string(addition, "unit_id")).copied().unwrap_or_default();
-        if let Some(slide) = build(addition, snippet, uri, idea, video_id, vi, hidden) {
+        if let Some(slide) = build(addition, snippet, uri, idea, video_id, vi, hidden, release) {
             planned.push(Planned { after, slide });
         }
     }
@@ -127,7 +128,8 @@ fn complete_table(addition: &Value, snippet: &Value) -> bool {
     string(snippet, "kind") == "table" && list(addition, "items").len() == list(snippet, "items").len()
 }
 
-fn build(addition: &Value, snippet: &Value, uri: &str, idea: &str, video_id: Option<&str>, vi: bool, hidden: bool) -> Option<deck::Slide> {
+#[allow(clippy::too_many_arguments)]
+fn build(addition: &Value, snippet: &Value, uri: &str, idea: &str, video_id: Option<&str>, vi: bool, hidden: bool, release: bool) -> Option<deck::Slide> {
     let items = list(addition, "items");
     if items.is_empty() {
         return None;
@@ -199,14 +201,15 @@ fn build(addition: &Value, snippet: &Value, uri: &str, idea: &str, video_id: Opt
         escape(&alt),
         escape(&caption)
     );
-    let mut notes = format!(
-        "<p>{}</p>",
-        escape(if vi {
+    let mut notes = String::new();
+    if !release {
+        let read = if vi {
             "Chữ trên slide này do phần mềm đọc từ khung hình gốc và có thể sai (ví dụ mất dấu thanh hoặc sai một chữ số). Hãy đối chiếu với khung hình bên cạnh."
         } else {
             "The text on this slide was read from the original frame by software and can hold mistakes (a lost tone mark, a wrong digit). Check it against the frame beside it."
-        })
-    );
+        };
+        notes.push_str(&format!("<p>{}</p>", escape(read)));
+    }
     for note in &differences {
         notes.push_str(&format!("<p>{}</p>", escape(note)));
     }

@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use axum::extract::{Multipart, Path as RoutePath, Query, Request, State};
-use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::{header, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{get, post, put};
@@ -14,10 +14,14 @@ use tower_http::services::ServeDir;
 
 mod audio;
 mod apparatus;
+mod ask_ai;
+mod ask_grounding;
+mod ask_routes;
 mod chapters;
 mod chart_map;
 mod credentials;
 mod deck;
+mod deck_blocks;
 mod deck_convert;
 mod deck_edits;
 mod deck_structure;
@@ -46,12 +50,17 @@ mod pdf_text;
 #[cfg(test)]
 #[path = "../tests/support/docx_maker.rs"]
 mod docx_maker;
+mod page_edit_routes;
+mod page_edits;
+mod page_hidden;
 mod pictures;
 mod pipeline;
 mod process_guard;
 mod provider_config;
 mod providers;
 mod pyjson;
+mod release_copy;
+mod reviewed;
 mod renderer;
 mod schemas;
 mod screen;
@@ -77,6 +86,8 @@ mod test_hooks;
 mod test_notes;
 #[cfg(test)]
 mod test_image_service;
+#[cfg(feature = "test-fixtures")]
+mod test_page_piece;
 #[cfg(feature = "test-fixtures")]
 mod test_pages;
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -380,24 +391,6 @@ fn host_name(host: &str) -> String {
     host.to_ascii_lowercase()
 }
 
-fn request_port(headers: &HeaderMap) -> u16 {
-    headers
-        .get(header::HOST)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|host| {
-            if host.starts_with('[') {
-                let end = host.find(']')?;
-                let rest = &host[end + 1..];
-                return rest.strip_prefix(':')?.parse().ok();
-            }
-            if host.matches(':').count() == 1 {
-                return host.rsplit_once(':')?.1.parse().ok();
-            }
-            None
-        })
-        .unwrap_or(80)
-}
-
 /// Compares the page token without stopping at the first different byte, as
 /// Python's `secrets.compare_digest` does.
 fn token_matches(supplied: &str, expected: &str) -> bool {
@@ -412,15 +405,13 @@ fn token_matches(supplied: &str, expected: &str) -> bool {
 /// Python's `local_boundary` checks, in its order. A refusal is the response to send.
 fn local_check(state: &AppState, request: &Request) -> Result<(), Response> {
     let path = request.uri().path();
-    let shared = path.starts_with("/share/")
-        && (request.method() == Method::GET || request.method() == Method::HEAD);
     let host = request
         .headers()
         .get(header::HOST)
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default();
     let hostname = host_name(host);
-    if !shared && !matches!(hostname.as_str(), "127.0.0.1" | "localhost" | "::1") {
+    if !matches!(hostname.as_str(), "127.0.0.1" | "localhost" | "::1") {
         return Err(detail_error(StatusCode::FORBIDDEN, "This app accepts local requests only."));
     }
     if let Some(origin) = request.headers().get(header::ORIGIN) {
@@ -659,7 +650,8 @@ async fn jobs(State(state): State<AppState>) -> impl IntoResponse {
     let Some(pool) = pool_handle.as_ref() else {
         return Json(json!({"jobs": []}));
     };
-    let rows = sqlx::query("SELECT * FROM jobs ORDER BY created_at DESC LIMIT 100")
+    // The answer of an ask is read in the editor: a finished or stopped one is no news here (`ask_ai`).
+    let rows = sqlx::query("SELECT * FROM jobs WHERE NOT (coalesce(json_extract(input,'$.kind'),'')='text_ask' AND state IN ('complete','cancelled')) ORDER BY created_at DESC LIMIT 100")
         .fetch_all(pool)
         .await
         .unwrap_or_default();
@@ -834,6 +826,9 @@ async fn retry_job(
             Json(json!({"detail": "This job is already running or complete."})),
         )
             .into_response();
+    }
+    if job.pointer("/input/kind").and_then(Value::as_str) == Some(ask_ai::KIND) {
+        return detail_error(StatusCode::CONFLICT, "Ask again in the editor: the answer is read there.");
     }
     let object = match body.as_object() {
         Some(object) => object,
@@ -1207,7 +1202,7 @@ async fn delete_generation(State(state): State<AppState>, RoutePath(id): RoutePa
         // Jobs that added slides to this deck go with it; a running one finds the deck gone and
         // stops with a plain message, so none is left waiting on a deck that is not there.
         let edits: Vec<String> = sqlx::query(
-            "SELECT id FROM jobs WHERE json_extract(input,'$.kind')='slide_add' AND json_extract(input,'$.generation_id')=? AND lease_owner IS NULL",
+            "SELECT id FROM jobs WHERE json_extract(input,'$.kind') IN ('slide_add','text_ask') AND json_extract(input,'$.generation_id')=? AND lease_owner IS NULL",
         )
         .bind(&id)
         .fetch_all(&mut *transaction)
@@ -3653,6 +3648,9 @@ async fn recover_import(
             "Adding slides uses no transcript. Retry it, or ask for the slides again.",
         );
     }
+    if job.pointer("/input/kind").and_then(Value::as_str) == Some(ask_ai::KIND) {
+        return detail_error(StatusCode::CONFLICT, "Ask AI uses no transcript. Ask again in the editor.");
+    }
     if ACTIVE_STATES.contains(&job_state) || job_state == "queued" || job_state == "complete" {
         return detail_error(
             StatusCode::CONFLICT,
@@ -6022,12 +6020,12 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
     };
     let mut fields = Vec::new();
     for key in map.keys() {
-        if !["type", "slide", "slides", "to", "part", "index", "layout", "picture"].contains(&key.as_str()) {
+        if !["type", "slide", "slides", "to", "part", "index", "layout", "picture", "list", "from", "gap", "frame", "unit", "by", "on"].contains(&key.as_str()) {
             fields.push(format!("body.op.{key}"));
         }
     }
     if map.get("type").and_then(Value::as_str).map_or(true, |kind| {
-        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set", "picture_clear"]
+        !["hide", "show", "delete", "duplicate", "move", "add", "layout", "undo", "redo", "picture_set", "picture_clear", "reorder", "offset", "reset", "add_block"]
             .contains(&kind)
     }) {
         fields.push("body.op.type".into());
@@ -6039,6 +6037,7 @@ fn slide_op(value: &Value) -> Result<Value, Response> {
         None if !sets_picture => {}
         _ => fields.push("body.op.picture".into()),
     }
+    deck_blocks::check_op(map, &mut fields);
     for key in ["slide", "to"] {
         if let Some(value) = map.get(key) {
             if !value.is_null() && !pair_of_numbers(value) {
@@ -6365,23 +6364,7 @@ async fn add_slides(
         return deck_route_error(deck_edits::DeckFailure::Edit(error), unreadable);
     }
     // The provider that wrote the deck writes its new slides, with the same paid-use gate.
-    let Ok(Some(row)) = sqlx::query("SELECT job_id, provider FROM generations WHERE id=?").bind(&id).fetch_optional(&pool).await else {
-        return missing(StatusCode::SERVICE_UNAVAILABLE);
-    };
-    let job_id: String = row.try_get("job_id").unwrap_or_default();
-    let provider: String = row.try_get("provider").unwrap_or_else(|_| "codex".into());
-    let original = job_row(&pool, &job_id).await.ok().flatten();
-    let made_with = original
-        .as_ref()
-        .and_then(|job| job.pointer("/input/preferences"))
-        .and_then(Value::as_object)
-        .cloned()
-        .unwrap_or_else(|| {
-            let mut values = Map::new();
-            values.insert("provider".into(), json!(provider));
-            values
-        });
-    let preferences = match resolve_preferences(&state, made_with, paid).await {
+    let preferences = match piece_preferences(&state, &pool, &id, paid).await {
         Ok(preferences) => preferences,
         Err(response) => return response,
     };
@@ -6399,15 +6382,41 @@ async fn add_slides(
         "kind": "slide_add", "generation_id": id, "title": format!("Adding slides to {title}"), "deck_title": title,
         "version": version, "part": part, "at": at, "content": content, "preferences": preferences,
     });
-    let Ok(new_id) = create_job_row(&pool, &input, "queued").await else {
+    queue_edit_job(&pool, &input).await
+}
+
+/// Work for a saved piece uses the provider that made the piece, with the same paid-use approval.
+async fn piece_preferences(state: &AppState, pool: &SqlitePool, id: &str, paid: bool) -> Result<Map<String, Value>, Response> {
+    let Ok(Some(row)) = sqlx::query("SELECT job_id, provider FROM generations WHERE id=?").bind(id).fetch_optional(pool).await else {
+        return Err(missing(StatusCode::SERVICE_UNAVAILABLE));
+    };
+    let job_id: String = row.try_get("job_id").unwrap_or_default();
+    let provider: String = row.try_get("provider").unwrap_or_else(|_| "codex".into());
+    let original = job_row(pool, &job_id).await.ok().flatten();
+    let made_with = original
+        .as_ref()
+        .and_then(|job| job.pointer("/input/preferences"))
+        .and_then(Value::as_object)
+        .cloned()
+        .unwrap_or_else(|| {
+            let mut values = Map::new();
+            values.insert("provider".into(), json!(provider));
+            values
+        });
+    resolve_preferences(state, made_with, paid).await
+}
+
+/// Puts the AI work of an editor in the queue and answers with its job.
+async fn queue_edit_job(pool: &SqlitePool, input: &Value) -> Response {
+    let Ok(new_id) = create_job_row(pool, input, "queued").await else {
         return missing(StatusCode::SERVICE_UNAVAILABLE);
     };
     let _ = sqlx::query("UPDATE jobs SET progress=? WHERE id=?")
         .bind(json!({"stage": "queued", "message": "Waiting for the worker. Other AI work runs first."}).to_string())
         .bind(&new_id)
-        .execute(&pool)
+        .execute(pool)
         .await;
-    match job_row(&pool, &new_id).await {
+    match job_row(pool, &new_id).await {
         Ok(Some(job)) => (StatusCode::CREATED, Json(json!({"job": job}))).into_response(),
         _ => missing(StatusCode::SERVICE_UNAVAILABLE),
     }
@@ -6425,7 +6434,7 @@ async fn deck_look_get(State(state): State<AppState>, RoutePath(id): RoutePath<S
     }
 }
 
-/// Draw one deck, and its phone copy, again in another look (AC-S3).
+/// Draw one deck again in another look (AC-S3).
 async fn deck_look_put(
     State(state): State<AppState>,
     RoutePath(id): RoutePath<String>,
@@ -6568,6 +6577,10 @@ async fn export_slides(
     if theme != "light" && theme != "dark" {
         return invalid_fields(&["query.theme".into()]);
     }
+    let release = match release_copy::wanted(&params) {
+        Ok(release) => release,
+        Err(response) => return response,
+    };
     let relative = generation
         .get("page_path")
         .and_then(Value::as_str)
@@ -6597,7 +6610,14 @@ async fn export_slides(
     };
     // The same words as the page on screen (see `saved_page`).
     let metadata = generation.get("metadata").cloned().unwrap_or(Value::Null);
-    let page = note_labels::redrawn(&path, &metadata, page);
+    let page = if release {
+        match release_copy::of_piece(&state.storage(), &generation) {
+            Ok(page) => page,
+            Err(_) => return detail_error(StatusCode::GONE, release_copy::UNREADABLE),
+        }
+    } else {
+        note_labels::redrawn(&path, &metadata, page)
+    };
     let page = with_custom_look(Some(&pool), page).await;
     let count = slide_export::slide_count(&page);
     let wanted: Vec<usize> = if slide == "all" {
@@ -6611,12 +6631,15 @@ async fn export_slides(
             &format!("This deck has {count} slides shown; slide {slide} is not one of them."),
         );
     }
-    let name = slide_export::file_name(
+    let mut name = slide_export::file_name(
         generation
             .get("title")
             .and_then(Value::as_str)
             .unwrap_or_default(),
     );
+    if release {
+        name.push_str("-release");
+    }
     let rendered = if format == "pdf" {
         let one = if slide == "all" { None } else { wanted.first().copied() };
         match slide_export::render_pdf(&page, one, theme, None).await {
@@ -6663,128 +6686,6 @@ async fn export_slides(
             StatusCode::from_u16(error.status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR),
             &error.message,
         ),
-    }
-}
-
-async fn share_to_phone(
-    State(state): State<AppState>,
-    RoutePath(id): RoutePath<String>,
-    headers: HeaderMap,
-) -> Response {
-    let (pool, generation) = match lecture_generation(
-        &state,
-        &id,
-        "Only lecture slides can be shared to a phone.",
-    )
-    .await
-    {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
-    if let Err(message) = share::render_phone(Some(&pool), &state.storage(), &generation).await {
-        return detail_error(
-            StatusCode::GONE,
-            &format!(
-                "The saved slides cannot be read again. Make these slides again to share them. ({message})"
-            ),
-        );
-    }
-    let tailnet = share::tailscale_link(request_port(&headers)).await;
-    let url = tailnet
-        .get("url")
-        .and_then(Value::as_str)
-        .map(|base| format!("{base}/{id}"));
-    let qr = match &url {
-        Some(url) => match share::qr_image(url) {
-            Ok(qr) => Some(qr),
-            Err(_) => return missing(StatusCode::INTERNAL_SERVER_ERROR),
-        },
-        None => None,
-    };
-    Json(json!({
-        "url": url,
-        "qr": qr,
-        "download": format!("/api/generations/{id}/share/download"),
-        "tailscale": tailnet,
-    }))
-    .into_response()
-}
-
-async fn download_phone_copy(
-    State(state): State<AppState>,
-    RoutePath(id): RoutePath<String>,
-) -> Response {
-    let (pool, generation) = match lecture_generation(
-        &state,
-        &id,
-        "Only lecture slides can be shared to a phone.",
-    )
-    .await
-    {
-        Ok(found) => found,
-        Err(response) => return response,
-    };
-    let path = match share::render_phone(Some(&pool), &state.storage(), &generation).await {
-        Ok(path) => path,
-        Err(_) => {
-            return detail_error(
-                StatusCode::GONE,
-                "The saved slides cannot be read again. Make these slides again to share them.",
-            )
-        }
-    };
-    let data = match std::fs::read(&path) {
-        Ok(data) => data,
-        Err(_) => {
-            return detail_error(
-                StatusCode::GONE,
-                "The saved slides cannot be read again. Make these slides again to share them.",
-            )
-        }
-    };
-    (
-        [
-            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-            (
-                header::CONTENT_DISPOSITION,
-                &format!("attachment; filename=\"lecture-slides-phone-{}.html\"", id.chars().take(8).collect::<String>()) as &str,
-            ),
-        ],
-        data,
-    )
-        .into_response()
-}
-
-async fn shared_phone_copy(
-    State(state): State<AppState>,
-    RoutePath(id): RoutePath<String>,
-) -> Response {
-    let message = "These slides are not shared. Share them again from Distill.";
-    if !share::share_id(&id) {
-        return detail_error(StatusCode::NOT_FOUND, message);
-    }
-    let Some(pool) = state.pool() else {
-        return missing(StatusCode::SERVICE_UNAVAILABLE);
-    };
-    let Ok(generation) = generation_record(&pool, &id).await else {
-        return detail_error(StatusCode::NOT_FOUND, message);
-    };
-    let Ok(path) = share::phone_page(&state.storage(), &generation) else {
-        return detail_error(StatusCode::NOT_FOUND, message);
-    };
-    if !path.is_file() {
-        return detail_error(StatusCode::NOT_FOUND, message);
-    }
-    match std::fs::read(&path) {
-        Ok(data) => (
-            [
-                (header::CONTENT_TYPE, "text/html; charset=utf-8"),
-                (header::CONTENT_SECURITY_POLICY, READER_POLICY),
-            ],
-            data,
-        )
-            .into_response(),
-        Err(_) => detail_error(StatusCode::NOT_FOUND, message),
     }
 }
 
@@ -7013,7 +6914,16 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}", axum::routing::delete(delete_generation))
         .route("/api/backup", post(backup_library))
         .route("/api/generations/{id}/page", get(generation_page))
-        .route("/api/generations/{id}/export", get(generation_export))
+        .route("/api/generations/{id}/page/reading", get(page_edit_routes::page_reading))
+        .route("/api/generations/{id}/page/edit", get(page_edit_routes::page_edit))
+        .route("/api/generations/{id}/page/edits", put(page_edit_routes::page_save))
+        .route("/api/generations/{id}/page/step", post(page_edit_routes::page_step))
+        .route("/api/generations/{id}/ask", post(ask_routes::ask))
+        .route("/api/generations/{id}/ask/apply", post(ask_routes::apply))
+        .route("/api/generations/{id}/ask/accept", post(ask_routes::accept))
+        .route("/api/generations/{id}/export", get(release_copy::export))
+        .route("/api/generations/{id}/release", get(release_copy::state_get).put(release_copy::state_put))
+        .route("/api/generations/{id}/reviewed", put(reviewed::set))
         .route("/api/generations/{id}/details", get(generation_details))
         .route("/api/generations/{id}/slides/edit", get(slides_edit))
         .route("/api/generations/{id}/slides", put(save_slides))
@@ -7025,9 +6935,6 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}/slides/layout-options", get(slide_layout_options))
         .route("/api/generations/{id}/slides/layout-preview", get(slide_layout_preview))
         .route("/api/generations/{id}/slides/export", get(export_slides))
-        .route("/api/generations/{id}/share", post(share_to_phone))
-        .route("/api/generations/{id}/share/download", get(download_phone_copy))
-        .route("/share/{id}", get(shared_phone_copy))
         .route("/api/tools/yt-dlp", get(ytdlp_status))
         .route("/api/tools/yt-dlp/update", post(ytdlp_update))
         .route("/api/tools/ffmpeg", get(ffmpeg_status))
@@ -7048,6 +6955,7 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         // Change local-sources-r2, T4: a queued job for the pages of a PDF that are to be read as pictures.
         .route("/api/_test/pdf-pages-job", post(test_hooks::create_pdf_pages_job))
         .route("/api/_test/screen-piece", post(test_hooks::create_screen_piece))
+        .route("/api/_test/page-piece", post(test_page_piece::create))
         // Task I1 of change ai-illustrations: a lecture deck that holds picture slides, drawn by code.
         .route("/api/_test/picture-piece", post(test_hooks::create_picture_piece))
         // Change local-sources: the picker's next answer, and a file kept as the shell's pipe keeps a dropped one.

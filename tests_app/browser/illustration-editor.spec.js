@@ -369,6 +369,7 @@ test('editor en: text that is not saved yet is saved only when the call goes ahe
   await select(page, '0.1');
   const point = slideOf(page, '0.1').locator('[data-field*=".points."]').first();
   const original = (await point.textContent()) || '';
+  await point.click();  // selects the block; the next click works on its text
   await point.click();
   await page.keyboard.press('End');
   await page.keyboard.type(' (edited)');

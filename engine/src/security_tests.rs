@@ -197,24 +197,41 @@ async fn a_foreign_or_missing_host_is_refused() {
     assert_eq!(app.get("/", "evil.example").await.status, 403);
 }
 
+/// Share to phone was the one feature that let another host in. No path does that now, for any method.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_shared_phone_copy_is_the_only_foreign_host_exception() {
+async fn no_path_is_open_to_another_host() {
     let app = TestApp::start().await;
-    let share = format!("/share/{GENERATION}");
-    // GET and HEAD pass the host check and reach the route (not shared here: 404).
-    let reply = app.get(&share, "phone.tailnet.ts.net").await;
-    assert_eq!(reply.status, 404);
-    assert_eq!(reply.detail(), "These slides are not shared. Share them again from Distill.");
-    let reply = app.raw("HEAD", &share, &[("Host", "phone.tailnet.ts.net")], "").await;
-    assert_eq!(reply.status, 404);
-    // Any other method, and any other path, stays local.
-    for method in ["POST", "PUT", "DELETE", "OPTIONS"] {
-        let reply = app.raw(method, &share, &[("Host", "phone.tailnet.ts.net")], "").await;
-        assert_eq!(reply.status, 403, "{method}");
-        assert_eq!(reply.detail(), "This app accepts local requests only.", "{method}");
+    let old = format!("/share/{GENERATION}");
+    for path in [old.as_str(), "/share/x", "/shared/x", &format!("/api/generations/{GENERATION}/share/download"), "/no/such/path"] {
+        for method in ["GET", "HEAD", "POST", "PUT", "DELETE", "OPTIONS"] {
+            let reply = app.raw(method, path, &[("Host", "phone.tailnet.ts.net")], "").await;
+            assert_eq!(reply.status, 403, "{method} {path}");
+            assert!(method == "HEAD" || reply.detail() == "This app accepts local requests only.", "{method} {path}");
+        }
     }
-    assert_eq!(app.get("/shared/x", "phone.tailnet.ts.net").await.status, 403);
-    assert_eq!(app.get(&format!("/api/generations/{GENERATION}/share/download"), "phone.tailnet.ts.net").await.status, 403);
+}
+
+/// AC-S2, AC-S5: the routes of the share answer as a route that never was, also for a piece whose folder still holds a
+/// phone copy of an earlier version. That file stays where it is.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_share_routes_are_gone_and_an_old_phone_copy_is_not_served() {
+    let app = TestApp::start().await;
+    let file = app.root.join("jobs/fedcba9876543210fedcba9876543210/lecture-phone.html");
+    std::fs::write(&file, "<!doctype html><p>Old phone copy</p>").unwrap();
+    let headers = [("Host", "127.0.0.1:50000"), ("x-distill", app.state.token.as_str())];
+    for (method, path, unknown) in [
+        ("GET", format!("/share/{GENERATION}"), "/no/such/path".to_string()),
+        ("HEAD", format!("/share/{GENERATION}"), "/no/such/path".to_string()),
+        ("GET", format!("/api/generations/{GENERATION}/share/download"), format!("/api/generations/{GENERATION}/no/such")),
+        ("POST", format!("/api/generations/{GENERATION}/share"), format!("/api/generations/{GENERATION}/nothing")),
+    ] {
+        let found = app.raw(method, &path, &headers, "").await;
+        let expected = app.raw(method, &unknown, &headers, "").await;
+        assert_eq!(expected.status, 404);
+        assert_eq!((found.status, &found.body), (expected.status, &expected.body), "{method} {path}");
+        assert_eq!(found.header("content-security-policy"), expected.header("content-security-policy"));
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "<!doctype html><p>Old phone copy</p>");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -304,8 +321,6 @@ async fn html_json_static_and_missing_responses_carry_the_headers() {
     let no_route = app.get("/no/such/path", host).await;
     assert_eq!(no_route.status, 404);
     assert_security_headers(&no_route, APP_CSP);
-    let shared = app.get(&format!("/share/{GENERATION}"), "phone.tailnet.ts.net").await;
-    assert_security_headers(&shared, APP_CSP);
 }
 
 #[tokio::test(flavor = "multi_thread")]

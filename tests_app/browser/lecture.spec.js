@@ -108,66 +108,22 @@ test('lecture slides read as stacked cards on a phone and print one slide per pa
   expect(pdf.match(/\/Type\s*\/Page[^s]/g).length).toBe(sizes.length);
 });
 
-test('share to phone: a phone copy that presents the slide alone, sideways or upright', async ({page, browser, request}) => {
+test('Share to phone is gone: no control, no dialog and no route', async ({page, request}) => {
   const library = await (await request.get('/api/library')).json();
   const lecture = library.generations.find(item => item.metadata?.output_format === 'lecture');
   test.skip(!lecture, 'Runs after the lecture creation test');
   await page.goto('/#library');
   await page.locator('.page-card').filter({hasText: lecture.title}).getByRole('button', {name: 'Present'}).click();
-  await page.getByRole('button', {name: 'Share to phone'}).click();
-  const dialog = page.locator('#share-dialog');
-  await expect(dialog).toBeVisible();
-  // A tailnet link with its QR code when Tailscale serves this app, otherwise the one command that sets it up.
-  await expect(dialog.locator('#share-ready:visible, #share-setup:visible')).toHaveCount(1);
-  await expect(dialog.getByRole('link', {name: 'Download phone HTML'})).toHaveAttribute('href', `/api/generations/${lecture.id}/share/download`);
-  const download = await request.get(`/api/generations/${lecture.id}/share/download`);
-  expect(download.headers()['content-disposition']).toContain('lecture-slides-phone-');
-  await dialog.getByRole('button', {name: 'Done'}).click();
-  await expect(dialog).toBeHidden();
-
-  // An iPhone 14 Pro held sideways shows 734x343 CSS pixels: below the computer deck's 761px canvas, so the copy forces it.
-  const {devices} = require('@playwright/test');
-  const sideways = await browser.newContext({...devices['iPhone 14 Pro landscape']});
-  const phone = await sideways.newPage();
-  const errors = [];
-  phone.on('pageerror', error => errors.push(error.message));
-  await phone.goto(`/share/${lecture.id}`);
-  const total = await phone.locator('.slide-frame').count();
-  // Only the slide shows, the full height of the screen; mirroring puts exactly this on the TV.
-  await expect(phone.locator('.deck-bar')).toBeHidden();
-  await expect(phone.locator('.deck-nav')).toBeHidden();
-  const box = await phone.locator('.slide-frame.is-current .slide-box').boundingBox();
-  expect(Math.round(box.height)).toBe(343);
-  expect(Math.abs(box.width / box.height - 16 / 9)).toBeLessThan(0.02);
-  await expect(phone.locator('.rotate-hint')).toBeHidden();
-  // A tap moves on, a tap on the left edge goes back; notes never open.
-  await phone.mouse.click(600, 170);
-  await expect(phone.locator('#counter')).toHaveText(`2 / ${total}`);
-  await phone.mouse.click(120, 170);
-  await expect(phone.locator('#counter')).toHaveText(`1 / ${total}`);
-  await phone.keyboard.press('n');
-  await expect(phone.locator('body')).not.toHaveClass(/show-notes/);
-  await expect(phone.locator('.notes')).toHaveCount(total);
-  await expect(phone.locator('.notes:visible')).toHaveCount(0);
-  // The corner button lays the controls over the slide and takes them away again.
-  await phone.locator('#controls-toggle').click();
-  await expect(phone.locator('#controls-toggle')).toHaveAttribute('aria-expanded', 'true');
-  await expect(phone.locator('.deck-bar')).toBeVisible();
-  await expect(phone.locator('#outline-button')).toBeVisible();
-  await expect(phone.locator('#notes-toggle')).toBeHidden();
-  await phone.locator('#controls-toggle').click();
-  await expect(phone.locator('.deck-nav')).toBeHidden();
-  expect(errors).toEqual([]);
-  await sideways.close();
-
-  // Upright, the slide keeps its shape across the width and asks to turn the phone.
-  const upright = await browser.newContext({...devices['iPhone 14 Pro']});
-  const portrait = await upright.newPage();
-  await portrait.goto(`/share/${lecture.id}`);
-  await expect(portrait.locator('.rotate-hint')).toBeVisible();
-  const narrow = await portrait.locator('.slide-frame.is-current .slide-box').boundingBox();
-  expect(Math.round(narrow.width)).toBe(393);
-  await upright.close();
+  await expect(page.getByRole('button', {name: 'Edit slides'})).toBeVisible();
+  // Only the reader: a card of the library carries the title of its piece, which can hold any word.
+  await expect(page.locator('#view-reader').getByRole('button', {name: /share|phone/i, includeHidden: true})).toHaveCount(0);
+  await expect(page.locator('#share-dialog, #reader-share')).toHaveCount(0);
+  expect(await page.content()).not.toMatch(/share to phone|phone copy|tailscale/i);
+  const token = await page.locator('meta[name="distill-token"]').getAttribute('content');
+  const status = async (method, url) => (await request.fetch(url, {method, headers: {'x-distill': token}})).status();
+  expect(await status('POST', `/api/generations/${lecture.id}/share`)).toBe(404);
+  expect(await status('GET', `/api/generations/${lecture.id}/share/download`)).toBe(404);
+  expect(await status('GET', `/share/${lecture.id}`)).toBe(404);
 });
 
 test('slide look: choose maroon and beige on the start view, and keep a default in settings', async ({page}) => {

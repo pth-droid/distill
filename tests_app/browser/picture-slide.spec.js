@@ -186,9 +186,9 @@ test('a picture file that fails its check, or is gone, leaves a plain slide of p
   expect(problems).toEqual([]);
 });
 
-test('on a narrow screen and in the phone copy nothing runs sideways and the picture goes below the points', async ({page, context}) => {
+test('on a narrow screen nothing runs sideways and the picture goes below the points', async ({page, context}) => {
   const problems = await watch(page, context);
-  for (const [name, width, height] of [['deck-forest', 375, 667], ['deck-forest', 320, 568], ['deck-forest-phone', 375, 667], ['deck-forest-phone', 320, 568], ['deck-navy-phone', 375, 667]]) {
+  for (const [name, width, height] of [['deck-forest', 375, 667], ['deck-forest', 320, 568]]) {
     await page.setViewportSize({width, height});
     await page.goto(fixture(name));
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), `${name} ${width}`).toBe(true);
@@ -200,16 +200,14 @@ test('on a narrow screen and in the phone copy nothing runs sideways and the pic
       await expect(slide.locator('.picture-label')).toBeVisible();
       const [text, frame, box] = await Promise.all([slide.locator('.picture-slide-text').boundingBox(), slide.locator('.picture-slide-frame').boundingBox(), slide.boundingBox()]);
       // Always inside the slide. A deck on a narrow screen reads as stacked cards: one column, the picture under the
-      // points. A phone copy presents the 1280x720 canvas at every width, so it keeps the two columns, scaled.
+      // points.
       expect(frame.x + frame.width).toBeLessThanOrEqual(box.x + box.width + 1);
       expect(frame.x).toBeGreaterThanOrEqual(box.x - 1);
-      if (name.includes('phone')) expect(frame.y + frame.height).toBeLessThanOrEqual(box.y + box.height + 1);
-      else expect(frame.y, `${name} ${width} slide ${nth}`).toBeGreaterThanOrEqual(text.y + text.height - 1);
-      if (nth === 0 && name !== 'deck-navy-phone') {
+      expect(frame.y, `${name} ${width} slide ${nth}`).toBeGreaterThanOrEqual(text.y + text.height - 1);
+      if (nth === 0) {
         // The entrance of a slide fades in; the picture is kept only when it has been given time to settle.
         await page.waitForTimeout(700);
-        // The phone copy shows the canvas whole between bars; its page is the picture to look at.
-        await shoot(name.includes('phone') ? page : slide, `${name}-${width}`);
+        await shoot(slide, `${name}-${width}`);
       }
     }
   }
@@ -234,18 +232,16 @@ test('printing a deck keeps every picture and its label', async ({page, context}
 // Text on a picture slide never lies on top of other text and never starts above its content area, with the real length of
 // text of the overflow fixtures, in every look, light and dark, on the canvas and at phone widths (change slide-overflow).
 const VIEWS = [
-  {name: 'deck 1280x720', suffix: '', width: 1280, height: 720},
-  {name: 'deck 375', suffix: '', width: 375, height: 667},
-  {name: 'deck 320', suffix: '', width: 320, height: 568},
-  {name: 'phone copy 375', suffix: '-phone', width: 375, height: 667},
-  {name: 'phone copy 320', suffix: '-phone', width: 320, height: 568},
+  {name: 'deck 1280x720', width: 1280, height: 720},
+  {name: 'deck 375', width: 375, height: 667},
+  {name: 'deck 320', width: 320, height: 568},
 ];
 for (const look of LOOKS) for (const view of VIEWS) {
   test(`picture slide overflow: ${look}, ${view.name}: no text covers other text, in light and dark`, async ({page}) => {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.setViewportSize({width: view.width, height: view.height});
-    await page.goto(fixture(`overflow-${look}${view.suffix}`));
+    await page.goto(fixture(`overflow-${look}`));
     await page.evaluate(() => document.fonts.ready);
     await page.addStyleTag({content: '.slide-frame{visibility:visible!important}'});
     await page.evaluate(() => {

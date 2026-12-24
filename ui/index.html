@@ -13,6 +13,9 @@
   <script src="/static/connections.js" defer></script>
   <script src="/static/app.js" defer></script>
   <script src="/static/looks.js" defer></script>
+  <script src="/static/page-edit.js" defer></script>
+  <script src="/static/ask-ai.js" defer></script>
+  <script src="/static/release.js" defer></script>
 </head>
 <body>
   <!-- One icon set, drawn at 24px with a 1.6 stroke; markup and scripts use it through <use href="#i-…">. -->
@@ -31,7 +34,6 @@
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M10 11v6M14 11v6M6 7l1 12.5a1.5 1.5 0 0 0 1.5 1.4h7a1.5 1.5 0 0 0 1.5-1.4L18 7M9 7V4.5h6V7"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
     <symbol id="i-compass" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></symbol>
-    <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/></symbol>
     <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/></symbol>
     <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="m13.5 6.5 4 4"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
@@ -55,7 +57,6 @@
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
     <symbol id="i-archive" viewBox="0 0 24 24"><rect x="3.5" y="4" width="17" height="5" rx="1.5"/><path d="M5 9v9.5a1.5 1.5 0 0 0 1.5 1.5h11a1.5 1.5 0 0 0 1.5-1.5V9M10 13h4"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 0 1-13.1 5M4.5 12a7.5 7.5 0 0 1 13.1-5"/><path d="M17.6 3.5V7h-3.5M6.4 20.5V17h3.5"/></symbol>
-    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8.5" y="8.5" width="11" height="11" rx="2.5"/><path d="M15.5 8.5V6a1.5 1.5 0 0 0-1.5-1.5H6A1.5 1.5 0 0 0 4.5 6v8a1.5 1.5 0 0 0 1.5 1.5h2.5"/></symbol>
   </svg>
 
   <div class="shell">
@@ -128,25 +129,12 @@
 
       <section id="view-reader" class="view reader-view" aria-labelledby="reader-title" hidden><header class="reader-header"><button type="button" class="orb back" data-view="library" aria-label="Back to library"><svg aria-hidden="true"><use href="#i-arrow-left"/></svg></button><h1 id="reader-title">Learning page</h1>
         <div id="edit-bar" class="edit-bar" hidden><p id="edit-status" class="edit-status" role="status" aria-live="polite"></p><button id="edit-add-stop" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-close"/></svg>Stop adding</button><button id="edit-cancel" type="button" class="button glass">Cancel</button><button id="edit-save" type="button" class="button primary" disabled>Save changes</button></div>
-        <div class="reader-actions"><button id="reader-look" type="button" class="button glass" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-palette"/></svg>Look</button><button id="reader-edit" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit slides</button><button id="reader-share" type="button" class="button glass" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-phone"/></svg>Share to phone</button><a id="reader-export" class="button primary" href="#"><svg aria-hidden="true"><use href="#i-download"/></svg><span id="reader-export-label">Export HTML</span></a></div></header>
-        <dialog id="share-dialog" class="share-dialog" aria-labelledby="share-title">
-          <h2 id="share-title">Present from your phone</h2>
-          <p class="share-lede">A phone copy of these slides. Only the slide shows, so mirroring the phone to a TV puts the slide alone on the screen.</p>
-          <div id="share-ready" class="share-ready" hidden><div class="qr-tile"><img id="share-qr" alt="QR code for the phone link" width="196" height="196"></div>
-            <p>Scan it with a phone signed in to your Tailscale network, or open:</p>
-            <p class="share-link"><a id="share-url" href="#" target="_blank" rel="noopener noreferrer"></a></p>
-            <button id="share-copy" type="button" class="button quiet"><svg aria-hidden="true"><use href="#i-copy"/></svg>Copy link</button></div>
-          <div id="share-setup" hidden><p id="share-setup-text"></p><pre><code id="share-command"></code></pre></div>
-          <ul class="share-tips"><li>Turn the phone sideways. Tap to go on, tap the left edge to go back, or swipe.</li>
-            <li>⋯ in the corner shows the controls. Presenter notes stay off the phone, since mirroring shows everything on it.</li>
-            <li>On an iPhone, Share → Add to Home Screen opens the slides without Safari's bars.</li></ul>
-          <div class="button-row"><a id="share-download" class="button secondary" href="#"><svg aria-hidden="true"><use href="#i-download"/></svg>Download phone HTML</a><button id="share-done" type="button" class="button primary">Done</button></div>
-        </dialog>
+        <div class="reader-actions"><button id="reader-look" type="button" class="button glass" aria-haspopup="dialog" hidden><svg aria-hidden="true"><use href="#i-palette"/></svg>Look</button><button id="reader-edit" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit slides</button><button id="page-edit" type="button" class="button glass" hidden><svg aria-hidden="true"><use href="#i-edit"/></svg>Edit page</button><button id="reader-reviewed" type="button" class="button glass" aria-pressed="false"><svg aria-hidden="true"><use href="#i-check"/></svg><span id="reader-reviewed-label">Mark as reviewed</span></button><a id="reader-export" class="button primary" href="#"><svg aria-hidden="true"><use href="#i-download"/></svg><span id="reader-export-label">Export HTML</span></a></div></header>
         <dialog id="export-dialog" class="share-dialog export-dialog" aria-labelledby="export-title">
           <form id="export-form" method="dialog">
             <h2 id="export-title">Export these slides</h2>
-            <p class="share-lede">Slides you hid are left out, as they are when you present. PDF and pictures are drawn on this computer by Edge or Chrome.</p>
-            <fieldset class="export-group"><legend>Format</legend>
+            <p id="export-lede" class="share-lede">Slides you hid are left out, as they are when you present. PDF and pictures are drawn on this computer by Edge or Chrome.</p>
+            <fieldset class="export-group" id="export-format-group"><legend>Format</legend>
               <label class="check"><input type="radio" name="export-format" value="pdf" checked>PDF: one 16:9 page for each slide</label>
               <label class="check"><input type="radio" name="export-format" value="png">PNG pictures: one for each slide</label>
               <label class="check"><input type="radio" name="export-format" value="html">HTML: one file that presents offline</label></fieldset>
@@ -160,13 +148,16 @@
             <fieldset class="export-group" id="export-theme-group"><legend>Colours</legend>
               <label class="check"><input type="radio" name="export-theme" value="light" checked>Light, for paper and projectors</label>
               <label class="check"><input type="radio" name="export-theme" value="dark">Dark</label></fieldset>
+            <div class="export-group export-release"><label class="check"><input id="export-release" type="checkbox" aria-describedby="export-release-hint">Release copy</label>
+              <p id="export-release-hint" class="hint"></p>
+              <div id="export-release-says" class="release-says" role="status" aria-live="polite" hidden></div></div>
             <p id="export-status" class="export-status" role="status" aria-live="polite"></p>
             <div class="button-row"><button id="export-cancel" type="button" class="button quiet">Close</button><button id="export-go" type="submit" class="button primary"><svg aria-hidden="true"><use href="#i-download"/></svg>Download</button></div>
           </form>
         </dialog>
         <dialog id="deck-look-dialog" class="share-dialog deck-look-dialog" aria-labelledby="deck-look-title">
           <h2 id="deck-look-title">Look of these slides</h2>
-          <p class="share-lede">Draws this deck, and its phone copy, again in the look you choose. Other decks keep theirs; Settings → Slide looks changes a look for every deck.</p>
+          <p class="share-lede">Draws this deck again in the look you choose. Other decks keep theirs; Settings → Slide looks changes a look for every deck.</p>
           <div id="deck-look-options" class="look-options" role="group" aria-labelledby="deck-look-title"></div>
           <div class="button-row"><button id="deck-look-cancel" type="button" class="button quiet">Cancel</button><button id="deck-look-apply" type="button" class="button primary">Use this look</button></div>
         </dialog>
@@ -202,6 +193,12 @@
             <p id="add-slides-error" class="form-error" role="alert" hidden></p>
             <div class="button-row"><button id="add-slides-cancel" type="button" class="button quiet">Cancel</button><button id="add-slides-submit" type="submit" class="button primary"><svg aria-hidden="true"><use href="#i-spark"/></svg>Add slides</button></div>
           </form>
+        </dialog>
+        <!-- Ask AI with a provider that may charge: the approval of one request. The box itself is in the frame (ask-ai.js). -->
+        <dialog id="ask-paid-dialog" class="share-dialog add-dialog" aria-labelledby="ask-paid-title" aria-describedby="ask-paid-text">
+          <h2 id="ask-paid-title">Approve this request to the AI</h2>
+          <p id="ask-paid-text" class="share-lede"></p>
+          <div class="button-row"><button id="ask-paid-cancel" type="button" class="button quiet">Cancel</button><button id="ask-paid-approve" type="button" class="button primary"><svg aria-hidden="true"><use href="#i-spark"/></svg>Approve and ask</button></div>
         </dialog>
         <!-- A picture for one slide: the wish, the card of the gate (where the text goes, what it counts against), the progress with Stop, and plain errors. The words follow the language of the deck and are set by the page. -->
         <dialog id="picture-dialog" class="share-dialog add-dialog picture-dialog" aria-labelledby="picture-title" aria-describedby="picture-lede">

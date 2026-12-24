@@ -12,7 +12,7 @@
 //!   is PNG or JPEG, and the entry names which) and the body must be the base64
 //!   alphabet, so no quote or tag can leave the attribute whatever the source record holds.
 //! - Every picture carries its label, a visible line under it, in the language of the deck: "Minh họa do AI tạo"
-//!   or "AI-made illustration". It is part of the slide, so a page, a PDF, a PNG and a phone copy all show it.
+//!   or "AI-made illustration". It is part of the slide, so a page, a PDF and a PNG all show it.
 //! - A slide whose picture is not there or is not usable is drawn by the caller as a plain `points` slide.
 
 use serde_json::Value;
