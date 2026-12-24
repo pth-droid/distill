@@ -50,7 +50,8 @@ fn ui_dir() -> PathBuf {
 }
 
 /// The engine runs its job worker in the desktop app; without it a submitted
-/// job stays queued.
+/// job stays queued. The window also gives its release number, so that Settings can say when the window and the
+/// engine come from different releases (change app-version).
 fn engine_command(engine: &Path, ui: &Path) -> Command {
     #[cfg(windows)]
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -61,6 +62,7 @@ fn engine_command(engine: &Path, ui: &Path) -> Command {
         .arg(ui)
         .arg("--exit-on-stdin-close")
         .env("DISTILL_WORKER", "1")
+        .env("DISTILL_SHELL_VERSION", env!("CARGO_PKG_VERSION"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::inherit());
@@ -303,6 +305,18 @@ mod tests {
         assert_eq!(worker, Some(std::ffi::OsStr::new("1")));
         let args: Vec<_> = command.get_args().collect();
         assert_eq!(args, ["--ui", "ui", "--exit-on-stdin-close"]);
+    }
+
+    /// Change app-version: Settings compares this number with the engine's own and says when the two parts of the
+    /// app come from different releases.
+    #[test]
+    fn tells_the_engine_the_release_number_of_the_window() {
+        let command = engine_command(&PathBuf::from("engine.exe"), &PathBuf::from("ui"));
+        let number = command
+            .get_envs()
+            .find(|(name, _)| *name == std::ffi::OsStr::new("DISTILL_SHELL_VERSION"))
+            .and_then(|(_, value)| value);
+        assert_eq!(number, Some(std::ffi::OsStr::new(env!("CARGO_PKG_VERSION"))));
     }
 
     #[test]

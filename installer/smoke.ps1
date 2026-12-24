@@ -1,7 +1,7 @@
 # Installed-app smoke test. Installs the setup exe silently into a temp folder,
 # runs the installed engine and shell with Python hidden from PATH, then
 # uninstalls and checks that program files are gone and the library stays.
-# Usage: powershell -File installer\smoke.ps1 [-Setup dist\Distill-Setup-0.1.0.exe]
+# Usage: powershell -File installer\smoke.ps1 [-Setup dist\Distill-Setup-<release>-<build>.exe]
 param([string]$Setup = '')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest

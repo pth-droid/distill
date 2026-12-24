@@ -1048,3 +1048,5 @@ mod pdf_pages;
 mod speech_settings;
 
 mod speech_language;
+
+mod app_version;
