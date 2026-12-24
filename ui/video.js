@@ -283,9 +283,12 @@ const videoNote=job=>job.state==='queued'?videoWords().waiting:job.state==='wait
 // Which ways out a failure has besides "Try again".
 const canGoSilent=job=>job.voice&&/^(voice_|paid_approval$|sound_bad$)/.test(job.error?.code||'');
 const needsVoiceSettings=job=>['voice_not_set_up','voice_key_refused'].includes(job.error?.code);
-// The one dead end of a new try: it keeps the service of its job, whose key is gone, while the other service has one. The
-// other service is then offered, in the dialog, with a yes of its own. '' when a new try can still be the way.
-function otherService(voice,id){const made=knownService(id),other=made==='soniox'?'gemini':'soniox';return voice&&!hasKey(made)&&hasKey(other)?other:'';}
+// A refusal by the voice service itself: its key, its limit or the account. Not voice_unknown and voice_bad_clip, where a
+// part of the sound may have been paid for.
+const serviceRefused=job=>job.state==='failed'&&/^voice_(limit(_short|_day)?|no_credit|not_allowed|key_refused|failed)$/.test(job.error?.code||'');
+// The ways out where a new try, which keeps the service of its job, cannot be enough: the key of that service is gone, or the
+// service refused. The other service, when it has a key, is then offered in the dialog, with a yes of its own.
+function otherService(voice,id,refused){const made=knownService(id),other=made==='soniox'?'gemini':'soniox';return voice&&(refused||!hasKey(made))&&hasKey(other)?other:'';}
 
 function clearPlayer(){const player=$('video-player');if(!player.hasAttribute('src'))return;player.pause();player.removeAttribute('src');player.load();}
 function videoSize(bytes){return`${(bytes/1048576).toLocaleString(videoLanguage(),{maximumFractionDigits:bytes<10485760?1:0})} MB`;}
@@ -313,7 +316,7 @@ function paintVideoPanel(){const words=videoWords(),status=video.status,id=state
   if(failed||stopped){const asks=videoAsks(video.provider,job.voice),key=asksKey(asks,video.provider,reads,job.id);if(key!==video.failedKey)$('video-again-paid').checked=false;video.failedKey=key;
     $('video-failure-title').textContent=failed?words.failed:words.cancelled;$('video-failure-text').hidden=!failed;$('video-failure-text').textContent=failed?videoError(job.error?.code,job.error?.message,reads):'';$('video-failure-safe').hidden=!failed;
     $('video-again-paid-row').hidden=!asks.text&&!asks.voice;$('video-again-paid-text').textContent=pieceYes(asks,reads);$('video-silent').hidden=!canGoSilent(job);$('video-voice-settings').hidden=!needsVoiceSettings(job);keyLink($('video-voice-settings'),knownService(job.voice_service),'open');
-    const other=otherService(job.voice,job.voice_service);$('video-other').hidden=!other;$('video-other').textContent=other?words.useService(SERVICES[other].name):'';}
+    const other=otherService(job.voice,job.voice_service,serviceRefused(job));$('video-other').hidden=!other;$('video-other').textContent=other?words.useService(SERVICES[other].name):'';}
   // The player.
   const shown=made.includes(video.shown)?video.shown:made.slice().sort((a,b)=>String(status.videos[b].made_at).localeCompare(String(status.videos[a].made_at)))[0],player=$('video-player');
   $('video-ready').hidden=!shown;
@@ -350,7 +353,7 @@ function videoRoute(job){const words=videoWords(),names=['script',...(job.input.
   const [tone,text]=done?['arrived',words.pill.complete]:job.state==='failed'?['stopped',words.pill.failed]:words.pill[job.state]?[job.state==='queued'?'':'idle',words.pill[job.state]]:['',words.left(left)];
   return drawRoute(names.map(name=>words.stops[name]),stage,{done,holding:ended||job.state==='queued',tone,text});}
 function videoJobMarkup(job){const words=videoWords(),input=job.input,piece=job.generation_id||input.generation_id,service=jobService(input.voice_service),ended=['failed','cancelled'].includes(job.state),view={voice:input.voice,error:job.error};
-  const meter=videoMeter(job),note=videoNote(job),asks=videoAsks(input.preferences?.provider,input.voice),other=otherService(input.voice,input.voice_service);
+  const meter=videoMeter(job),note=videoNote(job),asks=videoAsks(input.preferences?.provider,input.voice),other=otherService(input.voice,input.voice_service,serviceRefused(job));
   const openPiece=tone=>`<button type="button" class="button ${tone}" data-open="${escapeHTML(piece)}" data-deck="${input.preferences?.output_format==='lecture'}">${escapeHTML(words.open)}${icon('arrow-right')}</button>`;
   let content=`<h2>${escapeHTML(jobTitle(job))}</h2><div lang="${videoLanguage()}"><p class="job-source">${escapeHTML(words.jobKind(words[input.format],input.voice,service))}</p><div class="job-stage">${videoRoute(job)}<strong>${escapeHTML(videoLabel(job))}</strong>${note?`<p>${escapeHTML(note)}</p>`:''}${job.state==='complete'?`<p>${escapeHTML(words.ready)}</p>`:''}${meter?`<progress class="video-meter" max="${meter.max}" value="${meter.value}" aria-label="${escapeHTML(videoLabel(job))}"></progress><p class="progress-units">${escapeHTML(meter.text)}</p>`:''}</div>`;
   if(job.state==='failed')content+=`<div class="form-error">${escapeHTML(videoError(job.error?.code,job.error?.message,service))}</div><p class="hint">${escapeHTML(words.pieceSafe)}</p>`;
@@ -394,12 +397,12 @@ function bindVideo(){
   $('video-again').addEventListener('click',()=>{const job=panelJob();if(job)tryVideoAgain(job.id,job.voice,job.voice_service,video.provider,$('video-again-paid'),panelError);});
   $('video-silent').addEventListener('click',()=>{const job=panelJob();if(job)makeSilent(state.readerId,job.format,video.provider,panelError,'reader');});
   $('video-add-voice').addEventListener('click',()=>openVideoDialog({piece:state.readerId,format:video.shown}));
-  $('video-other').addEventListener('click',()=>{const job=panelJob();if(job)openVideoDialog({piece:state.readerId,format:job.format,voice:true,service:otherService(job.voice,job.voice_service)});});
+  $('video-other').addEventListener('click',()=>{const job=panelJob();if(job)openVideoDialog({piece:state.readerId,format:job.format,voice:true,service:otherService(job.voice,job.voice_service,serviceRefused(job))});});
   $('video-another').addEventListener('click',()=>openVideoDialog({piece:state.readerId}));
   $('video-rewrite').addEventListener('click',()=>openVideoDialog({piece:state.readerId,format:video.shown||'',rewrite:true}));
   $('video-player').addEventListener('error',()=>{if($('video-player').hasAttribute('src')&&!$('view-reader').hidden)notice(videoWords().lost,true);});
   $('job-detail').addEventListener('click',event=>{const button=event.target.closest('[data-video-again],[data-video-silent],[data-video-other]'),job=button&&state.jobs.find(item=>item.id===state.selectedJob);if(!job)return;const provider=job.input.preferences?.provider;
-    if('videoOther' in button.dataset)openVideoDialog({piece:job.input.generation_id,format:job.input.format,voice:true,from:'jobs',service:otherService(job.input.voice,job.input.voice_service)});
+    if('videoOther' in button.dataset)openVideoDialog({piece:job.input.generation_id,format:job.input.format,voice:true,from:'jobs',service:otherService(job.input.voice,job.input.voice_service,serviceRefused(job))});
     else if('videoAgain' in button.dataset)tryVideoAgain(job.id,job.input.voice,job.input.voice_service,provider,$('video-job-paid'),$('video-job-error'));else makeSilent(job.input.generation_id,job.input.format,provider,$('video-job-error'),'jobs');});
   $('video-dialog-setup').querySelector('a').addEventListener('click',()=>$('video-dialog').close());
 }

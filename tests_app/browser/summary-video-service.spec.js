@@ -1,5 +1,6 @@
 // Change summary-video, task T9: the choice of the voice service on the screen (AC-V35). Gemini has a key of its own, Soniox
 // uses the key of the transcription. The requests for a video and the requests that reach the voice stand-in are read.
+const path = require('node:path');
 const {test, expect, MP4, call, steer, answers, setKey, setSonioxKey, removeSonioxKey, voiceServices, videoOf, waitFor, prefer, openStart, chooseFile, makePiece, openPiece, KEY} = require('./summary-video-tools.js');
 
 const format = (page, name) => page.getByRole('group', {name: 'Summary video', exact: true}).getByRole('button', {name, exact: true});
@@ -276,7 +277,9 @@ for (const [place, made, chosen] of [['the panel', 'Gemini', 'Soniox'], ['Proces
   }
   await expect(area).toContainText(`${made} says that a limit of your account is reached.`);
   await expect(area.getByRole('checkbox')).toHaveAccessibleName(pieceYes(made));
-  await expect(area).not.toContainText(chosen);
+  // A refusal offers the other service; apart from that offer, no word names it.
+  await expect(area.getByRole('button', {name: `Use ${chosen} instead`})).toBeVisible();
+  expect((await area.innerText()).replace(`Use ${chosen} instead`, '')).not.toContain(chosen);
   const sent = watch(page);
   await area.getByRole('button', {name: 'Try again'}).click();
   await expect(area.getByRole('alert')).toHaveText(`Give your approval for ${made} first, or make the video without voice.`);
@@ -393,7 +396,8 @@ for (const [place, made, other] of [['the panel', 'Soniox', 'Gemini'], ['Process
   await bothKeys(page);
   const name = title('Dead end');
   const id = await makePiece(page, name);
-  await answers(page, [429]);
+  // A lost answer, not a refusal: with its key, the service of the job can still do it.
+  await answers(page, ['drop']);
   await voiceJob(page, id, made.toLowerCase());
   const area = place === 'Processing' ? page.locator('#job-detail') : panel(page);
   const open = async () => { if (place === 'Processing') { await page.goto('about:blank'); await page.goto('/#library'); await openJob(page, name); } else await openPiece(page, name); };
@@ -507,4 +511,132 @@ test('AC-V36: GEMINI_VOICE_API_KEY goes before a saved key, and the screen does 
   await format(page, 'Upright 9:16').click();
   await expect(paidRow(page)).toHaveText(startYes('Gemini'));
   await expect(tick(page)).not.toBeChecked();
+});
+
+/* A refusal by the voice service itself (its key, its limit, the account) comes back with the next try for as long as the
+ * account stays as it is. The other service is then offered beside "Try again". */
+const REFUSALS = [
+  ['voice_key_refused', 'Gemini', 401],
+  ['voice_limit', 'Gemini', 429],
+  ['voice_limit_short', 'Gemini', {status: 429, body: {error: {code: 'rate_limit_exceeded'}}}],
+  ['voice_limit_day', 'Gemini', {status: 429, body: {error: {code: 'quota_exceeded'}}}],
+  ['voice_no_credit', 'Soniox', {status: 402, body: {error_type: 'organization_balance_exhausted'}}],
+  ['voice_not_allowed', 'Gemini', {status: 403, body: {error: {code: 'permission_denied'}}}],
+  ['voice_failed', 'Soniox', 500],
+];
+const otherThan = name => name === 'Gemini' ? 'Soniox' : 'Gemini';
+const keyOf = name => name === 'Gemini' ? 'gemini_voice' : 'soniox';
+/* A piece whose voice video failed as said, with both keys saved. */
+async function failedPiece(page, name, made, answer, code) {
+  await bothKeys(page);
+  const id = await makePiece(page, name);
+  await answers(page, [answer]);
+  await voiceJob(page, id, made.toLowerCase());
+  expect((await videoOf(page, id)).job.error.code).toBe(code);
+  return id;
+}
+// The two places that show a failed video: beside the piece, and on the Processing page.
+const PLACES = [
+  ['the panel', async (page, name) => { await openPiece(page, name); return panel(page); }],
+  ['Processing', async (page, name) => { await page.goto('about:blank'); await page.goto('/#library'); await openJob(page, name); return page.locator('#job-detail'); }],
+];
+
+for (const [code, made, answer] of REFUSALS) test(`AC-V35: after ${code} from ${made} the panel and Processing offer ${otherThan(made)}, when it has a key`, async ({page}) => {
+  const name = title(code);
+  await failedPiece(page, name, made, answer, code);
+  for (const [, open] of PLACES) {
+    const area = await open(page, name);
+    await expect(area.getByRole('button', {name: `Use ${otherThan(made)} instead`})).toBeVisible();
+    await expect(area.getByRole('button', {name: 'Try again'})).toBeVisible();
+    await expect(area.getByRole('checkbox')).toHaveAccessibleName(pieceYes(made));
+  }
+  await call(page, `/api/credentials/${keyOf(otherThan(made))}`, 'DELETE');
+  for (const [, open] of PLACES) {
+    const area = await open(page, name);
+    await expect(area).toContainText('Video failed');
+    await expect(area.getByRole('button', {name: /^Use .* instead$/})).toBeHidden();
+  }
+});
+
+// The case of the real window: the other service was even the one chosen in Settings, and only the refused one was offered.
+for (const [place, open] of PLACES) test(`AC-V35: from ${place}, the offered service makes the video after a yes of its own`, async ({page}) => {
+  const name = title('Stuck');
+  const id = await failedPiece(page, name, 'Gemini', 429, 'voice_limit');
+  await prefer(page, {voice_service: 'soniox'});
+  const area = await open(page, name);
+  const before = await requestsNow(page), sent = watch(page);
+  await area.getByRole('button', {name: 'Use Soniox instead'}).click();
+  const yes = dialog(page).getByRole('checkbox');
+  await expect(yes).toHaveAccessibleName(pieceYes('Soniox'));
+  await expect(yes).not.toBeChecked();
+  await button(page, 'Create video').click();
+  await expect(dialog(page).getByRole('alert')).toHaveText('Give your approval for Soniox first, or make the video without voice.');
+  expect(sent).toHaveLength(0);
+  expect(await requestsNow(page)).toBe(before);
+  await yes.check();
+  await button(page, 'Create video').click();
+  await waitFor(page, id, 'complete');
+  expect(sent).toEqual([{format: 'upright', voice: true, voice_service: 'soniox', paid_usage_approved: true, rewrite: false}]);
+  expect(new Set(await servicesSince(page, before))).toEqual(new Set(['soniox']));
+  expect((await videoOf(page, id)).job.voice_service).toBe('soniox');
+});
+
+// A fault that the other service cannot help with, or one whose part may have been paid: only the ways that were there.
+for (const [code, answer, draw] of [['voice_unknown', 'drop', 'ok'], ['voice_bad_clip', 'silent', 'ok'], ['drawing_stopped', 'tone', 'drawing_stopped']]) test(`AC-V35: after ${code} no other service is offered`, async ({page}) => {
+  const name = title(code);
+  await page.goto('/#library');
+  await steer(page, {draw});
+  await failedPiece(page, name, 'Gemini', answer, code);
+  for (const [, open] of PLACES) {
+    const area = await open(page, name);
+    await expect(area.getByRole('button', {name: 'Try again'})).toBeVisible();
+    await expect(area.getByRole('button', {name: /^Use .* instead$/})).toBeHidden();
+  }
+});
+
+/* One button more: at 1000 px and on a phone, in both languages of the screen's words, every button stays whole, inside its
+ * box and clear of the others. A refused key is the case with the most ways out. The app shows English; the Vietnamese words
+ * are shown here by the same code with the other language set. */
+const crowded = area => area.evaluate(box => {
+  const shown = [...box.querySelectorAll('.button-row > button, .button-row > a')].filter(node => node.getClientRects().length);
+  const frame = box.getBoundingClientRect(), list = [];
+  const items = shown.map(node => ({name: node.textContent.trim(), node, box: node.getBoundingClientRect()}));
+  for (const {name, node, box: at} of items) {
+    if (at.left < frame.left - 0.5 || at.right > frame.right + 0.5) list.push(`${name} leaves its box`);
+    if (node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1) list.push(`${name} has its words cut`);
+  }
+  for (let a = 0; a < items.length; a += 1) for (let b = a + 1; b < items.length; b += 1) {
+    const one = items[a].box, two = items[b].box;
+    if (one.left < two.right - 0.5 && two.left < one.right - 0.5 && one.top < two.bottom - 0.5 && two.top < one.bottom - 0.5) list.push(`${items[a].name} lies on ${items[b].name}`);
+  }
+  if (document.documentElement.scrollWidth > document.documentElement.clientWidth) list.push('the window scrolls sideways');
+  return {count: shown.length, list};
+});
+for (const [spoken, offer] of [['en', 'Use Soniox instead'], ['vi', 'Dùng Soniox thay thế']]) test(`AC-V35: the failure with the offer stays readable at 1000 px and on a phone, words in ${spoken}`, async ({page}) => {
+  const name = title('Readable');
+  await failedPiece(page, name, 'Gemini', 401, 'voice_key_refused');
+  if (spoken !== 'en') await page.route('**/static/app.js*', async route => {
+    const response = await route.fetch(), code = await response.text();
+    expect(code).toContain("const INTERFACE_LANGUAGE='en';");
+    await route.fulfill({response, body: code.replace("const INTERFACE_LANGUAGE='en';", `const INTERFACE_LANGUAGE='${spoken}';`)});
+  });
+  const found = [];
+  for (const [place, open] of PLACES) {
+    await page.setViewportSize({width: 1280, height: 900});
+    let area = await open(page, name);
+    // With the other words the panel has another name too.
+    if (place !== 'Processing') area = page.locator('#video-panel');
+    await expect(area.getByRole('button', {name: offer})).toBeVisible();
+    for (const [width, height] of [[1000, 800], [390, 844]]) {
+      await page.setViewportSize({width, height});
+      const {count, list} = await crowded(area);
+      expect(count).toBeGreaterThanOrEqual(3);
+      found.push(...list.map(fault => `${place} ${width}: ${fault}`));
+      if (process.env.DISTILL_VIDEO_OFFER_PICTURES) {
+        const file = path.join(process.env.DISTILL_VIDEO_OFFER_PICTURES, `offer-${place === 'Processing' ? 'processing' : 'panel'}-${width}-${spoken}.png`);
+        await area.screenshot({path: file, animations: 'disabled'});
+      }
+    }
+  }
+  expect(found).toEqual([]);
 });
