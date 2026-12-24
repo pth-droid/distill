@@ -2,7 +2,7 @@ const {test, expect} = require('@playwright/test');
 
 // The group of downloadable parts and the speech model row (change speech-engine-updates, AC-14, AC-15). The model
 // answers are stubbed: no test downloads or removes a model.
-const SIZE = 1319830496;
+const SIZE = 2185030624;
 const model = (extra = {}) => ({present: false, size: SIZE, downloading: false, percent: null, own: true, removable: false, error: null, ...extra});
 
 async function stub(page, state) {
