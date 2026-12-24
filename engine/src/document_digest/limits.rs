@@ -38,8 +38,8 @@ const PARTIAL: [&str; 21] = [
     "this section only", "this part only", "this chapter only", "only the introduction", "only part of", "based only on", "in this section", "this group", "in this part", "this chapter",
 ];
 
-const DISAGREES: [&str; 22] = [
-    "mâu thuẫn", "không khớp", "chưa khớp", "không nhất quán", "trong khi", "nhưng bảng", "khác với bảng", "không thống nhất", "trái với", "lệch với",
+const DISAGREES: [&str; 24] = [
+    "mâu thuẫn", "không khớp", "chưa khớp", "không nhất quán", "trong khi", "nhưng bảng", "khác với bảng", "không thống nhất", "trái với", "lệch với", "còn phần kết quả", "phần kết quả lại",
     "contradict", "inconsistent", "disagree", "does not match", "do not match", "conflicts with", "whereas", "while the table", "but the table", "differs from the", "at odds", "discrepan",
 ];
 const SCOPE: [&str; 37] = [
@@ -51,7 +51,7 @@ const UNTESTED: [&str; 25] = [
     "hypothes", "assum", "suggest", "speculat", "cited work", "cited stud", "other stud", "inferred", "not proven", "correlation", "causal", "mechanism",
 ];
 /// Every line of this kind says what the last line of the app says.
-const SAID_BY_THE_APP: [&str; 7] = ["kiểm chứng độc lập", "phát biểu của tác giả", "nhận định là của tác giả", "independently verified", "externally fact-checked", "not checked against other", "claims of the authors"];
+const SAID_BY_THE_APP: [&str; 9] = ["kiểm chứng độc lập", "kiểm chứng bên ngoài", "mọi chủ đề của tài liệu", "phát biểu của tác giả", "nhận định là của tác giả", "independently verified", "externally fact-checked", "not checked against other", "claims of the authors"];
 
 /// The code of a review note that opens a line: `s01g0000_p_method: `.
 fn opens_with_an_id(line: &str) -> bool {
@@ -404,17 +404,114 @@ fn clean_notes(item: &mut Value, field: &str, taken: &mut Vec<String>, refused: 
     });
 }
 
-/// The words of a line that carry its meaning, to see two lines that say the same.
-fn content(line: &str) -> Vec<String> {
-    line.to_lowercase().split(|character: char| !character.is_alphanumeric()).filter(|word| word.chars().count() > 2).map(str::to_string).collect()
+/// Words that say nothing about which limit a line tells.
+const COMMON: [&str; 111] = [
+    "các", "những", "một", "cho", "của", "và", "hay", "hoặc", "về", "trong", "khi", "này", "đó", "với", "từ", "đến", "được", "bằng", "theo", "là", "ở", "có", "không", "như", "nên", "cũng", "đã", "phần", "tài", "liệu", "bài", "báo",
+    "nghiên", "cứu", "tác", "giả", "kết", "quả", "số", "giá", "trị", "chỉ", "còn", "vẫn", "chưa", "thể", "rằng", "vào", "ra", "lại", "mà", "thì", "do", "vì", "sự", "việc", "cách", "nêu", "nói", "dựa", "trên", "giữa", "khác", "nhau", "bị", "làm", "hơn",
+    "the", "an", "of", "or", "in", "on", "for", "to", "any", "its", "their", "this", "that", "these", "how", "what", "which", "is", "are", "was", "were", "be", "been", "by", "with", "not", "no", "only", "may", "can", "from", "as", "at", "it", "paper", "study", "authors", "results", "and", "document", "so", "other", "than", "they",
+];
+/// Limits that every paper of a kind has, and that each step writes in its own words: every word of one entry must stand in the
+/// line. Two lines about the same ones say the same.
+const TOPICS: [(usize, &[&str]); 18] = [
+    (0, &["nhân quả"]), (0, &["nghiên cứu quan sát"]), (0, &["thiết kế quan sát"]), (0, &["liên quan", "chứng minh"]), (0, &["causal"]), (0, &["causation"]), (0, &["observational"]), (0, &["association", "prove"]),
+    (1, &["tự khai"]), (1, &["tự báo cáo"]), (1, &["self-report"]), (2, &["nhiễu"]), (2, &["confound"]), (3, &["tình nguyện", "khỏe"]), (3, &["healthy", "volunteer"]),
+    (4, &["figure", "only"]), (4, &["hình", "chỉ"]), (4, &["hình", "kiểm tra"]),
+];
+/// The figures of the document, of which the app itself says that nobody looked at them.
+const FIGURES: usize = 4;
+
+/// What a line is about, to see two lines that say the same limit.
+struct Meaning {
+    words: Vec<String>,
+    /// Its numbers, the ones in words too: "four batches", "4 lots". Without the numbers of figures and tables, and without 1.
+    numbers: Vec<String>,
+    /// Names that a paper gives to something: `DFT`, `SCG`, "Mango Panel".
+    names: Vec<String>,
+    topics: Vec<usize>,
 }
 
-/// Two lines say the same when most words of the shorter one stand in the other.
-fn alike(one: &[String], other: &[String]) -> bool {
-    let (short, long) = if one.len() <= other.len() { (one, other) } else { (other, one) };
-    let shared = short.iter().filter(|word| long.contains(word)).count();
-    short.is_empty() || shared * 10 >= short.len() * 6
+impl Meaning {
+    fn of(line: &str, output: &str) -> Self {
+        let small = line.to_lowercase();
+        let parts: Vec<&str> = line.split(|character: char| !character.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
+        let words = parts.iter().map(|word| word.to_lowercase()).filter(|word| word.chars().count() > 1 && !COMMON.contains(&word.as_str()) && !word.chars().all(|character| character.is_ascii_digit())).collect();
+        let capital = |word: &str| word.starts_with(char::is_uppercase);
+        let mut names: Vec<String> = parts.iter().filter(|word| word.chars().skip(1).any(char::is_uppercase)).map(|word| word.to_lowercase()).collect();
+        names.extend(parts.windows(2).filter(|pair| pair.iter().all(|word| capital(word) && word.chars().count() > 2)).map(|pair| pair.join(" ").to_lowercase()));
+        // "Hình 1" with the word "hình dạng" (a shape) is no figure.
+        let figure = small.split(|character: char| !character.is_alphanumeric()).collect::<Vec<_>>().windows(2).any(|pair| ["hình", "figure", "figures"].contains(&pair[0]) && !["dạng", "thành", "thái"].contains(&pair[1]));
+        let mut topics: Vec<usize> = TOPICS.iter().filter(|(topic, words)| words.iter().all(|word| small.contains(word)) && (*topic != FIGURES || figure)).map(|(topic, _)| *topic).collect();
+        topics.dedup();
+        Self { words, numbers: super::numbers::values(line, output), names, topics }
+    }
+
+    /// Two lines say the same limit: they are about the same topics (then the words do not count), or most words of the shorter
+    /// one stand in the other, or some of them with a number or a name that both have.
+    fn is_said_by(&self, other: &Self) -> bool {
+        if let Some(same) = same_topics(&self.topics, &other.topics) {
+            return same;
+        }
+        let (short, long) = if self.words.len() <= other.words.len() { (self, other) } else { (other, self) };
+        let shared = short.words.iter().filter(|word| long.words.contains(word)).count();
+        let number = shares(&self.numbers, &other.numbers);
+        let needed = if number { 3 } else if shares(&self.names, &other.names) { 4 } else { 6 };
+        // One common word ("dried") says nothing; four with the same number say enough in a long line.
+        short.words == long.words || shared > 1 && shared * 10 >= short.words.len() * needed || number && shared > 3
+    }
 }
+
+fn shares(one: &[String], other: &[String]) -> bool {
+    one.iter().any(|item| other.contains(item))
+}
+
+/// Whether two lists of topics are the same limits, one of them perhaps with more. None when a list is empty.
+fn same_topics(one: &[usize], other: &[usize]) -> Option<bool> {
+    let within = |one: &[usize], other: &[usize]| one.iter().all(|topic| other.contains(topic));
+    (!one.is_empty() && !other.is_empty()).then(|| within(one, other) || within(other, one))
+}
+
+/// A limit: the line that is shown, what it is about, and the other lines that said the same.
+struct Limit {
+    kind: usize,
+    line: String,
+    meaning: Meaning,
+    others: Vec<(String, Meaning)>,
+}
+
+impl Limit {
+    /// A line that tells of a contradiction in the document is never said by a line that does not. The other lines of a limit
+    /// count only when all have the same number, so that a limit does not grow from line to line into another one.
+    fn is_said_by(&self, other: &Self) -> bool {
+        let by_number = |(_, meaning): &(String, Meaning)| shares(&self.meaning.numbers, &other.meaning.numbers) && shares(&self.meaning.numbers, &meaning.numbers) && self.meaning.is_said_by(meaning);
+        (self.kind == 0) == (other.kind == 0) && (self.meaning.is_said_by(&other.meaning) || other.others.iter().any(by_number))
+    }
+
+    /// Takes in another line that says the same. The first line stays, unless the other one speaks of more limits and has every
+    /// number of the first one, or is the only one of the two that gives a number.
+    fn add(&mut self, mut other: Self) {
+        let has_all = self.meaning.numbers.iter().all(|number| other.meaning.numbers.contains(number));
+        let (one, two) = (&self.meaning, &other.meaning);
+        let has_the_number = one.numbers.is_empty() && !two.numbers.is_empty() && two.topics.len() == one.topics.len();
+        if has_all && (two.topics.len() > one.topics.len() || has_the_number) {
+            std::mem::swap(&mut self.line, &mut other.line);
+            std::mem::swap(&mut self.meaning, &mut other.meaning);
+        }
+        self.kind = self.kind.min(other.kind);
+        self.others.push((other.line, other.meaning));
+        self.others.append(&mut other.others);
+    }
+
+    /// Puts a line to the limit that it says, or makes it a new one.
+    fn put(self, limits: &mut Vec<Limit>) {
+        match limits.iter_mut().find(|other| self.is_said_by(other)) {
+            Some(other) => other.add(self),
+            None => limits.push(self),
+        }
+    }
+}
+
+/// Lines about what is only drawn in a figure stand after all others.
+const LAST_GROUP: usize = 4;
 
 fn group(line: &str) -> usize {
     let small = line.to_lowercase();
@@ -443,8 +540,7 @@ pub fn choose(document: &Document, knowledge: &mut Value, own: &[String]) -> Val
     }
     let all: Vec<String> = list(knowledge, "limitations").iter().filter_map(Value::as_str).filter(|line| !own.iter().any(|own| own == line)).map(str::to_string).collect();
     let mut left_out = Vec::new();
-    // (group, how often it was said, line, its words)
-    let mut found: Vec<(usize, usize, String, Vec<String>)> = Vec::new();
+    let mut found: Vec<Limit> = Vec::new();
     for line in &all {
         let small = line.to_lowercase();
         let why = if opens_with_an_id(line) {
@@ -476,22 +572,30 @@ pub fn choose(document: &Document, knowledge: &mut Value, own: &[String]) -> Val
             left_out.push(json!({"text": line, "why": "a_number_is_not_in_the_document"}));
             continue;
         }
-        let words = content(&kept);
-        let kind = group(&kept);
-        match found.iter_mut().find(|(other_kind, _, _, other)| *other_kind == kind && alike(&words, other)) {
-            Some((_, count, _, _)) => {
-                *count += 1;
-                left_out.push(json!({"text": line, "why": "said_already"}));
-            }
-            None => found.push((kind, 1, kept, words)),
+        let meaning = Meaning::of(&kept, text(knowledge, "language"));
+        // The app says itself that nobody looked at the figures; a line that says which figure has what may stand last.
+        let of_figures = meaning.topics == [FIGURES];
+        if of_figures && !own.is_empty() && !document.figures().is_empty() && !document.numbers().names_a_figure(&kept, text(knowledge, "language")) {
+            left_out.push(json!({"text": line, "why": "said_by_the_app"}));
+            continue;
         }
+        let kind = if of_figures { LAST_GROUP } else { group(&kept) };
+        Limit { kind, line: kept, meaning, others: Vec::new() }.put(&mut found);
     }
-    found.sort_by(|one, other| one.0.cmp(&other.0).then(other.1.cmp(&one.1)));
+    // A line that took the place of another one can say what a third line says.
+    let mut limits: Vec<Limit> = Vec::new();
+    for limit in found {
+        limit.put(&mut limits);
+    }
+    for limit in &limits {
+        left_out.extend(limit.others.iter().map(|(line, _)| json!({"text": line, "why": "said_already", "said_by": limit.line})));
+    }
+    limits.sort_by(|one, other| one.kind.cmp(&other.kind).then(other.others.len().cmp(&one.others.len())));
     let room = MOST_LIMITS.saturating_sub(own.len());
-    left_out.extend(found.iter().skip(room).map(|(_, _, line, _)| json!({"text": line, "why": "more_than_eight"})));
+    left_out.extend(limits.iter().skip(room).map(|limit| json!({"text": limit.line, "why": "more_than_eight"})));
     let of_the_app = own.len();
     let last = own.pop();
-    let shown: Vec<String> = found.into_iter().take(room).map(|(_, _, line, _)| line).chain(own).chain(last).collect();
+    let shown: Vec<String> = limits.into_iter().take(room).map(|limit| limit.line).chain(own).chain(last).collect();
     knowledge["limitations"] = json!(shown);
     json!({"written": all.len(), "shown": shown.len(), "of_the_app": of_the_app, "left_out": left_out})
 }

@@ -267,3 +267,64 @@ fn a_note_with_another_direction_stays() {
     let (knowledge, _) = cleaned(|knowledge| knowledge["units"][2]["caveats"] = json!(["Khoảng 91,4% màu còn lại chỉ đúng cho một giống.", "Khoảng 88% màu còn lại chỉ đúng cho một giống."]));
     assert_eq!(knowledge["units"][2]["caveats"], json!(["Khoảng 91,4% màu còn lại chỉ đúng cho một giống."]));
 }
+
+fn count(shown: &[String], words: &str) -> usize {
+    shown.iter().filter(|line| line.to_lowercase().contains(words)).count()
+}
+
+/// F17 of the live runs: one line for one limit, also when the lines have other words and stand in other groups. The same number
+/// or name is a sign that they say the same; so is a limit that every paper of a kind has.
+#[test]
+fn one_limit_is_one_line() {
+    let (shown, record) = shown([
+        "Phép thử mù chỉ gồm bốn mẻ của một giống xoài với một mẻ hỏng, nên chưa cho biết phương pháp hoạt động ra sao với giống khác.",
+        "Sự khớp với người nếm dựa trên một phép thử với bốn lô của cùng một giống xoài.",
+        "Khả năng kiểm soát chất lượng được minh họa bằng một thử nghiệm nhỏ trên 4 mẻ của cùng một giống xoài.",
+        "Liên hệ giữa màu và hương vị là suy ra; sự phù hợp được minh họa bằng một phép thử trên bốn lô của một giống xoài.",
+        "Phần lớn người nếm trong Mango Panel là người trẻ, nên khả năng khái quát bị hạn chế.",
+        "Người nếm của Mango Panel không đại diện cho mọi người, phần lớn là người trẻ.",
+        "Mango Panel là một nhóm nhỏ, chỉ gồm người trẻ, không đại diện cho mọi người.",
+        "Đây là nghiên cứu quan sát, không xác lập được quan hệ nhân quả.",
+        "Các kết quả là mối liên quan, không chứng minh rằng ăn xoài làm ngủ ngon.",
+        "Yếu tố nhiễu chưa đo có thể làm ước tính bị chệch.",
+        "Có thể còn nhiễu tồn dư và thiên lệch người tình nguyện khỏe mạnh.",
+        "Lượng xoài do người tham gia tự khai lúc ban đầu.",
+        "Lượng ăn được tự khai và có thể không phản ánh thói quen lâu dài.",
+        "Đường cong màu chỉ có trong Hình 1.",
+        "Hình dạng các đường sấy chưa được kiểm tra trên Hình 1.",
+        "Số liệu trong các hình chưa được kiểm tra.",
+    ].map(String::from).to_vec());
+    for (words, name) in [("giống xoài", "four batches"), ("người trẻ", "the panel"), ("nhân quả", "no cause"), ("nhiễu", "confounding"), ("tự khai", "self-report")] {
+        assert_eq!(count(&shown, words), 1, "{name}: {shown:#?}");
+    }
+    assert!(count(&shown, "mối liên quan") == 0 && count(&shown, "trong các hình") == 0, "{shown:#?}");
+    assert!(shown[shown.len() - 3].contains("Hình 1") && count(&shown, "hình 1") == 2, "what is only drawn stands last, before the lines of the app: {shown:#?}");
+    assert!(shown.iter().any(|line| line.contains("nhiễu tồn dư và thiên lệch")), "the line that says more stays: {shown:#?}");
+    assert_eq!(list(&record, "left_out").iter().filter(|line| line["why"] == "said_already" || line["why"] == "said_by_the_app").count(), 16 - (shown.len() - 2), "{record:#}");
+}
+
+/// The line that stands for the others loses nothing that matters: not its number, and not a contradiction in the document.
+#[test]
+fn the_shown_line_keeps_the_number_and_the_contradiction() {
+    let (shown, record) = shown([
+        "Người nếm của Mango Panel là người trẻ, khó khái quát cho mọi người.",
+        "65 người nếm của Mango Panel là người trẻ, nên khó khái quát cho mọi người.",
+        "Người nếm của Mango Panel là người trẻ, tình nguyện và khỏe mạnh, nên khó khái quát cho mọi người.",
+        "Màu của mẻ sấy 65 °C trong Mango Panel chỉ được đánh giá bằng mắt.",
+        "Màu của mẻ sấy 65 °C trong Mango Panel được đánh giá khác nhau: tóm tắt không khớp với bảng.",
+    ].map(String::from).to_vec());
+    assert!(shown.iter().any(|line| line.starts_with("65 người")), "{shown:#?}");
+    assert!(shown.iter().any(|line| line.contains("không khớp")) && shown.iter().any(|line| line.contains("bằng mắt")), "{shown:#?}");
+    let said = list(&record, "left_out").iter().find(|line| line["why"] == "said_already").unwrap();
+    assert!(text(said, "said_by").starts_with("65 người"), "the record says which line stands for it: {record:#}");
+}
+
+/// Two limits with a common number or many common words stay two.
+#[test]
+fn two_limits_stay_two_lines() {
+    let lines = ["Chỉ sấy ở 45, 55 và 65 °C.", "Tg chỉ đo trên lát sấy ở 65 °C, nên chưa biết cho nhiệt thấp.", "Tóm tắt và bảng không khớp nhau về độ ẩm của mẻ sấy.", "Vị không được nếm thử.", "Tóm tắt và bảng không khớp nhau về màu ở nhiệt cao."];
+    let (shown, _) = shown(lines.map(String::from).to_vec());
+    for line in lines {
+        assert!(shown.iter().any(|shown| shown == line), "{line}: {shown:#?}");
+    }
+}

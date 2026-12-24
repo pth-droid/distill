@@ -775,6 +775,12 @@ fn plain(printed: String, values: Vec<String>, start: usize, end: usize) -> Numb
     }
 }
 
+/// The values of a text that can tell two texts apart: without the numbers of figures, tables and citations, and without 1.
+pub fn values(text: &str, language: &str) -> Vec<String> {
+    let measured = |number: &Number| matches!(number.kind, Kind::Plain | Kind::Joined) && !(number.weak && number.unit.is_none());
+    Scan::new(text, language).numbers().into_iter().filter(measured).filter_map(|number| number.values.into_iter().next()).filter(|value| value != "1").collect()
+}
+
 /// The passages that a text cites, and the whole document for the names of its tables and figures.
 pub struct Passages {
     cited: Vec<Number>,
