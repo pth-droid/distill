@@ -280,6 +280,24 @@ Owner check for each milestone: the sample paper and two documents of the owner,
 - No new library is needed for M1: the outline and the letter geometry are in `pdfium-render`. Anything new: ask the lead first.
 - `claude/summary-video-*` also changes `engine\src\main.rs`, `ui\app.js` and `ui\page-edit.js`. Whoever merges second takes the other's work in.
 
+### Record of M1 (2026-12-24)
+
+State: **built and reviewed by the lead; waits for the owner check.** Candidate `15799c5`, local commits only, base `4c896ff` (master `5d4e530`).
+
+| Check | Result |
+| --- | --- |
+| Rust tests | 1183 unit tests passed, 0 failed, 53 ignored; all integration files passed |
+| Browser tests, full suite, in three parts | 582 passed, 1 skipped, 0 failed |
+| Requests and pages of the other sources against the base (AC-P8) | 153 files, all identical |
+| Four papers | 8, 11, 7 and 7 stops; 28% to 33% of the text set aside |
+| Real run with the AI | section 2e (engine `fed081c`, before the last two small repairs) |
+| Test copy for the owner | `owner-check-15799c5\` in the evidence folder, with its own library and settings; its start, library and Create page were walked without a window |
+
+Evidence: `m1\` and `r5\` in the evidence folder.
+
+Known and left: a document over 20 MB that is uploaded in an ordinary browser is refused with "This transcript is too large"; a stopped job of a document still offers "Delete temporary audio".
+Before the PR: take in `origin/master` (PR 39 to 41 came after the base) and run the checks again.
+
 ## 7. Decisions of the owner
 
 **Decided 2026-12-24, all three as recommended ("Duyệt cả ba"): D1 = A, D2 = A, D3 = A.** The options are kept below for the record.
