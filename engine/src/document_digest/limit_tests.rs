@@ -235,3 +235,35 @@ fn a_review_note_keeps_what_the_document_says() {
     });
     assert_eq!(knowledge["units"][2]["caveats"], json!(["Phần kết quả cho biết lát sấy ở 65 °C giữ 62,8% màu. Phần này cũng nói lát mỏng khô nhanh hơn."]));
 }
+
+/// F16: "the document does not have this number" is said only of a value that stands nowhere in it. Where the value stands with
+/// another unit or sign, the note says that. A direction in other words is only recorded, and so is a word that counts.
+#[test]
+fn a_note_about_a_number_says_what_is_wrong_with_it() {
+    let summaries = [
+        ("Lát xoài giữ 94,4% màu.", Some("Tài liệu không ghi 94,4%")),
+        ("Gió thổi ở mức 1,2 kPa.", Some("Tài liệu ghi 1,2 kPa với đơn vị khác")),
+        ("Hệ số tốc độ là 3,2·10³ ở 45 °C.", Some("Tài liệu ghi 3,2·10³ với dấu âm, dấu dương hoặc số mũ khác")),
+        ("Lát xoài được sấy ở nhiệt độ dưới 45 °C.", None),
+        ("Có mười hai điều cần nhớ, tám điều về màu.", None),
+    ];
+    for (summary, note) in summaries {
+        let (knowledge, record) = cleaned(|knowledge| knowledge["units"][2]["summary"] = json!(summary));
+        let unit = &knowledge["units"][2];
+        let first = unit["caveats"][0].as_str().unwrap_or_default();
+        match note {
+            Some(note) => assert!(first.starts_with(note) && unit["status"] == "uncertain", "{summary}: {unit}"),
+            None => assert!(!first.contains("Tài liệu") && unit["status"] == "source", "{summary}: {unit}"),
+        }
+        let kept = ["numbers_not_in_the_document", "numbers_in_another_form"].map(|name| list(&record, name).len());
+        assert_eq!(kept.iter().sum::<usize>(), 1, "every number is in the record: {record}");
+        assert_eq!(kept[0] == 1, summary.contains("94,4"), "{record}");
+    }
+}
+
+/// A note is not lost for a word such as "about", only for a number that the document does not have.
+#[test]
+fn a_note_with_another_direction_stays() {
+    let (knowledge, _) = cleaned(|knowledge| knowledge["units"][2]["caveats"] = json!(["Khoảng 91,4% màu còn lại chỉ đúng cho một giống.", "Khoảng 88% màu còn lại chỉ đúng cho một giống."]));
+    assert_eq!(knowledge["units"][2]["caveats"], json!(["Khoảng 91,4% màu còn lại chỉ đúng cho một giống."]));
+}

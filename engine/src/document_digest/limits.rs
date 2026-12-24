@@ -17,7 +17,7 @@
 use serde_json::{json, Value};
 
 use super::absence::{sentences, Document, Refusal};
-use super::numbers::Fault;
+use super::numbers::{Alarm, Fault};
 use super::{list, text};
 
 /// The most lines of limits that a reader sees.
@@ -145,13 +145,87 @@ fn without_brackets(text: &str, taken: &mut Vec<String>, refused: &impl Fn(&str)
     left
 }
 
-fn number_note(numbers: &[String], vi: bool) -> String {
-    let names = numbers.join(", ");
-    match (vi, numbers.len()) {
-        (true, _) => format!("Tài liệu không ghi {names} đúng như viết ở đây (có thể đã làm tròn hoặc chép sai); hãy xem đoạn gốc."),
-        (false, 1) => format!("The number {names} does not stand in the document in this form (it may be rounded or copied wrongly); see the original passage."),
-        (false, _) => format!("The numbers {names} do not stand in the document in this form (they may be rounded or copied wrongly); see the original passage."),
+/// What a note says about a number that is not in the document as an idea gives it. A direction in other words ("dưới 50",
+/// "younger than 50") and a word that counts have no note: the check cannot be sure, so it only records them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Difference {
+    Missing,
+    Form,
+    Unit,
+    Sign,
+    Unread,
+    Recorded,
+}
+
+fn difference(alarm: &Alarm) -> Difference {
+    match alarm.fault {
+        Fault::Missing if alarm.printed.starts_with(char::is_alphabetic) => Difference::Recorded,
+        Fault::Missing | Fault::Citation => Difference::Missing,
+        Fault::Sign | Fault::Power => Difference::Form,
+        Fault::Unit => Difference::Unit,
+        Fault::LostDirection => Difference::Sign,
+        Fault::Unread => Difference::Unread,
+        Fault::Direction | Fault::Label => Difference::Recorded,
     }
+}
+
+const ENDS: [&str; 2] = ["; hãy xem đoạn gốc.", "; see the original passage."];
+const STARTS: [&str; 5] = ["Tài liệu không ghi ", "Tài liệu ghi ", "Dấu in trước ", "In the document, ", "The document "];
+
+fn number_note(difference: Difference, numbers: &[String], vi: bool) -> String {
+    let names = numbers.join(", ");
+    let said = match (vi, difference) {
+        (true, Difference::Missing | Difference::Recorded) => format!("Tài liệu không ghi {names} (có thể đã làm tròn hoặc chép sai)"),
+        (true, Difference::Form) => format!("Tài liệu ghi {names} với dấu âm, dấu dương hoặc số mũ khác"),
+        (true, Difference::Unit) => format!("Tài liệu ghi {names} với đơn vị khác"),
+        (true, Difference::Sign) => format!("Tài liệu ghi {names} kèm một dấu như ≥ hoặc < ở trước"),
+        (true, Difference::Unread) => format!("Dấu in trước {names} trong tài liệu không đọc được"),
+        (false, Difference::Missing | Difference::Recorded) => format!("The document does not have {names} (it may be rounded or copied wrongly)"),
+        (false, Difference::Form) => format!("The document has {names} with another minus sign, plus sign or power of ten"),
+        (false, Difference::Unit) => format!("The document has {names} with another unit"),
+        (false, Difference::Sign) => format!("The document has {names} with a sign such as ≥ or < before it"),
+        (false, Difference::Unread) => format!("In the document, the printed sign before {names} could not be read"),
+    };
+    said + ENDS[usize::from(!vi)]
+}
+
+/// The numbers of some texts that the document does not have as they are written, with what is wrong with each.
+fn wrong_numbers(document: &Document, texts: &[&str], output: &str) -> Vec<(Difference, String)> {
+    let mut found: Vec<(Difference, String)> = Vec::new();
+    for alarm in texts.iter().flat_map(|text| document.numbers().alarms(text, output)).filter(|alarm| alarm.fault != Fault::Label) {
+        let one = (difference(&alarm), alarm.printed);
+        if !found.contains(&one) {
+            found.push(one);
+        }
+    }
+    found
+}
+
+/// A note or a limit goes when it has a number that the document does not have, or has with another unit or sign.
+fn has_a_wrong_number(document: &Document, line: &str, output: &str) -> bool {
+    wrong_numbers(document, &[line], output).iter().any(|(kind, _)| !matches!(kind, Difference::Recorded | Difference::Sign))
+}
+
+/// Writes the notes and the record of the wrong numbers of an item. True when a reader sees one.
+fn note_numbers(item: &mut Value, field: &str, id: &str, found: &[(Difference, String)], vi: bool, wrong: &mut Vec<Value>, other_form: &mut Vec<Value>) -> bool {
+    let mut noted = false;
+    // The most serious one is written last, so that it stands first.
+    for (kind, name) in [(Difference::Recorded, "recorded"), (Difference::Unread, "sign_not_read"), (Difference::Sign, "sign_before_it"), (Difference::Unit, "unit"), (Difference::Form, "minus_or_power"), (Difference::Missing, "")] {
+        let numbers: Vec<String> = found.iter().filter(|(other, _)| *other == kind).map(|(_, number)| number.clone()).collect();
+        if numbers.is_empty() {
+            continue;
+        }
+        if kind != Difference::Recorded {
+            note_first(item, field, number_note(kind, &numbers, vi));
+            noted = true;
+        }
+        if kind == Difference::Missing {
+            wrong.push(json!({"id": id, "numbers": numbers}));
+        } else {
+            other_form.push(json!({"id": id, "numbers": numbers, "difference": name}));
+        }
+    }
+    noted
 }
 
 /// Why something is uncertain when no other reason is left: what the app says of an idea, a connection and the conclusion, and
@@ -165,7 +239,7 @@ const REASONS_EN: [&str; 4] = [
 
 /// A note that this pass wrote itself. It stays when the pass runs again.
 fn of_the_app(note: &str) -> bool {
-    let number = ["Tài liệu không ghi ", "The number ", "The numbers "].iter().any(|start| note.starts_with(start)) && ["hãy xem đoạn gốc.", "see the original passage."].iter().any(|end| note.ends_with(end));
+    let number = STARTS.iter().any(|start| note.starts_with(start)) && ENDS.iter().any(|end| note.ends_with(end));
     number || REASONS_VI.contains(&note) || REASONS_EN.contains(&note)
 }
 
@@ -229,8 +303,8 @@ pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
     let vi = text(knowledge, "language") == "vi";
     let output = text(knowledge, "language").to_string();
     // A note may not bring a number that nobody finds in the document, such as one that the AI calculated.
-    let refused_note = |sentence: &str, cited: &str| refusal_in_an_idea(document, sentence, cited).is_some() || document.numbers().alarms(sentence, &output).iter().any(|alarm| alarm.fault != Fault::Label);
-    let (mut taken_out, mut wrong, mut elsewhere, mut reasons, mut replaced) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let refused_note = |sentence: &str, cited: &str| refusal_in_an_idea(document, sentence, cited).is_some() || has_a_wrong_number(document, sentence, &output);
+    let (mut taken_out, mut wrong, mut elsewhere, mut reasons, mut replaced, mut other_form) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
     for (kind, list_name) in ["units", "relationships"].into_iter().enumerate() {
         for item in knowledge.get_mut(list_name).and_then(Value::as_array_mut).into_iter().flatten() {
             let id = text(item, "id").to_string();
@@ -259,24 +333,15 @@ pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
                 taken_out.extend(taken.into_iter().map(|sentence| json!({"id": id, "text": sentence})));
                 continue;
             }
-            let mut numbers: Vec<String> = Vec::new();
-            for alarm in ["title", "label", "summary", "explanation"].iter().flat_map(|field| document.numbers().alarms(text(item, field), &output)) {
-                if !numbers.contains(&alarm.printed) && alarm.fault != Fault::Label {
-                    numbers.push(alarm.printed);
-                }
-            }
-            if numbers.is_empty() {
+            let found = wrong_numbers(document, &["title", "label", "summary", "explanation"].map(|field| text(item, field)), &output);
+            if found.is_empty() {
                 let cited = document.cited(item);
                 let alarms: Vec<String> = ["title", "label", "summary", "explanation"].iter().flat_map(|field| cited.alarms(text(item, field), &output)).map(|alarm| alarm.printed).collect();
                 if !alarms.is_empty() {
                     elsewhere.push(json!({"id": id, "numbers": alarms}));
                 }
-            } else {
-                if item["status"] == "source" {
-                    item["status"] = json!("uncertain");
-                }
-                note_first(item, "caveats", number_note(&numbers, vi));
-                wrong.push(json!({"id": id, "numbers": numbers}));
+            } else if note_numbers(item, "caveats", &id, &found, vi, &mut wrong, &mut other_form) && item["status"] == "source" {
+                item["status"] = json!("uncertain");
             }
             if give_a_reason(item, "status", "caveats", true, kind, vi) {
                 reasons.push(json!(id));
@@ -286,18 +351,16 @@ pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
     }
     let mut taken = Vec::new();
     clean_notes(knowledge, "main_conclusion_caveats", &mut taken, &|sentence: &str| refused_note(sentence, ""));
-    let numbers: Vec<String> = document.numbers().alarms(text(knowledge, "main_conclusion"), &output).into_iter().map(|alarm| alarm.printed).collect();
-    if !numbers.is_empty() {
-        note_first(knowledge, "main_conclusion_caveats", number_note(&numbers, vi));
+    let found = wrong_numbers(document, &[text(knowledge, "main_conclusion")], &output);
+    if note_numbers(knowledge, "main_conclusion_caveats", "main_conclusion", &found, vi, &mut wrong, &mut other_form) {
         knowledge["main_conclusion_status"] = json!("uncertain");
-        wrong.push(json!({"id": "main_conclusion", "numbers": numbers}));
     }
     let quoted = !list(knowledge, "main_conclusion_evidence").is_empty();
     if give_a_reason(knowledge, "main_conclusion_status", "main_conclusion_caveats", quoted, 2, vi) {
         reasons.push(json!("main_conclusion"));
     }
     taken_out.extend(taken.into_iter().map(|sentence| json!({"id": "main_conclusion", "text": sentence})));
-    json!({"sentences_taken_out": taken_out, "numbers_not_in_the_document": wrong, "numbers_of_another_passage": elsewhere, "reasons_added": reasons, "summaries_replaced": replaced})
+    json!({"sentences_taken_out": taken_out, "numbers_not_in_the_document": wrong, "numbers_in_another_form": other_form, "numbers_of_another_passage": elsewhere, "reasons_added": reasons, "summaries_replaced": replaced})
 }
 
 /// Of a review note that lost its first half: the sentences that say by themselves which part of the document says what.
@@ -409,7 +472,7 @@ pub fn choose(document: &Document, knowledge: &mut Value, own: &[String]) -> Val
             left_out.push(json!({"text": line, "why": why}));
             continue;
         }
-        if !document.numbers().alarms(&kept, text(knowledge, "language")).is_empty() {
+        if has_a_wrong_number(document, &kept, text(knowledge, "language")) {
             left_out.push(json!({"text": line, "why": "a_number_is_not_in_the_document"}));
             continue;
         }
