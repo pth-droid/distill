@@ -354,6 +354,10 @@ Later findings, from the live runs and the owner's trial, all repaired and reche
 
 **Owner check and release (2026-12-25).** The owner used the trial copy, asked for the repairs F43, F44 and the words, and then said "làm xong release luôn". The lead takes this as the OK for this candidate, with the known limits below.
 
+**Checks on the release candidate `a58f424` (number 0.3.0), 2026-12-25.** `cargo test` in `engine/`: 1329 passed, 59 ignored; with `test-fixtures` 10 suites, 1425 passed, 67 ignored; `cargo test` in `src-tauri/`: 10 passed; no failure. Browser suite in six parts: 647 passed, 1 skipped. Installer built and installed, run and removed by `installer\smoke.ps1`: 46 passed, 0 failed. `verify-lifecycle --mode all` and `verify-child-stdin`: passed. The first packaging run failed because the release script pointed `-Transcribe` at a folder without `transcribe-version.txt`; the default folder was right.
+
+**Next task, named by the owner:** `docs/changes/back-and-forth-reading.md`.
+
 **Known limits at release, for the next change:**
 - The long explanations of ideas and of connections are not read by the review step. This is where the one wrong statement stood. Proposed and not decided: let the review read them too (review requests about 35 to 53% longer).
 - About 3 to 8 statements per long paper can give a false idea: a comparison group left out ("thấp hơn khoảng 30%"), a lost "may", a section whose ideas are about another group than its title.
