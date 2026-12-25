@@ -9,12 +9,16 @@
 //! - "Table 1" and "Hình 2" are labels: the document must have the same one, in any passage.
 //! - `1.400` and `1,400` can be a thousand or a decimal number. Both readings count, unless the language allows only one.
 //! - A list shares its unit and a range its unit and its direction: "2.5, 4.0 and 5.0 °C", "about 4–6%".
+//! - A date is one number in every form: "June 31, 2020", "31/6/2020", "ngày 31 tháng 6 năm 2020". The parts of a date in a
+//!   passage also count alone.
 //! - U+FFFD before a number is a printed sign that nobody could read. A text may give such a number only when it says so.
 //!
 //! What it cannot see: a right number that is given to the wrong thing, when both stand in the cited passage. That is the
 //! work of the review step.
 
 use std::collections::BTreeSet;
+
+mod dates;
 
 /// The printed sign that the reader of the file could not name.
 pub const UNREAD: char = '\u{FFFD}';
@@ -78,6 +82,8 @@ enum Kind {
     Plain,
     /// `27:1`, `1/3`, `12/3/2020`: the digits as they are printed.
     Joined,
+    /// A day, a month and a year, as `2020-6-31`.
+    Date,
     Citation,
     Label(&'static str),
 }
@@ -565,6 +571,17 @@ impl Scan {
         (numbers, lists)
     }
 
+    /// As `read`, with each date as one number in the place of its parts.
+    fn with_dates(&self) -> (Vec<Number>, BTreeSet<String>) {
+        let (mut numbers, lists) = self.read();
+        for date in self.dates() {
+            let at = numbers.iter().position(|number| number.end > date.start).unwrap_or(numbers.len());
+            numbers.retain(|number| number.end <= date.start || number.start >= date.end);
+            numbers.insert(at, date);
+        }
+        (numbers, lists)
+    }
+
     /// `[24]`, `[42,43]`, `[5–8]`: each number of it is a citation. Where it ends.
     fn citation(&self, start: usize, numbers: &mut Vec<Number>) -> Option<usize> {
         let end = (start + 1..(start + 60).min(self.chars.len())).find(|index| self.chars[*index] == ']')?;
@@ -814,7 +831,9 @@ impl Whole {
 impl Passages {
     /// `cited`: the texts of the cited passages, in order.
     pub fn new(cited: &str, whole: &Whole, language: &str) -> Self {
-        let (numbers, lists) = Scan::new(cited, language).read();
+        let scan = Scan::new(cited, language);
+        let (mut numbers, lists) = scan.read();
+        numbers.extend(scan.dates_and_ranges());
         Self { cited: numbers, lists, row: cited.contains(" | "), whole: whole.0.clone() }
     }
 
@@ -822,7 +841,7 @@ impl Passages {
     pub fn alarms(&self, text: &str, language: &str) -> Vec<Alarm> {
         let small = text.to_lowercase();
         let says_unread = SAYS_UNREAD.iter().any(|words| small.contains(words));
-        let (numbers, own_lists) = Scan::new(text, language).read();
+        let (numbers, own_lists) = Scan::new(text, language).with_dates();
         let mut alarms: Vec<Alarm> = Vec::new();
         for number in numbers.iter().filter(|number| !number.weak || number.unit.is_some() && number.printed != "một") {
             // "Six rates" of a passage that lists six, "three rates (7.5, 10 and 12.5)": the list is there to count.
@@ -842,7 +861,7 @@ impl Passages {
     /// The numbers of a text that stand in the passages, each as the text prints it. A small count ("3 groups") names nothing.
     pub fn known(&self, text: &str, language: &str) -> Vec<String> {
         let names = |number: &Number| !matches!(number.kind, Kind::Citation | Kind::Label(_)) && !number.word && (number.unit.is_some() || number.values.iter().any(|value| value.len() > 1));
-        Scan::new(text, language).numbers().into_iter().filter(|number| names(number) && self.fault(number, true).is_none()).map(|number| number.printed).collect()
+        Scan::new(text, language).with_dates().0.into_iter().filter(|number| names(number) && self.fault(number, true).is_none()).map(|number| number.printed).collect()
     }
 
     /// How many numbers of a text could be looked up.

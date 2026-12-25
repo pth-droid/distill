@@ -45,7 +45,7 @@ fn passages_for(small: &str) -> usize {
 #[derive(Default)]
 pub struct Changes {
     pub left_out: LeftOut,
-    /// The new summary and explanation of an idea, by its id.
+    /// The new title, summary and explanation of an idea, by its id.
     pub rewritten: BTreeMap<String, Value>,
     /// The ideas whose text the review finds wrong and that got no better one, each with what the passage says.
     pub uncertain: BTreeMap<String, String>,
@@ -75,8 +75,10 @@ impl Changes {
                 unit["caveats"] = if no_reason { json!([limits::remarked(vi)]) } else { json!(kept) };
             }
             if let Some(new) = self.rewritten.get(&id) {
-                rewritten.push(json!({"id": id, "summary": unit["summary"], "explanation": unit["explanation"]}));
-                (unit["summary"], unit["explanation"]) = (new["summary"].clone(), new["explanation"].clone());
+                rewritten.push(json!({"id": id, "title": unit["title"], "summary": unit["summary"], "explanation": unit["explanation"]}));
+                for field in ["title", "summary", "explanation"] {
+                    unit[field] = new[field].clone();
+                }
             }
             if let Some(said) = self.uncertain.get(&id) {
                 unit["status"] = json!("uncertain");

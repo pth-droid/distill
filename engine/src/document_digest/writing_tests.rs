@@ -359,3 +359,12 @@ fn a_review_speaks_only_against_the_notes_that_it_read() {
     assert_eq!(found.notes.keys().collect::<Vec<_>>(), ["note:u_end:0"]);
     assert!(found.faults.is_empty());
 }
+
+/// F41: the review is asked for the title of an idea, and the answer to a repair has a place for it.
+#[test]
+fn the_title_of_an_idea_is_asked_for() {
+    assert!(REVIEW.contains("Read the title, the summary and each note of an idea"));
+    assert!(crate::skills::instructions("digest").contains("`contradicts`: the title or the summary of an idea"));
+    assert!(REPAIR.contains("with its idea_id, title, summary and explanation"));
+    assert!(list(&draft_schema()["$defs"]["DigestIdea"], "required").contains(&json!("title")));
+}

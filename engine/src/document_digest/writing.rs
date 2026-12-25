@@ -10,6 +10,7 @@ use super::owner;
 use super::*;
 
 /// The texts of an idea in the schema of the pipeline (`models::validate_unit`).
+const TITLE_CHARS_OF_AN_IDEA: usize = 180;
 const SUMMARY_CHARS: usize = 900;
 const EXPLANATION_CHARS: usize = 4_000;
 
@@ -17,8 +18,8 @@ const EXPLANATION_CHARS: usize = 4_000;
 const MOST_IDEAS_IN_A_GROUP: usize = 45;
 
 pub const WRITE: &str = "Write the digest of the supplied stops, as the guidance says: one entry in stops for each supplied stop, one entry in claims for each supplied idea (an empty list when claims_wanted is false), the terms of these stops (an empty list when terms_wanted is false), and one entry in card for each field in card_fields (an empty list when there is none). Read every passage first. A stop with \"part\" is one part of a long section: answer for the whole section so far; earlier holds what was written for the parts before, and its evidence may be used again. card_so_far holds the lines of the card that rest on the parts of the document before these stops. For each of these fields, answer for the whole document so far: keep what is still a main point, add what these passages add, and cite the passages of both; give the line unchanged when these passages add no main point. Write all texts in the output language named in language. A field of the card that these passages do not support has text null. Return only the JSON object.";
-pub const REPAIR: &str = "Some texts of a digest were sent back. For each entry in sent_back, write the text again so that no reason stands any more, with the same id, in the same list of the answer (stops, card, terms or claims). Copy numbers, signs and units from the passages and cite the passage that has them. When the passages do not support a right text, leave question and answer empty, or give null as the text of a card field (the line named earlier, which was right, then stays), or leave the term out, or give the owner unclear. An entry with the id idea:… is an idea: give it in ideas with its idea_id, summary and explanation, and change only what the reasons name. When the reason is one_sided, the text tells the abstract and later_stops tell something else: say both sides in the one or two sentences of answer (\"Theo phần tóm tắt …; phần kết quả cho thấy …\", in the output language), cite a passage for each side, and give no yes and no \"no\" as result. Return only the entries that were sent back; every other list is empty. Write in the output language named in language.";
-pub const REVIEW: &str = "Review the supplied texts of a digest against the original passages, as the part Review of the guidance says. Read the summary and each note of an idea too, and each limit. Report only a fault that you can name, by item_id. Return an empty list when every text is right.";
+pub const REPAIR: &str = "Some texts of a digest were sent back. For each entry in sent_back, write the text again so that no reason stands any more, with the same id, in the same list of the answer (stops, card, terms or claims). Copy numbers, signs and units from the passages and cite the passage that has them. When the passages do not support a right text, leave question and answer empty, or give null as the text of a card field (the line named earlier, which was right, then stays), or leave the term out, or give the owner unclear. An entry with the id idea:… is an idea: give it in ideas with its idea_id, title, summary and explanation, change what the reasons name in each of the three, and leave the rest as it is. When the reason is one_sided, the text tells the abstract and later_stops tell something else: say both sides in the one or two sentences of answer (\"Theo phần tóm tắt …; phần kết quả cho thấy …\", in the output language), cite a passage for each side, and give no yes and no \"no\" as result. Return only the entries that were sent back; every other list is empty. Write in the output language named in language.";
+pub const REVIEW: &str = "Review the supplied texts of a digest against the original passages, as the part Review of the guidance says. Read the title, the summary and each note of an idea too, and each limit. Report only a fault that you can name, by item_id. Return an empty list when every text is right.";
 
 pub fn draft_schema() -> Value {
     let evidence = crate::schemas::extraction()["$defs"]["Evidence"].clone();
@@ -39,7 +40,7 @@ pub fn draft_schema() -> Value {
             "DigestClaim": object("DigestClaim", json!({
                 "idea_id": texts(100), "owner": {"type": "string", "enum": OWNERS}, "citations": {"type": "array", "items": {"type": "string"}, "maxItems": MOST_CITATIONS},
             })),
-            "DigestIdea": object("DigestIdea", json!({"idea_id": texts(100), "summary": texts(SUMMARY_CHARS), "explanation": texts(EXPLANATION_CHARS)})),
+            "DigestIdea": object("DigestIdea", json!({"idea_id": texts(100), "title": texts(TITLE_CHARS_OF_AN_IDEA), "summary": texts(SUMMARY_CHARS), "explanation": texts(EXPLANATION_CHARS)})),
             "DigestTerm": object("DigestTerm", json!({
                 "term": texts(TERM_CHARS), "meaning": texts(MEANING_CHARS), "source": {"type": "string", "enum": ["document", "distill"]}, "evidence": citing(MOST_EVIDENCE),
             })),
@@ -442,7 +443,7 @@ impl<'a> Writer<'a> {
         let mut texts = self.texts_of(group.iter().map(|part| part.chapter.as_str()).chain(self.chapters.first().map(|(chapter, _)| chapter.as_str())).collect(), group, answer);
         for idea in list(answer, "ideas") {
             let Some(unit) = self.units.get(text(idea, "idea_id")) else { continue };
-            texts.insert(format!("idea:{}", text(unit, "id")), json!({"idea_id": unit["id"], "summary": self.tidy_idea(unit, text(idea, "summary")), "explanation": self.tidy_idea(unit, text(idea, "explanation"))}));
+            texts.insert(format!("idea:{}", text(unit, "id")), json!({"idea_id": unit["id"], "title": self.tidy_idea(unit, text(idea, "title")), "summary": self.tidy_idea(unit, text(idea, "summary")), "explanation": self.tidy_idea(unit, text(idea, "explanation"))}));
         }
         texts
     }
@@ -455,7 +456,7 @@ impl<'a> Writer<'a> {
     /// The texts of an idea as they are now, for a repair.
     pub fn idea(&self, id: &str) -> Option<Value> {
         let unit = self.units.get(id.strip_prefix("idea:")?)?;
-        Some(json!({"idea_id": unit["id"], "summary": unit["summary"], "explanation": text(unit, "explanation")}))
+        Some(json!({"idea_id": unit["id"], "title": unit["title"], "summary": unit["summary"], "explanation": text(unit, "explanation")}))
     }
 
     /// What is new and wrong in the second text of an idea. A number that the first text had already is not its fault.
@@ -464,7 +465,7 @@ impl<'a> Writer<'a> {
         let passages = self.document.cited_text(unit);
         let cited = self.document.passages(&passages);
         let mut faults = Vec::new();
-        for (field, most) in [("summary", SUMMARY_CHARS), ("explanation", EXPLANATION_CHARS)] {
+        for (field, most) in [("title", TITLE_CHARS_OF_AN_IDEA), ("summary", SUMMARY_CHARS), ("explanation", EXPLANATION_CHARS)] {
             let (old, new) = (text(unit, field), text(item, field));
             if new.is_empty() != old.is_empty() || new.chars().count() > most {
                 faults.push(format!("{field} is empty or longer than {most} characters"));
@@ -476,7 +477,7 @@ impl<'a> Writer<'a> {
             let before = reasons(old);
             faults.extend(reasons(new).into_iter().filter(|reason| !before.contains(reason)));
         }
-        if ["summary", "explanation"].iter().all(|field| self.tidy_idea(unit, text(unit, field)) == text(item, field)) {
+        if ["title", "summary", "explanation"].iter().all(|field| self.tidy_idea(unit, text(unit, field)) == text(item, field)) {
             faults.push("the text did not change".into());
         }
         faults
@@ -663,7 +664,6 @@ impl<'a> Writer<'a> {
                 entry["idea"] = idea_for_the_ai(unit);
             }
             if let Some(unit) = id.strip_prefix("idea:").and_then(|id| self.units.get(id)) {
-                entry["title"] = unit["title"].clone();
                 entry["evidence"] = unit["evidence"].clone();
             }
             if let Some(line) = written.get(id).filter(|_| id.starts_with("card:")) {
@@ -736,7 +736,9 @@ impl<'a> Writer<'a> {
                 return entry;
             }
             let cited = if let Some(unit) = self.units.get(text(item, "idea_id")) {
-                entry["idea"] = unit["title"].clone();
+                if item.get("title").is_none() {
+                    entry["title"] = unit["title"].clone();
+                }
                 // The second text of an idea stands in the item itself; its notes were read with the first one.
                 if item.get("summary").is_none() {
                     entry["summary"] = unit["summary"].clone();

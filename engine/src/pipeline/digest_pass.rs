@@ -16,7 +16,7 @@ use super::{Contract, Pipeline, PipelineError, PipelineFailure};
 use crate::document_digest::{self as digest, absence::Document, ideas, limits, profile, writing};
 
 /// Changes when the requests or the checks change, so that a saved answer is not used for another question.
-const REVISION: u32 = 4;
+const REVISION: u32 = 5;
 
 /// What the step leaves for the rest of the run.
 pub(super) struct DigestPass {
