@@ -42,6 +42,41 @@ pub fn tidy(text: &str, cited: &str, output: &str) -> String {
     if vietnamese(output) { with_ranges(&tidied) } else { tidied }
 }
 
+/// An idea in a Vietnamese piece with Vietnamese words at its numbers: "2 to 3", "50 years old" and "about 60%" (F38). What stands
+/// in quotation marks is copied and stays, and so does a word right behind a bracket, which gives the words of the document.
+pub fn own_words(text: &str, output: &str) -> String {
+    if !vietnamese(output) {
+        return text.to_string();
+    }
+    let (mut left, mut from, mut quoted) = (String::with_capacity(text.len()), 0, false);
+    let part = |part: &str, quoted: bool| if quoted { part.to_string() } else { at_numbers(&with_ranges(part)) };
+    for (at, character) in text.char_indices() {
+        let now = match character { '“' | '«' => true, '”' | '»' => false, '"' => !quoted, _ => quoted };
+        if now != quoted {
+            left.push_str(&part(&text[from..at], quoted));
+            (from, quoted) = (at, now);
+        }
+    }
+    left.push_str(&part(&text[from..], quoted));
+    left
+}
+
+fn at_numbers(text: &str) -> String {
+    let digit = |character: Option<char>| character.is_some_and(|character| character.is_ascii_digit());
+    let mut left = text.to_string();
+    for (english, own, before) in [(" years old", " tuổi", true), (" about ", " khoảng ", false)] {
+        let mut parts = left.split(english);
+        let mut joined = parts.next().unwrap_or_default().to_string();
+        for part in parts {
+            let at_a_number = if before { digit(joined.chars().next_back()) && !part.starts_with(char::is_alphanumeric) } else { digit(part.chars().next()) && !joined.ends_with("khoảng") };
+            joined.push_str(if at_a_number { own } else { english });
+            joined.push_str(part);
+        }
+        left = joined;
+    }
+    left
+}
+
 fn vietnamese(output: &str) -> bool {
     output.to_lowercase().starts_with("vi")
 }
@@ -130,6 +165,22 @@ mod tests {
         }
         assert!(other_language("Slices dried at 45 đến 65 °C.", "en").is_some());
         assert_eq!(other_language("Slices dried at 45 and 65 °C for 2 days.", "en"), None);
+    }
+
+    /// F38: the same in an idea, where a quote may stand in the text.
+    #[test]
+    fn an_idea_has_the_words_of_the_output_language_outside_its_quotes() {
+        for (written, right) in [
+            ("Ăn 2 to 3 quả (HR 0.68, 95% CI, 0.59 to 0.79).", "Ăn 2 đến 3 quả (HR 0.68, 95% CI, 0.59 đến 0.79)."),
+            ("Người 50 to 74 years old, about 60% là nữ.", "Người 50 đến 74 tuổi, khoảng 60% là nữ."),
+            ("Bài viết “2 to 3 fruits”, tức 2 to 3 quả.", "Bài viết “2 to 3 fruits”, tức 2 đến 3 quả."),
+            ("Câu \"about 5 to 6\" nghĩa là 5 to 6.", "Câu \"about 5 to 6\" nghĩa là 5 đến 6."),
+            ("Thấp hơn khoảng 30% (about 30%).", "Thấp hơn khoảng 30% (about 30%)."),
+            ("Hạt 5 mm to hơn.", "Hạt 5 mm to hơn."),
+        ] {
+            assert_eq!(own_words(written, "vi"), right);
+            assert_eq!(own_words(written, "en"), written);
+        }
     }
 
     /// F18: what a text must say, so that nobody reads the sum as the amount of each, or an association in the wrong direction.

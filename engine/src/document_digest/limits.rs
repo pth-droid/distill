@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 
 use super::absence::{sentences, Document, Refusal};
 use super::numbers::{Alarm, Fault};
+use super::orders;
 use super::{list, text};
 
 /// The most lines of limits that a reader sees.
@@ -74,8 +75,18 @@ const POINTERS: [&str; 24] = [
     "they", "it", "this", "these", "those", "their", "its", "he", "she",
 ];
 
+/// "Phần kết quả lại nêu 0.50": the second half of a contradiction, without the first one in the same sentence.
+fn half_of_a_contrast(sentence: &str) -> bool {
+    let small = sentence.to_lowercase();
+    let at = ["lại nêu ", "lại ghi ", "lại nói ", "lại cho ", "lại viết ", "lại báo cáo "].iter().filter_map(|words| small.find(&format!(" {words}"))).min();
+    at.is_some_and(|at| !["nhưng", "trong khi", "còn ", "tuy ", "song ", "mà "].iter().any(|word| small[..at].contains(word)))
+}
+
 /// The subject of the sentence is a word that points back: "they chose 5%", "this gives a limit".
 fn points_back(sentence: &str) -> bool {
+    if half_of_a_contrast(sentence) {
+        return true;
+    }
     let small = sentence.to_lowercase();
     let words: Vec<&str> = small.split(|character: char| !character.is_alphanumeric()).filter(|word| !word.is_empty()).collect();
     (0..words.len().min(5)).take_while(|at| *at == 0 || JOINING.contains(&words[at - 1])).any(|at| {
@@ -165,7 +176,7 @@ fn difference(alarm: &Alarm) -> Difference {
         Fault::Unit => Difference::Unit,
         Fault::LostDirection => Difference::Sign,
         Fault::Unread => Difference::Unread,
-        Fault::Direction | Fault::Label => Difference::Recorded,
+        Fault::Direction | Fault::Label | Fault::NoUnit => Difference::Recorded,
     }
 }
 
@@ -237,19 +248,31 @@ const REASONS_EN: [&str; 4] = [
     "The quoted passages do not prove the whole of this idea.", "The quoted passages do not prove the whole of this connection.", "The quoted passages do not prove the whole of this conclusion.", "No passage of the document is quoted for this.",
 ];
 
+/// The reason when a review had only a remark that no reader can use (F36): the text can be right, so nothing is said against it.
+const REMARKED_VI: [&str; 3] = [
+    "Một bước kiểm tra có nhận xét về cách viết hoặc về trích dẫn của ý này; hãy đọc cùng câu được trích.", "Một bước kiểm tra có nhận xét về cách viết hoặc về trích dẫn của mối liên hệ này; hãy đọc cùng câu được trích.", "Một bước kiểm tra có nhận xét về cách viết hoặc về trích dẫn của kết luận này; hãy đọc cùng câu được trích.",
+];
+const REMARKED_EN: [&str; 3] = [
+    "A check had a remark on the wording or the quotes of this idea; read it with the quoted words.", "A check had a remark on the wording or the quotes of this connection; read it with the quoted words.", "A check had a remark on the wording or the quotes of this conclusion; read it with the quoted words.",
+];
+
 /// A note that this pass wrote itself. It stays when the pass runs again.
 fn of_the_app(note: &str) -> bool {
     let number = STARTS.iter().any(|start| note.starts_with(start)) && ENDS.iter().any(|end| note.ends_with(end));
-    number || REASONS_VI.contains(&note) || REASONS_EN.contains(&note)
+    number || REASONS_VI.contains(&note) || REASONS_EN.contains(&note) || REMARKED_VI.contains(&note) || REMARKED_EN.contains(&note)
+}
+
+fn of_a_review(note: &str) -> bool {
+    ["Source review: ", "Kiểm tra nguồn: "].iter().any(|prefix| note.trim_start().starts_with(prefix))
 }
 
 /// Nothing is uncertain without a reason that a reader sees: gives one when no other is there. True when it did.
-fn give_a_reason(item: &mut Value, status: &str, field: &str, quoted: bool, kind: usize, vi: bool) -> bool {
+fn give_a_reason(item: &mut Value, status: &str, field: &str, quoted: bool, remarked: bool, kind: usize, vi: bool) -> bool {
     if item[status] != "uncertain" || !list(item, field).is_empty() {
         return false;
     }
-    let reasons = if vi { REASONS_VI } else { REASONS_EN };
-    item[field] = json!([reasons[if quoted { kind } else { 3 }]]);
+    let (reasons, remarks) = if vi { (REASONS_VI, REMARKED_VI) } else { (REASONS_EN, REMARKED_EN) };
+    item[field] = json!([match (quoted, remarked) { (false, _) => reasons[3], (true, true) => remarks[kind], (true, false) => reasons[kind] }]);
     true
 }
 
@@ -325,9 +348,10 @@ pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
                 another_summary(item, vi);
                 replaced.push(json!(id));
             }
-            clean_notes(item, "caveats", &mut taken, &|sentence: &str| refused_note(sentence, &cited));
+            let remarked = clean_notes(item, "caveats", &mut taken, &|sentence: &str| refused_note(sentence, &cited));
+            own_words(item, &["title", "label", "summary", "explanation", "caveats"], &output);
             if list(item, "evidence").is_empty() {
-                if give_a_reason(item, "status", "caveats", false, kind, vi) {
+                if give_a_reason(item, "status", "caveats", false, remarked, kind, vi) {
                     reasons.push(json!(id));
                 }
                 taken_out.extend(taken.into_iter().map(|sentence| json!({"id": id, "text": sentence})));
@@ -343,20 +367,21 @@ pub fn clean_ideas(document: &Document, knowledge: &mut Value) -> Value {
             } else if note_numbers(item, "caveats", &id, &found, vi, &mut wrong, &mut other_form) && item["status"] == "source" {
                 item["status"] = json!("uncertain");
             }
-            if give_a_reason(item, "status", "caveats", true, kind, vi) {
+            if give_a_reason(item, "status", "caveats", true, remarked, kind, vi) {
                 reasons.push(json!(id));
             }
             taken_out.extend(taken.into_iter().map(|sentence| json!({"id": id, "text": sentence})));
         }
     }
     let mut taken = Vec::new();
-    clean_notes(knowledge, "main_conclusion_caveats", &mut taken, &|sentence: &str| refused_note(sentence, ""));
+    let remarked = clean_notes(knowledge, "main_conclusion_caveats", &mut taken, &|sentence: &str| refused_note(sentence, ""));
+    own_words(knowledge, &["main_conclusion", "main_conclusion_caveats"], &output);
     let found = wrong_numbers(document, &[text(knowledge, "main_conclusion")], &output);
     if note_numbers(knowledge, "main_conclusion_caveats", "main_conclusion", &found, vi, &mut wrong, &mut other_form) {
         knowledge["main_conclusion_status"] = json!("uncertain");
     }
     let quoted = !list(knowledge, "main_conclusion_evidence").is_empty();
-    if give_a_reason(knowledge, "main_conclusion_status", "main_conclusion_caveats", quoted, 2, vi) {
+    if give_a_reason(knowledge, "main_conclusion_status", "main_conclusion_caveats", quoted, remarked, 2, vi) {
         reasons.push(json!("main_conclusion"));
     }
     taken_out.extend(taken.into_iter().map(|sentence| json!({"id": "main_conclusion", "text": sentence})));
@@ -379,29 +404,45 @@ fn told_by_the_document(note: &str) -> Option<String> {
     (!told.is_empty() && told.iter().all(names_its_place)).then(|| told.concat().trim().to_string())
 }
 
-fn clean_notes(item: &mut Value, field: &str, taken: &mut Vec<String>, refused: &impl Fn(&str) -> bool) {
-    let Some(notes) = item.get_mut(field).and_then(Value::as_array_mut) else { return };
+/// Puts the texts of an item in the words of the output language (F38).
+fn own_words(item: &mut Value, fields: &[&str], output: &str) {
+    for field in fields {
+        match item.get_mut(*field) {
+            Some(Value::String(text)) => *text = super::wording::own_words(text, output),
+            Some(Value::Array(notes)) => notes.iter_mut().for_each(|note| *note = json!(super::wording::own_words(note.as_str().unwrap_or_default(), output))),
+            _ => {}
+        }
+    }
+}
+
+/// Cleans the notes of an item. True when a review note is among those that went.
+fn clean_notes(item: &mut Value, field: &str, taken: &mut Vec<String>, refused: &impl Fn(&str) -> bool) -> bool {
+    let Some(notes) = item.get_mut(field).and_then(Value::as_array_mut) else { return false };
+    let mut remarked = false;
     let drop = |sentence: &str| refused(sentence) || useless(sentence);
-    let review = |note: &str| ["Source review: ", "Kiểm tra nguồn: "].iter().any(|prefix| note.trim_start().starts_with(prefix));
     notes.retain_mut(|note| {
         let before = note.as_str().unwrap_or_default().to_string();
         if of_the_app(&before) {
             return true;
         }
-        let open = without_brackets(&before, taken, &drop);
-        let after = without(&open, taken, drop).unwrap_or(open);
+        let facts = orders::for_a_reader(&before, taken, useless, points_back).unwrap_or_else(|| before.clone());
+        let open = without_brackets(&facts, taken, &drop);
+        let after = without(&open, taken, drop).unwrap_or_else(|| open.clone());
         // The rest of a review note says nothing without its first half ("In fact, the table has …").
-        if review(&before) && after != before {
+        if of_a_review(&facts) && after != open {
             let told = told_by_the_document(&after);
             let left = sentences(&after).into_iter().map(str::trim).filter(|part| told.as_ref().is_none_or(|told| !told.contains(part)));
             taken.extend(left.filter(|part| !part.is_empty()).map(str::to_string));
             *note = json!(told.unwrap_or_default());
+            remarked |= note == "";
             return note != "";
         }
         let empty = !after.chars().any(char::is_alphabetic);
         *note = json!(after);
+        remarked |= empty && of_a_review(&before);
         !empty
     });
+    remarked
 }
 
 /// Words that say nothing about which limit a line tells.
@@ -557,7 +598,15 @@ pub fn choose(document: &Document, knowledge: &mut Value, own: &[String]) -> Val
             continue;
         }
         let mut taken = Vec::new();
-        let kept = without(line, &mut taken, |sentence| refusal_in_an_idea(document, sentence, "").is_some() || useless(sentence)).unwrap_or_else(|| line.clone());
+        let refused = |sentence: &str| refusal_in_an_idea(document, sentence, "").is_some() || useless(sentence);
+        let facts = orders::for_a_reader(line, &mut taken, useless, points_back);
+        let kept = without(facts.as_ref().unwrap_or(line), &mut taken, refused).or(facts).unwrap_or_else(|| line.clone());
+        let first = sentences(&kept).first().map(|first| first.to_lowercase()).unwrap_or_default();
+        let subject = ["theo các tác giả, ", "theo tác giả, ", "according to the authors, "].iter().find_map(|start| first.strip_prefix(start)).unwrap_or(&first);
+        if half_of_a_contrast(&first) || ["điều này ", "điều đó ", "việc này ", "this makes ", "this means "].iter().any(|start| subject.starts_with(start)) {
+            left_out.push(json!({"text": line, "why": "half_of_a_contradiction"}));
+            continue;
+        }
         if kept.is_empty() {
             let why = match document.refused(line, "") {
                 Some(Refusal::Input) => "speaks_of_the_input",

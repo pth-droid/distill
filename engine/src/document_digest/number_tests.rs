@@ -87,6 +87,14 @@ fn a_decimal_comma_is_a_decimal_point() {
     assert_eq!(faults("1400 kPa", "1.400 kPa"), [Fault::Missing]);
 }
 
+/// F36: "60.4 ± 5.1, 45.7%" gives the 60.4 no unit of its own, and "400 samples" of a passage has no unit that could differ.
+#[test]
+fn a_unit_that_is_not_there_is_no_other_unit() {
+    assert_eq!(faults("Bề dày trung bình 6,4 ± 0,2, 45,7% là xoài.", "a mean thickness of 6.4 ± 0.2 mm, and 45.7% were mangoes"), [Fault::NoUnit, Fault::NoUnit]);
+    assert_eq!(faults("Có 400 kg.", "400 samples were cut"), [Fault::NoUnit]);
+    assert_eq!(faults("Bề dày 6,4 cm.", "a mean thickness of 6.4 ± 0.2 mm"), [Fault::Unit]);
+}
+
 #[test]
 fn ranges_lists_and_every_dash_are_read() {
     let range = "The shares were 41.6 to 41.9% and 30.9 to 31.2%, respectively.";
@@ -248,7 +256,7 @@ fn right_numbers_of_the_next_runs_pass() {
     // The same words still refuse a wrong number.
     assert_eq!(faults("người dưới 40 tuổi", "adults aged 40 years or older"), [Fault::Direction]);
     assert_eq!(faults("tỷ lệ 1:3", "a third (1/3) of the fruit"), [Fault::Missing]);
-    assert_eq!(faults("tăng 5 lần", "5 replications"), [Fault::Unit]);
-    assert_eq!(faults("Tốc độ 2,5; 4 và 5 °C/phút.", "at 2.5, 4.0 and 5.0 kPa"), [Fault::Unit; 3]);
+    assert_eq!(faults("tăng 5 lần", "5 replications"), [Fault::NoUnit]);
+    assert_eq!(faults("Tốc độ 2,5; 4 và 5 °C/phút.", "at 2.5, 4.0 and 5.0 kPa"), [Fault::NoUnit, Fault::NoUnit, Fault::Unit]);
     assert_eq!(alarms_in("Hình 2 và 7 cho thấy điều này.", "The models are shown.", "Fig 2. Bars.", "vi"), [("7".to_string(), Fault::Label)]);
 }
