@@ -102,6 +102,10 @@ struct Number {
     word: bool,
     /// The word can mean something else, so it proves a number and never claims one.
     weak: bool,
+    /// The unit is the one of a later number behind a semicolon ("60.4 ± 5.1; 45.7%"), so it may belong to another statement.
+    unsure_unit: bool,
+    /// "5 lần lặp", "3 times": a count of repetitions, which a passage counts with another word or with none.
+    repeats: bool,
     /// The other numbers of its list, when a direction stands before the first: "khoảng 200 và 425 °C".
     list: Vec<String>,
     start: usize,
@@ -157,7 +161,7 @@ const UNITS: [(&str, &[&str]); 46] = [
     ("s", &["s", "sec", "giây", "seconds", "second"]),
     ("min", &["min", "mins", "minutes", "minute", "phút"]),
     ("h", &["h", "hr", "hrs", "hours", "hour", "giờ", "tiếng"]),
-    ("day", &["days", "day", "ngày"]),
+    ("day", &["days", "day", "d", "ngày"]),
     ("week", &["weeks", "week", "tuần"]),
     ("month", &["months", "month", "tháng"]),
     ("year", &["years", "year", "năm"]),
@@ -174,19 +178,19 @@ const UNITS: [(&str, &[&str]); 46] = [
 ];
 
 /// Counting words. The last value says that the word means something else as well, so it only proves a number.
-const WORDS: [(&str, &str, bool); 55] = [
+const WORDS: [(&str, &str, bool); 58] = [
     ("one", "1", true), ("two", "2", true), ("three", "3", false), ("four", "4", false), ("five", "5", false), ("six", "6", false),
     ("seven", "7", false), ("eight", "8", false), ("nine", "9", false), ("ten", "10", false), ("eleven", "11", false), ("twelve", "12", false),
     ("fifteen", "15", false), ("twenty", "20", false), ("thirty", "30", false), ("forty", "40", false), ("fifty", "50", false), ("sixty", "60", false),
     ("seventy", "70", false), ("eighty", "80", false), ("ninety", "90", false), ("hundred", "100", true), ("thousand", "1000", true), ("million", "1000000", true),
-    ("once", "1", true), ("twice", "2", true), ("double", "2", true), ("doubled", "2", true), ("doubles", "2", true), ("both", "2", true), ("triple", "3", true), ("triplicate", "3", true), ("duplicate", "2", true), ("quadruplicate", "4", true), ("half", "0.5", true),
+    ("once", "1", true), ("twice", "2", true), ("double", "2", true), ("doubled", "2", true), ("doubles", "2", true), ("both", "2", true), ("triple", "3", true), ("triplicate", "3", true), ("duplicate", "2", true), ("quadruplicate", "4", true), ("quintuplicate", "5", true), ("pentaplicate", "5", true), ("sextuplicate", "6", true), ("half", "0.5", true),
     ("first", "1", true), ("second", "2", true), ("third", "3", true), ("fourth", "4", true),
     ("một", "1", true), ("hai", "2", true), ("ba", "3", false), ("bốn", "4", false), ("tư", "4", true), ("năm", "5", true), ("sáu", "6", false),
     ("bảy", "7", false), ("tám", "8", false), ("chín", "9", true), ("mười", "10", true), ("đôi", "2", true), ("nửa", "0.5", true), ("trăm", "100", true), ("nghìn", "1000", true), ("triệu", "1000000", true),
 ];
 
 /// Words before a number, longest first. The last value: the word may mean something else ("trên", "higher than" compares).
-const BEFORE: [(&str, Direction, bool); 59] = [
+const BEFORE: [(&str, Direction, bool); 74] = [
     ("greater than or equal to", Direction::AtLeast, false), ("less than or equal to", Direction::AtMost, false),
     ("not less than", Direction::AtLeast, false), ("no less than", Direction::AtLeast, false), ("no fewer than", Direction::AtLeast, false),
     ("not more than", Direction::AtMost, false), ("no more than", Direction::AtMost, false),
@@ -194,6 +198,9 @@ const BEFORE: [(&str, Direction, bool); 59] = [
     ("at most", Direction::AtMost, false), ("a maximum of", Direction::AtMost, false), ("maximum of", Direction::AtMost, false), ("up to", Direction::AtMost, false),
     ("more than", Direction::More, false), ("greater than", Direction::More, true), ("higher than", Direction::More, true), ("exceeding", Direction::More, false),
     ("exceeds", Direction::More, false), ("exceeded", Direction::More, false), ("over", Direction::More, false), ("above", Direction::More, false),
+    ("longer than", Direction::More, true), ("older than", Direction::More, true), ("larger than", Direction::More, true), ("beyond", Direction::More, true), ("in excess of", Direction::More, false),
+    ("younger than", Direction::Less, true), ("shorter than", Direction::Less, true), ("smaller than", Direction::Less, true), ("under the age of", Direction::Less, false), ("over the age of", Direction::More, false), ("above the age of", Direction::More, false), ("below the age of", Direction::Less, false),
+    ("trẻ hơn", Direction::Less, true), ("ngắn hơn", Direction::Less, true), ("dài hơn", Direction::More, true),
     ("less than", Direction::Less, false), ("fewer than", Direction::Less, false), ("lower than", Direction::Less, true), ("below", Direction::Less, false), ("under", Direction::Less, false),
     ("approximately", Direction::About, false), ("approx.", Direction::About, false), ("about", Direction::About, false), ("around", Direction::About, false),
     ("roughly", Direction::About, false), ("circa", Direction::About, false), ("ca.", Direction::About, false), ("nearly", Direction::About, false),
@@ -211,14 +218,16 @@ const COMPARED: [&str; 24] = [
     "cao", "thấp", "lớn", "nhỏ", "nhiều", "ít", "nhanh", "chậm", "dài", "ngắn", "tốt", "kém", "mạnh", "yếu", "nặng", "nhẹ", "dày", "mỏng", "sâu", "rộng", "âm", "ổn định", "bền", "tăng",
 ];
 /// Words behind a number and its unit.
-const AFTER: [(&str, Direction); 12] = [
+const AFTER: [(&str, Direction); 25] = [
     ("or more", Direction::AtLeast), ("or higher", Direction::AtLeast), ("or above", Direction::AtLeast), ("and above", Direction::AtLeast),
+    ("or older", Direction::AtLeast), ("and older", Direction::AtLeast), ("or over", Direction::AtLeast), ("and over", Direction::AtLeast), ("or longer", Direction::AtLeast), ("or larger", Direction::AtLeast), ("or greater", Direction::AtLeast),
+    ("or younger", Direction::AtMost), ("and younger", Direction::AtMost), ("and under", Direction::AtMost), ("or shorter", Direction::AtMost), ("or smaller", Direction::AtMost), ("and below", Direction::AtMost),
     ("or less", Direction::AtMost), ("or fewer", Direction::AtMost), ("or lower", Direction::AtMost), ("or below", Direction::AtMost),
     ("trở lên", Direction::AtLeast), ("hoặc hơn", Direction::AtLeast), ("trở xuống", Direction::AtMost), ("hoặc ít hơn", Direction::AtMost),
 ];
 
-const LABELS: [(&str, &str); 28] = [
-    ("table", "table"), ("tables", "table"), ("tab.", "table"), ("bảng", "table"), ("figure", "figure"), ("figures", "figure"), ("fig.", "figure"), ("figs.", "figure"), ("hình", "figure"),
+const LABELS: [(&str, &str); 30] = [
+    ("table", "table"), ("tables", "table"), ("tab.", "table"), ("bảng", "table"), ("figure", "figure"), ("figures", "figure"), ("fig.", "figure"), ("figs.", "figure"), ("fig", "figure"), ("figs", "figure"), ("hình", "figure"),
     ("section", "section"), ("sections", "section"), ("mục", "section"), ("chapter", "section"), ("chương", "section"), ("phần", "section"),
     ("equation", "equation"), ("equations", "equation"), ("eq.", "equation"), ("eqs.", "equation"), ("phương trình", "equation"), ("công thức", "equation"),
     ("page", "page"), ("pages", "page"), ("trang", "page"), ("appendix", "section"), ("phụ lục", "section"), ("scheme", "figure"), ("sơ đồ", "figure"),
@@ -407,7 +416,9 @@ impl Scan {
 
     /// The unit behind a number: `kJ mol⁻¹`, `kJ/mol`, `°C per min`, `°C mỗi phút`.
     fn unit(&self, end: usize) -> Option<(Unit, usize)> {
-        let (first, mut end) = self.unit_word(end).or_else(|| self.unit_word(self.after_spaces(end)))?;
+        // "30-min intervals": the dash joins the number and its unit.
+        let joined = || self.at(end).filter(|sign| matches!(sign, '-' | '‐' | '‑')).and_then(|_| self.unit_word(end + 1));
+        let (first, mut end) = self.unit_word(end).or_else(|| self.unit_word(self.after_spaces(end))).or_else(joined)?;
         let mut unit = Unit::new();
         let own = |scan: &Self, end: usize| scan.unit_power(end).unwrap_or((1, end));
         let (power, next) = own(self, end);
@@ -435,7 +446,8 @@ impl Scan {
                 }
                 index = self.after_spaces(index);
             }
-            let Some((next, after)) = self.unit_word(index) else { break };
+            // "8 min mỗi lần đo" is 8 min.
+            let Some((next, after)) = self.unit_word(index).filter(|(next, _)| *next != "time") else { break };
             let power = self.unit_power(after);
             // Without "per" only a raised power says that the word belongs to the unit.
             if !under && power.is_none() {
@@ -610,7 +622,11 @@ impl Scan {
         if joined > end {
             let printed = self.printed(start, joined);
             let (direction, drawn, loose) = self.direction_before(start).map_or((None, false, false), |(direction, drawn, loose)| (Some(direction), drawn, loose));
-            let value = printed.replace(',', ".").replace(' ', "");
+            let mut value = printed.replace(',', ".").replace(' ', "");
+            // "80:20" and "80/20" are the same mixture; "1:3" and "1/3" are not the same.
+            if value.split(['/', ':']).filter_map(|part| part.parse::<u32>().ok()).sum::<u32>() == 100 {
+                value = value.replace('/', ":");
+            }
             numbers.push(Number { kind: Kind::Joined, direction, drawn, loose, unread: self.unread(start), ..plain(printed, vec![value], start, joined) });
             return joined;
         }
@@ -647,6 +663,7 @@ impl Scan {
             return end;
         }
         let after = unit.as_ref().map_or(end, |(_, after)| *after);
+        let repeats = unit.as_ref().is_some_and(|(unit, _)| unit.iter().all(|(name, _)| name == "time")) && !self.compares_times(begin, after);
         let behind = self.direction_after(after);
         let (direction, drawn, loose) = match (self.direction_before(begin), behind) {
             (_, Some(direction)) => (Some(direction), false, false),
@@ -664,13 +681,21 @@ impl Scan {
         if !marks || label.is_some() {
             numbers.push(Number {
                 kind: label.map_or(Kind::Plain, Kind::Label),
-                minus, power, direction, drawn, loose,
+                minus, power, direction, drawn, loose, repeats,
                 unit: unit.map(|(unit, _)| unit),
                 unread: self.unread(begin),
                 ..plain(self.printed(begin, after), values, begin, after)
             });
         }
         after.max(end)
+    }
+
+    /// "Tăng 5 lần", "5 times higher": the number compares, it does not count repetitions.
+    fn compares_times(&self, start: usize, end: usize) -> bool {
+        let before = ["tăng", "giảm", "gấp", "hơn", "lên", "nhanh", "chậm", "increased", "decreased", "rose", "fell", "by", "grew", "khoảng", "about"].iter().any(|word| self.preceded(start, word).is_some());
+        let fold = self.chars[start..end].iter().collect::<String>().to_lowercase().contains("fold");
+        let behind = self.after_spaces(end);
+        fold || before || ["higher", "lower", "more", "less", "greater", "larger", "smaller", "faster", "slower", "as ", "the ", "cao", "thấp", "nhiều", "ít", "lớn", "nhỏ", "nhanh", "so với"].iter().any(|word| self.reads(behind, word, true).is_some())
     }
 
     /// The number that ends here is the first one of a range.
@@ -706,7 +731,16 @@ impl Scan {
             let (left, right) = (&numbers[index - 1], &numbers[index]);
             let list = [",", ";", "and", "or", "to", "và", "hoặc", "hay", "đến", "tới", ", and", ", or", "và khoảng", "–", "-", "−", "—", "±", "/"].contains(&between(left, right).as_str());
             if list && left.kind == Kind::Plain && right.kind == Kind::Plain && left.unit.is_none() {
-                numbers[index - 1].unit = right.unit.clone();
+                let unsure = between(left, right) == ";" && (left.direction == Some(Direction::PlusMinus) || right.unit.as_ref().is_some_and(|unit| unit.iter().any(|(name, _)| name == "%"))) || right.unsure_unit;
+                (numbers[index - 1].unit, numbers[index - 1].unsure_unit) = (right.unit.clone(), unsure);
+            }
+        }
+        // "Hình 2 và 3", "Figures 2, 3": the label is said once.
+        for index in 1..numbers.len() {
+            let (left, right) = (&numbers[index - 1], &numbers[index]);
+            let goes_on = [",", "and", "và", ", and", ", và", "–", "-", "to", "đến", "&"].contains(&between(left, right).as_str());
+            if matches!(left.kind, Kind::Label(_)) && right.kind == Kind::Plain && goes_on && right.unit.is_none() && right.power.is_none() && !right.word && right.values.iter().all(|value| value.len() < 3 && !value.contains('.')) {
+                numbers[index].kind = left.kind;
             }
         }
         // How many numbers a list has: "six rates" may be said of a list of six.
@@ -737,8 +771,14 @@ impl Scan {
 fn plain(printed: String, values: Vec<String>, start: usize, end: usize) -> Number {
     Number {
         printed, kind: Kind::Plain, values, minus: false, power: None, unit: None, direction: None, drawn: false, loose: false,
-        unread: false, word: false, weak: false, list: Vec::new(), start, end,
+        unread: false, word: false, weak: false, unsure_unit: false, repeats: false, list: Vec::new(), start, end,
     }
+}
+
+/// The values of a text that can tell two texts apart: without the numbers of figures, tables and citations, and without 1.
+pub fn values(text: &str, language: &str) -> Vec<String> {
+    let measured = |number: &Number| matches!(number.kind, Kind::Plain | Kind::Joined) && !(number.weak && number.unit.is_none());
+    Scan::new(text, language).numbers().into_iter().filter(measured).filter_map(|number| number.values.into_iter().next()).filter(|value| value != "1").collect()
 }
 
 /// The passages that a text cites, and the whole document for the names of its tables and figures.
@@ -846,6 +886,9 @@ impl Passages {
     }
 
     fn unit_fits(&self, number: &Number, other: &Number) -> bool {
+        if number.unsure_unit || other.unsure_unit || number.repeats && other.unit.is_none() {
+            return true;
+        }
         match (&number.unit, &other.unit) {
             (None, _) => true,
             (Some(unit), Some(other)) => unit == other,

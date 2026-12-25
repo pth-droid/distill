@@ -215,3 +215,40 @@ fn a_sign_that_could_not_be_read_is_neither_guessed_nor_left_out() {
     assert_eq!(alarms_in("4 cups a day (the sign before 4 could not be read)", passage, "", "en"), []);
     passes("Nhóm ngủ 7 giờ.", passage);
 }
+
+/// F16 of the live runs: right numbers that the check called wrong. The sentences are invented and have the same form.
+#[test]
+fn right_numbers_of_the_next_runs_pass() {
+    for (text, passage) in [
+        // A direction in the words of ages, lengths and sizes.
+        ("thêm người dưới 40 tuổi", "adding people younger than 40 years old"),
+        ("người dưới 40 tuổi", "those under the age of 40 years"),
+        ("từ 40 tuổi trở lên", "adults aged 40 years or older"),
+        ("từ 40 tuổi trở lên", "adults aged 40 and over"),
+        ("ít nhất 40 tuổi", "aged 40 years and older"),
+        ("theo dõi ít nhất 12 tháng", "followed for 12 months or longer"),
+        ("hơn 12 tháng", "for longer than 12 months"),
+        ("dưới 5 mm", "shorter than 5 mm"),
+        // The unit behind a semicolon belongs to another statement.
+        ("Tuổi trung bình 40,4 ± 3,1; 45,7% là nữ.", "The mean age was 40.4 ± 3.1 years, and 45.7% were female."),
+        ("(tỷ số 0,70; 95% CI 0,58–0,86)", "a ratio of 0.70 (95% CI, 0.58 to 0.86) at 5%"),
+        // The two parts of a mixture.
+        ("trong nước/cồn 80:20", "in water/ethanol 80/20 (v/v)"),
+        ("trong nước/cồn 80/20", "in water/ethanol 80:20 (v/v)"),
+        // A count of repetitions.
+        ("pha năm lần", "each sample was brewed in quintuplicate"),
+        ("bù số liệu 5 lần lặp", "imputation based on 5 replications"),
+        ("8 phút mỗi lần đo", "a run time of 8 min per injection"),
+        ("đo cách 30 phút", "measured at 30-min intervals"),
+        ("ở 14, 28 và 91 ngày", "Depth at 14 d, 28 d, 91 d"),
+    ] {
+        passes(text, passage);
+    }
+    assert_eq!(alarms_in("Hình 1 và Hình 2, 3 cho thấy điều này.", "The models are shown.", "Fig 1. Curves. Fig 2. Bars. Figs 2 and 3 show it.", "vi"), []);
+    // The same words still refuse a wrong number.
+    assert_eq!(faults("người dưới 40 tuổi", "adults aged 40 years or older"), [Fault::Direction]);
+    assert_eq!(faults("tỷ lệ 1:3", "a third (1/3) of the fruit"), [Fault::Missing]);
+    assert_eq!(faults("tăng 5 lần", "5 replications"), [Fault::Unit]);
+    assert_eq!(faults("Tốc độ 2,5; 4 và 5 °C/phút.", "at 2.5, 4.0 and 5.0 kPa"), [Fault::Unit; 3]);
+    assert_eq!(alarms_in("Hình 2 và 7 cho thấy điều này.", "The models are shown.", "Fig 2. Bars.", "vi"), [("7".to_string(), Fault::Label)]);
+}

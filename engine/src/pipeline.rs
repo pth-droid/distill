@@ -2257,7 +2257,9 @@ impl Pipeline {
             .figures(&source, &knowledge, &normalized_preferences, work_dir)
             .await?;
         let dropped_charts = array(&figures, "dropped");
-        for line in dropped_charts_limitation(&dropped_charts) {
+        // The page of a document is in one language; every other source keeps its English lines.
+        let vietnamese = knowledge["language"] == "vi" && source["metadata"][crate::sections::FIELD].is_object();
+        for line in dropped_charts_limitation(&dropped_charts, vietnamese) {
             if digest.add_limitation(&mut knowledge, &line) {
                 write_json(&knowledge_path, &digest.saved(&screen.saved(&knowledge)?))?;
             }
@@ -2823,13 +2825,21 @@ fn truncate(text: &str, limit: usize) -> String {
 
 /// The reader's notes when the app left charts out (D12), one line per
 /// cause (C5e): numbers that the source does not state, and every other
-/// drop. App-written limitation lines are English.
-fn dropped_charts_limitation(dropped: &[Value]) -> Vec<String> {
+/// drop. App-written limitation lines are English, but on the Vietnamese page of a document.
+fn dropped_charts_limitation(dropped: &[Value], vietnamese: bool) -> Vec<String> {
     let numbers = dropped.iter()
         .filter(|record| matches!(record["reason"].as_str(), Some("value_not_in_source" | "value_text")))
         .count();
     let description = dropped.len() - numbers;
     let mut lines = Vec::new();
+    if vietnamese {
+        for (count, cause) in [(numbers, "không khớp được số liệu của nó với tài liệu"), (description, "mô tả của nó không theo đúng quy tắc của biểu đồ")] {
+            if count > 0 {
+                lines.push(format!("{count} biểu đồ đã bị bỏ vì {cause}."));
+            }
+        }
+        return lines;
+    }
     match numbers {
         0 => {}
         1 => lines.push("1 chart was left out because its numbers could not be matched to the source.".into()),
@@ -3678,16 +3688,16 @@ mod tests {
     #[test]
     fn the_limitation_lines_name_the_cause_of_each_drop() {
         let drop = |reason: &str| json!({"figure_id": "x", "reason": reason});
-        assert!(dropped_charts_limitation(&[]).is_empty());
-        assert_eq!(dropped_charts_limitation(&[drop("value_not_in_source")]),
+        assert!(dropped_charts_limitation(&[], false).is_empty());
+        assert_eq!(dropped_charts_limitation(&[drop("value_not_in_source")], false),
             ["1 chart was left out because its numbers could not be matched to the source."]);
-        assert_eq!(dropped_charts_limitation(&[drop("form"), drop("form"), drop("form"), drop("form")]),
+        assert_eq!(dropped_charts_limitation(&[drop("form"), drop("form"), drop("form"), drop("form")], false),
             ["4 charts were left out because their description did not fit the chart rules."]);
-        assert_eq!(dropped_charts_limitation(&[drop("unit_ids")]),
+        assert_eq!(dropped_charts_limitation(&[drop("unit_ids")], false),
             ["1 chart was left out because its description did not fit the chart rules."]);
         assert_eq!(
             dropped_charts_limitation(&[drop("value_text"), drop("form"), drop("value_not_in_source"),
-                drop("duplicate_id"), drop("other"), json!({"figure_id": "old"})]),
+                drop("duplicate_id"), drop("other"), json!({"figure_id": "old"})], false),
             ["2 charts were left out because their numbers could not be matched to the source.",
              "4 charts were left out because their description did not fit the chart rules."]);
     }

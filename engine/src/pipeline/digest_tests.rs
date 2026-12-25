@@ -265,6 +265,119 @@ async fn a_text_with_a_doubt_stands_after_a_second_look() {
     stop_of(&folder.read("knowledge.json")[FIELD], "sold dried in many countries");
 }
 
+/// The digest of the invented paper in requests with little room, so that its results come after the first request.
+async fn in_small_requests(script: impl Fn(&str, &Value, Value) -> Value + Send + Sync + 'static) -> (Outcome, Value, Asked) {
+    let (source, knowledge, _) = piece();
+    let folder = Folder::new();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let provider = Provider::fixture(move |prompt: &str, schema: &Value| {
+        let (title, body) = (schema["title"].as_str().unwrap().to_string(), fixture_body(prompt));
+        let answer = script(&title, &body, semantic_response(prompt, schema).unwrap());
+        seen.lock().unwrap().push((title, body));
+        answer
+    });
+    let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &folder.0);
+    let writer = writing::Writer::new(&source, &knowledge, "research");
+    let outcome = write(&pipeline, &writer, 4_500, &folder.0).await.unwrap();
+    let record = writer.record(&outcome.texts, &outcome.left_out);
+    let asked = asked.lock().unwrap().clone();
+    (outcome, record, asked)
+}
+
+fn card_line(field: &str, text: &str, evidence: Value) -> Value {
+    json!({"field": field, "text": text, "evidence": evidence})
+}
+
+fn line_of<'v>(record: &'v Value, field: &str) -> &'v Value {
+    list(record, "card").iter().find(|line| line["field"] == field).unwrap()
+}
+
+const EARLY: &str = "Lát sấy ở 45 °C giữ 91.4% màu";
+const WHOLE: &str = "Lát sấy ở 45 °C giữ 91.4% màu, và sấy mất 18.5 giờ";
+
+/// The line `found` of the first request, and the longer one of the request with the table and its text.
+fn found_by_parts(title: &str, body: &Value, mut answer: Value, later: &str) -> Value {
+    if title != "DigestDraft" {
+        return answer;
+    }
+    let early = json!({"snippet_ids": ["s000005"], "quote": "Slices dried at 45 °C kept 91.4%"});
+    let late = json!({"snippet_ids": ["s000016"], "quote": "Drying at 45 °C took 18.5 h"});
+    let has = |id: &str| list(body, "original_passages").iter().any(|passage| passage["id"] == id);
+    if body.get("sent_back").is_some() {
+        return repaired(body, |_, _| {});
+    }
+    answer["card"] = json!([]);
+    if has("s000016") {
+        answer["card"] = json!([card_line("found", later, json!([early, late]))]);
+    } else if has("s000005") {
+        answer["card"] = json!([card_line("found", EARLY, json!([early]))]);
+    }
+    answer
+}
+
+/// F12 of the live run: the card tells what the whole document found, not what its first pages found.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_card_of_a_long_document_rests_on_all_of_its_requests() {
+    let (outcome, record, asked) = in_small_requests(|title, body, answer| found_by_parts(title, body, answer, WHOLE)).await;
+    let writes: Vec<&Value> = asked.iter().filter(|(title, body)| title == "DigestDraft" && body.get("sent_back").is_none()).map(|(_, body)| body).collect();
+    assert!(writes.len() > 1, "{}", writes.len());
+    assert!(writes[0].get("card_so_far").is_none());
+    // A later request has the line so far, its evidence, and the passages of this evidence.
+    let later = writes.iter().find(|body| body["card_so_far"][0]["field"] == "found").expect("no request has the line so far");
+    assert_eq!((&later["card_so_far"][0]["text"], &later["card_so_far"][0]["evidence"][0]["snippet_ids"]), (&json!(EARLY), &json!(["s000005"])));
+    assert!(list(later, "original_passages").iter().any(|passage| passage["id"] == "s000005"));
+    let found = line_of(&record, "found");
+    assert_eq!((&found["state"], &found["text"]), (&json!("stated"), &json!(WHOLE)));
+    assert_eq!(list(found, "evidence").len(), 2);
+    assert_eq!(outcome.replaced["card:found"], [EARLY]);
+}
+
+/// A later line that fails the checks twice does not take away the earlier one, which passed.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_later_card_line_that_fails_leaves_the_earlier_one() {
+    let (outcome, record, asked) = in_small_requests(|title, body, answer| found_by_parts(title, body, answer, "Lát sấy ở 45 °C giữ 91.4% màu, và sấy mất 19 giờ")).await;
+    let sent_back = asked.iter().flat_map(|(_, body)| list(body, "sent_back")).find(|entry| entry["id"] == "card:found").unwrap();
+    assert_eq!(sent_back["earlier"]["text"], EARLY, "the writer sees the line that stays");
+    let found = line_of(&record, "found");
+    assert_eq!((&found["state"], &found["text"]), (&json!("stated"), &json!(EARLY)));
+    assert!(!outcome.left_out.contains("card:found") && !outcome.dropped.contains_key("card:found"));
+    assert!(outcome.kept["card:found"][0].contains("19 giờ"), "{:?}", outcome.kept);
+}
+
+/// A line that comes back the same is not read again, so it cannot be lost.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unchanged_card_line_is_not_reviewed_again() {
+    let (_, record, asked) = in_small_requests(|title, body, answer| found_by_parts(title, body, answer, EARLY)).await;
+    assert_eq!(line_of(&record, "found")["text"], EARLY);
+    let reviewed = asked.iter().filter(|(title, _)| title == "DigestReview").flat_map(|(_, body)| list(body, "items")).filter(|item| item["item_id"] == "card:found").count();
+    assert_eq!(reviewed, 1);
+}
+
+/// F20: a Vietnamese page of a document tells in Vietnamese that a chart was left out. Other sources keep the English line
+/// (`list_style_ideas_get_their_charts_and_a_dropped_chart_is_recorded`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_document_says_in_its_output_language_that_a_chart_was_left_out() {
+    let (source, _, _) = piece();
+    for (language, line) in [("vi", "1 biểu đồ đã bị bỏ vì không khớp được số liệu của nó với tài liệu."), ("en", "1 chart was left out because its numbers could not be matched to the source.")] {
+        let folder = Folder::new();
+        let (made, _) = run_in(&folder, &source, json!({"language": language}), |title, body, answer| {
+            if title != "FigureSet" {
+                return answer;
+            }
+            let idea = &body["units"][0]["id"];
+            let values: Vec<Value> = [901.0, 902.0, 903.0].iter().map(|value| json!({"value": value, "origin": "source", "unit_ids": [idea]})).collect();
+            json!({"figures": [{"id": "made-up", "type": "chart", "title": "Numbers", "reader_question": "Which one is largest?", "unit_ids": [idea],
+                "chart": {"form": "ranked_bar", "axis": "names", "finding": "C is largest.", "unit": "kg", "categories": ["A", "B", "C"], "series": [{"label": "Value", "values": values}]}}]})
+        }).await;
+        made.unwrap();
+        let knowledge = folder.read("knowledge.json");
+        let limits = list(&knowledge, "limitations");
+        assert_eq!(limits.iter().filter(|shown| shown.as_str().unwrap() == line).count(), 1, "{limits:?}");
+        assert_eq!(limits.iter().filter(|shown| { let shown = shown.as_str().unwrap(); shown.contains("chart") || shown.contains("biểu đồ") }).count(), 1, "{limits:?}");
+    }
+}
+
 /// AC-P18: the digest fails and the piece is there, with all that it had without a digest, and the reason in a word.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_digest_that_fails_leaves_the_piece_and_says_why() {

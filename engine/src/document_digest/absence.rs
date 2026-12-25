@@ -1,7 +1,8 @@
 //! "Not stated" against the whole document (change `paper-profile`, R1). The AI reads a paper in parts, so a sentence that
 //! says "the document does not give the test conditions" was often wrong: another part gave them. Here such a sentence is
 //! refused when a number or a term that it names stands in the read text, or in an idea that cites the text. It is refused as
-//! well when nothing in it can be looked up: a denial that nobody can check is not shown.
+//! well when nothing in it can be looked up: a denial that nobody can check is not shown. What counts as such a sentence is
+//! in `denial`: a result of the study that finds nothing is none.
 //!
 //! What is only drawn may be said with the number of its figure: "only in Figure 2". And no text for a reader speaks of the
 //! input of the AI ("the passages provided").
@@ -10,6 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
+use super::denial::{missing_part, said_by};
 use super::numbers::{Passages, Whole};
 use super::{list, text};
 
@@ -41,20 +43,6 @@ const INPUT: [&str; 47] = [
     "nội dung được cung cấp", "phần được cung cấp", "thông tin được cung cấp", "không có trong dữ liệu", "cửa sổ này", "trong các đoạn", "original_passages",
     "passages provided", "provided passage", "supplied passage", "passages supplied", "given passage", "passages given", "text provided", "provided text", "supplied text", "supplied source", "provided source",
     "source provided", "provided excerpt", "supplied excerpt", "excerpt", "these passages", "in the passages", "this window",
-];
-
-/// The start of a sentence that says that the document lacks something; what is lacking stands behind it.
-const LACKS: [&str; 71] = [
-    "không nêu", "chưa nêu", "không ghi rõ", "không ghi", "không cho biết", "chưa cho biết", "không đề cập", "không nhắc", "không trình bày", "không cung cấp", "không báo cáo", "không mô tả", "không nói rõ", "không nói đến", "không nói về",
-    "không bàn", "không giải thích", "không chỉ rõ", "không đưa ra", "không đưa số", "không liệt kê", "không kèm", "không thấy", "không có số liệu", "không có kết quả", "không có thông tin", "không có giá trị",
-    "không có dữ liệu", "không có chi tiết", "không có bảng", "không có phần", "không có con số", "không có hình", "chưa có kết quả", "chưa có số liệu", "thiếu số liệu", "thiếu thông tin", "thiếu giá trị", "thiếu dữ liệu", "thiếu chi tiết",
-    "not state", "not report", "not give", "not mention", "not describe", "not specify", "not provide", "not explain", "not discuss", "not say", "not include", "not contain", "not list", "not name", "not indicate",
-    "no data", "no information", "no value", "no result", "no detail", "no figure for", "no number", "no mention", "lacks", "lack of data", "lack of information", "without stating", "without giving", "fails to state", "leaves out", "omits",
-];
-/// The same with what is lacking before it.
-const LACKING: [&str; 34] = [
-    "không có trong", "không nằm trong", "không được nêu", "chưa được nêu", "không được ghi", "không được trình bày", "không được cung cấp", "không được mô tả", "không được báo cáo", "không được đề cập", "không được nhắc", "không được cho biết", "không được giải thích", "không thấy trong", "không xuất hiện trong",
-    "not stated", "not given", "not reported", "not mentioned", "not described", "not specified", "not provided", "not explained", "not discussed", "not included", "not listed", "not named", "not found in", "not in the document", "not in the paper", "not in the text", "is missing", "are missing", "nowhere",
 ];
 
 /// Words that name nothing, so they prove nothing.
@@ -102,23 +90,6 @@ pub fn sentences(text: &str) -> Vec<&str> {
 pub fn speaks_of_input(sentence: &str) -> bool {
     let small = sentence.to_lowercase();
     INPUT.iter().any(|words| small.contains(words))
-}
-
-/// The part of a sentence that says what is missing. None when it says no such thing.
-fn missing_part(sentence: &str) -> Option<String> {
-    let small = sentence.to_lowercase();
-    // What stands behind the words, up to the next clause. The comma of "7,5" ends nothing.
-    let behind = |at: usize| small[at..].split(", ").next().unwrap_or_default().split(['(', ':']).next().unwrap_or_default().split(" but ").next().unwrap_or_default().split(" nhưng ").next().unwrap_or_default().to_string();
-    if let Some(at) = LACKING.iter().filter_map(|words| small.find(words)).min() {
-        let before = small[..at].rsplit(", ").next().unwrap_or_default().rsplit(['(', ':']).next().unwrap_or_default().trim();
-        // A comma may stand inside a list: "các điều kiện 120 °C, 1400 kPa không có trong …".
-        return Some(if before.split_whitespace().count() > 3 { before.to_string() } else { small[..at].to_string() });
-    }
-    LACKS.iter().filter_map(|words| small.find(words).map(|at| at + words.len())).min().map(|at| {
-        let part = behind(at);
-        // "does not state it, the pressure" and other empty ends: then the whole rest counts.
-        if part.split_whitespace().count() < 2 { small[at..].to_string() } else { part }
-    })
 }
 
 /// The text that the AI has read of a document, and its ideas that cite it, to look things up in.
@@ -232,9 +203,19 @@ impl Document {
         (!looked_up).then_some(Refusal::Unchecked)
     }
 
-    /// The first refusal of a whole text.
-    pub fn refused(&self, text: &str) -> Option<Refusal> {
-        sentences(text).into_iter().find_map(|sentence| self.refusal(sentence))
+    /// The same for a sentence with its cited passages. When a passage says itself that something is not known, a sentence
+    /// that says so rests on it. A number that the document has is there all the same.
+    pub fn refusal_with(&self, sentence: &str, cited: &str) -> Option<Refusal> {
+        self.refusal(sentence).filter(|refusal| match refusal {
+            Refusal::Input => true,
+            Refusal::Found(term) => term.contains(|character: char| character.is_ascii_digit()) || !said_by(cited),
+            Refusal::Unchecked => !said_by(cited),
+        })
+    }
+
+    /// The first refusal of a whole text with its cited passages.
+    pub fn refused(&self, text: &str, cited: &str) -> Option<Refusal> {
+        sentences(text).into_iter().find_map(|sentence| self.refusal_with(sentence, cited))
     }
 
     /// The numbers of a text against the whole document.

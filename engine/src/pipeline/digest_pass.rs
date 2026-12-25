@@ -14,7 +14,7 @@ use super::{Contract, Pipeline, PipelineError, PipelineFailure};
 use crate::document_digest::{self as digest, absence::Document, limits, profile, writing};
 
 /// Changes when the requests or the checks change, so that a saved answer is not used for another question.
-const REVISION: u32 = 1;
+const REVISION: u32 = 3;
 
 /// What the step leaves for the rest of the run.
 pub(super) struct DigestPass {
@@ -57,6 +57,10 @@ struct Outcome {
     /// The reasons of every text that was sent back, and of the ones that were left out.
     sent_back: BTreeMap<String, Vec<String>>,
     dropped: BTreeMap<String, Vec<String>>,
+    /// The reasons of a later text that failed, where the text of an earlier request stays.
+    kept: BTreeMap<String, Vec<String>>,
+    /// The lines of the card that a later request replaced, in the order in which they were written.
+    replaced: BTreeMap<String, Vec<String>>,
 }
 
 pub(super) async fn run(
@@ -86,7 +90,10 @@ pub(super) async fn run(
         done(digest::empty(kind, writing::bare_stops(knowledge), Some(reason)), checks)
     };
     let writer = writing::Writer::new(source, knowledge, kind);
-    let outcome = match write(pipeline, &writer, work_dir).await {
+    let Ok(room) = pipeline.budget(&Contract::DigestDraft.schema(), "digest").map(|room| room.saturating_sub(writing::WRITE.len().max(writing::REPAIR.len()))) else {
+        return failed("checks", "too_large", checks);
+    };
+    let outcome = match write(pipeline, &writer, room, work_dir).await {
         Ok(outcome) => outcome,
         Err(PipelineFailure::Cancelled) => return Err(PipelineFailure::Cancelled),
         // A provider that a person stopped says so with its own error.
@@ -106,21 +113,22 @@ pub(super) async fn run(
         checks["digest_texts"] = json!({"sent_back": outcome.sent_back, "left_out": outcome.dropped});
         return failed("checks", "no_text_passed", checks);
     }
-    checks["digest"] = json!({"status": "written", "stops": digest::list(&record, "stops").len(), "answered": answered, "sent_back": outcome.sent_back, "left_out": outcome.dropped});
+    checks["digest"] = json!({"status": "written", "stops": digest::list(&record, "stops").len(), "answered": answered, "sent_back": outcome.sent_back, "left_out": outcome.dropped, "earlier_text_kept": outcome.kept, "card_lines_replaced": outcome.replaced});
     done(record, checks)
 }
 
-async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, work_dir: &Path) -> Result<Outcome, PipelineFailure> {
-    let instruction = writing::WRITE.len().max(writing::REPAIR.len());
-    let room = pipeline.budget(&Contract::DigestDraft.schema(), "digest")?.saturating_sub(instruction);
+/// `room` is the number of characters that a request has for its data.
+async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, room: usize, work_dir: &Path) -> Result<Outcome, PipelineFailure> {
     // The review holds the passages and the texts, the request to write holds the passages and the ideas.
     let groups = writing::groups(writer.source, writer.knowledge, room * 6 / 10);
     let mut outcome = Outcome::default();
     for (index, group) in groups.iter().enumerate() {
         pipeline.notify("analyzing", format!("Writing the digest, part {} of {}", index + 1, groups.len()), json!({}))?;
-        let answer = stage(pipeline, &format!("{index:03}_write"), Contract::DigestDraft, writer.write_body(group, &outcome.texts), writing::WRITE, work_dir).await?;
+        let answer = stage(pipeline, &format!("{index:03}_write"), Contract::DigestDraft, writer.write_body(group, &outcome.texts, room), writing::WRITE, work_dir).await?;
         let mut texts = writer.texts(group, &answer);
         writer.add_forgotten_stops(group, &mut texts);
+        // A line of the card that comes back the same has passed already.
+        texts.retain(|id, item| !id.starts_with("card:") || outcome.texts.get(id).is_none_or(|earlier| earlier["text"] != item["text"]));
         let mut faults = code_faults(writer, &texts);
         for (id, item) in &texts {
             if let Some(doubt) = writer.doubt(id, item) {
@@ -130,8 +138,7 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, work_dir: &Pat
         let mut owners = BTreeMap::new();
         let to_read: writing::Texts = texts.iter().filter(|(id, item)| !is_empty(id, item)).map(|(id, item)| (id.clone(), item.clone())).collect();
         if !to_read.is_empty() {
-            let answer = stage(pipeline, &format!("{index:03}_review"), Contract::DigestReview, writer.review_body(group, &to_read), writing::REVIEW, work_dir).await?;
-            let (found, said) = writer.issues(&to_read, &answer);
+            let (found, said) = review(pipeline, writer, &format!("{index:03}_review"), group, &to_read, room, work_dir).await?;
             owners = said;
             for (id, reasons) in found {
                 faults.entry(id).or_default().extend(reasons);
@@ -140,7 +147,7 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, work_dir: &Pat
         if !faults.is_empty() {
             outcome.sent_back.extend(faults.clone());
             let mut new = writing::Texts::new();
-            for (part, body) in writer.repair_bodies(group, &texts, &faults, room).into_iter().enumerate() {
+            for (part, body) in writer.repair_bodies(group, &texts, &outcome.texts, &faults, room).into_iter().enumerate() {
                 let answer = stage(pipeline, &format!("{index:03}_repair_{part}"), Contract::DigestDraft, body, writing::REPAIR, work_dir).await?;
                 new.extend(writer.texts(group, &answer));
             }
@@ -150,8 +157,7 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, work_dir: &Pat
             // A second reading of the new texts. The owner of an idea is settled below, by comparing two answers.
             let to_read: writing::Texts = new.iter().filter(|(id, item)| !id.starts_with("claim:") && !again.contains_key(*id) && !is_empty(id, item)).map(|(id, item)| (id.clone(), item.clone())).collect();
             if !to_read.is_empty() {
-                let answer = stage(pipeline, &format!("{index:03}_review_again"), Contract::DigestReview, writer.review_body(group, &to_read), writing::REVIEW, work_dir).await?;
-                again.extend(writer.issues(&to_read, &answer).0);
+                again.extend(review(pipeline, writer, &format!("{index:03}_review_again"), group, &to_read, room, work_dir).await?.0);
             }
             for (id, first) in &faults {
                 let old = texts.remove(id);
@@ -177,15 +183,39 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, work_dir: &Pat
                             (stop["question"], stop["answer"], stop["result"], stop["evidence"]) = (json!(""), json!(""), Value::Null, json!([]));
                             texts.insert(id.clone(), stop);
                         }
-                        outcome.left_out.insert(id.clone());
-                        outcome.dropped.insert(id.clone(), reasons.unwrap_or_else(|| first.clone()));
+                        let reasons = reasons.unwrap_or_else(|| first.clone());
+                        // A text of an earlier request has passed the checks, so it stays.
+                        if outcome.texts.get(id).is_some_and(|earlier| !is_empty(id, earlier)) {
+                            outcome.kept.insert(id.clone(), reasons);
+                        } else {
+                            outcome.left_out.insert(id.clone());
+                            outcome.dropped.insert(id.clone(), reasons);
+                        }
                     }
                 }
             }
         }
+        for (id, earlier) in outcome.texts.iter().filter(|(id, _)| id.starts_with("card:") && texts.contains_key(*id)) {
+            outcome.replaced.entry(id.clone()).or_default().push(digest::text(earlier, "text").to_string());
+        }
         writing::join(&mut outcome.texts, texts);
     }
     Ok(outcome)
+}
+
+/// The faults that the AI finds in texts, and its owner of a claim, from as many requests as the texts need.
+async fn review(pipeline: &Pipeline, writer: &writing::Writer<'_>, name: &str, group: &writing::Group, texts: &writing::Texts, room: usize, work_dir: &Path) -> Result<(BTreeMap<String, Vec<String>>, BTreeMap<String, String>), PipelineFailure> {
+    let (mut faults, mut owners): (BTreeMap<String, Vec<String>>, BTreeMap<String, String>) = Default::default();
+    for (part, body) in writer.review_bodies(group, texts, room).into_iter().enumerate() {
+        let name = if part == 0 { name.to_string() } else { format!("{name}_{part}") };
+        let answer = stage(pipeline, &name, Contract::DigestReview, body, writing::REVIEW, work_dir).await?;
+        let (found, said) = writer.issues(texts, &answer);
+        for (id, reasons) in found {
+            faults.entry(id).or_default().extend(reasons);
+        }
+        owners.extend(said);
+    }
+    Ok((faults, owners))
 }
 
 fn is_empty(id: &str, item: &Value) -> bool {

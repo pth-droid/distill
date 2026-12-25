@@ -123,7 +123,7 @@ fn measure_the_requests() {
             let room = maximum - fixed - writing::WRITE.len();
             let groups = writing::groups(&source, &knowledge, room * 6 / 10);
             for (number, group) in groups.iter().enumerate() {
-                let write = writer.write_body(group, &Texts::new());
+                let write = writer.write_body(group, &Texts::new(), room);
                 let long = |most: usize| "ă".repeat(most);
                 let mut answer = serde_json::json!({"stops": [], "claims": [], "terms": [], "card": []});
                 for stop in list(&write, "stops") {
@@ -139,7 +139,7 @@ fn measure_the_requests() {
                 let texts = writer.texts(group, &answer);
                 let every = texts.keys().map(|id| (id.clone(), vec!["a".repeat(150)])).collect();
                 let size = |body: &Value| crate::pyjson::dumps(body).chars().count() + fixed;
-                println!("REQUEST limit {maximum} group {} of {}: write {}, review {}, repair of every text {}", number + 1, groups.len(), size(&write), size(&writer.review_body(group, &texts)), writer.repair_bodies(group, &texts, &every, room).iter().map(size).collect::<Vec<_>>().iter().map(usize::to_string).collect::<Vec<_>>().join(" + "));
+                println!("REQUEST limit {maximum} group {} of {}: write {}, review {}, repair of every text {}", number + 1, groups.len(), size(&write), writer.review_bodies(group, &texts, room).iter().map(size).max().unwrap(), writer.repair_bodies(group, &texts, &Texts::new(), &every, room).iter().map(size).collect::<Vec<_>>().iter().map(usize::to_string).collect::<Vec<_>>().join(" + "));
             }
         }
         for unit in list(&knowledge, "units") {
@@ -150,7 +150,7 @@ fn measure_the_requests() {
         }
         println!("OWNERS of {} ideas", list(&knowledge, "units").len());
         for snippet in &crate::sections::read_by_ai(&source) {
-            for sentence in super::owner::sentences_of(text(snippet, "text"), "").iter().filter(|sentence| sentence.of_others || !sentence.marks.is_empty()) {
+            for sentence in super::owner::sentences_of(text(snippet, "text"), "", writer.raised()).iter().filter(|sentence| sentence.of_others || !sentence.marks.is_empty()) {
                 println!("SENTENCE {} of_others {} reported {} {:?} | {}", text(snippet, "id"), sentence.of_others, sentence.reported, sentence.marks, sentence.text);
             }
         }
@@ -168,5 +168,78 @@ fn measure_the_profiles() {
         let mut signals = super::profile::signals(&serde_json::json!({"snippets": [], "metadata": {"document_sections": {"version": 1, "sections": headings, "stops": [], "aside": {}, "places": {}}}}));
         signals.pages = headings.iter().filter_map(|heading| heading["page"].as_u64()).max().unwrap_or(0);
         println!("PROFILE {path}: {} from {signals:?}", super::profile::from(&signals));
+    }
+}
+
+/// A second pass over the record of a saved piece, what is uncertain without a reason, and the later requests of its digest
+/// with the card so far, when its saved answers are there.
+#[test]
+#[ignore = "needs saved pieces on this machine"]
+fn measure_a_second_pass() {
+    use super::writing::{self, Texts, Writer};
+    for folder in std::env::var("DISTILL_MEASURE").unwrap().split(';') {
+        let (source, mut knowledge) = (read(folder, "source.json"), read(folder, "knowledge.json"));
+        let document = super::absence::Document::new(&source, &knowledge);
+        let own: Vec<String> = list(&knowledge, "limitations").last().and_then(Value::as_str).map(str::to_string).into_iter().collect();
+        let bare = |knowledge: &Value| list(knowledge, "units").iter().chain(list(knowledge, "relationships")).filter(|item| item["status"] == "uncertain" && list(item, "caveats").is_empty()).count();
+        let before = bare(&knowledge);
+        let record = super::limits::clean_ideas(&document, &mut knowledge);
+        super::limits::choose(&document, &mut knowledge, &own);
+        let first = knowledge.clone();
+        super::limits::clean_ideas(&document, &mut knowledge);
+        super::limits::choose(&document, &mut knowledge, &own);
+        println!("PASS {folder}: uncertain without a reason {before} before, {} after; reasons added {}; the next pass changes something: {}", bare(&knowledge), record["reasons_added"], first != knowledge);
+        let answer = |name: &str| std::fs::read_to_string(std::path::Path::new(folder).join("checkpoints").join(name)).ok().map(|text| serde_json::from_str::<Value>(&text).unwrap()["data"]["answer"].clone());
+        let Some(written) = answer("digest_r1_000_write.json") else { continue };
+        let writer = Writer::new(&source, &knowledge, "research");
+        let fixed = crate::pyjson::dumps_ascii(&writing::draft_schema()).chars().count() + 3500 + crate::document_words::stage_instructions(&crate::skills::instructions("digest")).chars().count();
+        let room = 60_000 - fixed - writing::WRITE.len();
+        let groups = writing::groups(&source, &knowledge, room * 6 / 10);
+        let mut so_far = Texts::new();
+        for (number, group) in groups.iter().enumerate() {
+            let body = writer.write_body(group, &so_far, room);
+            let fields: Vec<&str> = list(&body, "card_so_far").iter().map(|line| text(line, "field")).collect();
+            println!("REQUEST {} of {}: {} characters of {room}, card so far {fields:?}", number + 1, groups.len(), crate::pyjson::dumps(&body).chars().count());
+            if number == 0 {
+                so_far = writer.texts(group, &written);
+            }
+        }
+        // The two lines `found` of the live run as one line: do the checks let it through?
+        let Some(second) = answer("digest_r1_001_write.json") else { continue };
+        let line = |answer: &Value| list(answer, "card").iter().find(|line| line["field"] == "found").cloned().unwrap();
+        let (early, late) = (line(&written), line(&second));
+        let evidence: Vec<Value> = list(&early, "evidence").iter().chain(list(&late, "evidence")).cloned().collect();
+        let both = serde_json::json!({"field": "found", "text": format!("{}. {}", text(&late, "text"), text(&early, "text")), "evidence": evidence});
+        println!("FOUND {} | faults {:?} | doubt {:?}", text(&both, "text"), writer.faults("card:found", &both), writer.doubt("card:found", &both));
+    }
+}
+
+/// The texts of the saved digests as an answer of today: what the form of the numbers changes, and what is refused or asked again.
+#[test]
+#[ignore = "needs saved pieces on this machine"]
+fn measure_the_digest_texts() {
+    use super::writing::{self, groups, Writer};
+    for folder in std::env::var("DISTILL_MEASURE").unwrap().split(';') {
+        let (source, knowledge) = (read(folder, "source.json"), read(folder, "knowledge.json"));
+        let saved = &knowledge[super::FIELD];
+        let writer = Writer::new(&source, &knowledge, super::profile::of(&source, None));
+        println!("FOLDER {folder} raised {}", writer.raised());
+        let answer = writing::tests::answer_of(saved);
+        let whole: Vec<writing::Part> = groups(&source, &knowledge, 10_000_000).into_iter().flatten().collect();
+        for (id, item) in &writer.texts(&whole, &answer) {
+            for field in ["question", "answer", "text", "meaning"] {
+                let name = id.split_once(':').unwrap().1;
+                let before = ["stops", "card"].iter().flat_map(|part| list(saved, part)).find(|old| old["chapter_id"] == name || old["field"] == name);
+                if let Some(old) = before.filter(|old| old[field].is_string() && old[field] != item[field]) {
+                    println!("CHANGED {id} {field}: {} -> {}", old[field], item[field]);
+                }
+            }
+            for fault in writer.faults(id, item) {
+                println!("FAULT {id}: {fault}");
+            }
+            if let Some(doubt) = writer.doubt(id, item) {
+                println!("DOUBT {id}: {doubt} | {} {}", text(item, "answer"), text(item, "text"));
+            }
+        }
     }
 }
