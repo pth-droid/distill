@@ -286,6 +286,8 @@ fn the_day_and_the_month_are_not_changed_over() {
     assert_eq!(faults("Sấy ngày 12/3/2020.", "dried on December 3, 2020"), [Fault::Missing]);
     passes("Sấy ngày 3/12/2020.", "dried on December 3, 2020");
     passes("Sấy ngày 3/12/2020.", "dried on 12/3/2020");
+    // No month 13: only one reading is left.
+    passes("Sấy ngày 5/13/2020.", "dried on May 13, 2020");
 }
 
 /// F42: a range says the month or the year once. The parts of a date still count alone, and what is no date is read as before.
