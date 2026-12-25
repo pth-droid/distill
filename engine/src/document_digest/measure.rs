@@ -279,6 +279,13 @@ fn measure_what_the_ideas_add_to_the_reviews() {
         let document = super::absence::Document::new(&source, &knowledge);
         super::limits::clean_ideas(&document, &mut knowledge);
         let own = super::limits::choose(&document, &mut knowledge, &[])["of_the_app"].as_u64().unwrap() as usize;
+        for item in list(&knowledge, "units").iter().chain(list(&knowledge, "relationships")) {
+            for part in crate::pyjson::dumps(&serde_json::json!([item["title"], item["label"], item["summary"], item["explanation"], item["caveats"]])).split(" to ").collect::<Vec<_>>().windows(2) {
+                if part[0].ends_with(|character: char| character.is_ascii_digit() || character == '%') && part[1].starts_with(|character: char| character.is_ascii_digit()) {
+                    println!("ENGLISH {folder} {} | {}", text(item, "id"), part[0].chars().rev().take(60).collect::<Vec<_>>().into_iter().rev().collect::<String>());
+                }
+            }
+        }
         let writer = Writer::new(&source, &knowledge, "research");
         let fixed = crate::pyjson::dumps_ascii(&writing::draft_schema()).chars().count() + 3500 + crate::document_words::stage_instructions("digest", &crate::skills::instructions("digest")).chars().count();
         let room = 60_000 - fixed - writing::REPAIR.len().max(writing::WRITE.len());
