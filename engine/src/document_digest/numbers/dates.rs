@@ -125,7 +125,7 @@ impl Scan {
     }
 
     /// All digits that stand here, when there are at most `most`.
-    fn run(&self, start: usize, most: usize) -> Option<(u32, usize)> {
+    pub(super) fn run(&self, start: usize, most: usize) -> Option<(u32, usize)> {
         let end = (start..self.chars.len()).find(|index| !self.chars[*index].is_ascii_digit()).unwrap_or(self.chars.len());
         (start < end && end - start <= most).then(|| self.chars[start..end].iter().collect::<String>().parse().ok()).flatten().map(|number| (number, end))
     }
