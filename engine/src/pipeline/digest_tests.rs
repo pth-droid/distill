@@ -26,6 +26,9 @@ impl Drop for Folder {
     }
 }
 
+#[path = "digest_idea_tests.rs"]
+mod of_ideas;
+
 type Asked = Vec<(String, Value)>;
 type Answer = Result<crate::pipeline::RunResult, PipelineFailure>;
 
@@ -279,7 +282,7 @@ async fn in_small_requests(script: impl Fn(&str, &Value, Value) -> Value + Send 
     });
     let pipeline = Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &folder.0);
     let writer = writing::Writer::new(&source, &knowledge, "research");
-    let outcome = write(&pipeline, &writer, 4_500, &folder.0).await.unwrap();
+    let outcome = write(&pipeline, &writer, [4_500; 2], 0, &folder.0).await.unwrap();
     let record = writer.record(&outcome.texts, &outcome.left_out);
     let asked = asked.lock().unwrap().clone();
     (outcome, record, asked)

@@ -101,8 +101,8 @@ fn a_later_line_of_the_app_takes_the_place_of_a_line_of_the_ai() {
 #[test]
 fn an_uncertain_idea_always_has_a_reason() {
     for (language, note, words) in [
-        ("vi", "Source review: Cần dẫn thêm đoạn nêu mục tiêu ở cuối phần Giới thiệu.", "Các đoạn được trích chưa chứng minh"),
-        ("en", "Source review: This item should cite the passage with the objective.", "The quoted passages do not prove"),
+        ("vi", "Source review: Cần dẫn thêm đoạn nêu mục tiêu ở cuối phần Giới thiệu.", "Một bước kiểm tra có nhận xét"),
+        ("en", "Source review: This item should cite the passage with the objective.", "A check had a remark"),
     ] {
         let (source, mut knowledge, _) = piece();
         knowledge["language"] = json!(language);
@@ -125,7 +125,7 @@ fn an_uncertain_idea_always_has_a_reason() {
         assert_eq!(notes(&units[1], "caveats"), ["Only one variety: xoài."], "a reason of the document is enough");
         assert_eq!(notes(&units[2], "caveats"), Vec::<String>::new(), "an inference says by its name what it is");
         assert!(matches!(&notes(&units[3], "caveats")[..], [one] if !one.starts_with(words)), "it has no quoted passage: {:?}", units[3]["caveats"]);
-        assert!(matches!(&notes(&knowledge["relationships"][0], "caveats")[..], [one] if one.starts_with(words)));
+        assert!(matches!(&notes(&knowledge["relationships"][0], "caveats")[..], [one] if one.contains(if language == "vi" { "chưa chứng minh" } else { "do not prove" })), "no review said anything");
         assert!(matches!(&notes(&knowledge, "main_conclusion_caveats")[..], [one] if one.starts_with(words)));
         assert!(units[..2].iter().all(|unit| unit["status"] == "uncertain"));
         assert_eq!(list(&record, "reasons_added").len(), 4, "{record}");
@@ -234,6 +234,79 @@ fn a_review_note_keeps_what_the_document_says() {
         ]);
     });
     assert_eq!(knowledge["units"][2]["caveats"], json!(["Phần kết quả cho biết lát sấy ở 65 °C giữ 62,8% màu. Phần này cũng nói lát mỏng khô nhanh hơn."]));
+}
+
+/// F32: an order to a writer goes and the fact beside it stays, in a note and in a limit.
+#[test]
+fn a_note_says_the_fact_and_not_the_order() {
+    let (knowledge, record) = cleaned(|knowledge| {
+        knowledge["units"][2]["caveats"] = json!([
+            "Source review: Lát ở 65 °C chỉ giữ 62,8% màu. Mục này không nêu mức nhiệt, nên người đọc dễ hiểu nhầm. Cần ghi rõ mức nhiệt và dẫn chú thích đó.",
+            "Source review: Câu “Lát mỏng khô nhanh” cần được giới hạn. Chỉ lát 3 mm khô nhanh hơn.",
+            "Tài liệu có nói điều đó, ở câu ngay sau bảng.",
+        ]);
+    });
+    assert_eq!(knowledge["units"][2]["caveats"], json!(["Source review: Lát ở 65 °C chỉ giữ 62,8% màu.", "Chỉ lát 3 mm khô nhanh hơn."]));
+    assert_eq!(list(&record, "sentences_taken_out").len(), 4, "{record}");
+    let (shown, _) = shown(vec!["Lát ở 65 °C chỉ giữ 62,8% màu, nên cần ghi rõ mức nhiệt.".into(), "Cần nêu rõ hai điểm này cùng nhau.".into()]);
+    assert_eq!(shown[0], "Lát ở 65 °C chỉ giữ 62,8% màu.");
+    assert_eq!(count(&shown, "cần"), 0, "{shown:?}");
+}
+
+/// F37: a limit that lost its first half, or that begins with the second half of a contradiction, says nothing by itself.
+#[test]
+fn a_limit_stands_alone() {
+    let (shown, _) = shown(vec![
+        "Về màu của lát xoài, tóm tắt nêu mức giữ màu cao nhất ở 45 °C. Phần kết quả lại nêu 62,8% ở 65 °C. Nội dung giải thích dùng số của phần kết quả.".into(),
+        "Bảng 1 lại cho 62,8% ở 65 °C.".into(),
+        "Theo các tác giả, điều này khiến không thể suy rộng cho giống khác.".into(),
+        "Phần tóm lược cho là màu không đổi, nhưng Bảng 1 lại cho 62,8% ở 65 °C.".into(),
+    ]);
+    assert_eq!((count(&shown, "lại"), count(&shown, "điều này")), (1, 0), "{shown:?}");
+    assert!(shown[0].starts_with("Phần tóm lược"), "{shown:?}");
+}
+
+/// F36: "with another unit" is said only of a number that has its own unit where the document has a different one for it.
+#[test]
+fn a_missing_unit_is_not_another_unit() {
+    for (summary, noted) in [
+        // The "%" belongs to the next number.
+        ("Lát dày 5, 91,4% màu còn lại.", false),
+        ("Lát dày 5 cm.", true),
+    ] {
+        let (knowledge, _) = cleaned(|knowledge| knowledge["units"][2]["summary"] = json!(summary));
+        let unit = &knowledge["units"][2];
+        assert_eq!(unit["caveats"].to_string().contains("với đơn vị khác"), noted, "{summary}: {}", unit["caveats"]);
+        assert_eq!(unit["status"] == "uncertain", noted, "{summary}");
+    }
+}
+
+/// F36: the reason of the app is true when a review said something that no reader can use.
+#[test]
+fn the_reason_of_the_app_does_not_accuse_a_right_text() {
+    let (knowledge, _) = cleaned(|knowledge| {
+        knowledge["units"][2]["status"] = json!("uncertain");
+        knowledge["units"][2]["caveats"] = json!(["Source review: Mục này không nêu lý do. Cần trích dẫn thêm s000009."]);
+        knowledge["units"][3]["status"] = json!("uncertain");
+        knowledge["units"][3]["caveats"] = json!([]);
+    });
+    assert_eq!(knowledge["units"][2]["caveats"], json!(["Một bước kiểm tra có nhận xét về cách viết hoặc về trích dẫn của ý này; hãy đọc cùng câu được trích."]));
+    assert_eq!(knowledge["units"][3]["caveats"], json!(["Các đoạn được trích chưa chứng minh được toàn bộ ý này."]));
+}
+
+/// F38: the words at a number are Vietnamese in every text of an idea and a connection, but a quote is copied.
+#[test]
+fn the_ideas_have_the_words_of_the_output_language() {
+    let (knowledge, _) = cleaned(|knowledge| {
+        knowledge["units"][2]["title"] = json!("Sấy ở 45 to 65 °C");
+        knowledge["units"][2]["summary"] = json!("Tác giả viết “45 to 65 °C”, tức là sấy ở 45 to 65 °C.");
+        knowledge["units"][2]["caveats"] = json!(["Chỉ thử ở 45 to 65 °C."]);
+        knowledge["relationships"] = json!([{"id": "r1", "label": "mất màu", "explanation": "Nhiệt 45 to 65 °C làm mất màu.", "caveats": [], "status": "source", "evidence": [{"snippet_ids": ["s000005"], "quote": "their colour"}]}]);
+    });
+    let unit = &knowledge["units"][2];
+    assert_eq!((&unit["title"], &unit["caveats"]), (&json!("Sấy ở 45 đến 65 °C"), &json!(["Chỉ thử ở 45 đến 65 °C."])));
+    assert_eq!(unit["summary"], "Tác giả viết “45 to 65 °C”, tức là sấy ở 45 đến 65 °C.");
+    assert_eq!(knowledge["relationships"][0]["explanation"], "Nhiệt 45 đến 65 °C làm mất màu.");
 }
 
 /// F16: "the document does not have this number" is said only of a value that stands nowhere in it. Where the value stands with

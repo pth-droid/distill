@@ -37,6 +37,8 @@ pub enum Fault {
     Sign,
     Power,
     Unit,
+    /// The text gives no own unit, only the one of the next number in its list; or the passage has no unit there (F36).
+    NoUnit,
     /// "at least", "about", "≥" that the passage does not have.
     Direction,
     /// The passage has "≥", "<" and so on, and the text gives the bare number.
@@ -61,7 +63,7 @@ impl Alarm {
             Fault::Missing => format!("the number {printed} is not in the cited passages; do not round or calculate, and cite the passage that has it"),
             Fault::Sign => format!("the number {printed} has another sign (minus or plus) in the cited passages"),
             Fault::Power => format!("the number {printed} has another power of ten in the cited passages"),
-            Fault::Unit => format!("the number {printed} has another unit in the cited passages"),
+            Fault::Unit | Fault::NoUnit => format!("the number {printed} has another unit in the cited passages"),
             Fault::Direction => format!("the cited passages have no such direction (about, at least, less than) for the number {printed}"),
             Fault::LostDirection => format!("the cited passages have a sign such as ≥ or < before the number {printed}, and the text leaves it out"),
             Fault::Unread => format!("the printed sign before the number {printed} could not be read; say so and do not guess it"),
@@ -104,6 +106,8 @@ struct Number {
     weak: bool,
     /// The unit is the one of a later number behind a semicolon ("60.4 ± 5.1; 45.7%"), so it may belong to another statement.
     unsure_unit: bool,
+    /// The unit is the one of a later number of the list.
+    borrowed: bool,
     /// "5 lần lặp", "3 times": a count of repetitions, which a passage counts with another word or with none.
     repeats: bool,
     /// The other numbers of its list, when a direction stands before the first: "khoảng 200 và 425 °C".
@@ -732,7 +736,7 @@ impl Scan {
             let list = [",", ";", "and", "or", "to", "và", "hoặc", "hay", "đến", "tới", ", and", ", or", "và khoảng", "–", "-", "−", "—", "±", "/"].contains(&between(left, right).as_str());
             if list && left.kind == Kind::Plain && right.kind == Kind::Plain && left.unit.is_none() {
                 let unsure = between(left, right) == ";" && (left.direction == Some(Direction::PlusMinus) || right.unit.as_ref().is_some_and(|unit| unit.iter().any(|(name, _)| name == "%"))) || right.unsure_unit;
-                (numbers[index - 1].unit, numbers[index - 1].unsure_unit) = (right.unit.clone(), unsure);
+                (numbers[index - 1].unit, numbers[index - 1].unsure_unit, numbers[index - 1].borrowed) = (right.unit.clone(), unsure, right.unit.is_some());
             }
         }
         // "Hình 2 và 3", "Figures 2, 3": the label is said once.
@@ -771,7 +775,7 @@ impl Scan {
 fn plain(printed: String, values: Vec<String>, start: usize, end: usize) -> Number {
     Number {
         printed, kind: Kind::Plain, values, minus: false, power: None, unit: None, direction: None, drawn: false, loose: false,
-        unread: false, word: false, weak: false, unsure_unit: false, repeats: false, list: Vec::new(), start, end,
+        unread: false, word: false, weak: false, unsure_unit: false, borrowed: false, repeats: false, list: Vec::new(), start, end,
     }
 }
 
@@ -872,9 +876,10 @@ impl Passages {
             (Fault::Direction, &|other: &Number| number.loose || number.direction.is_none() || number.direction == other.direction || self.said_of_the_list(number)),
             (Fault::LostDirection, &|other: &Number| number.direction.is_some() || !(other.drawn && lost_matters(other.direction))),
         ] {
+            let known_unit = left.iter().any(|other| other.unit.is_some());
             left.retain(|other| fits(other));
             if left.is_empty() {
-                return Some(fault);
+                return Some(if fault == Fault::Unit && (number.borrowed || !known_unit) { Fault::NoUnit } else { fault });
             }
         }
         None

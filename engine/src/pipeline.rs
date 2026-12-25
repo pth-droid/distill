@@ -305,7 +305,7 @@ impl Pipeline {
 
     fn instructions(&self, stage: &str) -> String {
         let guidance = skills::instructions(stage);
-        if self.document.load(Ordering::Relaxed) { crate::document_words::stage_instructions(&guidance) } else { guidance }
+        if self.document.load(Ordering::Relaxed) { crate::document_words::stage_instructions(stage, &guidance) } else { guidance }
     }
 
     fn in_words_of_the_source(&self, instructions: String) -> String {

@@ -3,7 +3,9 @@
 //!
 //! It runs after synthesis has fixed the ideas and only for a document with sections. For each group of stops: write, review,
 //! and, only when a text has a fault, send the faulty texts back once and review the new ones. A text that fails again is left
-//! out. The step never fails the piece: `document_digest.failed` says why there is no digest, and only a cancelled job stops.
+//! out. The review reads the ideas, their notes and the limits too: a note or a limit that it speaks against is left out, and an
+//! idea that is wrong goes into the same repair. The last review compares the first stop, which tells the abstract, with the
+//! others. The step never fails the piece: `document_digest.failed` says why there is no digest, and only a cancelled job stops.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -11,10 +13,10 @@ use std::path::Path;
 use serde_json::{json, Value};
 
 use super::{Contract, Pipeline, PipelineError, PipelineFailure};
-use crate::document_digest::{self as digest, absence::Document, limits, profile, writing};
+use crate::document_digest::{self as digest, absence::Document, ideas, limits, profile, writing};
 
 /// Changes when the requests or the checks change, so that a saved answer is not used for another question.
-const REVISION: u32 = 3;
+const REVISION: u32 = 4;
 
 /// What the step leaves for the rest of the run.
 pub(super) struct DigestPass {
@@ -61,6 +63,8 @@ struct Outcome {
     kept: BTreeMap<String, Vec<String>>,
     /// The lines of the card that a later request replaced, in the order in which they were written.
     replaced: BTreeMap<String, Vec<String>>,
+    /// What the review found in the ideas and the limits.
+    ideas: ideas::Changes,
 }
 
 pub(super) async fn run(
@@ -85,43 +89,52 @@ pub(super) async fn run(
         return done(digest::empty(kind, writing::bare_stops(knowledge), None), checks);
     }
     pipeline.notify("analyzing", "Writing the digest of the document", json!({}))?;
-    let failed = |reason: &str, detail: &str, mut checks: Value| {
+    let failed = |knowledge: &Value, reason: &str, detail: &str, mut checks: Value| {
         checks["digest"] = json!({"status": "failed", "reason": reason, "detail": detail});
         done(digest::empty(kind, writing::bare_stops(knowledge), Some(reason)), checks)
     };
     let writer = writing::Writer::new(source, knowledge, kind);
     let Ok(room) = pipeline.budget(&Contract::DigestDraft.schema(), "digest").map(|room| room.saturating_sub(writing::WRITE.len().max(writing::REPAIR.len()))) else {
-        return failed("checks", "too_large", checks);
+        return failed(knowledge, "checks", "too_large", checks);
     };
-    let outcome = match write(pipeline, &writer, room, work_dir).await {
+    // The answer to a review has a small schema, so its request has more room for the texts.
+    let review_room = pipeline.budget(&Contract::DigestReview.schema(), "digest").map_or(room, |room| room.saturating_sub(writing::REVIEW.len()));
+    let outcome = match write(pipeline, &writer, [room, review_room], count, work_dir).await {
         Ok(outcome) => outcome,
         Err(PipelineFailure::Cancelled) => return Err(PipelineFailure::Cancelled),
         // A provider that a person stopped says so with its own error.
         Err(PipelineFailure::Provider(error)) if error.code == "cancelled" => return Err(PipelineFailure::Provider(error)),
         // The text of the error is not kept: it can hold anything that the provider said.
-        Err(PipelineFailure::Provider(error)) => return failed("provider", &error.code, checks),
-        Err(PipelineFailure::Pipeline(error)) => return failed("checks", if error.message.contains("context") { "too_large" } else { "invalid_answer" }, checks),
+        Err(PipelineFailure::Provider(error)) => return failed(knowledge, "provider", &error.code, checks),
+        Err(PipelineFailure::Pipeline(error)) => return failed(knowledge, "checks", if error.message.contains("context") { "too_large" } else { "invalid_answer" }, checks),
     };
+    if !outcome.ideas.is_empty() {
+        checks["ideas_after_the_review"] = outcome.ideas.apply(knowledge);
+        // The new texts and notes keep the rules of all the others.
+        let again = limits::clean_ideas(&Document::new(source, knowledge), knowledge);
+        checks["ideas_after_the_review"]["checks"] = again;
+    }
+    let writer = writing::Writer::new(source, knowledge, kind);
     let record = writer.record(&outcome.texts, &outcome.left_out);
     // The checks that every reload makes again.
     let saved = digest::with_digest(knowledge, Some(&record));
     if digest::normalize_stored(&record).and_then(|_| digest::check_stored(source, &saved)).is_err() {
-        return failed("checks", "self_check", checks);
+        return failed(knowledge, "checks", "self_check", checks);
     }
     let answered = digest::list(&record, "stops").iter().filter(|stop| !digest::text(stop, "answer").is_empty()).count();
     if answered == 0 && record["card"].as_array().is_none_or(|card| card.iter().all(|line| line["state"] != digest::STATED)) {
         checks["digest_texts"] = json!({"sent_back": outcome.sent_back, "left_out": outcome.dropped});
-        return failed("checks", "no_text_passed", checks);
+        return failed(knowledge, "checks", "no_text_passed", checks);
     }
     let unseen = writer.unseen_terms(&outcome.texts, &record);
     checks["digest"] = json!({"status": "written", "stops": digest::list(&record, "stops").len(), "answered": answered, "sent_back": outcome.sent_back, "left_out": outcome.dropped, "earlier_text_kept": outcome.kept, "card_lines_replaced": outcome.replaced, "terms_in_no_text": {"count": unseen.len(), "terms": unseen}});
     done(record, checks)
 }
 
-/// `room` is the number of characters that a request has for its data.
-async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, room: usize, work_dir: &Path) -> Result<Outcome, PipelineFailure> {
+/// `room` is the number of characters that a request has for its data, to write and to review, `own_limits` the number of the last limits that are of the app.
+async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, [room, review_room]: [usize; 2], own_limits: usize, work_dir: &Path) -> Result<Outcome, PipelineFailure> {
     // The review holds the passages and the texts, the request to write holds the passages and the ideas.
-    let groups = writing::groups(writer.source, writer.knowledge, room * 6 / 10);
+    let groups = writing::groups(writer.source, writer.knowledge, writing::room_of_a_group(room));
     let mut outcome = Outcome::default();
     for (index, group) in groups.iter().enumerate() {
         pipeline.notify("analyzing", format!("Writing the digest, part {} of {}", index + 1, groups.len()), json!({}))?;
@@ -137,11 +150,37 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, room: usize, w
             }
         }
         let mut owners = BTreeMap::new();
-        let to_read: writing::Texts = texts.iter().filter(|(id, item)| !is_empty(id, item)).map(|(id, item)| (id.clone(), item.clone())).collect();
+        let mut to_read: writing::Texts = texts.iter().filter(|(id, item)| !is_empty(id, item)).map(|(id, item)| (id.clone(), item.clone())).collect();
+        to_read.extend(writer.ideas_without_a_claim(group, &texts));
+        // The last review has the answers of all stops, so it compares the first one with them, and it reads the limits.
+        let mut all = None;
+        let mut first_stop = None;
+        if index + 1 == groups.len() {
+            to_read.extend(writer.limits(own_limits));
+            let mut together = outcome.texts.clone();
+            together.extend(texts.clone());
+            first_stop = writer.first_stop_to_compare(&together);
+            if let Some(first) = &first_stop {
+                to_read.entry(first.clone()).or_insert_with(|| together[first].clone());
+            }
+            all = Some(together);
+        }
         if !to_read.is_empty() {
-            let (found, said) = review(pipeline, writer, &format!("{index:03}_review"), group, &to_read, room, work_dir).await?;
-            owners = said;
-            for (id, reasons) in found {
+            let mut found = review(pipeline, writer, &format!("{index:03}_review"), group, &to_read, all.as_ref(), review_room, work_dir).await?;
+            if let Some(first) = first_stop.as_ref().filter(|first| !texts.contains_key(*first)) {
+                // Its own review was with its group; only the comparison is new.
+                if found.faults.get(first).is_some_and(|reasons| writing::one_sided(reasons)) {
+                    texts.insert(first.clone(), to_read[first].clone());
+                } else {
+                    found.faults.remove(first);
+                }
+            }
+            owners = found.owners;
+            outcome.ideas.left_out.extend(found.notes);
+            for (id, reasons) in found.faults {
+                if let Some(idea) = writer.idea(&id) {
+                    texts.insert(id.clone(), idea);
+                }
                 faults.entry(id).or_default().extend(reasons);
             }
         }
@@ -150,15 +189,21 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, room: usize, w
             let mut new = writing::Texts::new();
             for (part, body) in writer.repair_bodies(group, &texts, &outcome.texts, &faults, room).into_iter().enumerate() {
                 let answer = stage(pipeline, &format!("{index:03}_repair_{part}"), Contract::DigestDraft, body, writing::REPAIR, work_dir).await?;
-                new.extend(writer.texts(group, &answer));
+                new.extend(writer.repaired_texts(group, &answer));
             }
             // An answer may change only what was sent back.
             new.retain(|id, _| faults.contains_key(id));
-            let mut again = code_faults(writer, &new);
+            let mut again: BTreeMap<String, Vec<String>> = new.iter().map(|(id, item)| (id.clone(), writer.faults_again(id, item))).filter(|(_, faults)| !faults.is_empty()).collect();
+            let one_sided = first_stop.filter(|first| faults.get(first).is_some_and(|reasons| writing::one_sided(reasons)));
+            if let Some((first, item)) = one_sided.as_ref().and_then(|first| Some((first, new.get(first)?))) {
+                if let Some(fault) = writer.two_sides_fault(&texts[first], item) {
+                    again.entry(first.clone()).or_default().push(fault);
+                }
+            }
             // A second reading of the new texts. The owner of an idea is settled below, by comparing two answers.
             let to_read: writing::Texts = new.iter().filter(|(id, item)| !id.starts_with("claim:") && !again.contains_key(*id) && !is_empty(id, item)).map(|(id, item)| (id.clone(), item.clone())).collect();
             if !to_read.is_empty() {
-                again.extend(review(pipeline, writer, &format!("{index:03}_review_again"), group, &to_read, room, work_dir).await?.0);
+                again.extend(review(pipeline, writer, &format!("{index:03}_review_again"), group, &to_read, all.as_ref(), review_room, work_dir).await?.faults);
             }
             for (id, first) in &faults {
                 let old = texts.remove(id);
@@ -167,11 +212,29 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, room: usize, w
                     // Unclear unless the second answer passes the checks and agrees with the review, when there was one.
                     let mut claim = item.or(old).unwrap_or_default();
                     let agreed = owners.get(id).is_none_or(|owner| claim["owner"] == json!(owner));
-                    if again.contains_key(id) || !agreed || !claim.is_object() || !code_faults(writer, &[(id.clone(), claim.clone())].into()).is_empty() {
+                    if again.contains_key(id) || !agreed || !claim.is_object() || !writer.faults_again(id, &claim).is_empty() {
                         claim["owner"] = json!("unclear");
                         outcome.dropped.insert(id.clone(), again.remove(id).unwrap_or_else(|| first.clone()));
                     }
                     texts.insert(id.clone(), claim);
+                    continue;
+                }
+                if let Some(idea) = id.strip_prefix("idea:") {
+                    match item.filter(|_| !again.contains_key(id)) {
+                        Some(item) => drop(outcome.ideas.rewritten.insert(idea.to_string(), item)),
+                        None => drop(outcome.ideas.uncertain.insert(idea.to_string(), writing::said_by_the_review(first).unwrap_or_default().to_string())),
+                    }
+                    continue;
+                }
+                let failed = again.contains_key(id) || item.as_ref().is_none_or(|item| is_empty(id, item));
+                if failed && one_sided.as_ref() == Some(id) && first.iter().all(|reason| writing::one_sided(std::slice::from_ref(reason))) {
+                    // The text itself is right, so it stays, but it may not give a flat answer against the results.
+                    let mut stop = old.unwrap_or_default();
+                    if matches!(digest::text(&stop, "result"), "yes" | "no") {
+                        stop["result"] = Value::Null;
+                    }
+                    texts.insert(id.clone(), stop);
+                    outcome.kept.insert(id.clone(), again.remove(id).unwrap_or_else(|| first.clone()));
                     continue;
                 }
                 match (item, again.remove(id)) {
@@ -204,19 +267,16 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, room: usize, w
     Ok(outcome)
 }
 
-/// The faults that the AI finds in texts, and its owner of a claim, from as many requests as the texts need.
-async fn review(pipeline: &Pipeline, writer: &writing::Writer<'_>, name: &str, group: &writing::Group, texts: &writing::Texts, room: usize, work_dir: &Path) -> Result<(BTreeMap<String, Vec<String>>, BTreeMap<String, String>), PipelineFailure> {
-    let (mut faults, mut owners): (BTreeMap<String, Vec<String>>, BTreeMap<String, String>) = Default::default();
-    for (part, body) in writer.review_bodies(group, texts, room).into_iter().enumerate() {
+/// What the AI finds in texts, from as many requests as the texts need. `all` has the stops with which the first one is compared.
+#[allow(clippy::too_many_arguments)]
+async fn review(pipeline: &Pipeline, writer: &writing::Writer<'_>, name: &str, group: &writing::Group, texts: &writing::Texts, all: Option<&writing::Texts>, room: usize, work_dir: &Path) -> Result<writing::Found, PipelineFailure> {
+    let mut found = writing::Found::default();
+    for (part, body) in writer.review_bodies(group, texts, all, room).into_iter().enumerate() {
         let name = if part == 0 { name.to_string() } else { format!("{name}_{part}") };
         let answer = stage(pipeline, &name, Contract::DigestReview, body, writing::REVIEW, work_dir).await?;
-        let (found, said) = writer.issues(texts, &answer);
-        for (id, reasons) in found {
-            faults.entry(id).or_default().extend(reasons);
-        }
-        owners.extend(said);
+        found.add(writer.issues(texts, &answer));
     }
-    Ok((faults, owners))
+    Ok(found)
 }
 
 fn is_empty(id: &str, item: &Value) -> bool {
