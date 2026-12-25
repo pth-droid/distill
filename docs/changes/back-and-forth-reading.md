@@ -1,7 +1,18 @@
 # Change: back-and-forth reading (task brief, not a spec)
 
-Status: NOT STARTED. Saved on 2026-12-25 at the owner's request. The owner will give it to another agent.
-No design and no code is approved. Everything under "Proposed" is a proposal.
+Status: STEP 1 BUILT, NOT YET RUN (2026-12-25). The owner asked to build it and to test everything once at the end.
+Everything under "Proposed" is still a proposal, except step 1 below.
+
+## Step 1 as built (2026-12-25)
+
+One button, "← Về chỗ đang đọc" ("← Back to where I was reading"), fixed at the bottom of the window. Before a move that leaves the place
+being read, the page keeps the thing at the reading line (a node) and its height on the screen: a stop of the route (click, arrow keys,
+the ends under the route), and "Xem trong tài liệu gốc" / a search hit (`jumpSource`). The last 5 places are kept. Moves within 1.5 seconds
+of the last one count as one trip (arrow keys). The button brings the same thing to the same height, opens the boxes around it, and puts the
+focus there. It goes away when the person scrolls back by hand. No hotkeys, no history across closing the piece, and not yet: change of
+level, the panel of an idea (it has its own "← Về"), "Xem trang gốc". Code: `reader-route.js` ("Back to the place"), `reader-document.js`
+(`jumpSource`), `reader-route.css`. Test: `tests_app/browser/document-back.spec.js`. Only new or redrawn pages get it.
+Not run: the engine builds on Windows only, so the browser test must run on the owner's machine.
 
 ## Request (owner, 2026-12-25, verbatim)
 

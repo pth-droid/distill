@@ -113,9 +113,15 @@ main.has-route{display:grid;grid-template-columns:248px minmax(0,1fr);gap:0 clam
 }
 /* On paper: the ideas, their evidence and the figures. The document's own words stay out unless the person opened them. */
 @media print{
-  .route,.route-resume,.source-text:not([open]),.source-texts:not([open]),.source-texts>summary,.source-head,#source-browser,.note-quotes:not([open]),.note-quotes button{display:none!important}
+  .route,.route-resume,.route-back,.source-text:not([open]),.source-texts:not([open]),.source-texts>summary,.source-head,#source-browser,.note-quotes:not([open]),.note-quotes button{display:none!important}
   main.has-route{display:block}
   .print-text-note{display:block;font-size:.85rem}
   #chapter-notes,.stop-figures>.visual-section{break-inside:auto;max-width:none}
   .chapter-head{break-after:avoid}
 }
+
+/* The way back to the place being read (back-and-forth reading). */
+.route-back{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:30;min-height:44px;max-width:calc(100vw - 32px);border-color:var(--accent);background:var(--accent);color:#fff;font-weight:650;box-shadow:0 6px 20px #00000033}
+.route-back:hover{background:var(--accent);color:#fff;filter:brightness(1.1)}
+.route-back[hidden]{display:none}
+:root[data-theme=dark] .route-back,:root[data-theme=dark] .route-back:hover{color:#10201b}

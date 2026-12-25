@@ -13,7 +13,7 @@
       if(item.title&&(item.words!==item.name||item.name.length>34))link.title=item.title;  // its own heading, or the end of a long one
       link.addEventListener('click',event=>{event.preventDefault();go();});return link;
     }
-    function openText(at){const box=textNodes[at],index=doc.groups[at].stop;menu(false);openAround(box);hold(index);bring(box);(box.querySelector('summary')||box).focus({preventScroll:true});}
+    function openText(at){const box=textNodes[at],index=doc.groups[at].stop;leave();menu(false);openAround(box);hold(index);bring(box);(box.querySelector('summary')||box).focus({preventScroll:true});}
     const groupHref=at=>{const group=doc.groups[at];return `#source-${group.head||group.ids[0]}`;};
     function draw(){
       nav.setAttribute('aria-label',t('Route of the document','Tuyến của tài liệu'));bar.setAttribute('aria-expanded','false');bar.setAttribute('aria-controls','route-body');body.id='route-body';
@@ -38,7 +38,7 @@
     }
     // Under the line: what stands below the stops.
     function tail(){
-      const box=el('div','route-tail'),end=(name,target,go)=>{const link=linkTo({name,page:target.page},target.href,()=>{menu(false);go();});box.append(link);tails.push({link,name,node:target.node});};
+      const box=el('div','route-tail'),end=(name,target,go)=>{const link=linkTo({name,page:target.page},target.href,()=>{leave();menu(false);go();});box.append(link);tails.push({link,name,node:target.node});};
       const views=document.getElementById('view-nav'),browser=document.getElementById('source-browser');
       if(document.querySelector('#visuals>*'))end(t('Other views','Các góc nhìn khác'),{href:'#view-nav',node:views},()=>bring(views));
       if(!browser.hidden){
@@ -46,7 +46,7 @@
         end(t('Search the full text','Tìm trong tài liệu gốc'),{href:'#source-browser',node:browser},()=>{browser.open=true;bring(browser);search.focus({preventScroll:true});});
         const asides=doc.groups.filter(group=>group.aside);
         if(asides.length)box.append(el('p','route-note',docNotes.aside));
-        asides.forEach((group,at)=>box.append(linkTo(group,groupHref(doc.groups.indexOf(group)),()=>{menu(false);search.value='';renderSource();browser.open=true;const title=browser.querySelectorAll('.source-aside .source-group-title')[at];title.tabIndex=-1;bring(title);title.focus({preventScroll:true});})));
+        asides.forEach((group,at)=>box.append(linkTo(group,groupHref(doc.groups.indexOf(group)),()=>{leave();menu(false);search.value='';renderSource();browser.open=true;const title=browser.querySelectorAll('.source-aside .source-group-title')[at];title.tabIndex=-1;bring(title);title.focus({preventScroll:true});})));
       }
       return box;
     }
@@ -83,7 +83,38 @@
     const settleSoon=wait=>{clearTimeout(timer);timer=setTimeout(()=>{settled=locked!==null;},wait);};
     function hold(index){if(index<0){release();return;}locked=index;settled=false;settleSoon(400);look();remember(index);}
     function release(){locked=null;settled=false;look();}
-    function go(index){hold(index);bring(stopNode(index));}
+    function go(index){leave();hold(index);bring(stopNode(index));}
+
+    // ---------- Back to the place ----------
+    // Each move that leaves the sentence being read (a stop of the route, a passage in the full text) keeps that place first: the
+    // thing at the reading line, and how far down the window it stands. One button, "back", brings the same thing to the same
+    // height, with the boxes around it open. The last five places are kept. The place is a node, not a number of pixels, because the
+    // page changes its height when a box opens. A move within a second and a half of the last one is part of the same trip
+    // (the arrow keys in the route), so only the place where the trip began is kept.
+    const trail=[],MOST_PLACES=5;let lastLeave=0;
+    const back=button(t('← Back to where I was reading','← Về chỗ đang đọc'),()=>comeBack(),'route-back');back.hidden=true;document.body.append(back);
+    function readingNow(){
+      const column=document.querySelector('.route-column'),box=column?.getBoundingClientRect();if(!box)return null;
+      const x=Math.max(2,Math.min(innerWidth-2,box.left+Math.min(box.width/2,300)));
+      let node=document.elementFromPoint(x,innerHeight/3);if(!node||!column.contains(node)||node===column)node=stopNode(Math.max(0,current));
+      return node?{node,offset:node.getBoundingClientRect().top}:null;
+    }
+    function showBack(){back.hidden=!trail.length;}
+    function leave(){
+      const now=Date.now();if(!started||now-lastLeave<1500||hiddenFrame()||root.classList.contains('editing'))return;
+      lastLeave=now;const place=readingNow(),top=trail[trail.length-1];if(!place||(top&&top.node===place.node&&Math.abs(top.offset-place.offset)<40))return;
+      trail.push(place);if(trail.length>MOST_PLACES)trail.shift();showBack();
+    }
+    function comeBack(){
+      let place=trail.pop();while(place&&!place.node.isConnected)place=trail.pop();showBack();if(!place)return;
+      openAround(place.node);lastLeave=Date.now();
+      scrollBy({top:place.node.getBoundingClientRect().top-place.offset,behavior:'instant'});
+      release();if(!place.node.hasAttribute('tabindex'))place.node.tabIndex=-1;place.node.focus({preventScroll:true});
+      announce(t('Back at the place you were reading','Đã về chỗ đang đọc'));
+    }
+    // A person who scrolls back to the place by hand has no use for the button.
+    let drift=0;
+    addEventListener('scroll',()=>{clearTimeout(drift);drift=setTimeout(()=>{const top=trail[trail.length-1];if(top&&top.node.isConnected&&Math.abs(top.node.getBoundingClientRect().top-top.offset)<60){trail.pop();showBack();}},300);},{passive:true});
     addEventListener('scroll',()=>{if(hiddenFrame())return;if(locked!==null&&!settled){settleSoon(150);look();return;}locked=null;look();if(started)remember(current);},{passive:true});
     ['wheel','touchmove'].forEach(kind=>addEventListener(kind,event=>{if(locked!==null&&!nav.contains(event.target))locked=null;},{passive:true}));
     addEventListener('resize',look);
@@ -124,7 +155,7 @@
       new ResizeObserver(look).observe(document.querySelector('.route-column'));look();
       let saved=0;try{saved=Number(localStorage.getItem(key));}catch{}offer(saved);
     }
-    return {start,hold};
+    return {start,hold,leave};
   })();
   // After the page is drawn, and in the app after the editor has put its controls on it. The stops go above the other views.
   queueMicrotask(()=>{document.getElementById('view-nav').before(document.getElementById('chapter-notes'));route.start();});

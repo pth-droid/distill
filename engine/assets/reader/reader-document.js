@@ -72,6 +72,7 @@
     return kept[index]={figures,texts};
   }
   jumpSource=ids=>{
+    route.leave();
     sourceHighlight=new Set(ids);document.getElementById('source-search').value='';renderSource();
     document.querySelectorAll('[data-snippet-id]').forEach(node=>node.classList.toggle('highlight',sourceHighlight.has(node.dataset.snippetId)));
     const found=ids.map(id=>document.getElementById(`source-${id}`)).filter(Boolean);
