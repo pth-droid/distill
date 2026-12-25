@@ -5,6 +5,9 @@ Everything under "Proposed" is still a proposal, except step 1 below.
 
 ## Step 1 as built (2026-12-25)
 
+Shortcuts, all changeable in Settings > Keyboard (defaults): Alt+Backspace back to the place; Alt+Down / Alt+Up next / previous section (heading takes the focus; the move is also kept as a place to go back from); Alt+F go to the search of the full text. Not done: change of reading level (needs the place kept first), open/close the original page.
+
+
 One button, "← Về chỗ đang đọc" ("← Back to where I was reading"), fixed at the bottom of the window. Before a move that leaves the place
 being read, the page keeps the thing at the reading line (a node) and its height on the screen: a stop of the route (click, arrow keys,
 the ends under the route), and "Xem trong tài liệu gốc" / a search hit (`jumpSource`). The last 5 places are kept. Moves within 1.5 seconds

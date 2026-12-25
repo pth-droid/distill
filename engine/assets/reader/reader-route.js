@@ -112,22 +112,34 @@
       release();if(!place.node.hasAttribute('tabindex'))place.node.tabIndex=-1;place.node.focus({preventScroll:true});
       announce(t('Back at the place you were reading','Đã về chỗ đang đọc'));
     }
-    // The key is Alt+Backspace by default, and the person can change it in the settings of the app (ui/keys.js), which tells the page.
-    // Alt+Left is the browser's own "leave the page", and a single letter would act while a person writes, so the key needs Alt, Ctrl or
-    // Meta (or is a function key). It is heard here when the focus is in the page; when the focus is in the window of the app, the app
-    // tells the page to go back (ui/keys.js). A saved file outside the app keeps the default.
-    let backKey={code:'Backspace',alt:true,ctrl:false,shift:false,meta:false};
+    // The shortcuts: Alt+Backspace back to the place, Alt+Down and Alt+Up to the next and the previous section, Alt+F to search the full
+    // text. The person can change them in the settings of the app (ui/keys.js), which tells the page. Alt+Left is the browser's own
+    // "leave the page", and a single letter would act while a person writes, so a key needs Alt, Ctrl or Meta (or is a function key).
+    // They are heard here when the focus is in the page; when the focus is in the window of the app, the app tells the page what to do.
+    // A saved file outside the app keeps the defaults.
+    const noMods={alt:true,ctrl:false,shift:false,meta:false};
+    let shortcuts={back:{code:'Backspace',...noMods},next:{code:'ArrowDown',...noMods},prev:{code:'ArrowUp',...noMods},search:{code:'KeyF',...noMods}};
     const keyName=({code,alt,ctrl,shift,meta})=>[ctrl&&'Ctrl',alt&&'Alt',shift&&'Shift',meta&&'Win',code.replace(/^Key|^Digit/,'').replace('Arrow','')].filter(Boolean).join('+');
-    const nameBack=()=>{back.title=t('Shortcut: ','Phím tắt: ')+keyName(backKey);};nameBack();
+    const nameBack=()=>{back.title=t('Shortcut: ','Phím tắt: ')+keyName(shortcuts.back);};nameBack();
+    function step(by){const to=Math.max(0,Math.min(last,current+by));if(to===current&&!past)return;go(to);stopNode(to).querySelector('h3')?.focus({preventScroll:true});}
+    function searchText(){
+      const browser=document.getElementById('source-browser');if(!browser||browser.hidden)return;
+      leave();menu(false);browser.open=true;bring(browser);document.getElementById('source-search').focus({preventScroll:true});
+    }
+    const actions={back:()=>{if(trail.length)comeBack();},next:()=>step(1),prev:()=>step(-1),search:searchText};
     document.addEventListener('keydown',event=>{
-      if(!trail.length||event.code!==backKey.code||event.altKey!==backKey.alt||event.ctrlKey!==backKey.ctrl||event.shiftKey!==backKey.shift||event.metaKey!==backKey.meta)return;
-      event.preventDefault();comeBack();
+      const name=Object.keys(shortcuts).find(item=>{const key=shortcuts[item];return event.code===key.code&&event.altKey===key.alt&&event.ctrlKey===key.ctrl&&event.shiftKey===key.shift&&event.metaKey===key.meta;});
+      if(!name||(name==='back'&&!trail.length)||root.classList.contains('editing')&&name!=='back')return;
+      event.preventDefault();actions[name]();
     });
     addEventListener('message',event=>{
       if(event.source!==window.parent||window.parent===window)return;const data=event.data||{};
-      if(data.type==='distill-page-back'&&trail.length)comeBack();
-      const key=data.type==='distill-page-keys'&&data.back;
-      if(key&&typeof key.code==='string'&&['alt','ctrl','shift','meta'].every(name=>typeof key[name]==='boolean')){backKey={code:key.code,alt:key.alt,ctrl:key.ctrl,shift:key.shift,meta:key.meta};nameBack();}
+      if(data.type==='distill-page-act'&&actions[data.action]&&!(root.classList.contains('editing')&&data.action!=='back'))actions[data.action]();
+      if(data.type==='distill-page-keys'&&data.keys){
+        for(const name of Object.keys(shortcuts)){const key=data.keys[name];
+          if(key&&typeof key.code==='string'&&['alt','ctrl','shift','meta'].every(item=>typeof key[item]==='boolean'))shortcuts[name]={code:key.code,alt:key.alt,ctrl:key.ctrl,shift:key.shift,meta:key.meta};}
+        nameBack();
+      }
     });
     // A person who scrolls back to the place by hand has no use for the button.
     let drift=0;

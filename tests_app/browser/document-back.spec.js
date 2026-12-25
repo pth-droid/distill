@@ -168,5 +168,34 @@ test('the shortcut can be changed in the settings and the page hears it, with th
   await page.keyboard.press('Alt+a');
   await expect(frame.locator('.route-back')).toBeHidden();
   // Reset.
-  await page.evaluate(() => setBackKey(BACK_DEFAULT));
+  await page.evaluate(() => setKey('back', KEY_DEFAULTS.back));
+});
+
+test('Alt+Down and Alt+Up move between sections, Alt+F searches, and a key cannot serve two actions', async ({page}) => {
+  await open(page);
+  const here = () => page.locator('.route-stop.here>.route-link .route-name').textContent();
+  const first = await here();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect.poll(here).not.toBe(first);
+  const second = await here();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect.poll(here).toBe(first);
+  expect(second).not.toBe(first);
+  await page.keyboard.press('Alt+f');
+  await expect(page.locator('#source-search')).toBeFocused();
+  // Typing in the search box is not touched by plain letters.
+  await page.keyboard.type('bean');
+  await expect(page.locator('#source-search')).toHaveValue('bean');
+});
+
+test('settings: the new shortcuts are listed, and one key cannot be given twice', async ({page}) => {
+  await page.goto('/#settings/keys');
+  await expect(page.locator('#key-next')).toHaveText('Alt+Down');
+  await expect(page.locator('#key-prev')).toHaveText('Alt+Up');
+  await expect(page.locator('#key-search')).toHaveText('Alt+F');
+  await page.locator('#key-next').click();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(page.locator('#key-next-hint')).toContainText('already used');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#key-next')).toHaveText('Alt+Down');
 });
