@@ -326,6 +326,19 @@ fn a_shown_limit_has_the_words_of_the_output_language() {
     assert_eq!(shown[0], "Chỉ sấy ở 45 đến 65 °C.");
 }
 
+#[test]
+fn a_shared_number_needs_fewer_common_words() {
+    let (shown, _) = shown(["Phép thử mù chỉ gồm bốn mẻ.", "Khả năng kiểm soát được minh họa bằng bốn mẻ.", "Người nếm mù chỉ gồm người trẻ, và họ làm việc ở phép đo màu."].map(String::from).to_vec());
+    assert_eq!(count(&shown, "bốn mẻ"), 1, "{shown:#?}");
+    assert_eq!(count(&shown, "người trẻ"), 1, "{shown:#?}");
+}
+
+#[test]
+fn what_is_only_drawn_stands_after_the_other_limits() {
+    let (shown, _) = shown(["Đường cong màu chỉ có trong Hình 1.", "Nhiệt kế đặt ở cửa tủ."].map(String::from).to_vec());
+    assert_eq!(shown[..2], ["Nhiệt kế đặt ở cửa tủ.", "Đường cong màu chỉ có trong Hình 1."]);
+}
+
 /// Two limits with a common number or many common words stay two.
 #[test]
 fn two_limits_stay_two_lines() {

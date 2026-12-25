@@ -22,6 +22,7 @@ pub mod numbers;
 pub mod owner;
 pub mod profile;
 pub mod raised;
+pub mod terms;
 pub mod wording;
 pub mod writing;
 

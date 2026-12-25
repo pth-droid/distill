@@ -166,6 +166,37 @@ fn a_text_has_the_numbers_of_the_document_and_the_words_of_the_reader() {
     });
 }
 
+/// F25: a term that stands in no text of the piece has no button on the page, so the digest does not carry it.
+#[test]
+fn a_term_that_no_text_has_is_left_out_and_counted() {
+    with_writer(|writer, _, texts, _| {
+        let mut texts = texts.clone();
+        for (at, word) in ["xoài chín", "glass transition"].iter().cycle().take(60).enumerate() {
+            // Many unseen meanings of the document do not take the room of a seen one from Distill.
+            let term = if *word == "xoài chín" { json!({"term": "Lát xoài", "meaning": "Miếng cắt mỏng.", "source": "distill", "evidence": []}) } else { json!({"term": format!("{word} {at}"), "meaning": "Một nhiệt độ.", "source": "document", "evidence": [{"snippet_ids": ["s000005"], "quote": "glass transition temperature"}]}) };
+            texts.insert(format!("term:{}", text(&term, "term").to_lowercase()), term);
+        }
+        let record = writer.record(&texts, &BTreeSet::new());
+        let names: Vec<&str> = list(&record, "terms").iter().map(|term| text(term, "term")).collect();
+        assert!(names.contains(&"Lát xoài") && !names.iter().any(|name| name.starts_with("glass")), "{names:?}");
+        assert_eq!(writer.unseen_terms(&texts, &record).len(), 30);
+        // The texts of the ideas count too, as the page shows them.
+        texts.insert("term:x".into(), json!({"term": text(&writer.knowledge["units"][0], "summary").split(' ').take(3).collect::<Vec<_>>().join(" "), "meaning": "Ba từ.", "source": "distill", "evidence": []}));
+        assert_eq!(list(&writer.record(&texts, &BTreeSet::new()), "terms").len(), names.len() + 1);
+        // An idea that no chapter leads to is not on the page.
+        let mut knowledge = writer.knowledge.clone();
+        let first = knowledge["units"][0]["id"].clone();
+        for (part, field) in [("chapters", "unit_ids"), ("units", "child_ids")] {
+            for item in knowledge[part].as_array_mut().unwrap() {
+                item[field].as_array_mut().unwrap().retain(|id| *id != first);
+            }
+        }
+        texts.values_mut().filter_map(|item| item.get_mut("idea_ids")?.as_array_mut()).for_each(|ids| ids.retain(|id| *id != first));
+        let writer = Writer::new(writer.source, &knowledge, "research");
+        assert_eq!(writer.unseen_terms(&texts, &writer.record(&texts, &BTreeSet::new())).len(), 31);
+    });
+}
+
 /// F18: the writer and the reviewer read the same rules.
 #[test]
 fn the_guidance_asks_for_sums_and_directions() {
@@ -175,6 +206,7 @@ fn the_guidance_asks_for_sums_and_directions() {
         assert!(part.contains("total") && part.contains("direction"), "{part}");
     }
     assert!(rules.contains("tổng cộng") && rules.contains("raised number"));
+    assert!(rules.contains("as it stands in"), "F25: the page looks for the word of a term in the texts");
 }
 
 /// Every passage that the AI reads of a stop is in a request, also when the document is long.
