@@ -262,3 +262,44 @@ fn right_numbers_of_the_next_runs_pass() {
     assert_eq!(faults("Tốc độ 2,5; 4 và 5 °C/phút.", "at 2.5, 4.0 and 5.0 kPa"), [Fault::NoUnit, Fault::NoUnit, Fault::Unit]);
     assert_eq!(alarms_in("Hình 2 và 7 cho thấy điều này.", "The models are shown.", "Fig 2. Bars.", "vi"), [("7".to_string(), Fault::Label)]);
 }
+
+/// F42: a date is one number, in every usual form. Nobody judges whether the day exists.
+#[test]
+fn a_date_is_found_in_any_form() {
+    let printed = ["on June 31, 2020, the last tray", "on 31 June 2020", "on the 31st of June, 2020", "on Jun. 31 2020", "(2020-06-31)", "on 31/06/2020", "on 6/31/2020", "on 31.6.2020", "ngày 31 tháng 6 năm 2020"];
+    for passage in printed {
+        for text in ["Sấy đến 31/6/2020.", "Sấy đến 31/06/2020.", "Sấy đến ngày 31 tháng 6 năm 2020.", "Sấy đến 31 tháng 6, 2020.", "Sấy đến 2020-06-31.", "Sấy đến 31-6-2020."] {
+            passes(text, passage);
+        }
+        assert_eq!(alarms_in("Dried until June 31, 2020.", passage, "", "en"), [], "{passage}");
+        for wrong in ["Sấy đến 30/6/2020.", "Sấy đến 31/7/2020.", "Sấy đến 31/6/2021.", "Sấy đến ngày 31 tháng 7 năm 2020.", "Sấy đến ngày 30 tháng 6 năm 2020."] {
+            assert_eq!(faults(wrong, passage), [Fault::Missing], "{wrong} | {passage}");
+        }
+        assert_eq!(alarms_in("Dried until July 31, 2020.", passage, "", "en"), [("July 31, 2020".to_string(), Fault::Missing)], "{passage}");
+    }
+    assert_eq!(alarms_in("Sấy đến ngày 30 tháng 6 năm 2020.", printed[0], "", "vi"), [("30 tháng 6 năm 2020".to_string(), Fault::Missing)]);
+}
+
+/// F42: a Vietnamese text gives the day first; an English passage can mean either.
+#[test]
+fn the_day_and_the_month_are_not_changed_over() {
+    assert_eq!(faults("Sấy ngày 12/3/2020.", "dried on December 3, 2020"), [Fault::Missing]);
+    passes("Sấy ngày 3/12/2020.", "dried on December 3, 2020");
+    passes("Sấy ngày 3/12/2020.", "dried on 12/3/2020");
+}
+
+/// F42: a range says the month or the year once. The parts of a date still count alone, and what is no date is read as before.
+#[test]
+fn the_parts_and_the_ranges_of_a_date_count() {
+    for passage in ["from June 1 to June 30, 2020", "June 1–30, 2020", "from 1 to 30 June 2020", "1 June and 30 June 2020"] {
+        passes("Từ 1/6/2020 đến 30/6/2020.", passage);
+        passes("Từ ngày 1 đến ngày 30 tháng 6 năm 2020.", passage);
+        assert_eq!(alarms_in("From June 1, 2020 to June 30, 2020", passage, "", "en"), [], "{passage}");
+        assert_eq!(faults("Từ 2/6/2020 đến 30/6/2020.", passage), [Fault::Missing], "{passage}");
+    }
+    passes("Năm 2020 có 31 khay.", "On June 31, 2020");
+    assert_eq!(faults("Từ 1/6/2020.", "On June 1 we dried 30 trays; in 2020 none."), [Fault::Missing]);
+    assert_eq!(faults("tỷ lệ 45/13/2020", "a ratio of 45/14/2020"), [Fault::Missing]);
+    passes("tỷ lệ 45/13/2020", "a ratio of 45/13/2020");
+    passes("Có 31 khay may mắn, 2020 lát.", "31 trays may have 2020 slices");
+}
