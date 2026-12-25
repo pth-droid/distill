@@ -130,6 +130,8 @@
     document.addEventListener('keydown',event=>{
       const name=Object.keys(shortcuts).find(item=>{const key=shortcuts[item];return event.code===key.code&&event.altKey===key.alt&&event.ctrlKey===key.ctrl&&event.shiftKey===key.shift&&event.metaKey===key.meta;});
       if(!name||(name==='back'&&!trail.length)||root.classList.contains('editing')&&name!=='back')return;
+      // A person who is typing keeps the key: undo, delete a word, and so on.
+      if(event.target.closest?.('input, textarea, select, [contenteditable]:not([contenteditable=false])'))return;
       event.preventDefault();actions[name]();
     });
     addEventListener('message',event=>{

@@ -199,3 +199,21 @@ test('settings: the new shortcuts are listed, and one key cannot be given twice'
   await page.keyboard.press('Escape');
   await expect(page.locator('#key-next')).toHaveText('Alt+Down');
 });
+
+test('the shortcuts stay silent while a person types in the search box', async ({page}) => {
+  await open(page);
+  await page.locator('.route-link').nth(1).click();
+  await page.waitForTimeout(1700);
+  await page.locator('.route-link').nth(4).click();
+  await page.waitForTimeout(1700);
+  await expect(back(page)).toBeVisible();
+  await page.locator('#source-browser').evaluate(node => { node.open = true; });
+  await page.locator('#source-search').focus();
+  await page.keyboard.press('Alt+Backspace');
+  await expect(back(page)).toBeVisible();
+  await page.locator('#source-search').evaluate(node => node.blur());
+  await page.keyboard.press('Alt+Backspace');
+  await expect(back(page)).toBeVisible();   // one earlier place is left (the top of the page)
+  await page.keyboard.press('Alt+Backspace');
+  await expect(back(page)).toBeHidden();
+});

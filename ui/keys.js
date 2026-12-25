@@ -61,6 +61,7 @@ function paintKeys(){for(const {name} of KEY_ACTIONS){const button=document.getE
 document.addEventListener('keydown',event=>{
   const view=document.getElementById('view-reader'),capturing=document.querySelector('#keys-list [aria-pressed="true"]');
   if(capturing||state.readerDeck||state.editing||!view||view.hidden)return;
+  if(event.target.closest?.('input, textarea, select, [contenteditable]:not([contenteditable=false])'))return;  // typing keeps the key
   const action=KEY_ACTIONS.find(item=>keyMatches(event,keys[item.name]));if(!action)return;
   event.preventDefault();document.getElementById('reader-frame').contentWindow?.postMessage({type:'distill-page-act',action:action.name},'*');
 });
