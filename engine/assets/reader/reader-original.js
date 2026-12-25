@@ -3,8 +3,8 @@
    names a place carries the ids of its passages in data-place-ids; each one gets a button, also when it is drawn later.
    The frame is sandboxed and asks nobody: it only says which passages are meant, and the app window shows the page of the
    original. No button is drawn until the app window says that it can do that (a browser cannot).
-   In a row of the full text the place itself is the button, with the sign of a sheet: a second line at every paragraph made
-   the text crowded. */
+   In a row of the full text, under the title of a stop and under a text of the digest the place itself is the button, with
+   the sign of a sheet: the words "open the original" at each of them said the same thing again and again. */
 (() => {
   'use strict';
   const data = JSON.parse(document.getElementById('learning-data').textContent), vi = data.knowledge.language === 'vi';
@@ -18,7 +18,7 @@
   function shown(button, open) { button?.setAttribute('aria-expanded', String(open)); }
   function draw(place) {
     const button = document.createElement('button'), name = place.textContent.trim();
-    const inRow = Boolean(name && place.closest('.source-row'));
+    const inRow = Boolean(name && place.closest('.source-row, .digest-meta, .stop-place'));
     button.type = 'button'; button.className = 'open-original';
     if (inRow) {
       button.classList.add('in-row'); button.innerHTML = SHEET; button.prepend(name);
@@ -38,9 +38,6 @@
     });
     owners.set(button, place);
     if (inRow) { place.replaceChildren(button); return; }
-    // Under a text of the digest the buttons stand together: inside the place it made the line twice as high.
-    const under = place.closest('.digest-meta');
-    if (under) { under.insertBefore(button, under.querySelector(':scope>.quotes-button')); return; }
     // A place that is itself a button or a link cannot hold another one.
     if (place.closest('button, a, summary')) place.closest('button, a, summary').after(button); else place.append(button);
   }

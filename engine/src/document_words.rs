@@ -86,7 +86,7 @@ const SCRIPT: [(&str, &str); 20] = [
     ("The transcript is not evidence for this statement.", "The document is not evidence for this statement."),
     ("Bản chép lời không phải bằng chứng cho thông tin này.", "Tài liệu không phải bằng chứng cho thông tin này."),
     ("start===undefined?t('Untimed source','Nguồn không có mốc'):time(start)+(end!==undefined?`–${time(end)}`:'')", "placeOf(e.snippet_ids)"),
-    ("t('Show in transcript','Xem trong bản chép lời')", "t('Show in the full text','Xem trong toàn văn')"),
+    ("t('Show in transcript','Xem trong bản chép lời')", "t('Show in the full text','Xem trong tài liệu gốc')"),
     ("This idea refers to a demonstration or visual that the transcript does not fully describe. Check the original video.", "This idea refers to a figure, a table or a formula that the text does not fully describe. Check the original document."),
     ("Ý tưởng này liên quan đến hình ảnh hoặc thao tác mà bản chép lời chưa mô tả đầy đủ. Cần xem video gốc.", "Ý tưởng này liên quan đến hình, bảng hoặc công thức mà phần chữ chưa mô tả đầy đủ. Cần xem tài liệu gốc."),
     ("specialist chapters keep their details; conversation stays short.", "specialist chapters keep their details; simple ones stay short."),
@@ -107,9 +107,9 @@ pub const JOIN: &str = "  {const draw=evidenceBlock;evidenceBlock=(item,targetId
 
 /// The same for the script of the editor of the page.
 const EDIT_SCRIPT: [(&str, &str); 3] = [
-    ("transcript:['transcript','bản chép lời']", "transcript:['full text','toàn văn']"),
-    ("t('The words of a hidden quote are also left out of the transcript.','Lời của trích dẫn đang ẩn cũng không có trong bản chép lời.')", "t('The words of a hidden quote are also left out of the full text.','Lời của trích dẫn đang ẩn cũng không có trong toàn văn.')"),
-    ("t('Quotes, the transcript and times are the source’s own: they cannot be changed.','Trích dẫn, bản chép lời và mốc thời gian là của nguồn: không sửa được.')", "t('Quotes, the full text and page numbers are the document’s own: they cannot be changed.','Trích dẫn, toàn văn và số trang là của tài liệu: không sửa được.')"),
+    ("transcript:['transcript','bản chép lời']", "transcript:['full text','tài liệu gốc']"),
+    ("t('The words of a hidden quote are also left out of the transcript.','Lời của trích dẫn đang ẩn cũng không có trong bản chép lời.')", "t('The words of a hidden quote are also left out of the full text.','Lời của trích dẫn đang ẩn cũng không có trong phần chữ gốc.')"),
+    ("t('Quotes, the transcript and times are the source’s own: they cannot be changed.','Trích dẫn, bản chép lời và mốc thời gian là của nguồn: không sửa được.')", "t('Quotes, the full text and page numbers are the document’s own: they cannot be changed.','Trích dẫn, chữ gốc và số trang là của tài liệu: không sửa được.')"),
 ];
 
 /// The script of the page (or of its editor) in the words of a document.
@@ -144,9 +144,9 @@ pub struct PageWords {
 pub fn page(vi: bool) -> PageWords {
     if vi {
         PageWords {
-            full_text: "Tìm trong toàn văn và phần để riêng",
-            about_full_text: "Nguyên văn của mỗi mục nằm trong chặng của mục đó. Phần AI không đọc nằm ở đây.",
-            search: "Tìm trong toàn văn",
+            full_text: "Tìm trong tài liệu gốc và phần để riêng",
+            about_full_text: "Đoạn gốc của mỗi mục nằm trong chặng của mục đó. Phần AI không đọc nằm ở đây.",
+            search: "Tìm trong tài liệu gốc",
             footer: "Một mô hình để khám phá tài liệu. Trang này đọc được khi không có Internet.",
             not_read: "AI không đọc phần này",
         }

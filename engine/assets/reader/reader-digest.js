@@ -28,7 +28,8 @@
     if(ids.length){
       const quotes=el('div','note-quotes'),count=item.evidence.length;quotes.id=`quotes-${key}`;quotes.hidden=true;quotes.append(evidenceBlock(item,`evidence-${key}`));
       const show=button(count>1?t(`${count} quotes`,`${count} trích dẫn`):t('Quote','Trích dẫn'),()=>{quotes.hidden=!quotes.hidden;show.setAttribute('aria-expanded',String(!quotes.hidden));},'quotes-button');
-      show.setAttribute('aria-expanded','false');show.setAttribute('aria-controls',quotes.id);row.append(placeMark(ids),show);box.append(row,quotes);
+      show.setAttribute('aria-expanded','false');show.setAttribute('aria-controls',quotes.id);
+      const place=placeMark(ids,pagesOf(ids));place.title=placeOf(ids);row.append(place,show);box.append(row,quotes);
     }else if(row.childNodes.length)box.append(row);
     return box;
   }
@@ -183,7 +184,7 @@
       const section=el('section','visual-section chapter-notes'),list=el('div','chapter-list');section.id='chapter-notes';section.dataset.depth='2';
       section.append(el('h2','sr-only',t('The document, section by section','Tài liệu theo từng mục')));
       if(doc.divided)section.append(el('p','source-group-note',docNotes.divided+'.'));
-      if(doc.groups.length)section.append(el('p','print-text-note',t('The document’s own words are not printed, except the sections that were open.','Nguyên văn của tài liệu không được in, trừ các mục đang mở.')));
+      if(doc.groups.length)section.append(el('p','print-text-note',t('The document’s own words are not printed, except the sections that were open.','Đoạn gốc của tài liệu không được in, trừ các mục đang mở.')));
       list.append(...doc.stops.map(drawStop));section.append(list);document.getElementById('visuals').append(section);if(!editingPage)putTerms(section,2);
     };
     // The mark of an idea in the other views and in the panel.

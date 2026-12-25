@@ -5,15 +5,11 @@
 /* In the evidence it is a line of text that can break. */
 .source-link>.open-original{display:block;margin:4px 0 0;padding:3px 0;border:0;border-radius:4px;white-space:normal;text-align:left;text-decoration:underline;text-underline-offset:3px}
 .source-link>.open-original:hover,.source-link>.open-original[aria-expanded=true]{background:transparent;text-decoration-thickness:2px}
-/* Under a text of the digest: whose claim and the place on the first line, then "open the original" beside "n quotes". */
-.digest-meta:has(>.open-original){align-items:baseline}
-.digest-meta:has(>.open-original)::after{content:"";order:1;flex-basis:100%}
-.digest-meta>.open-original,.digest-meta>.open-original~.quotes-button{order:2}
-.digest-meta>.open-original{min-height:32px;margin:0;padding:4px 0;border:0;border-radius:4px;font-size:inherit;font-weight:400;text-decoration:underline;text-underline-offset:3px}
-.digest-meta>.open-original:hover,.digest-meta>.open-original[aria-expanded=true]{background:var(--tint)}
-@media(hover:none){.digest-meta>.open-original{min-height:44px}}
 /* Under the title of a stop, and under a search result: there the button belongs to the result above it. */
-.stop-place>.open-original{margin-left:8px}
+:is(.stop-place,.digest-meta>.source-link)>.open-original.in-row{display:inline-block;min-height:24px;margin:-1px 0;padding:0;border:0;border-radius:4px;background:transparent;font-size:inherit;line-height:24px;white-space:normal;text-align:left}
+.stop-place>.open-original.in-row{color:inherit;font-weight:400}
+.digest-meta>.source-link>.open-original.in-row{font-weight:400;text-decoration:underline;text-underline-offset:3px}
+@media(hover:none){:is(.stop-place,.digest-meta>.source-link)>.open-original.in-row{margin:-11px 0;padding:10px 0}}
 .source-found:has(+.open-original){margin-bottom:0}
 .source-found+.open-original{margin:4px 0 16px}
 /* In a row of the full text the place itself is the button: one line, with the sign of a sheet. */

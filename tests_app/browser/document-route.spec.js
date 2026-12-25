@@ -307,7 +307,7 @@ test('a Vietnamese piece has common headings in Vietnamese beside the heading of
   await page.goto(pageOf(id));
   await expect(page.locator('.route-link .route-name')).toHaveText(['Tổng quan', '1 Mở đầu', '2 Vật liệu và phương pháp', '3.1 Loss of water', /^3\.2 Colour/, '4 Kết luận']);
   await expect(page.locator('.chapter-note').nth(2).locator('.chapter-head')).toContainText('Materials and Methods');
-  await expect(page.locator('.source-text summary').nth(3)).toContainText('Đọc nguyên văn mục 2');
+  await expect(page.locator('.source-text summary').nth(3)).toContainText('Đọc đoạn gốc mục 2');
 });
 
 test('a document without headings says that Distill divided it', async ({page}) => {

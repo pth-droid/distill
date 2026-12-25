@@ -43,7 +43,7 @@
       if(document.querySelector('#visuals>*'))end(t('Other views','Các góc nhìn khác'),{href:'#view-nav',node:views},()=>bring(views));
       if(!browser.hidden){
         const search=document.getElementById('source-search');
-        end(t('Search the full text','Tìm trong toàn văn'),{href:'#source-browser',node:browser},()=>{browser.open=true;bring(browser);search.focus({preventScroll:true});});
+        end(t('Search the full text','Tìm trong tài liệu gốc'),{href:'#source-browser',node:browser},()=>{browser.open=true;bring(browser);search.focus({preventScroll:true});});
         const asides=doc.groups.filter(group=>group.aside);
         if(asides.length)box.append(el('p','route-note',docNotes.aside));
         asides.forEach((group,at)=>box.append(linkTo(group,groupHref(doc.groups.indexOf(group)),()=>{menu(false);search.value='';renderSource();browser.open=true;const title=browser.querySelectorAll('.source-aside .source-group-title')[at];title.tabIndex=-1;bring(title);title.focus({preventScroll:true});})));

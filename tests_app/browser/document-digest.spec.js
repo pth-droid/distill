@@ -44,7 +44,7 @@ test('AC-P17: each level shows what the table says, and a deeper level misses no
   await expect(stop(page, 0).locator('.stop-question')).toHaveText('Sấy chậm có giữ được màu xoài không?');
   await expect(stop(page, 0).locator('.verdict')).toHaveText('Có.');
   await expect(stop(page, 0).locator('.stop-answer')).toHaveText('Có. Lát sấy ở 45 °C giữ 91,4% màu vàng, lát sấy ở 65 °C chỉ giữ 62,8%.');
-  await expect(stop(page, 0).locator('.stop-reply .digest-meta .source-link')).toHaveText('mục “Abstract”, trang 1');
+  await expect(stop(page, 0).locator('.stop-reply .digest-meta .source-link')).toHaveText('trang 1');
   await expect(stop(page, 4).locator('.stop-answer')).toHaveText(/^Một phần\. Nên, nếu màu/);
   await expect(stop(page, 1).locator('.verdict')).toHaveCount(0);
   await expect(stop(page, 2).locator('.note-idea:visible .note-idea-title')).toHaveText(['Sấy trong tủ, đo màu và Tg']);
@@ -83,7 +83,7 @@ test('AC-P15: the card says "not stated" only when the document does not state i
   const line = name => page.locator('.paper-card dl>div', {has: page.locator('dt', {hasText: name})});
   await expect(stop(page, 0).locator('.paper-card dt')).toHaveText(['Loại nghiên cứu', 'Hỏi điều gì', 'Nghiên cứu trên gì', 'Làm thế nào', 'Thấy điều gì', 'Tác giả kết luận', 'Giới hạn']);
   await expect(line('Thấy điều gì').locator('dd')).toContainText('Lát sấy ở 45 °C giữ 91,4% màu vàng');
-  await expect(line('Thấy điều gì').locator('.source-link').first()).toHaveText('mục “Abstract”, trang 1');
+  await expect(line('Thấy điều gì').locator('.source-link').first()).toHaveText('trang 1');
   await expect(line('Giới hạn').locator('dd')).toHaveText('Bài không nêu');
   await expect(line('Làm thế nào').locator('dd')).toHaveText('Distill chưa viết được dòng này đúng với bài. Bài có thể có nêu.');
   await expect(page.locator('.paper-card')).toHaveCount(1);
@@ -357,7 +357,7 @@ test('many sections of a stop stand in one closed box that every way in opens, a
     for (const name of digest === 'whole' ? LEVELS : [null]) {
       if (name) await level(page, name).click();
       await expect(page.locator('.source-texts')).toHaveCount(1);
-      await expect(box.locator('>summary')).toHaveText(new RegExp(`^Đọc nguyên văn \\(${change.count} phần\\)trang \\d`));
+      await expect(box.locator('>summary')).toHaveText(new RegExp(`^Đọc đoạn gốc \\(${change.count} phần\\)trang \\d`));
       await expect(rows).toHaveCount(change.count);
       await expect(page.locator('.source-text:visible')).toHaveCount(0);
       expect(await noSideways(page)).toBe(0);
@@ -381,7 +381,7 @@ test('many sections of a stop stand in one closed box that every way in opens, a
     const colour = page.locator('.note-idea[data-idea="u_colour"]');
     if (digest === 'whole') await colour.locator('.quotes-button').click();
     else await page.locator('.chapter-list .note-quotes').first().locator('summary').first().click();
-    await page.locator('.chapter-list').getByRole('button', {name: 'Xem trong toàn văn'}).first().click();
+    await page.locator('.chapter-list').getByRole('button', {name: 'Xem trong tài liệu gốc'}).first().click();
     await expect(box.locator('.source-text[open] .source-row.highlight').first()).toBeInViewport();
   }
   expect(errors).toEqual([]);
@@ -410,25 +410,26 @@ test('on paper the chosen level is printed, with the marks', async ({page}) => {
   await expect(page.locator('#print-reference .claim-mark')).toHaveCount(await page.locator('#print-reference>section').count());
 });
 
-test.describe('F43: the lines under a text, in the app window', () => {
+test.describe('F44: the lines under a text, in the app window', () => {
   // The script and the sheet of the button are the engine's own files; the test piece has no PDF, so the test puts them in.
   test.use({bypassCSP: true});
-  test('the place has its own line, and its buttons stand together under it', async ({page}) => {
+  test('a line says the pages once, as the button to the original, beside its quotes', async ({page}) => {
     await page.goto(pageOf(await piece(page)));
     await page.addStyleTag({path: path.join(__dirname, '../../engine/assets/reader/reader-original.css')});
     await page.addScriptTag({path: path.join(__dirname, '../../engine/assets/reader/reader-original.js')});
     await page.evaluate(() => postMessage({type: 'distill-original-on'}, '*'));
     const rows = page.locator('.digest-meta:visible:has(.open-original):has(.quotes-button)');
     await expect(rows.first()).toBeVisible();
+    for (const words of await rows.locator('.source-link').allTextContents()) expect(words).toMatch(/^trang [0-9–, ]+$/);
+    // The words of the button are nowhere on the page: the place is the button, under a title too.
+    expect(await page.locator('.open-original:visible').evaluateAll(nodes => nodes.filter(node => node.textContent === 'Xem trang gốc').map(node => node.parentElement.className || node.parentElement.tagName))).toEqual([]);
+    await expect(page.locator('.stop-place>.open-original').first()).toHaveAccessibleName(/, xem trang gốc$/);
     for (const width of [1700, 1000, 700, 390]) {
       await page.setViewportSize({width, height: 900});
       const broken = await rows.evaluateAll(items => items.map(item => {
-        const box = selector => item.querySelector(selector).getBoundingClientRect();
-        const place = item.querySelector('.source-link'), range = document.createRange();
-        range.selectNodeContents(place);
-        const words = range.getBoundingClientRect(), open = box('.open-original'), quotes = box('.quotes-button');
-        const under = open.top >= words.bottom - 1, level = Math.abs(open.top + open.height / 2 - quotes.top - quotes.height / 2) < 4;
-        return under && level ? null : `words end ${Math.round(words.bottom)}, button ${Math.round(open.top)}, quotes ${Math.round(quotes.top)}`;
+        const open = item.querySelector('.open-original').getBoundingClientRect(), quotes = item.querySelector('.quotes-button').getBoundingClientRect();
+        const level = Math.abs(open.top + open.height / 2 - quotes.top - quotes.height / 2) < 4;
+        return level ? null : `button ${Math.round(open.top)}, quotes ${Math.round(quotes.top)}`;
       }).filter(Boolean));
       expect(broken, `at ${width}`).toEqual([]);
     }

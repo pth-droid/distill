@@ -88,8 +88,7 @@ const buttonsOfPlaces = frame => frame.locator('body').evaluate(() => [...docume
   const holder = place.closest('button, a, summary');
   if (holder?.querySelector('.open-original')) return 'a button in a button, a link or a head';
   if (holder) return Number(Boolean(holder.nextElementSibling?.matches('.open-original')));
-  // Under a text of the digest the button stands in the row of that place, beside "n quotes".
-  return (place.closest('.digest-meta') || place).querySelectorAll('.open-original').length;
+  return place.querySelectorAll('.open-original').length;
 }));
 /** Each place has one button, and no button stands anywhere else. */
 async function oneButtonEach(frame) {
@@ -344,8 +343,9 @@ test('AC-P11: a place under a stop title, in a search result and in the head of 
   const name = place => place.evaluate((node, id) => { node.dataset.placeIds ||= id; }, id);
   await name(stop);
   await oneButtonEach(frame);
-  // The button does not touch the words of the place.
-  expect(await stop.evaluate(place => { const words = document.createRange(); words.selectNode(place.firstChild); return place.querySelector('.open-original').getBoundingClientRect().left - words.getBoundingClientRect().right; })).toBeGreaterThanOrEqual(6);
+  // Under a title the place itself is the button: no words of a second button beside it.
+  await expect(stop.locator('.open-original')).toHaveClass(/in-row/);
+  await expect(stop.locator('.open-original')).toHaveAccessibleName(/, open the original$/);
   await stop.locator('.open-original').click();
   await expect(page.locator('.original-mark').first()).toBeInViewport();
   await page.locator('#original-close').click();

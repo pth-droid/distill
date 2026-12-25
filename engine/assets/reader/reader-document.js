@@ -12,6 +12,17 @@
     const words=found.map(place=>[place.section,place.first===null?null:pagesWord(place.first,place.last)].filter(Boolean).join(', ')||t('the opening part','phần mở đầu'));
     return words.length>3?`${words[0]} ${t('to','đến')} ${words[words.length-1]}`:words.join('; ');
   }
+  // The pages alone, for a line under a text; without pages, the place in words.
+  function pagesOf(ids){
+    const found=ids.map(id=>doc.places[id]).filter(Boolean);
+    if(!found.length||found.some(place=>place[1]===null))return placeOf(ids);
+    const runs=[];
+    found.map(([,first,last])=>[first,last]).sort((one,other)=>one[0]-other[0]).forEach(([first,last])=>{const run=runs[runs.length-1];
+      if(run&&first<=run[1]+1)run[1]=Math.max(run[1],last);else runs.push([first,last]);});
+    if(runs.length===1)return pagesWord(...runs[0]);
+    const listed=runs.map(([first,last])=>first===last?first:`${first}–${last}`).join(', ');
+    return t(`pages ${listed}`,`trang ${listed}`);
+  }
   // Every element that names a place carries its passages; in the app a script puts "open the original" on it.
   function placeMark(ids,words=placeOf(ids)){const mark=el('span','source-link',words);if(words&&ids.length)mark.dataset.placeIds=ids.join(' ');return mark;}
   const labelWords=item=>item.number?`${item.number} ${item.name}`:item.name;
@@ -33,7 +44,7 @@
   function boxedTexts(stop,texts){
     const count=texts.querySelectorAll(':scope>.source-text').length;if(count<=MOST_BOXES)return;
     const box=el('details','source-texts'),line=el('summary');
-    line.append(el('span','source-text-lead',t(`Read the original text (${count} parts)`,`Đọc nguyên văn (${count} phần)`)));
+    line.append(el('span','source-text-lead',t(`Read the original text (${count} parts)`,`Đọc đoạn gốc (${count} phần)`)));
     if(stop.page)line.append(el('span','source-text-pages',pagesWord(stop.page,stop.last_page||stop.page)));
     box.append(line,...texts.childNodes);texts.append(box);
   }
@@ -43,9 +54,12 @@
     // A heading with nothing under it but other sections has no text to open.
     if(!group.ids.length){const line=el('p','source-head',group.title);return group.head?markPassage(line,group.head):line;}
     const box=el('details','source-text'),line=el('summary');
-    line.append(el('span','source-text-lead',t('Read the original text of ','Đọc nguyên văn ')+name));
-    if(group.heading&&group.number)line.append(el('span','source-text-title',group.words));
-    if(group.pages)line.append(el('span','source-text-pages',group.pages));
+    // The one box of a stop says neither its name nor its pages to the eye: both stand under the title of the stop already.
+    const alone=doc.groups.filter(other=>other.stop===group.stop).length===1,lead=el('span','source-text-lead',alone?t('Read the original text','Đọc đoạn gốc'):t('Read the original text of ','Đọc đoạn gốc ')+name);
+    if(alone)lead.append(el('span','sr-only',` ${name}`));
+    line.append(lead);
+    if(group.heading&&group.number)line.append(el('span',alone?'source-text-title sr-only':'source-text-title',group.words));
+    if(group.pages&&!alone)line.append(el('span','source-text-pages',group.pages));
     if(group.head){markPassage(line,group.head);line.removeAttribute('tabindex');}
     box.append(line,...group.ids.filter(id=>snippets.has(id)).map(passageRow));return box;
   }
@@ -64,7 +78,7 @@
     found.forEach(openAround);
     const first=found[0];if(!first)return;
     route.hold(doc.stops.findIndex((_,index)=>stopNode(index)?.contains(first)));bring(first,'center');first.focus({preventScroll:true});
-    announce(t('Showing the passage in the full text','Đang hiển thị đoạn trong toàn văn'));
+    announce(t('Showing the passage in the full text','Đang hiển thị đoạn trong tài liệu gốc'));
   };
   // At the end: the parts that the AI did not read, or what a search found in the whole document.
   renderSource=()=>{
@@ -94,7 +108,7 @@
       const ids=[...new Set(all)],group=el('div','evidence-group'),foot=el('div','evidence-foot'),context=boxes[0].querySelector('.source-context'),shown=new Set();
       // A page that leaves out the full text has no button, and only the cited passages.
       const whole=boxes[0].querySelector(':scope>button.source-link'),beside=whole?1:0;
-      const show=whole&&button(t('Show in the full text','Xem trong toàn văn'),()=>jumpSource(ids),'source-link');
+      const show=whole&&button(t('Show in the full text','Xem trong tài liệu gốc'),()=>jumpSource(ids),'source-link');
       // The context is each cited passage with its neighbours, once and in the order of the document.
       ids.map(id=>snippets.get(id).index).forEach(at=>{for(let near=at-beside;near<=at+beside;near++)if(source.snippets[near])shown.add(near);});
       context.replaceChildren(context.querySelector('summary'),...[...shown].sort((a,b)=>a-b).map(at=>el('p','',source.snippets[at].text)));
@@ -133,7 +147,7 @@
     draw();
     if(!document.getElementById('chapter-notes')){const section=el('section','visual-section chapter-notes'),list=el('div','chapter-list');section.id='chapter-notes';section.append(list);drawStops(list);document.getElementById('visuals').append(section);}
     document.querySelector('#view-nav a[href="#chapter-notes"]')?.remove();
-    if(doc.groups.length)document.querySelector('#chapter-notes .chapter-list').before(el('p','print-text-note',t('The document’s own words are not printed, except the sections that were open.','Nguyên văn của tài liệu không được in, trừ các mục đang mở.')));
+    if(doc.groups.length)document.querySelector('#chapter-notes .chapter-list').before(el('p','print-text-note',t('The document’s own words are not printed, except the sections that were open.','Đoạn gốc của tài liệu không được in, trừ các mục đang mở.')));
     if(doc.divided)document.querySelector('#chapter-notes .section-heading')?.append(el('p','source-group-note',docNotes.divided+'.'));
   };}
 
