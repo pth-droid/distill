@@ -141,9 +141,10 @@ async fn a_wrong_summary_is_written_again() {
 /// A repair that fails its checks changes nothing but the mark: the idea is uncertain and a note says what the passage says.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_summary_that_fails_again_stays_and_is_uncertain() {
-    for second in ["Ở 45 °C, lát xoài giữ 95,5% màu.", SUMMARY, ""] {
+    // The last text has right numbers, and the second review refuses it. The code refuses the others by itself.
+    for (second, refused_again) in [("Ở 45 °C, lát xoài giữ 95,5% màu.", false), (SUMMARY, false), ("", false), ("Ở 65 °C, lát xoài giữ 91,4% màu.", true)] {
         let (knowledge, record, _) = passed(wrong_summary, move |title, body, answer| match title {
-            "DigestReview" if entry_of(body, "u_colour").is_some() => json!({"issues": [issue(if body.to_string().contains("claim:u_colour") { "claim:u_colour" } else { "idea:u_colour" }, "contradicts", "Lát sấy ở 45 °C giữ 91.4% màu.")]}),
+            "DigestReview" if entry_of(body, "u_colour").is_some_and(|entry| refused_again || entry["item_id"] == "claim:u_colour") => json!({"issues": [issue(if body.to_string().contains("claim:u_colour") { "claim:u_colour" } else { "idea:u_colour" }, "contradicts", "Lát sấy ở 45 °C giữ 91.4% màu.")]}),
             "DigestDraft" if body.get("sent_back").is_some() => repaired_idea(body, second),
             _ => answer,
         }).await;
@@ -185,12 +186,35 @@ async fn a_first_stop_without_its_second_side_loses_its_flat_result() {
     let both = json!([one[0], {"snippet_ids": ["s000016"], "quote": "Drying at 45 °C took 18.5 h"}]);
     for (name, second) in [
         ("still a yes", json!({"answer": TWO_SIDES, "result": "yes", "evidence": both})),
-        ("no passage of the other side", json!({"answer": "Sấy ở 45 °C giữ 91.4% màu.", "result": "partly", "evidence": one})),
+        ("no passage of the other side", json!({"answer": "Theo phần tóm tắt, sấy ở 45 °C giữ 91.4% màu; phần kết quả cho thấy cách này lâu hơn.", "result": "partly", "evidence": one})),
     ] {
         let (knowledge, record, _) = first_stop(second).await;
         let stop = &knowledge[FIELD]["stops"][0];
         assert!(text(stop, "answer").starts_with("Có. Lát sấy ở 45 °C giữ 91.4%"), "{name}: {stop}");
         assert_eq!(stop["result"], Value::Null, "{name}");
         assert!(record["digest"]["earlier_text_kept"].get("stop:chapter_01").is_some(), "{name}: {record}");
+    }
+}
+
+/// In a long document the first stop is written in the first request and compared in the last one. Only the comparison counts there.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_first_stop_of_an_earlier_request_is_compared_in_the_last_one() {
+    let both = json!([{"snippet_ids": ["s000005"], "quote": "Slices dried at 45 °C kept 91.4%"}, {"snippet_ids": ["s000016"], "quote": "Drying at 45 °C took 18.5 h"}]);
+    for (verdict, taken) in [("one_sided", true), ("unsupported", false)] {
+        let evidence = both.clone();
+        let (_, record, asked) = in_small_requests(move |title, body, answer| match title {
+            "DigestReview" if body.get("later_stops").is_some() && !body.to_string().contains("cho thấy cách này") => json!({"issues": [issue("stop:chapter_01", verdict, "Phần kết quả cho thấy cách này mất 18.5 giờ.")]}),
+            "DigestDraft" if body.get("sent_back").is_some() => repaired(body, |id, stop| if id == "stop:chapter_01" {
+                (stop["answer"], stop["result"], stop["evidence"]) = (json!(TWO_SIDES), json!("partly"), evidence.clone());
+            }),
+            _ => answer,
+        }).await;
+        let compared: Vec<usize> = asked.iter().enumerate().filter(|(_, (title, body))| title == "DigestReview" && body.get("later_stops").is_some()).map(|(at, _)| at).collect();
+        let last_draft = asked.iter().rposition(|(title, body)| title == "DigestDraft" && body.get("sent_back").is_none()).unwrap();
+        assert!(!compared.is_empty() && compared.iter().all(|at| *at > last_draft), "{compared:?} {last_draft}");
+        assert!(list(&asked[last_draft].1, "stops").iter().all(|stop| stop["stop_id"] != "chapter_01"), "it was written before");
+        let stop = &record["stops"][0];
+        assert_eq!(stop["answer"] == TWO_SIDES, taken, "{verdict}: {stop}");
+        assert!(!text(stop, "answer").is_empty(), "{verdict}");
     }
 }

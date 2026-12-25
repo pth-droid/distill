@@ -309,6 +309,14 @@ fn measure_what_the_ideas_add_to_the_reviews() {
                 }
             }
             let new = writer.review_bodies(group, &to_read, last.then_some(&so_far), review_room);
+            // DISTILL_MEASURE_PAIRS: "idea+passage;…": is the passage in the request that reviews the idea?
+            for pair in std::env::var("DISTILL_MEASURE_PAIRS").unwrap_or_default().split(';').filter_map(|pair| pair.split_once('+')) {
+                for body in &new {
+                    if list(body, "items").iter().any(|item| [format!("claim:{}", pair.0), format!("idea:{}", pair.0)].contains(&text(item, "item_id").to_string())) {
+                        println!("PAIR {folder} {} with {}: {}", pair.0, pair.1, list(body, "original_passages").iter().any(|passage| passage["id"] == pair.1));
+                    }
+                }
+            }
             // The same request without what is new in it.
             let mut old = writer.review_bodies(group, &texts, None, 1_000_000).remove(0);
             let own_passages: Vec<Value> = writer.write_body(group, &Texts::new(), room)["original_passages"].as_array().unwrap().iter().map(|passage| passage["id"].clone()).collect();

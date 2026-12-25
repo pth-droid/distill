@@ -346,3 +346,16 @@ fn an_own_measurement_with_a_citation_is_of_this_study_when_the_ai_says_so_twice
         assert_eq!(writer.faults_again("claim:u_papaya", &claim).is_empty(), stands, "{quote}");
     }
 }
+
+/// F31: a review can speak only against the notes and limits that it was given.
+#[test]
+fn a_review_speaks_only_against_the_notes_that_it_read() {
+    let (source, mut knowledge, _) = piece();
+    knowledge["units"][3]["caveats"] = json!(["Chỉ một lần đo."]);
+    let writer = Writer::new(&source, &knowledge, "research");
+    let texts: Texts = [("claim:u_end".to_string(), json!({"idea_id": "u_end", "owner": "this_study", "citations": []}))].into();
+    let issues: Vec<Value> = ["note:u_end:0", "note:u_end:4", "note:u_colour:0", "limit:0"].iter().map(|id| json!({"item_id": id, "verdict": "contradicts", "reason": "Sai.", "owner": null})).collect();
+    let found = writer.issues(&texts, &json!({"issues": issues}));
+    assert_eq!(found.notes.keys().collect::<Vec<_>>(), ["note:u_end:0"]);
+    assert!(found.faults.is_empty());
+}

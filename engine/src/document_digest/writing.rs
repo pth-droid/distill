@@ -442,11 +442,14 @@ impl<'a> Writer<'a> {
         let mut texts = self.texts_of(group.iter().map(|part| part.chapter.as_str()).chain(self.chapters.first().map(|(chapter, _)| chapter.as_str())).collect(), group, answer);
         for idea in list(answer, "ideas") {
             let Some(unit) = self.units.get(text(idea, "idea_id")) else { continue };
-            let cited = self.document.cited_text(unit);
-            let tidy = |field: &str| wording::own_words(&wording::tidy(text(idea, field).trim(), &cited, self.language()), self.language());
-            texts.insert(format!("idea:{}", text(unit, "id")), json!({"idea_id": unit["id"], "summary": tidy("summary"), "explanation": tidy("explanation")}));
+            texts.insert(format!("idea:{}", text(unit, "id")), json!({"idea_id": unit["id"], "summary": self.tidy_idea(unit, text(idea, "summary")), "explanation": self.tidy_idea(unit, text(idea, "explanation"))}));
         }
         texts
+    }
+
+    /// A text of an idea with the numbers as its passages print them and the words of the output language.
+    fn tidy_idea(&self, unit: &Value, written: &str) -> String {
+        wording::own_words(&wording::tidy(written.trim(), &self.document.cited_text(unit), self.language()), self.language())
     }
 
     /// The texts of an idea as they are now, for a repair.
@@ -473,7 +476,7 @@ impl<'a> Writer<'a> {
             let before = reasons(old);
             faults.extend(reasons(new).into_iter().filter(|reason| !before.contains(reason)));
         }
-        if ["summary", "explanation"].iter().all(|field| text(unit, field) == text(item, field)) {
+        if ["summary", "explanation"].iter().all(|field| self.tidy_idea(unit, text(unit, field)) == text(item, field)) {
             faults.push("the text did not change".into());
         }
         faults
