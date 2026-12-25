@@ -38,6 +38,9 @@
     });
     owners.set(button, place);
     if (inRow) { place.replaceChildren(button); return; }
+    // Under a text of the digest the buttons stand together: inside the place it made the line twice as high.
+    const under = place.closest('.digest-meta');
+    if (under) { under.insertBefore(button, under.querySelector(':scope>.quotes-button')); return; }
     // A place that is itself a button or a link cannot hold another one.
     if (place.closest('button, a, summary')) place.closest('button, a, summary').after(button); else place.append(button);
   }

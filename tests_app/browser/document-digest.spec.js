@@ -409,3 +409,29 @@ test('on paper the chosen level is printed, with the marks', async ({page}) => {
   await page.evaluate(() => dispatchEvent(new Event('beforeprint')));
   await expect(page.locator('#print-reference .claim-mark')).toHaveCount(await page.locator('#print-reference>section').count());
 });
+
+test.describe('F43: the lines under a text, in the app window', () => {
+  // The script and the sheet of the button are the engine's own files; the test piece has no PDF, so the test puts them in.
+  test.use({bypassCSP: true});
+  test('the place has its own line, and its buttons stand together under it', async ({page}) => {
+    await page.goto(pageOf(await piece(page)));
+    await page.addStyleTag({path: path.join(__dirname, '../../engine/assets/reader/reader-original.css')});
+    await page.addScriptTag({path: path.join(__dirname, '../../engine/assets/reader/reader-original.js')});
+    await page.evaluate(() => postMessage({type: 'distill-original-on'}, '*'));
+    const rows = page.locator('.digest-meta:visible:has(.open-original):has(.quotes-button)');
+    await expect(rows.first()).toBeVisible();
+    for (const width of [1700, 1000, 700, 390]) {
+      await page.setViewportSize({width, height: 900});
+      const broken = await rows.evaluateAll(items => items.map(item => {
+        const box = selector => item.querySelector(selector).getBoundingClientRect();
+        const place = item.querySelector('.source-link'), range = document.createRange();
+        range.selectNodeContents(place);
+        const words = range.getBoundingClientRect(), open = box('.open-original'), quotes = box('.quotes-button');
+        const under = open.top >= words.bottom - 1, level = Math.abs(open.top + open.height / 2 - quotes.top - quotes.height / 2) < 4;
+        return under && level ? null : `words end ${Math.round(words.bottom)}, button ${Math.round(open.top)}, quotes ${Math.round(quotes.top)}`;
+      }).filter(Boolean));
+      expect(broken, `at ${width}`).toEqual([]);
+    }
+    await picture(page, 'digest-place-lines');
+  });
+});

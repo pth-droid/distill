@@ -87,7 +87,9 @@ async function search(frame, words) {
 const buttonsOfPlaces = frame => frame.locator('body').evaluate(() => [...document.querySelectorAll('[data-place-ids]')].map(place => {
   const holder = place.closest('button, a, summary');
   if (holder?.querySelector('.open-original')) return 'a button in a button, a link or a head';
-  return holder ? Number(Boolean(holder.nextElementSibling?.matches('.open-original'))) : place.querySelectorAll('.open-original').length;
+  if (holder) return Number(Boolean(holder.nextElementSibling?.matches('.open-original')));
+  // Under a text of the digest the button stands in the row of that place, beside "n quotes".
+  return (place.closest('.digest-meta') || place).querySelectorAll('.open-original').length;
 }));
 /** Each place has one button, and no button stands anywhere else. */
 async function oneButtonEach(frame) {
