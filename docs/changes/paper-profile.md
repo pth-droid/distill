@@ -340,7 +340,33 @@ Findings of the lead's reviews and of the first live runs, all repaired and rech
 
 **Defaults set during M2 and M3, can be changed:** a place in the full text is itself the button of the original; "Document type" goes back to Automatic for each new file; the numbers of a digest have the decimal and thousands signs of the document; an unclear sum or direction is sent back once and never deleted for that reason alone; a contradiction inside the paper always keeps a line of its own.
 
-@@RUNS@@
+Later findings, from the live runs and the owner's trial, all repaired and rechecked:
+
+| Finding | What was wrong | Repair |
+| --- | --- | --- |
+| F27 to F39 | notes in words for a writer, a note turned round, one limit in two lines, numbers without the words of the output language | notes say the fact; the review reads notes, limits and summaries; a note or a limit can only be left out by it |
+| F40, F45, F46, F42 | false notes of the number check: "15 lần lượt", "5/10/15%", "reference 62–65", a date printed in English | each form is read as it is meant; each value is still checked alone |
+| F41 | a wrong title of an idea was never reviewed | the review reads the title with its summary, and the repair writes it again |
+| F43, F44 (owner) | the line under a text broke in two; the page number, the section name and "Xem trang gốc" stood three times in one section | one line, "trang 14–15 · 3 trích dẫn"; the place is the button; the one box of a stop says "Đọc đoạn gốc" |
+| owner | "Đọc nguyên văn", "toàn văn" were not clear | "Đọc đoạn gốc", "Xem trong tài liệu gốc", "Tìm trong tài liệu gốc" |
+
+**Live runs and independent reading.** Four public papers (coffee kinetics, medical cohort, electrochemistry, cement) ran on the owner's Claude Code subscription, three times after M2/M3 were built. Each page was read against its paper by checkers who had not built it. In the last runs no number, unit or direction of a result was invented. After those runs the owner asked for an Opus check of the long explanations (2026-12-25): coffee, science and materials had no wrong statement; the medical page had one ("xuất huyết nội sọ" where the paper says intracerebral).
+
+**Owner check and release (2026-12-25).** The owner used the trial copy, asked for the repairs F43, F44 and the words, and then said "làm xong release luôn". The lead takes this as the OK for this candidate, with the known limits below.
+
+**Known limits at release, for the next change:**
+- The long explanations of ideas and of connections are not read by the review step. This is where the one wrong statement stood. Proposed and not decided: let the review read them too (review requests about 35 to 53% longer).
+- About 3 to 8 statements per long paper can give a false idea: a comparison group left out ("thấp hơn khoảng 30%"), a lost "may", a section whose ideas are about another group than its title.
+- An error of the paper itself is copied, often without a note (a percentage of the wrong total, a caffeine amount ten times too high, an element ranked against its own table).
+- Number formats are mixed within one page ("HR 0.68" and "0,68") where the summaries of ideas were written before the digest.
+- Some notes say only that a check had a remark. A chart can be left out when its unit stands only in the head of a table.
+- The statements of the authors (competing interests, funding) are set aside and not shown.
+- A month and a year without a day, and a reference mark in round brackets, can still get a false note.
+- Not tried: a Vietnamese thesis, a Word file, the print of a page on paper.
+- Not built: slides made from the digest (a later change).
+
+**To continue this work** (for example in a Claude Project): this file is the record. The digest is in `engine/src/document_digest/` and `engine/src/pipeline/digest_pass.rs`, its instructions to the model in `skills/paper-digest/SKILL.md` (change `REVISION` in `digest_pass.rs` when a request changes), the page in `engine/assets/reader/reader-digest*`, `reader-document.js` and `reader-original.*`. Browser tests of documents: `tests_app/browser/document-*.spec.js` and `original-page.spec.js`. The texts of the sample papers are not in the repository.
+
 **Known and left:** the result word ("Không.", "Một phần.") cannot be edited alone; a card line that says "not stated" can be hidden but not filled; about one second of the reading place can be lost when the window closes suddenly; a page with sideways text is split into more passages; pieces made before this change keep their page; ideas of the joining steps that no chapter leads to are shown only in the other views, not at a stop.
 
 ## 7. Decisions of the owner
