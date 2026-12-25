@@ -6835,7 +6835,42 @@ async fn generation_details(State(state): State<AppState>, RoutePath(id): RouteP
         .map(str::to_string)
         .or_else(|| (!model.is_empty()).then(|| model.clone()))
         .unwrap_or_else(|| "Provider default".into());
+    let cached: Vec<String> = record
+        .get("cached_stages")
+        .and_then(Value::as_array)
+        .map(|stages| stages.iter().filter_map(Value::as_str).map(str::to_string).collect())
+        .unwrap_or_default();
+    let mut order: Vec<String> = Vec::new();
+    for entry in &entries {
+        let name = entry.get("stage").and_then(Value::as_str).unwrap_or("unknown").to_string();
+        if !order.contains(&name) {
+            order.push(name);
+        }
+    }
+    let stages: Vec<Value> = order
+        .iter()
+        .map(|name| {
+            let group: Vec<Value> = entries
+                .iter()
+                .filter(|entry| entry.get("stage").and_then(Value::as_str).unwrap_or("unknown") == name)
+                .cloned()
+                .collect();
+            let input = sum_tokens(&group, "input_tokens", "prompt_tokens");
+            let output = sum_tokens(&group, "output_tokens", "completion_tokens");
+            let total = match (input.as_ref().and_then(Value::as_f64), output.as_ref().and_then(Value::as_f64)) {
+                (None, None) => None,
+                (a, b) => Some(a.unwrap_or(0.0) + b.unwrap_or(0.0)),
+            };
+            json!({
+                "stage": name, "calls": group.len(), "input_tokens": input, "output_tokens": output,
+                "total_tokens": total.map(|value| json!(value as i64)),
+                "reused": cached.iter().any(|saved| saved == name),
+            })
+        })
+        .collect();
     Json(json!({
+        "stages": stages,
+        "reused_stages": cached,
         "provider": provider,
         "provider_name": metadata.get("provider_name").cloned().unwrap_or(Value::Null),
         "model": selected_model,
