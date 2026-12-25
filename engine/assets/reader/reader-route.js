@@ -128,7 +128,9 @@
     }
     const actions={back:()=>{if(trail.length)comeBack();},next:()=>step(1),prev:()=>step(-1),search:searchText};
     document.addEventListener('keydown',event=>{
-      const name=Object.keys(shortcuts).find(item=>{const key=shortcuts[item];return event.code===key.code&&event.altKey===key.alt&&event.ctrlKey===key.ctrl&&event.shiftKey===key.shift&&event.metaKey===key.meta;});
+      // The right Alt key of many Windows keyboards is AltGr, which the browser reports as Ctrl+Alt: it counts as Alt here.
+      const graph=Boolean(event.getModifierState?.('AltGraph')),alt=event.altKey||graph,ctrl=event.ctrlKey&&!graph;
+      const name=Object.keys(shortcuts).find(item=>{const key=shortcuts[item];return event.code===key.code&&alt===key.alt&&ctrl===key.ctrl&&event.shiftKey===key.shift&&event.metaKey===key.meta;});
       if(!name||(name==='back'&&!trail.length)||root.classList.contains('editing')&&name!=='back')return;
       // A person who is typing keeps the key: undo, delete a word, and so on.
       if(event.target.closest?.('input, textarea, select, [contenteditable]:not([contenteditable=false])'))return;
