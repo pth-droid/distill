@@ -25,7 +25,7 @@ test('settings en: the menu and the sections are named AI Analyzer and Illustrat
   await put(page, {language: 'en'});
   try {
     await open(page, 'defaults');
-    await expect(page.locator('.settings-nav a')).toHaveText([/Defaults$/, /Slide looks$/, /AI Analyzer$/, /Illustration Image$/, /Transcription$/, /Voice$/, /Library and tools$/]);
+    await expect(page.locator('.settings-nav a')).toHaveText([/Defaults$/, /Slide looks$/, /AI Analyzer$/, /Illustration Image$/, /Transcription$/, /Voice$/, /Keyboard$/, /Library and tools$/]);
     await page.locator('.settings-nav a[data-section="ai"]').click();
     await expect(page.locator('#settings-ai')).toBeVisible();
     await expect(page.getByRole('heading', {name: 'AI Analyzer', exact: true, level: 2})).toBeVisible();
@@ -100,14 +100,14 @@ test('settings: the menu is Defaults, Slide looks, AI Analyzer, Illustration Ima
   await page.goto('/#settings/defaults');
   await expect(page.locator('#storage-details')).not.toBeEmpty();
   const menu = await page.locator('.settings-nav a').evaluateAll(links => links.map(link => link.dataset.section));
-  expect(menu).toEqual(['defaults', 'looks', 'ai', 'illustrations', 'audio', 'voice', 'library']);
+  expect(menu).toEqual(['defaults', 'looks', 'ai', 'illustrations', 'audio', 'voice', 'keys', 'library']);
   const panels = await page.locator('.settings-section').evaluateAll(sections => sections.map(section => section.id.replace('settings-', '')));
   expect(panels).toEqual(menu);
   // Tab walks the menu in that order.
   const first = page.locator('.settings-nav a').first();
   await first.focus();
   const walked = [];
-  for (let step = 0; step < 7; step += 1) {
+  for (let step = 0; step < menu.length; step += 1) {
     walked.push(await page.evaluate(() => document.activeElement?.dataset?.section));
     await page.keyboard.press('Tab');
   }
