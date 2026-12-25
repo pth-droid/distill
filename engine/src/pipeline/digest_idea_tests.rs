@@ -118,7 +118,7 @@ fn wrong_summary(knowledge: &mut Value) {
 }
 
 fn repaired_idea(body: &Value, summary: &str) -> Value {
-    let ideas: Vec<Value> = list(body, "sent_back").iter().filter(|entry| text(entry, "id").starts_with("idea:")).map(|entry| json!({"idea_id": entry["text"]["idea_id"], "summary": summary, "explanation": entry["text"]["explanation"]})).collect();
+    let ideas: Vec<Value> = list(body, "sent_back").iter().filter(|entry| text(entry, "id").starts_with("idea:")).map(|entry| json!({"idea_id": entry["text"]["idea_id"], "title": entry["text"]["title"], "summary": summary, "explanation": entry["text"]["explanation"]})).collect();
     json!({"stops": [], "claims": [], "terms": [], "card": [], "ideas": ideas})
 }
 
@@ -152,6 +152,57 @@ async fn a_summary_that_fails_again_stays_and_is_uncertain() {
         assert_eq!((&colour["summary"], &colour["status"]), (&json!(SUMMARY), &json!("uncertain")), "{second}");
         assert_eq!(colour["caveats"], json!(["Source review: Lát sấy ở 45 °C giữ 91.4% màu."]), "{second}");
         assert_eq!(record["ideas_after_the_review"]["ideas_now_uncertain"], json!(["u_colour"]));
+    }
+}
+
+const WRONG_TITLE: &str = "Nhiệt cao giữ được nhiều màu hơn";
+const RIGHT_TITLE: &str = "Nhiệt thấp giữ được nhiều màu hơn";
+
+/// Runs an idea with a wrong title; `second` is the title of the repair and `refused_again` what the second review says.
+async fn wrong_title(second: &'static str, refused_again: bool) -> (Value, Value, Asked) {
+    passed(|knowledge| change_unit(knowledge, "u_colour", |unit| unit["title"] = json!(WRONG_TITLE)), move |title, body, answer| match title {
+        "DigestReview" => match entry_of(body, "u_colour") {
+            Some(entry) if entry["item_id"] == "claim:u_colour" || refused_again => json!({"issues": [issue(text(entry, "item_id"), "contradicts", "Lát sấy ở 45 °C giữ nhiều màu hơn lát sấy ở 65 °C.")]}),
+            _ => answer,
+        },
+        "DigestDraft" if body.get("sent_back").is_some() => {
+            let mut answer = json!({"stops": [], "claims": [], "terms": [], "card": [], "ideas": []});
+            for entry in list(body, "sent_back").iter().filter(|entry| entry["id"] == "idea:u_colour") {
+                let mut idea = entry["text"].clone();
+                idea["title"] = json!(second);
+                answer["ideas"].as_array_mut().unwrap().push(idea);
+            }
+            answer
+        }
+        _ => answer,
+    }).await
+}
+
+/// F41: the title stands in the entry of its idea, and the same repair writes it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wrong_title_is_written_again() {
+    let (knowledge, record, asked) = wrong_title(RIGHT_TITLE, false).await;
+    assert_eq!(titles(&asked), ["DigestDraft", "DigestReview", "DigestDraft", "DigestReview"], "no third step");
+    let requests = digest_requests(&asked);
+    assert_eq!(entry_of(requests[1], "u_colour").unwrap()["title"], WRONG_TITLE);
+    let back = list(requests[2], "sent_back").iter().find(|entry| entry["id"] == "idea:u_colour").unwrap();
+    assert_eq!(back["text"]["title"], WRONG_TITLE);
+    assert_eq!(entry_of(requests[3], "u_colour").unwrap()["title"], RIGHT_TITLE, "the second look reads the new title");
+    let colour = unit(&knowledge, "u_colour");
+    assert_eq!((&colour["title"], &colour["status"], &colour["caveats"]), (&json!(RIGHT_TITLE), &json!("source"), &json!([])));
+    assert_eq!(record["ideas_after_the_review"]["ideas_rewritten"][0]["title"], WRONG_TITLE, "{record}");
+}
+
+/// F41: the code refuses an unchanged title, none, one that is too long and one with a wrong number; the review refuses the last.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_title_that_fails_again_stays_and_the_idea_is_uncertain() {
+    let long: &'static str = Box::leak("Nhiệt thấp giữ màu ".repeat(12).into_boxed_str());
+    for (second, refused_again) in [(WRONG_TITLE, false), ("", false), (long, false), ("Sấy ở 45 °C giữ 95.5% màu", false), ("Nhiệt cao giữ màu tốt hơn", true)] {
+        let (knowledge, record, _) = wrong_title(second, refused_again).await;
+        let colour = unit(&knowledge, "u_colour");
+        assert_eq!((&colour["title"], &colour["status"]), (&json!(WRONG_TITLE), &json!("uncertain")), "{second}");
+        assert_eq!(colour["caveats"], json!(["Source review: Lát sấy ở 45 °C giữ nhiều màu hơn lát sấy ở 65 °C."]), "{second}");
+        assert_eq!(record["ideas_after_the_review"]["ideas_now_uncertain"], json!(["u_colour"]), "{second}");
     }
 }
 
