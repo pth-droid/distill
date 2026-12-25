@@ -270,10 +270,10 @@ fn a_card_line_without_room_is_not_asked_for_again() {
 #[test]
 fn a_large_review_is_split() {
     with_writer(|writer, groups, texts, _| {
-        let whole = writer.review_bodies(&groups[0], texts, 1_000_000);
+        let whole = writer.review_bodies(&groups[0], texts, None, 1_000_000);
         assert_eq!(whole.len(), 1);
         let room = size(&whole[0]) - 1000;
-        let parts = writer.review_bodies(&groups[0], texts, room);
+        let parts = writer.review_bodies(&groups[0], texts, None, room);
         assert!(parts.len() > 1 && parts.iter().all(|body| size(body) <= room));
         assert_eq!(parts.iter().map(|body| list(body, "items").len()).sum::<usize>(), texts.len());
     });

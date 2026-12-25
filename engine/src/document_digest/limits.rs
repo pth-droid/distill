@@ -54,6 +54,11 @@ const UNTESTED: [&str; 25] = [
 /// Every line of this kind says what the last line of the app says.
 const SAID_BY_THE_APP: [&str; 9] = ["kiểm chứng độc lập", "kiểm chứng bên ngoài", "mọi chủ đề của tài liệu", "phát biểu của tác giả", "nhận định là của tác giả", "independently verified", "externally fact-checked", "not checked against other", "claims of the authors"];
 
+/// The line says, in small letters, that the document contradicts itself.
+pub fn disagrees(small: &str) -> bool {
+    DISAGREES.iter().any(|words| small.contains(words)) || half_of_a_contrast(small)
+}
+
 /// The code of a review note that opens a line: `s01g0000_p_method: `.
 fn opens_with_an_id(line: &str) -> bool {
     line.split_once(": ").is_some_and(|(id, _)| id.contains('_') && !id.contains(' ') && id.is_ascii())
@@ -257,9 +262,14 @@ const REMARKED_EN: [&str; 3] = [
 ];
 
 /// A note that this pass wrote itself. It stays when the pass runs again.
-fn of_the_app(note: &str) -> bool {
+pub fn of_the_app(note: &str) -> bool {
     let number = STARTS.iter().any(|start| note.starts_with(start)) && ENDS.iter().any(|end| note.ends_with(end));
     number || REASONS_VI.contains(&note) || REASONS_EN.contains(&note) || REMARKED_VI.contains(&note) || REMARKED_EN.contains(&note)
+}
+
+/// The line for an idea that is uncertain without a reason that a reader can use.
+pub fn remarked(vi: bool) -> &'static str {
+    if vi { REMARKED_VI[0] } else { REMARKED_EN[0] }
 }
 
 fn of_a_review(note: &str) -> bool {

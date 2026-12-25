@@ -121,7 +121,7 @@ fn measure_the_requests() {
         let fixed = schema + 3500 + crate::document_words::stage_instructions("digest", &crate::skills::instructions("digest")).chars().count();
         for maximum in [36_000usize, 60_000, 120_000] {
             let room = maximum - fixed - writing::WRITE.len();
-            let groups = writing::groups(&source, &knowledge, room * 6 / 10);
+            let groups = writing::groups(&source, &knowledge, writing::room_of_a_group(room));
             for (number, group) in groups.iter().enumerate() {
                 let write = writer.write_body(group, &Texts::new(), room);
                 let long = |most: usize| "ă".repeat(most);
@@ -139,7 +139,7 @@ fn measure_the_requests() {
                 let texts = writer.texts(group, &answer);
                 let every = texts.keys().map(|id| (id.clone(), vec!["a".repeat(150)])).collect();
                 let size = |body: &Value| crate::pyjson::dumps(body).chars().count() + fixed;
-                println!("REQUEST limit {maximum} group {} of {}: write {}, review {}, repair of every text {}", number + 1, groups.len(), size(&write), writer.review_bodies(group, &texts, room).iter().map(size).max().unwrap(), writer.repair_bodies(group, &texts, &Texts::new(), &every, room).iter().map(size).collect::<Vec<_>>().iter().map(usize::to_string).collect::<Vec<_>>().join(" + "));
+                println!("REQUEST limit {maximum} group {} of {}: write {}, review {}, repair of every text {}", number + 1, groups.len(), size(&write), writer.review_bodies(group, &texts, None, room).iter().map(size).max().unwrap(), writer.repair_bodies(group, &texts, &Texts::new(), &every, room).iter().map(size).collect::<Vec<_>>().iter().map(usize::to_string).collect::<Vec<_>>().join(" + "));
             }
         }
         for unit in list(&knowledge, "units") {
@@ -194,7 +194,7 @@ fn measure_a_second_pass() {
         let writer = Writer::new(&source, &knowledge, "research");
         let fixed = crate::pyjson::dumps_ascii(&writing::draft_schema()).chars().count() + 3500 + crate::document_words::stage_instructions("digest", &crate::skills::instructions("digest")).chars().count();
         let room = 60_000 - fixed - writing::WRITE.len();
-        let groups = writing::groups(&source, &knowledge, room * 6 / 10);
+        let groups = writing::groups(&source, &knowledge, writing::room_of_a_group(room));
         let mut so_far = Texts::new();
         for (number, group) in groups.iter().enumerate() {
             let body = writer.write_body(group, &so_far, room);
@@ -242,6 +242,79 @@ fn measure_the_digest_texts() {
             if let Some(doubt) = writer.doubt(id, item) {
                 println!("DOUBT {id}: {doubt} | {} {}", text(item, "answer"), text(item, "text"));
             }
+        }
+    }
+}
+
+/// The passages that come into the review for each note about the whole document.
+#[test]
+#[ignore = "needs saved pieces on this machine"]
+fn measure_the_passages_of_a_note() {
+    use super::ideas::{notes, quotes, Finder};
+    for folder in std::env::var("DISTILL_MEASURE").unwrap().split(';') {
+        let (source, mut knowledge) = (read(folder, "source.json"), read(folder, "knowledge.json"));
+        let document = super::absence::Document::new(&source, &knowledge);
+        super::limits::clean_ideas(&document, &mut knowledge);
+        super::limits::choose(&document, &mut knowledge, &[]);
+        let finder = Finder::new(&source, &knowledge);
+        for unit in list(&knowledge, "units") {
+            for (id, note) in notes(unit) {
+                println!("NOTE {folder} {id} {:?} | {note}", finder.passages(note, &quotes(unit)));
+            }
+        }
+        for line in list(&knowledge, "limitations").iter().filter_map(Value::as_str) {
+            println!("LIMIT {folder} {:?} | {line}", finder.passages(line, ""));
+        }
+    }
+}
+
+/// How much the ideas, the limits and the comparison of the first stop add to the reviews of the saved answers (F31, F34).
+#[test]
+#[ignore = "needs saved pieces on this machine"]
+fn measure_what_the_ideas_add_to_the_reviews() {
+    use super::writing::{self, Texts, Writer};
+    let jobs = std::env::var("DISTILL_MEASURE_JOBS").unwrap();
+    for (folder, job) in std::env::var("DISTILL_MEASURE").unwrap().split(';').zip(jobs.split(';')) {
+        let (source, mut knowledge) = (read(folder, "source.json"), read(folder, "knowledge.json"));
+        let document = super::absence::Document::new(&source, &knowledge);
+        super::limits::clean_ideas(&document, &mut knowledge);
+        let own = super::limits::choose(&document, &mut knowledge, &[])["of_the_app"].as_u64().unwrap() as usize;
+        let writer = Writer::new(&source, &knowledge, "research");
+        let fixed = crate::pyjson::dumps_ascii(&writing::draft_schema()).chars().count() + 3500 + crate::document_words::stage_instructions("digest", &crate::skills::instructions("digest")).chars().count();
+        let room = 60_000 - fixed - writing::REPAIR.len().max(writing::WRITE.len());
+        let review_room = room + writing::WRITE.len() - writing::REVIEW.len() + crate::pyjson::dumps_ascii(&writing::draft_schema()).chars().count() - crate::pyjson::dumps_ascii(&writing::review_schema()).chars().count();
+        let groups = writing::groups(&source, &knowledge, writing::room_of_a_group(room));
+        let size = |body: &Value| crate::pyjson::dumps(body).chars().count();
+        let mut so_far = Texts::new();
+        for (number, group) in groups.iter().enumerate() {
+            let path = std::path::Path::new(job).join(format!("checkpoints/digest_r3_{number:03}_write.json"));
+            let Ok(saved) = std::fs::read_to_string(path) else { println!("NOTHING SAVED {folder} {number}"); continue };
+            let answer = serde_json::from_str::<Value>(&saved).unwrap()["data"]["answer"].clone();
+            let texts = writer.texts(group, &answer);
+            super::writing::join(&mut so_far, texts.clone());
+            let mut to_read = texts.clone();
+            to_read.extend(writer.ideas_without_a_claim(group, &texts));
+            let last = number + 1 == groups.len();
+            if last {
+                to_read.extend(writer.limits(own));
+                if let Some(first) = writer.first_stop_to_compare(&so_far) {
+                    to_read.entry(first.clone()).or_insert_with(|| so_far[&first].clone());
+                }
+            }
+            let new = writer.review_bodies(group, &to_read, last.then_some(&so_far), review_room);
+            // The same request without what is new in it.
+            let mut old = writer.review_bodies(group, &texts, None, 1_000_000).remove(0);
+            let own_passages: Vec<Value> = writer.write_body(group, &Texts::new(), room)["original_passages"].as_array().unwrap().iter().map(|passage| passage["id"].clone()).collect();
+            let cited: Vec<Value> = texts.iter().filter(|(id, _)| !id.starts_with("claim:")).flat_map(|(_, item)| list(item, "evidence")).flat_map(|entry| list(entry, "snippet_ids")).cloned().collect();
+            old["original_passages"].as_array_mut().unwrap().retain(|passage| own_passages.contains(&passage["id"]) || cited.contains(&passage["id"]));
+            for item in old["items"].as_array_mut().unwrap() {
+                item.as_object_mut().unwrap().shift_remove("notes");
+            }
+            let whole = writer.review_bodies(group, &to_read, last.then_some(&so_far), 1_000_000).remove(0);
+            let passages = |body: &Value, keep: &dyn Fn(&Value) -> bool| list(body, "original_passages").iter().filter(|passage| keep(&passage["id"])).map(size).sum::<usize>();
+            println!("PARTS {folder} {number}: whole {} passages of the group {} others {} notes {} limits {} later stops {}", size(&whole), passages(&whole, &|id| own_passages.contains(id)), passages(&whole, &|id| !own_passages.contains(id)),
+                list(&whole, "items").iter().filter_map(|item| item.get("notes")).map(size).sum::<usize>(), list(&whole, "items").iter().filter(|item| item.get("limit").is_some()).map(size).sum::<usize>(), whole.get("later_stops").map(size).unwrap_or(0));
+            println!("REVIEW {folder} {number}: before {} now {:?} of {review_room} | first stop {}", size(&old), new.iter().map(size).collect::<Vec<_>>(), new.iter().any(|body| body.get("later_stops").is_some()));
         }
     }
 }

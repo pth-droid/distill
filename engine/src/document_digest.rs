@@ -17,6 +17,7 @@
 
 pub mod absence;
 pub mod denial;
+pub mod ideas;
 pub mod limits;
 pub mod numbers;
 mod orders;

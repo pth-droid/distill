@@ -9,12 +9,16 @@ use super::absence::Document;
 use super::owner;
 use super::*;
 
+/// The texts of an idea in the schema of the pipeline (`models::validate_unit`).
+const SUMMARY_CHARS: usize = 900;
+const EXPLANATION_CHARS: usize = 4_000;
+
 /// The most ideas in one request: each needs its owner in the answer.
 const MOST_IDEAS_IN_A_GROUP: usize = 45;
 
 pub const WRITE: &str = "Write the digest of the supplied stops, as the guidance says: one entry in stops for each supplied stop, one entry in claims for each supplied idea (an empty list when claims_wanted is false), the terms of these stops (an empty list when terms_wanted is false), and one entry in card for each field in card_fields (an empty list when there is none). Read every passage first. A stop with \"part\" is one part of a long section: answer for the whole section so far; earlier holds what was written for the parts before, and its evidence may be used again. card_so_far holds the lines of the card that rest on the parts of the document before these stops. For each of these fields, answer for the whole document so far: keep what is still a main point, add what these passages add, and cite the passages of both; give the line unchanged when these passages add no main point. Write all texts in the output language named in language. A field of the card that these passages do not support has text null. Return only the JSON object.";
-pub const REPAIR: &str = "Some texts of a digest were sent back. For each entry in sent_back, write the text again so that no reason stands any more, with the same id, in the same list of the answer (stops, card, terms or claims). Copy numbers, signs and units from the passages and cite the passage that has them. When the passages do not support a right text, leave question and answer empty, or give null as the text of a card field (the line named earlier, which was right, then stays), or leave the term out, or give the owner unclear. Return only the entries that were sent back; every other list is empty. Write in the output language named in language.";
-pub const REVIEW: &str = "Review the supplied texts of a digest against the original passages, as the part Review of the guidance says. Report only a fault that you can name, by item_id. Return an empty list when every text is right.";
+pub const REPAIR: &str = "Some texts of a digest were sent back. For each entry in sent_back, write the text again so that no reason stands any more, with the same id, in the same list of the answer (stops, card, terms or claims). Copy numbers, signs and units from the passages and cite the passage that has them. When the passages do not support a right text, leave question and answer empty, or give null as the text of a card field (the line named earlier, which was right, then stays), or leave the term out, or give the owner unclear. An entry with the id idea:… is an idea: give it in ideas with its idea_id, summary and explanation, and change only what the reasons name. When the reason is one_sided, the text tells the abstract and later_stops tell something else: say both sides in the one or two sentences of answer (\"Theo phần tóm tắt …; phần kết quả cho thấy …\", in the output language), cite a passage for each side, and give no yes and no \"no\" as result. Return only the entries that were sent back; every other list is empty. Write in the output language named in language.";
+pub const REVIEW: &str = "Review the supplied texts of a digest against the original passages, as the part Review of the guidance says. Read the summary and each note of an idea too, and each limit. Report only a fault that you can name, by item_id. Return an empty list when every text is right.";
 
 pub fn draft_schema() -> Value {
     let evidence = crate::schemas::extraction()["$defs"]["Evidence"].clone();
@@ -35,6 +39,7 @@ pub fn draft_schema() -> Value {
             "DigestClaim": object("DigestClaim", json!({
                 "idea_id": texts(100), "owner": {"type": "string", "enum": OWNERS}, "citations": {"type": "array", "items": {"type": "string"}, "maxItems": MOST_CITATIONS},
             })),
+            "DigestIdea": object("DigestIdea", json!({"idea_id": texts(100), "summary": texts(SUMMARY_CHARS), "explanation": texts(EXPLANATION_CHARS)})),
             "DigestTerm": object("DigestTerm", json!({
                 "term": texts(TERM_CHARS), "meaning": texts(MEANING_CHARS), "source": {"type": "string", "enum": ["document", "distill"]}, "evidence": citing(MOST_EVIDENCE),
             })),
@@ -48,8 +53,9 @@ pub fn draft_schema() -> Value {
             "claims": {"type": "array", "items": {"$ref": "#/$defs/DigestClaim"}, "maxItems": 200},
             "terms": {"type": "array", "items": {"$ref": "#/$defs/DigestTerm"}, "maxItems": 40},
             "card": {"type": "array", "items": {"$ref": "#/$defs/DigestCardLine"}, "maxItems": CARD_FIELDS.len()},
+            "ideas": {"type": "array", "items": {"$ref": "#/$defs/DigestIdea"}, "maxItems": 40},
         },
-        "required": ["stops", "claims", "terms", "card"],
+        "required": ["stops", "claims", "terms", "card", "ideas"],
     })
 }
 
@@ -59,7 +65,7 @@ pub fn review_schema() -> Value {
             "title": "DigestIssue", "type": "object", "additionalProperties": false,
             "properties": {
                 "item_id": {"type": "string", "maxLength": 200},
-                "verdict": {"type": "string", "enum": ["unsupported", "wrong_number", "wrong_owner", "overstated", "denies"]},
+                "verdict": {"type": "string", "enum": ["unsupported", "wrong_number", "wrong_owner", "overstated", "denies", "contradicts", "no_use", "one_sided"]},
                 "reason": {"type": "string", "maxLength": 600},
                 "owner": {"anyOf": [{"type": "string", "enum": OWNERS}, {"type": "null"}]},
             },
@@ -74,7 +80,7 @@ pub fn review_schema() -> Value {
 /// The envelope of an answer: lists of objects under the known names. A text that is wrong in itself is sent back alone, so
 /// it does not refuse the whole answer.
 pub fn normalize_draft(value: &mut Value) -> Result<(), String> {
-    envelope(value, &["stops", "claims", "terms", "card"])
+    envelope(value, &["stops", "claims", "terms", "card", "ideas"])
 }
 
 pub fn normalize_review(value: &mut Value) -> Result<(), String> {
@@ -158,6 +164,11 @@ pub fn ideas_by_chapter(knowledge: &Value) -> Vec<(String, Vec<Value>)> {
 fn idea_for_the_ai(unit: &Value) -> Value {
     json!({"id": unit["id"], "title": unit["title"], "summary": unit["summary"], "status": unit["status"],
         "passages": list(unit, "evidence").iter().flat_map(|entry| list(entry, "snippet_ids")).cloned().collect::<Vec<_>>()})
+}
+
+/// The part of a request that passages and ideas may fill: the review holds the texts beside them.
+pub fn room_of_a_group(room: usize) -> usize {
+    room * 64 / 100
 }
 
 /// The stops of a document in groups that fit into a request. `room` counts the characters for passages and ideas. Every
@@ -245,6 +256,37 @@ pub struct Writer<'a> {
     chapters: Vec<(String, Vec<Value>)>,
     /// The document cites with raised numbers.
     raised: bool,
+    finder: ideas::Finder,
+}
+
+/// What a review finds.
+#[derive(Default)]
+pub struct Found {
+    /// The reasons against a text, by its name. A fault of an idea is under `idea:<id>`.
+    pub faults: BTreeMap<String, Vec<String>>,
+    /// The reviewer's owner of a claim.
+    pub owners: BTreeMap<String, String>,
+    /// The reasons against notes and limits.
+    pub notes: ideas::LeftOut,
+}
+
+impl Found {
+    pub fn add(&mut self, other: Found) {
+        for (all, new) in [(&mut self.faults, other.faults), (&mut self.notes, other.notes)] {
+            for (id, reasons) in new {
+                all.entry(id).or_default().extend(reasons);
+            }
+        }
+        self.owners.extend(other.owners);
+    }
+}
+
+/// The start of a reason that a review gave.
+const A_REVIEW_SAYS: &str = "a review says ";
+
+/// The words of a review without its verdict: what the passage says.
+pub fn said_by_the_review(reasons: &[String]) -> Option<&str> {
+    reasons.iter().find_map(|reason| Some(reason.strip_prefix(A_REVIEW_SAYS)?.split_once(": ")?.1.trim())).filter(|said| !said.is_empty())
 }
 
 impl<'a> Writer<'a> {
@@ -254,6 +296,7 @@ impl<'a> Writer<'a> {
             document: Document::new(source, knowledge),
             units: list(knowledge, "units").iter().map(|unit| (text(unit, "id").to_string(), unit.clone())).collect(),
             chapters: ideas_by_chapter(knowledge),
+            finder: ideas::Finder::new(source, knowledge),
             raised: raised::style(crate::sections::read_by_ai(source).iter().map(|snippet| text(snippet, "text"))),
         }
     }
@@ -327,8 +370,11 @@ impl<'a> Writer<'a> {
 
     /// The texts of an answer under their names. What the request did not ask for is left out.
     pub fn texts(&self, group: &[Part], answer: &Value) -> Texts {
+        self.texts_of(group.iter().map(|part| part.chapter.as_str()).collect(), group, answer)
+    }
+
+    fn texts_of(&self, stops: HashSet<&str>, group: &[Part], answer: &Value) -> Texts {
         let mut texts = Texts::new();
-        let stops: HashSet<&str> = group.iter().map(|part| part.chapter.as_str()).collect();
         for stop in list(answer, "stops").iter().filter(|stop| stops.contains(text(stop, "stop_id"))) {
             let mut stop = stop.clone();
             stop["evidence"] = tidy_evidence(&stop["evidence"]);
@@ -358,6 +404,93 @@ impl<'a> Writer<'a> {
         texts
     }
 
+    /// The first stop, when it tells the abstract and other stops tell the rest of the document (F28).
+    fn first_stop(&self) -> Option<String> {
+        let kind = self.source.pointer("/metadata/document_sections/stops/0/kind").and_then(Value::as_str);
+        (kind == Some("overview") && self.chapters.len() > 1).then(|| format!("stop:{}", self.chapters[0].0))
+    }
+
+    /// The name of the first stop among the texts, when `texts` has an answer of it and of another stop.
+    pub fn first_stop_to_compare(&self, texts: &Texts) -> Option<String> {
+        let first = self.first_stop().filter(|first| texts.get(first).is_some_and(|stop| !text(stop, "answer").is_empty()))?;
+        (!self.later_stops(texts, false).is_empty()).then_some(first)
+    }
+
+    /// The other stops with an answer, for the comparison with the first one.
+    fn later_stops(&self, texts: &Texts, with_evidence: bool) -> Vec<Value> {
+        let first = self.first_stop();
+        texts.iter().filter(|(id, stop)| id.starts_with("stop:") && Some(*id) != first.as_ref() && !text(stop, "answer").is_empty()).map(|(_, stop)| {
+            let mut entry = json!({"stop_id": stop["stop_id"], "question": stop["question"], "result": stop["result"], "answer": stop["answer"]});
+            if with_evidence {
+                entry["evidence"] = stop["evidence"].clone();
+            }
+            entry
+        }).collect()
+    }
+
+    /// Why a second text of the first stop does not say both sides.
+    pub fn two_sides_fault(&self, old: &Value, new: &Value) -> Option<String> {
+        if matches!(text(new, "result"), "yes" | "no") {
+            return Some("its result is still a flat yes or no".into());
+        }
+        let cited = stops_evidence(std::slice::from_ref(old));
+        stops_evidence(std::slice::from_ref(new)).is_subset(&cited).then(|| "it cites no passage of the other side".into())
+    }
+
+    /// The texts of an answer to a repair: also of the first stop, which an earlier group can have, and of ideas.
+    pub fn repaired_texts(&self, group: &[Part], answer: &Value) -> Texts {
+        let mut texts = self.texts_of(group.iter().map(|part| part.chapter.as_str()).chain(self.chapters.first().map(|(chapter, _)| chapter.as_str())).collect(), group, answer);
+        for idea in list(answer, "ideas") {
+            let Some(unit) = self.units.get(text(idea, "idea_id")) else { continue };
+            let cited = self.document.cited_text(unit);
+            let tidy = |field: &str| wording::own_words(&wording::tidy(text(idea, field).trim(), &cited, self.language()), self.language());
+            texts.insert(format!("idea:{}", text(unit, "id")), json!({"idea_id": unit["id"], "summary": tidy("summary"), "explanation": tidy("explanation")}));
+        }
+        texts
+    }
+
+    /// The texts of an idea as they are now, for a repair.
+    pub fn idea(&self, id: &str) -> Option<Value> {
+        let unit = self.units.get(id.strip_prefix("idea:")?)?;
+        Some(json!({"idea_id": unit["id"], "summary": unit["summary"], "explanation": text(unit, "explanation")}))
+    }
+
+    /// What is new and wrong in the second text of an idea. A number that the first text had already is not its fault.
+    fn idea_faults(&self, item: &Value) -> Vec<String> {
+        let Some(unit) = self.units.get(text(item, "idea_id")) else { return vec!["the idea is unknown".into()] };
+        let passages = self.document.cited_text(unit);
+        let cited = self.document.passages(&passages);
+        let mut faults = Vec::new();
+        for (field, most) in [("summary", SUMMARY_CHARS), ("explanation", EXPLANATION_CHARS)] {
+            let (old, new) = (text(unit, field), text(item, field));
+            if new.is_empty() != old.is_empty() || new.chars().count() > most {
+                faults.push(format!("{field} is empty or longer than {most} characters"));
+            }
+            let reasons = |written: &str| -> Vec<String> {
+                let numbers = cited.alarms(written, self.language()).iter().map(|alarm| alarm.reason()).collect::<Vec<_>>();
+                numbers.into_iter().chain(self.document.refused(written, &passages).map(|refusal| refusal.reason())).chain(wording::other_language(written, self.language()).map(|reason| reason.to_string())).collect()
+            };
+            let before = reasons(old);
+            faults.extend(reasons(new).into_iter().filter(|reason| !before.contains(reason)));
+        }
+        if ["summary", "explanation"].iter().all(|field| text(unit, field) == text(item, field)) {
+            faults.push("the text did not change".into());
+        }
+        faults
+    }
+
+    /// The ideas of a group with notes and without a claim to review, as entries that hold only their names.
+    pub fn ideas_without_a_claim(&self, group: &[Part], texts: &Texts) -> Texts {
+        let ids = group.iter().flat_map(|part| &part.ideas).map(|idea| text(idea, "id"));
+        ids.filter(|id| !texts.contains_key(&format!("claim:{id}")) && self.units.get(*id).is_some_and(|unit| !ideas::notes(unit).is_empty())).map(|id| (format!("idea:{id}"), json!({"idea_id": id}))).collect()
+    }
+
+    /// The limits that the AI wrote, for the review. The last `own` lines are of the app.
+    pub fn limits(&self, own: usize) -> Texts {
+        let lines = list(self.knowledge, "limitations");
+        lines[..lines.len().saturating_sub(own)].iter().enumerate().map(|(number, line)| (format!("limit:{number}"), json!({"limit": line}))).collect()
+    }
+
     /// The numbers of a text get the form that its passages print, before anything is checked.
     fn tidy(&self, item: &mut Value, fields: &[&str]) {
         let cited = self.document.cited_text(item);
@@ -379,6 +512,7 @@ impl<'a> Writer<'a> {
     pub fn faults(&self, id: &str, item: &Value) -> Vec<String> {
         match id.split_once(':').map(|(kind, _)| kind) {
             Some("claim") => return self.claim_faults(item).into_iter().collect(),
+            Some("idea") => return self.idea_faults(item),
             Some("stop") if text(item, "answer").is_empty() => return Vec::new(),
             _ => {}
         }
@@ -512,6 +646,10 @@ impl<'a> Writer<'a> {
             if let Some(unit) = id.strip_prefix("claim:").and_then(|id| self.units.get(id)) {
                 entry["idea"] = idea_for_the_ai(unit);
             }
+            if let Some(unit) = id.strip_prefix("idea:").and_then(|id| self.units.get(id)) {
+                entry["title"] = unit["title"].clone();
+                entry["evidence"] = unit["evidence"].clone();
+            }
             if let Some(line) = written.get(id).filter(|_| id.starts_with("card:")) {
                 entry["earlier"] = json!({"text": line["text"], "evidence": line["evidence"]});
             }
@@ -519,7 +657,16 @@ impl<'a> Writer<'a> {
         }).collect();
         let mut body = self.body();
         body.insert("sent_back".into(), json!([]));
-        body.insert("original_passages".into(), json!(self.passages(group, stops_evidence(&texts.values().cloned().collect::<Vec<_>>()))));
+        let mut cited = stops_evidence(&texts.values().cloned().collect::<Vec<_>>());
+        cited.extend(stops_evidence(&sent_back));
+        if self.first_stop().is_some_and(|first| reasons.get(&first).is_some_and(|reasons| one_sided(reasons))) {
+            let mut all = written.clone();
+            all.extend(texts.clone());
+            let later = self.later_stops(&all, true);
+            cited.extend(stops_evidence(&later));
+            body.insert("later_stops".into(), json!(later));
+        }
+        body.insert("original_passages".into(), json!(self.passages(group, cited)));
         let body = Value::Object(body);
         let empty = size(&body);
         let mut filled = empty;
@@ -538,56 +685,116 @@ impl<'a> Writer<'a> {
         bodies
     }
 
-    /// The requests that review texts. Texts that do not fit into one are divided.
-    pub fn review_bodies(&self, group: &[Part], texts: &Texts, room: usize) -> Vec<Value> {
-        let body = self.review_body(group, texts);
+    /// The requests that review texts. Texts that do not fit into one are divided. `written` has the texts of all stops when the
+    /// first stop is to be compared with them.
+    pub fn review_bodies(&self, group: &[Part], texts: &Texts, written: Option<&Texts>, room: usize) -> Vec<Value> {
+        let body = self.review_body(group, texts, written);
         if size(&body) <= room || texts.len() < 2 {
             return vec![body];
         }
-        let mut first = texts.clone();
-        let middle = texts.keys().nth(texts.len() / 2).cloned().unwrap_or_default();
-        let second = first.split_off(&middle);
-        [first, second].iter().flat_map(|half| self.review_bodies(group, half, room)).collect()
+        // The ideas with notes need only their own passages, so they go first into a request of their own.
+        let (mut first, mut second): (Texts, Texts) = texts.clone().into_iter().partition(|(id, item)| !self.has_notes(id, item));
+        if first.is_empty() || second.is_empty() {
+            first = texts.clone();
+            second = first.split_off(&texts.keys().nth(texts.len() / 2).cloned().unwrap_or_default());
+        }
+        [first, second].iter().flat_map(|half| self.review_bodies(group, half, written, room)).collect()
     }
 
-    fn review_body(&self, group: &[Part], texts: &Texts) -> Value {
+    /// An entry of a review that brings the notes of an idea: the first look at its texts.
+    fn has_notes(&self, id: &str, item: &Value) -> bool {
+        (id.starts_with("claim:") || id.starts_with("idea:")) && item.get("summary").is_none() && self.units.get(text(item, "idea_id")).is_some_and(|unit| !ideas::notes(unit).is_empty())
+    }
+
+    fn review_body(&self, group: &[Part], texts: &Texts, written: Option<&Texts>) -> Value {
+        let mut found = BTreeSet::new();
+        let group = if texts.iter().all(|(id, item)| self.has_notes(id, item)) { &[] } else { group };
         let items: Vec<Value> = texts.iter().map(|(id, item)| {
             let mut entry = json!({"item_id": id});
             for (key, value) in item.as_object().into_iter().flatten().filter(|(key, value)| !matches!(key.as_str(), "stop_id" | "idea_id" | "idea_ids" | "field" | "evidence") && !value.is_null()) {
                 entry[key] = value.clone();
             }
+            if let Some(line) = item["limit"].as_str() {
+                entry["cited"] = json!(self.finder.passages(line, &ideas::quotes_near(line, list(self.knowledge, "units"))));
+                found.extend(list(&entry, "cited").iter().filter_map(Value::as_str).map(str::to_string));
+                return entry;
+            }
             let cited = if let Some(unit) = self.units.get(text(item, "idea_id")) {
-                (entry["idea"], entry["summary"]) = (unit["title"].clone(), unit["summary"].clone());
+                entry["idea"] = unit["title"].clone();
+                // The second text of an idea stands in the item itself; its notes were read with the first one.
+                if item.get("summary").is_none() {
+                    entry["summary"] = unit["summary"].clone();
+                    let notes: Vec<Value> = ideas::notes(unit).into_iter().map(|(id, note)| {
+                        let mut entry = json!({"item_id": id, "text": note});
+                        let passages = self.finder.passages(note, &ideas::quotes(unit));
+                        if !passages.is_empty() {
+                            entry["cited"] = json!(passages);
+                            found.extend(passages);
+                        }
+                        entry
+                    }).collect();
+                    if !notes.is_empty() {
+                        entry["notes"] = json!(notes);
+                        // Without the passages of the group, the idea brings its own.
+                        if group.is_empty() {
+                            found.extend(stops_evidence(std::slice::from_ref(unit)));
+                        }
+                    }
+                } else {
+                    found.extend(stops_evidence(std::slice::from_ref(unit)));
+                }
                 unit
             } else {
+                found.extend(stops_evidence(std::slice::from_ref(item)));
                 item
             };
-            entry["cited"] = json!(list(cited, "evidence").iter().flat_map(|entry| list(entry, "snippet_ids")).collect::<Vec<_>>());
+            entry["cited"] = json!(stops_evidence(std::slice::from_ref(cited)));
             entry
         }).collect();
         let mut body = self.body();
         body.insert("items".into(), json!(items));
-        body.insert("original_passages".into(), json!(self.passages(group, stops_evidence(&texts.values().cloned().collect::<Vec<_>>()))));
+        if let Some(written) = written.filter(|_| self.first_stop().is_some_and(|first| texts.contains_key(&first))) {
+            body.insert("later_stops".into(), json!(self.later_stops(written, false)));
+        }
+        body.insert("original_passages".into(), json!(self.passages(group, found)));
         Value::Object(body)
     }
 
-    /// The faults that a review names, by text. The reviewer's owner of a claim is kept beside them.
-    pub fn issues(&self, texts: &Texts, answer: &Value) -> (BTreeMap<String, Vec<String>>, BTreeMap<String, String>) {
-        let (mut faults, mut owners): (BTreeMap<String, Vec<String>>, BTreeMap<String, String>) = Default::default();
-        for issue in list(answer, "issues").iter().filter(|issue| texts.contains_key(text(issue, "item_id"))) {
-            let id = text(issue, "item_id").to_string();
-            let owner = text(issue, "owner");
-            if id.starts_with("claim:") {
-                // Only the owner of an idea is asked here; its text was reviewed when it was written.
-                if OWNERS.contains(&owner) && texts[&id]["owner"] != owner {
-                    faults.entry(id.clone()).or_default().push(format!("a review says {owner}: {}", text(issue, "reason")));
-                    owners.insert(id, owner.to_string());
+    /// The faults that a review names, by text, with the reviewer's owner of a claim, and the notes and limits it speaks against.
+    pub fn issues(&self, texts: &Texts, answer: &Value) -> Found {
+        let mut found = Found::default();
+        for issue in list(answer, "issues") {
+            let (id, verdict, owner) = (text(issue, "item_id"), text(issue, "verdict"), text(issue, "owner"));
+            let reason = format!("{A_REVIEW_SAYS}{verdict}: {}", text(issue, "reason"));
+            if id.starts_with("note:") || id.starts_with("limit:") {
+                // The reviewer has some passages of the document, so a warning that they do not prove stays.
+                if !matches!(verdict, "unsupported" | "overstated") && self.was_sent(id, texts) {
+                    found.notes.entry(id.to_string()).or_default().push(reason);
                 }
                 continue;
             }
-            faults.entry(id).or_default().push(format!("a review says {}: {}", text(issue, "verdict"), text(issue, "reason")));
+            let Some(item) = texts.get(id) else { continue };
+            let Some(idea) = id.strip_prefix("claim:").or(id.strip_prefix("idea:")) else {
+                found.faults.entry(id.to_string()).or_default().push(reason);
+                continue;
+            };
+            if id.starts_with("claim:") && OWNERS.contains(&owner) && item["owner"] != owner {
+                found.faults.entry(id.to_string()).or_default().push(format!("{A_REVIEW_SAYS}{owner}: {}", text(issue, "reason")));
+                found.owners.insert(id.to_string(), owner.to_string());
+            }
+            if verdict != "wrong_owner" {
+                found.faults.entry(format!("idea:{idea}")).or_default().push(reason);
+            }
         }
-        (faults, owners)
+        found
+    }
+
+    /// The note or the limit was in the request with these texts.
+    fn was_sent(&self, id: &str, texts: &Texts) -> bool {
+        if id.starts_with("limit:") {
+            return texts.contains_key(id);
+        }
+        texts.values().filter_map(|item| self.units.get(text(item, "idea_id"))).any(|unit| ideas::notes(unit).iter().any(|(note, _)| note == id))
     }
 
     /// The digest from the texts that passed. `left_out` names the lines of the card whose text did not pass.
@@ -727,6 +934,11 @@ fn result_fault(stop: &Value) -> Option<String> {
     against.then(|| format!("result says {result} and the answer says the opposite"))
 }
 
+/// A review said that a text tells only the side of the abstract.
+pub fn one_sided(reasons: &[String]) -> bool {
+    reasons.iter().any(|reason| reason.starts_with(&format!("{A_REVIEW_SAYS}one_sided")))
+}
+
 fn stops_evidence(items: &[Value]) -> BTreeSet<String> {
     let of = |item: &Value| list(item, "evidence").iter().flat_map(|entry| list(entry, "snippet_ids")).filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>();
     items.iter().flat_map(|item| of(item).into_iter().chain(item.get("earlier").map(of).unwrap_or_default())).collect()
@@ -740,4 +952,4 @@ fn tidy_evidence(evidence: &Value) -> Value {
 
 #[cfg(test)]
 #[path = "writing_tests.rs"]
-pub(super) mod tests;
+pub(crate) mod tests;
