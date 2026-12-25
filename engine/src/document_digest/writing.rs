@@ -627,11 +627,36 @@ impl<'a> Writer<'a> {
         for unit in list(self.knowledge, "units").iter().filter(|_| marks) {
             claims.insert(text(unit, "id").into(), self.claim(unit, texts));
         }
-        let mut terms: Vec<Value> = texts.iter().filter(|(id, _)| marks && id.starts_with("term:")).map(|(_, term)| json!({"term": term["term"], "meaning": term["meaning"], "source": term["source"], "evidence": term["evidence"]})).collect();
+        // A term that no text has gets no button on the page, so nobody could read its meaning.
+        let shown = self.shown_texts(&json!(stops), &json!(card));
+        let mut terms: Vec<Value> = texts.iter().filter(|(id, term)| marks && id.starts_with("term:") && terms::stands_in(text(term, "term"), &shown)).map(|(_, term)| json!({"term": term["term"], "meaning": term["meaning"], "source": term["source"], "evidence": term["evidence"]})).collect();
         // A meaning of the document comes first when there are too many.
         terms.sort_by_key(|term| term["source"] != "document");
         terms.truncate(MOST_TERMS);
         json!({"version": VERSION, "profile": self.profile, "card": card, "stops": stops, "claims": claims, "terms": terms, "failed": null})
+    }
+
+    /// The terms that stand in no text of the piece.
+    pub fn unseen_terms(&self, texts: &Texts, record: &Value) -> Vec<String> {
+        let shown = self.shown_texts(&record["stops"], &record["card"]);
+        texts.iter().filter(|(id, _)| id.starts_with("term:")).map(|(_, term)| text(term, "term").to_string()).filter(|term| !terms::stands_in(term, &shown)).collect()
+    }
+
+    /// The texts in which the page looks for a term. It shows an idea that a stop names, and each one that a chapter leads to,
+    /// from idea to idea.
+    fn shown_texts(&self, stops: &Value, card: &Value) -> Vec<String> {
+        let digest = [(stops, "question"), (stops, "answer"), (card, "text")].into_iter().flat_map(|(part, field)| part.as_array().into_iter().flatten().map(move |item| text(item, field)));
+        let of = |item: &Value, field: &str| list(item, field).iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>();
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut next: Vec<String> = list(self.knowledge, "chapters").iter().flat_map(|chapter| of(chapter, "unit_ids")).collect();
+        while let Some(id) = next.pop() {
+            if let Some(unit) = self.units.get(&id).filter(|_| seen.insert(id.clone())) {
+                next.extend(of(unit, "child_ids"));
+            }
+        }
+        seen.extend(stops.as_array().into_iter().flatten().flat_map(|stop| of(stop, "idea_ids")));
+        let ideas = seen.iter().filter_map(|id| self.units.get(id)).flat_map(|unit| [text(unit, "summary"), text(unit, "explanation")].into_iter().chain(list(unit, "caveats").iter().filter_map(Value::as_str)));
+        digest.chain(ideas).map(str::to_string).collect()
     }
 
     fn claim(&self, unit: &Value, texts: &Texts) -> Value {

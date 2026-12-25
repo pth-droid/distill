@@ -95,7 +95,7 @@ pub fn unclear(text: &str) -> Option<&'static str> {
     }
     let sum = !["tổng", "total", "combined", "together", "mỗi loại", "each"].iter().any(|word| small.contains(word));
     let words: Vec<&str> = small.split_whitespace().map(|word| word.trim_end_matches(['.', ',', ';', ')'])).collect();
-    // "4 to 6 cups of both", "4 đến 6 tách cả hai", but not "at 45 °C both ..." and "2 cups, against none of both".
+    // "3 pieces of both", "3 miếng cả hai", but not "at 45 °C both ..." and "2 pieces, against none of both".
     let of_both = |at: usize| {
         let both = words[at..].starts_with(&["cả", "hai"]) && !words.get(at + 2).is_some_and(|next| next.starts_with("đều")) || words[at..].starts_with(&["of", "both"]);
         both && at > 1 && words[at - 2].chars().all(|character| character.is_ascii_digit() || ".,–-".contains(character)) && !words[at - 1].starts_with('°')

@@ -66,6 +66,8 @@ fn what_a_cited_work_does_not_say_or_find_is_no_denial() {
         "Holm et al. [3] did not report the moisture.",
         "The moisture was not reported by Holm et al. [3].",
         "Các nghiên cứu trước không mô tả giai đoạn cuối.",
+        "Bài báo của Holm [3] không nêu độ ẩm.",
+        "The paper by Holm [3] does not state the moisture.",
     ] {
         assert!(!denial(sentence), "{sentence}: {:?}", missing_part(sentence));
     }

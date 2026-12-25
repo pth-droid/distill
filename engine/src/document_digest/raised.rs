@@ -109,7 +109,7 @@ mod tests {
         assert_eq!(numbers("as others saw for mango⁴⁶,⁴⁷, and sugar (the main one)²⁸⁻³⁰ of AgCl²⁵."), [46, 47, 28, 29, 30, 25]);
         assert_eq!(numbers("The colour fades.¹² Next, we dried it, as in ref.⁶⁷."), [12, 67]);
         for no_citation in [
-            "2 cm² and 3 kg m⁻³ at 1.1·10⁻² or 5·10¹⁰", "R² and RT² of a model, χ² and log² x", "kg/m², Ca²⁺ and SO₄²⁻", "¹³C and δ¹⁸O of the sample", "Anna Holm¹,², Bo Dahl³ and C. Lind¹", "¹ Department of Fruit", "(a + b)²",
+            "2 cm² and 3 kg m⁻³ at 1.1·10⁻² or 5·10¹⁰", "R² and RT² of a model, χ² and log² x", "kg/m², Ca²⁺, SO₄²⁻ and calcium²⁺", "¹³C and δ¹⁸O of the sample", "Anna Holm¹,², Bo Dahl³ and C. Lind¹", "¹ Department of Fruit", "(a + b)²",
         ] {
             assert_eq!(numbers(no_citation), Vec::<u32>::new(), "{no_citation}");
         }

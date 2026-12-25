@@ -226,7 +226,9 @@ fn measure_the_digest_texts() {
         println!("FOLDER {folder} raised {}", writer.raised());
         let answer = writing::tests::answer_of(saved);
         let whole: Vec<writing::Part> = groups(&source, &knowledge, 10_000_000).into_iter().flatten().collect();
-        for (id, item) in &writer.texts(&whole, &answer) {
+        let texts = writer.texts(&whole, &answer);
+        println!("TERMS {} in the digest, in no text: {:?}", list(saved, "terms").len(), writer.unseen_terms(&texts, saved));
+        for (id, item) in &texts {
             for field in ["question", "answer", "text", "meaning"] {
                 let name = id.split_once(':').unwrap().1;
                 let before = ["stops", "card"].iter().flat_map(|part| list(saved, part)).find(|old| old["chapter_id"] == name || old["field"] == name);

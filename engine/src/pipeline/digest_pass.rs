@@ -113,7 +113,8 @@ pub(super) async fn run(
         checks["digest_texts"] = json!({"sent_back": outcome.sent_back, "left_out": outcome.dropped});
         return failed("checks", "no_text_passed", checks);
     }
-    checks["digest"] = json!({"status": "written", "stops": digest::list(&record, "stops").len(), "answered": answered, "sent_back": outcome.sent_back, "left_out": outcome.dropped, "earlier_text_kept": outcome.kept, "card_lines_replaced": outcome.replaced});
+    let unseen = writer.unseen_terms(&outcome.texts, &record);
+    checks["digest"] = json!({"status": "written", "stops": digest::list(&record, "stops").len(), "answered": answered, "sent_back": outcome.sent_back, "left_out": outcome.dropped, "earlier_text_kept": outcome.kept, "card_lines_replaced": outcome.replaced, "terms_in_no_text": {"count": unseen.len(), "terms": unseen}});
     done(record, checks)
 }
 

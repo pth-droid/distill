@@ -78,14 +78,10 @@ fn a_digest_that_does_not_belong_to_its_piece_is_refused() {
     refused("a mark on an unknown idea", &|digest| digest["claims"]["u_none"] = json!({"owner": "unclear", "citations": []}));
 }
 
-/// The page of today does not show the digest, so it does not carry it. An idea that a person hid leaves the digest too.
+/// An idea that a person hid leaves the digest too.
 #[test]
-fn the_page_has_no_digest_yet_and_a_hidden_idea_leaves_it() {
+fn a_hidden_idea_leaves_the_digest() {
     let (source, knowledge, presentation) = piece();
-    let mut plain = knowledge.clone();
-    plain.as_object_mut().unwrap().shift_remove(FIELD);
-    let page = |knowledge: &Value| crate::renderer::study_page(&source, knowledge, &presentation, None).unwrap();
-    assert_eq!(page(&knowledge), page(&plain));
     let (mut source, mut left, mut presentation) = (source.clone(), knowledge.clone(), presentation.clone());
     let marks = [json!({"part": "idea", "id": "u_colour"}), json!({"part": "idea", "id": "u_apple"})];
     crate::page_hidden::leave_out(&mut source, &mut left, &mut presentation, None, &marks);

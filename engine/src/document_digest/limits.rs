@@ -425,7 +425,7 @@ struct Meaning {
     words: Vec<String>,
     /// Its numbers, the ones in words too: "four batches", "4 lots". Without the numbers of figures and tables, and without 1.
     numbers: Vec<String>,
-    /// Names that a paper gives to something: `DFT`, `SCG`, "Mango Panel".
+    /// Names that a paper gives to something: `DSC`, "Mango Panel".
     names: Vec<String>,
     topics: Vec<usize>,
 }
