@@ -118,7 +118,7 @@ fn measure_the_requests() {
         }
         let writer = Writer::new(&source, &knowledge, "research");
         let schema = crate::pyjson::dumps_ascii(&writing::draft_schema()).chars().count();
-        let fixed = schema + 3500 + crate::document_words::stage_instructions(&crate::skills::instructions("digest")).chars().count();
+        let fixed = schema + 3500 + crate::document_words::stage_instructions("digest", &crate::skills::instructions("digest")).chars().count();
         for maximum in [36_000usize, 60_000, 120_000] {
             let room = maximum - fixed - writing::WRITE.len();
             let groups = writing::groups(&source, &knowledge, room * 6 / 10);
@@ -192,7 +192,7 @@ fn measure_a_second_pass() {
         let answer = |name: &str| std::fs::read_to_string(std::path::Path::new(folder).join("checkpoints").join(name)).ok().map(|text| serde_json::from_str::<Value>(&text).unwrap()["data"]["answer"].clone());
         let Some(written) = answer("digest_r1_000_write.json") else { continue };
         let writer = Writer::new(&source, &knowledge, "research");
-        let fixed = crate::pyjson::dumps_ascii(&writing::draft_schema()).chars().count() + 3500 + crate::document_words::stage_instructions(&crate::skills::instructions("digest")).chars().count();
+        let fixed = crate::pyjson::dumps_ascii(&writing::draft_schema()).chars().count() + 3500 + crate::document_words::stage_instructions("digest", &crate::skills::instructions("digest")).chars().count();
         let room = 60_000 - fixed - writing::WRITE.len();
         let groups = writing::groups(&source, &knowledge, room * 6 / 10);
         let mut so_far = Texts::new();

@@ -52,10 +52,20 @@ const TRUST: &str = "# Rules for a document
 - You see a part of the document. Never say that the document lacks something: another part can have it. Leave out what you do not see.
 - A reader sees every text, caveat and limitation. Never write about your input: no \"the passages provided\", \"the supplied excerpt\", \"the given text\" in any wording. A curve that is only drawn may be named so: \"only in Figure 1\".";
 
+/// What the steps are told that write, join and review ideas and the digest: each line is about a text that was true word for
+/// word, or nearly so, and that a reader took wrongly.
+const MISLEADING: &str = "
+- When the document says, or shows with a p value or equal letters in a table, that a difference is not significant, say so first; the values may follow. Never call them higher, lower or rising, and do not call them equal.
+- Every note, caveat, limitation and reason: a person reads it, not a writer. Give the fact of the document that this reader needs (\"The 38 kg are of day 28, the curve is of day 91\"), never an order (\"cite …\", \"cần nêu …\", \"nên ghi …\") or a remark on this text, its summary or its quotes.
+- Call your own conclusion an inference, but never write that the authors do not say it: another part can.
+- A note that the document contradicts itself names both places and what each says, of the same quantity, group and analysis. Two analyses with two results are no contradiction.
+- Parts that do not add up to the whole are \"among them\" (\"trong đó có\"), not \"consists of\" (\"gồm\"). A total of two things is called so (\"tổng cộng\").";
+
 /// The guidance of a stage for a document: in its words, with the rules of trust.
-pub fn stage_instructions(guidance: &str) -> String {
+pub fn stage_instructions(stage: &str, guidance: &str) -> String {
     let guidance = instructions(guidance);
-    if guidance.is_empty() { TRUST.to_string() } else { format!("{guidance}\n\n{TRUST}") }
+    let rules = if ["extraction", "synthesis", "grounding", "digest"].contains(&stage) { format!("{TRUST}{MISLEADING}") } else { TRUST.to_string() };
+    if guidance.is_empty() { rules } else { format!("{guidance}\n\n{rules}") }
 }
 
 /// The line of reader.js that names the origin of a transcript.
@@ -209,17 +219,31 @@ mod tests {
     #[test]
     fn every_stage_of_a_document_has_the_rules_of_trust() {
         for stage in ["extraction", "grounding", "synthesis", "presentation", "lecture", "added", "figures", "digest"] {
-            let text = stage_instructions(&crate::skills::instructions(stage));
+            let text = stage_instructions(stage, &crate::skills::instructions(stage));
             assert_eq!(text.matches("U+FFFD (\u{FFFD}) stands for a printed sign that could not be read").count(), 1, "{stage}");
             assert!(text.contains("never leave it out of a quote") && text.contains("Never say that the document lacks something"), "{stage}");
         }
-        assert_eq!(stage_instructions(""), TRUST, "a stage without guidance has the rules too");
+        assert_eq!(stage_instructions("ask", ""), TRUST, "a stage without guidance has the rules too");
+    }
+
+    /// F29, F32, F37, F39: the steps that write, join and review the ideas of a document are told how to give a difference that is
+    /// not significant, whom a note speaks to, and what a contradiction names. Another source is told nothing of it (AC-P8).
+    #[test]
+    fn the_steps_of_the_ideas_of_a_document_know_what_misleads_a_reader() {
+        for stage in ["extraction", "synthesis", "grounding", "digest"] {
+            let guidance = crate::skills::instructions(stage);
+            let text = stage_instructions(stage, &guidance);
+            for rule in ["not significant", "a person reads it, not a writer", "names both places", "never write that the authors do not say it", "do not add up to the whole"] {
+                assert_eq!(text.matches(rule).count(), 1, "{stage}: {rule}");
+                assert!(!guidance.contains(rule) && !crate::pipeline::all_instructions().contains(rule), "{stage}: {rule}");
+            }
+        }
     }
 
     #[test]
     fn the_instructions_for_a_document_speak_of_passages_and_authors() {
         for stage in ["extraction", "grounding", "synthesis", "presentation", "lecture", "added", "figures", "digest"] {
-            let text = stage_instructions(&crate::skills::instructions(stage)).to_lowercase();
+            let text = stage_instructions(stage, &crate::skills::instructions(stage)).to_lowercase();
             for word in TALK {
                 assert!(!text.contains(word), "{stage}: {word}: {:?}", text.lines().find(|line| line.contains(word)));
             }
