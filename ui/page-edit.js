@@ -74,6 +74,7 @@ async function stepPageEdit(step){
 addEventListener('message',event=>{
   if(event.source!==$('reader-frame').contentWindow||state.readerDeck)return;const data=event.data||{};
   if(data.type==='distill-page-ready')offerStop(event.source);
+  if(data.type==='distill-page-ready'&&typeof sendBackKey==='function')sendBackKey(event.source);  // ui/keys.js
   if(data.type==='distill-page-stop'&&Number.isInteger(data.stop)&&data.stop>0&&data.stop<100)keepStop(state.readerId,data.stop);
   if(data.type==='distill-page-level'&&['essence','main','detail'].includes(data.level))keepLevel(state.readerId,data.level);
   if(data.type==='distill-page-ready'&&pageEdit.place)event.source.postMessage({type:'distill-page-go',place:pageEdit.place},'*');
@@ -87,5 +88,3 @@ $('page-edit').addEventListener('click',editPage);
 $('edit-cancel').addEventListener('click',leavePageEdit);
 $('edit-save').addEventListener('click',savePageEdit);
 addEventListener('beforeunload',event=>{if(pageChanges())event.preventDefault();});
-// Back-and-forth reading: Alt+B with the focus in the window of the app goes to the page, which keeps the places (reader-route.js).
-document.addEventListener('keydown',event=>{if(event.code!=='KeyB'||!event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||state.readerDeck||state.editing||!document.getElementById('view-reader')||document.getElementById('view-reader').hidden)return;event.preventDefault();$('reader-frame').contentWindow?.postMessage({type:'distill-page-back'},'*');});

@@ -112,10 +112,23 @@
       release();if(!place.node.hasAttribute('tabindex'))place.node.tabIndex=-1;place.node.focus({preventScroll:true});
       announce(t('Back at the place you were reading','Đã về chỗ đang đọc'));
     }
-    // The key is Alt+B ("back"). Alt+Left is the browser's own "leave the page", and a single letter would act while a person writes.
-    // It is heard here when the focus is in the page; when the focus is in the window of the app, the app tells the page (ui/page-edit.js).
-    document.addEventListener('keydown',event=>{if(event.code==='KeyB'&&event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&trail.length){event.preventDefault();comeBack();}});
-    addEventListener('message',event=>{if(event.source===window.parent&&window.parent!==window&&event.data?.type==='distill-page-back'&&trail.length)comeBack();});
+    // The key is Alt+B by default, and the person can change it in the settings of the app (ui/keys.js), which tells the page.
+    // Alt+Left is the browser's own "leave the page", and a single letter would act while a person writes, so the key needs Alt, Ctrl or
+    // Meta (or is a function key). It is heard here when the focus is in the page; when the focus is in the window of the app, the app
+    // tells the page to go back (ui/keys.js). A saved file outside the app keeps the default.
+    let backKey={code:'KeyB',alt:true,ctrl:false,shift:false,meta:false};
+    const keyName=({code,alt,ctrl,shift,meta})=>[ctrl&&'Ctrl',alt&&'Alt',shift&&'Shift',meta&&'Win',code.replace(/^Key|^Digit/,'').replace('Arrow','')].filter(Boolean).join('+');
+    const nameBack=()=>{back.title=t('Shortcut: ','Phím tắt: ')+keyName(backKey);};nameBack();
+    document.addEventListener('keydown',event=>{
+      if(!trail.length||event.code!==backKey.code||event.altKey!==backKey.alt||event.ctrlKey!==backKey.ctrl||event.shiftKey!==backKey.shift||event.metaKey!==backKey.meta)return;
+      event.preventDefault();comeBack();
+    });
+    addEventListener('message',event=>{
+      if(event.source!==window.parent||window.parent===window)return;const data=event.data||{};
+      if(data.type==='distill-page-back'&&trail.length)comeBack();
+      const key=data.type==='distill-page-keys'&&data.back;
+      if(key&&typeof key.code==='string'&&['alt','ctrl','shift','meta'].every(name=>typeof key[name]==='boolean')){backKey={code:key.code,alt:key.alt,ctrl:key.ctrl,shift:key.shift,meta:key.meta};nameBack();}
+    });
     // A person who scrolls back to the place by hand has no use for the button.
     let drift=0;
     addEventListener('scroll',()=>{clearTimeout(drift);drift=setTimeout(()=>{const top=trail[trail.length-1];if(top&&top.node.isConnected&&Math.abs(top.node.getBoundingClientRect().top-top.offset)<60){trail.pop();showBack();}},300);},{passive:true});
