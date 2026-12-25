@@ -193,7 +193,7 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, [room, review_
             }
             // An answer may change only what was sent back.
             new.retain(|id, _| faults.contains_key(id));
-            let mut again = code_faults(writer, &new);
+            let mut again: BTreeMap<String, Vec<String>> = new.iter().map(|(id, item)| (id.clone(), writer.faults_again(id, item))).filter(|(_, faults)| !faults.is_empty()).collect();
             let one_sided = first_stop.filter(|first| faults.get(first).is_some_and(|reasons| writing::one_sided(reasons)));
             if let Some((first, item)) = one_sided.as_ref().and_then(|first| Some((first, new.get(first)?))) {
                 if let Some(fault) = writer.two_sides_fault(&texts[first], item) {
@@ -212,7 +212,7 @@ async fn write(pipeline: &Pipeline, writer: &writing::Writer<'_>, [room, review_
                     // Unclear unless the second answer passes the checks and agrees with the review, when there was one.
                     let mut claim = item.or(old).unwrap_or_default();
                     let agreed = owners.get(id).is_none_or(|owner| claim["owner"] == json!(owner));
-                    if again.contains_key(id) || !agreed || !claim.is_object() || !code_faults(writer, &[(id.clone(), claim.clone())].into()).is_empty() {
+                    if again.contains_key(id) || !agreed || !claim.is_object() || !writer.faults_again(id, &claim).is_empty() {
                         claim["owner"] = json!("unclear");
                         outcome.dropped.insert(id.clone(), again.remove(id).unwrap_or_else(|| first.clone()));
                     }

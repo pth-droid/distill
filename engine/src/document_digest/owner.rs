@@ -93,6 +93,23 @@ const THEIRS: [&str; 17] = [
     " nghiên cứu của họ", " kết quả của họ", " mẫu của họ", " các tác giả này", " các tác giả đó",
 ];
 
+/// "They reported …" right behind a sentence that names a work speaks of its authors. Without such a sentence "they" can be the
+/// people of the study.
+const THEY: [&str; 8] = [" they reported ", " they found ", " they showed ", " they observed ", " they concluded ", " they demonstrated ", " they noted ", " họ báo cáo "];
+
+/// The sentence tells what was done or shown here, although it cites a tool, a method or a comparison (F35): "(Fig. 1b) [48]",
+/// "were calculated with the program of [68]".
+pub fn is_done_here(sentence: &Sentence) -> bool {
+    let small = format!(" {} ", sentence.text.to_lowercase());
+    let taken = ["adapted from", "reproduced from", "taken from", "according to", "phỏng theo", " et al"].iter().any(|words| small.contains(words));
+    let shown = ["(fig", "(table", "(supplementary fig", "(hình", "(bảng"].iter().any(|words| small.contains(words));
+    const DONE: [&str; 9] = ["performed", "carried", "calculated", "measured", "conducted", "computed", "optimized", "modeled", "modelled"];
+    let words: Vec<&str> = small.split_whitespace().collect();
+    // "were geometrically optimized": a word may stand between. A raised mark can part a sentence before "using …".
+    let done = small.trim_start_matches([' ', ',']).starts_with("using ") || words.iter().enumerate().any(|(at, word)| matches!(*word, "was" | "were") && words[at + 1..].iter().take(2).any(|word| DONE.contains(word)));
+    !sentence.reported && !taken && (shown || done || small.contains(" we "))
+}
+
 /// Every sentence of a passage. The ones that a quote stands in are named, whole: a quote is often cut before its citation mark.
 /// `raised` says that the document cites with raised numbers; their marks are written like the others: `[46]`.
 pub fn sentences_of(passage: &str, quote: &str, raised: bool) -> Vec<Sentence> {
@@ -110,6 +127,7 @@ pub fn sentences_of(passage: &str, quote: &str, raised: bool) -> Vec<Sentence> {
         let small = format!(" {} ", text.to_lowercase());
         let own = OWN.iter().filter_map(|words| small.find(words)).min().unwrap_or(small.len());
         let theirs = THEIRS.iter().filter_map(|words| small.find(words)).min().is_some_and(|theirs| theirs < own);
+        let theirs = theirs || found.last().is_some_and(|before| !before.marks.is_empty()) && THEY.iter().any(|words| small.trim_start().starts_with(words.trim_start()));
         let mut marks = if raised { raised_citations(text) } else { citations(text) };
         let named = !marks.is_empty() || text.contains(" et al");
         if theirs && !named {
@@ -218,6 +236,26 @@ mod tests {
         assert!(!only_of_others(&quoted("The midpoint varied from –11.2 to –11.9 °C. Holm et al. [24] reported a range")), "one sentence is of this study");
         assert!(!only_of_others(&quoted("confirms the finding")), "the authors speak of their own result");
         assert!(!only_of_others(&quoted("words that stand nowhere")));
+    }
+
+    /// F33: the authors of the work that the sentence before names. People who are asked in this study are "they" too.
+    #[test]
+    fn they_are_the_authors_of_the_work_that_was_just_named() {
+        const TWO: &str = "Holm et al. [24] dried papaya. They reported a loss of 7%. The slices were tasted by ten people. They reported a sweet taste.";
+        let found = sentences_of(TWO, "They reported a loss of 7%", false);
+        assert_eq!(found.iter().map(|sentence| (sentence.reported, sentence.marks.len())).collect::<Vec<_>>()[1..], [(true, 1), (false, 0), (false, 0)]);
+    }
+
+    /// F35: a citation of a tool or for a comparison does not make the own work of the authors the work of others.
+    #[test]
+    fn work_that_was_done_here_can_cite_a_tool() {
+        let here = |text: &str| is_done_here(&sentences_of(text, text, false)[0]);
+        for text in ["The loss was 34% from the first to the second day (Fig. 1b) [48].", "All values were calculated with the program Slice 5.4 [68].", "The slices were measured at 20 °C as in [7].", "Both shapes were roughly optimized with the method of [70]."] {
+            assert!(here(text), "{text}");
+        }
+        for text in ["The loss doubles for each 10 °C [2].", "Holm et al. [3] reported 7% (Fig. 2).", "The loss was 34% (Fig. 1, adapted from [48]).", "According to [3], the slices were measured at 20 °C."] {
+            assert!(!here(text), "{text}");
+        }
     }
 
     /// The form of the sample paper: the work is named in one sentence, and its values stand in the next one.

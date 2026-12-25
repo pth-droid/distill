@@ -59,7 +59,8 @@ const MISLEADING: &str = "
 - Every note, caveat, limitation and reason: a person reads it, not a writer. Give the fact of the document that this reader needs (\"The 38 kg are of day 28, the curve is of day 91\"), never an order (\"cite …\", \"cần nêu …\", \"nên ghi …\") or a remark on this text, its summary or its quotes.
 - Call your own conclusion an inference, but never write that the authors do not say it: another part can.
 - A note that the document contradicts itself names both places and what each says, of the same quantity, group and analysis. Two analyses with two results are no contradiction.
-- Parts that do not add up to the whole are \"among them\" (\"trong đó có\"), not \"consists of\" (\"gồm\"). A total of two things is called so (\"tổng cộng\").";
+- Parts that do not add up to the whole are \"among them\" (\"trong đó có\"), not \"consists of\" (\"gồm\"). A total of two things is called so (\"tổng cộng\").
+- A fact of a cited work inside an idea about this study names that work in its sentence (\"theo Holm và cộng sự\").";
 
 /// The guidance of a stage for a document: in its words, with the rules of trust.
 pub fn stage_instructions(stage: &str, guidance: &str) -> String {
@@ -233,7 +234,7 @@ mod tests {
         for stage in ["extraction", "synthesis", "grounding", "digest"] {
             let guidance = crate::skills::instructions(stage);
             let text = stage_instructions(stage, &guidance);
-            for rule in ["not significant", "a person reads it, not a writer", "names both places", "never write that the authors do not say it", "do not add up to the whole"] {
+            for rule in ["not significant", "a person reads it, not a writer", "names both places", "never write that the authors do not say it", "do not add up to the whole", "names that work in its sentence"] {
                 assert_eq!(text.matches(rule).count(), 1, "{stage}: {rule}");
                 assert!(!guidance.contains(rule) && !crate::pipeline::all_instructions().contains(rule), "{stage}: {rule}");
             }

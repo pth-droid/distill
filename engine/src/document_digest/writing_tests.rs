@@ -135,7 +135,7 @@ fn a_value_of_a_cited_work_is_never_a_result_of_this_study() {
         item["answer"] = json!("Hệ số tốc độ là 3,2·10⁻³ ở 45 °C.");
         item["question"] = json!("Màu mất nhanh thế nào?");
         assert_eq!(writer.faults("stop:chapter_04", &item), Vec::<String>::new());
-        // A mark that is not in the sentence is replaced by the one that is.
+        // A mark that stands nowhere is replaced by the one of the sentence.
         let mut texts = texts.clone();
         texts.get_mut("claim:u_papaya").unwrap()["citations"] = json!(["[9]"]);
         assert_eq!(writer.record(&texts, &BTreeSet::new())["claims"]["u_papaya"]["citations"], json!(["[3]"]));
@@ -308,5 +308,41 @@ fn the_example_of_the_guidance_has_the_shape_of_an_answer() {
         for item in list(&answer, list_name) {
             assert_eq!(item.as_object().unwrap().keys().collect::<BTreeSet<_>>(), known, "{list_name}");
         }
+    }
+}
+
+/// F33 and F35 on ideas with other passages.
+#[test]
+fn an_idea_with_two_works_names_both() {
+    let (mut source, mut knowledge, _) = piece();
+    source["snippets"][15]["text"] = json!("Holm et al. [3] dried papaya. They reported a loss of 29.3%. Dahl [4] dried guava. The loss was 7.5% from the first to the second day (Fig. 1) [2]. Reed [5] dried apples.");
+    let unit = knowledge["units"].as_array_mut().unwrap().iter_mut().find(|unit| unit["id"] == "u_papaya").unwrap();
+    unit["summary"] = json!("Đu đủ mất 29.3%, ổi cũng được sấy.");
+    unit["evidence"] = json!([{"snippet_ids": ["s000016"], "quote": "They reported a loss of 29.3%."}, {"snippet_ids": ["s000016"], "quote": "Dahl [4] dried guava."}]);
+    let writer = Writer::new(&source, &knowledge, "research");
+    let marks = |named: Value| {
+        let texts: Texts = [("claim:u_papaya".to_string(), json!({"idea_id": "u_papaya", "owner": "other_study", "citations": named}))].into();
+        writer.record(&texts, &BTreeSet::new())["claims"]["u_papaya"]["citations"].clone()
+    };
+    assert_eq!(marks(json!(["[4]"])), json!(["[3]", "[4]"]));
+    assert_eq!(marks(json!([])), json!(["[3]", "[4]"]));
+    assert_eq!(marks(json!(["[5]", "[9]"])), json!(["[3]", "[4]", "[5]"]), "a work that the AI names stands in the passage");
+}
+
+#[test]
+fn an_own_measurement_with_a_citation_is_of_this_study_when_the_ai_says_so_twice() {
+    let (mut source, mut knowledge, _) = piece();
+    source["snippets"][15]["text"] = json!("The slices were dry. The loss was 7.5% from the first to the second day (Fig. 1) [2]. The loss doubles to 9.5% with heat [3].");
+    let unit = |knowledge: &mut Value, number: &str, quote: &str| {
+        let unit = knowledge["units"].as_array_mut().unwrap().iter_mut().find(|unit| unit["id"] == "u_papaya").unwrap();
+        unit["summary"] = json!(format!("Mất {number}."));
+        unit["evidence"] = json!([{"snippet_ids": ["s000016"], "quote": "The slices were dry."}, {"snippet_ids": ["s000016"], "quote": quote}]);
+    };
+    let claim = json!({"idea_id": "u_papaya", "owner": "this_study", "citations": []});
+    for (number, quote, stands) in [("7.5%", "The loss was 7.5% from the first to the second day", true), ("9.5%", "The loss doubles to 9.5% with heat", false)] {
+        unit(&mut knowledge, number, quote);
+        let writer = Writer::new(&source, &knowledge, "research");
+        assert!(!writer.faults("claim:u_papaya", &claim).is_empty(), "{quote}: it is asked again");
+        assert_eq!(writer.faults_again("claim:u_papaya", &claim).is_empty(), stands, "{quote}");
     }
 }

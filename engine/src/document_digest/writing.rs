@@ -623,6 +623,19 @@ impl<'a> Writer<'a> {
         }
     }
 
+    /// The faults of a second text. An idea with a number in a sentence that cites a work is of this study when the AI says so
+    /// twice and the sentence tells what was done or shown here (F35).
+    pub fn faults_again(&self, id: &str, item: &Value) -> Vec<String> {
+        let faults = self.faults(id, item);
+        let done_here = || {
+            let unit = self.units.get(text(item, "idea_id"))?;
+            let sentences = self.sentences(unit);
+            let mut others = sentences.iter().filter(|sentence| sentence.of_others && sentence.quoted).peekable();
+            Some(others.peek().is_some() && others.all(owner::is_done_here))
+        };
+        if id.starts_with("claim:") && item["owner"] == "this_study" && !faults.is_empty() && done_here() == Some(true) { Vec::new() } else { faults }
+    }
+
     fn claim_faults(&self, claim: &Value) -> Option<String> {
         let unit = self.units.get(text(claim, "idea_id"))?;
         let sentences = self.sentences(unit);
@@ -872,10 +885,19 @@ impl<'a> Writer<'a> {
         }
         let written = texts.get(&format!("claim:{}", text(unit, "id"))).cloned().unwrap_or(Value::Null);
         let owner = Some(text(&written, "owner")).filter(|owner| OWNERS.contains(owner)).unwrap_or("unclear");
-        // The marks are read from the document: the ones that the AI names when they stand there, else all of the sentence.
-        let stand = marks_of(self.sentences(unit).iter().filter(|sentence| sentence.quoted));
-        let named: Vec<String> = list(&written, "citations").iter().filter_map(Value::as_str).flat_map(|mark| owner::named_marks(mark, self.raised)).filter(|mark| stand.contains(mark)).collect();
-        let mut marks = if owner != "other_study" { Vec::new() } else if named.is_empty() { stand } else { named };
+        // The marks are read from the document: every one of the quoted sentences, and the ones that the AI names when they stand
+        // in the same passages, because a sentence can speak of the work that an earlier one names (F33).
+        let sentences = self.sentences(unit);
+        let named: Vec<String> = list(&written, "citations").iter().filter_map(Value::as_str).flat_map(|mark| owner::named_marks(mark, self.raised)).collect();
+        let stand = marks_of(sentences.iter().filter(|sentence| sentence.quoted));
+        let mut marks: Vec<String> = marks_of(sentences.iter()).into_iter().filter(|mark| owner == "other_study" && (stand.contains(mark) || named.contains(mark))).collect();
+        // When there are too many, the ones that the AI names stay, in the order of the document.
+        let mut room = MOST_CITATIONS.saturating_sub(marks.iter().filter(|mark| named.contains(mark)).count());
+        marks.retain(|mark| {
+            let fits = named.contains(mark) || room > 0;
+            room = if named.contains(mark) { room } else { room.saturating_sub(1) };
+            fits
+        });
         marks.truncate(MOST_CITATIONS);
         json!({"owner": owner, "citations": marks})
     }

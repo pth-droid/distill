@@ -318,3 +318,41 @@ fn measure_what_the_ideas_add_to_the_reviews() {
         }
     }
 }
+
+/// The owner marks of the saved answers with the rules of now, where they differ from the saved digest (F33, F35).
+#[test]
+#[ignore = "needs saved pieces on this machine"]
+fn measure_the_owner_marks() {
+    use super::writing::{Texts, Writer};
+    let jobs = std::env::var("DISTILL_MEASURE_JOBS").unwrap();
+    for (folder, job) in std::env::var("DISTILL_MEASURE").unwrap().split(';').zip(jobs.split(';')) {
+        let (source, knowledge) = (read(folder, "source.json"), read(folder, "knowledge.json"));
+        let saved = read(job, "knowledge.json")["document_digest"]["claims"].clone();
+        let writer = Writer::new(&source, &knowledge, "research");
+        let mut texts = Texts::new();
+        let mut second = Texts::new();
+        for file in std::fs::read_dir(std::path::Path::new(job).join("checkpoints")).unwrap().flatten() {
+            let name = file.file_name().to_string_lossy().to_string();
+            if !name.starts_with("digest_r3_") || name.contains("review") {
+                continue;
+            }
+            let answer = serde_json::from_str::<Value>(&std::fs::read_to_string(file.path()).unwrap()).unwrap()["data"]["answer"].clone();
+            for claim in list(&answer, "claims") {
+                let id = format!("claim:{}", text(claim, "idea_id"));
+                if name.contains("repair") { second.insert(id, claim.clone()) } else { texts.insert(id, claim.clone()) };
+            }
+        }
+        for (id, claim) in &second {
+            let mut claim = claim.clone();
+            if !writer.faults_again(id, &claim).is_empty() || !writer.faults(id, &claim).is_empty() && saved[&id[6..]]["owner"] != "unclear" {
+                claim["owner"] = saved[&id[6..]]["owner"].clone();
+            }
+            texts.insert(id.clone(), claim);
+        }
+        let now = writer.record(&texts, &Default::default())["claims"].clone();
+        println!("OWNERS {folder}: {} ideas", now.as_object().unwrap().len());
+        for (id, claim) in now.as_object().unwrap().iter().filter(|(id, claim)| saved[id.as_str()] != **claim) {
+            println!("OWNER {folder} {id}: {} -> {claim}", saved[id.as_str()]);
+        }
+    }
+}
