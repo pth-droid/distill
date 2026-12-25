@@ -305,3 +305,10 @@ fn the_parts_and_the_ranges_of_a_date_count() {
     passes("tỷ lệ 45/13/2020", "a ratio of 45/13/2020");
     passes("Có 31 khay may mắn, 2020 lát.", "31 trays may have 2020 slices");
 }
+
+/// F45: "5/10/15%" is three levels that share a unit, not one ratio. Each level is still checked alone.
+#[test]
+fn percents_joined_by_slashes_are_each_a_value() {
+    passes("Ba mức tro 5/10/15%.", "with 5%, 10%, and 15% SCG ash");
+    assert_eq!(faults("Ba mức tro 5/10/25%.", "with 5%, 10%, and 15% SCG ash"), [Fault::Missing]);
+}

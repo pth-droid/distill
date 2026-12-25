@@ -642,6 +642,11 @@ impl Scan {
         if self.chars[start..joined].contains(&'/') && self.chars[start..joined].iter().any(|character| matches!(character, '.' | ',')) {
             joined = end;
         }
+        // `5/10/15%` are levels that share a unit, not a ratio; two shares of a whole, `80/20%`, stay one.
+        let shares: u32 = self.chars[start..joined].iter().collect::<String>().split('/').filter_map(|part| part.parse::<u32>().ok()).sum();
+        if self.chars[start..joined].contains(&'/') && self.at(self.after_spaces(joined)) == Some('%') && shares != 100 {
+            joined = end;
+        }
         if joined > end {
             let printed = self.printed(start, joined);
             let (direction, drawn, loose) = self.direction_before(start).map_or((None, false, false), |(direction, drawn, loose)| (Some(direction), drawn, loose));
