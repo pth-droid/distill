@@ -96,3 +96,20 @@ test('the button is reachable by keyboard and works on a phone-sized window', as
   await expect(back(page)).toBeHidden();
   await expect(page.locator('#route-status, [role=status]').first()).toContainText(/Back at the place/);
 });
+
+test('Alt+B goes back, and does nothing when there is no place to go back to', async ({page}) => {
+  await open(page);
+  await page.keyboard.press('Alt+b');
+  await expect(back(page)).toBeHidden();
+  await page.locator('.route-link').nth(1).click();
+  await scrollSettled(page);
+  const before = await reading(page);
+  await page.locator('.route-link').nth(4).click();
+  await scrollSettled(page);
+  await expect(back(page)).toBeVisible();
+  await page.keyboard.press('Alt+b');
+  const after = await reading(page);
+  expect(after.text).toBe(before.text);
+  expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(2);
+  await expect(back(page)).toBeHidden();
+});

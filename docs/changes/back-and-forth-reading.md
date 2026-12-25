@@ -9,7 +9,7 @@ One button, "← Về chỗ đang đọc" ("← Back to where I was reading"), f
 being read, the page keeps the thing at the reading line (a node) and its height on the screen: a stop of the route (click, arrow keys,
 the ends under the route), and "Xem trong tài liệu gốc" / a search hit (`jumpSource`). The last 5 places are kept. Moves within 1.5 seconds
 of the last one count as one trip (arrow keys). The button brings the same thing to the same height, opens the boxes around it, and puts the
-focus there. It goes away when the person scrolls back by hand. No hotkeys, no history across closing the piece, and not yet: change of
+focus there. It goes away when the person scrolls back by hand. Hotkey Alt+B ("back"; Alt+Left is the browser's "leave the page", a single letter would act while typing): heard in the page, and forwarded by `ui/page-edit.js` when the focus is in the app window. The button stays for touch and for people who do not know the key. No history across closing the piece, and not yet: change of
 level, the panel of an idea (it has its own "← Về"), "Xem trang gốc". Code: `reader-route.js` ("Back to the place"), `reader-document.js`
 (`jumpSource`), `reader-route.css`. Test: `tests_app/browser/document-back.spec.js`. Only new or redrawn pages get it.
 Not run: the engine builds on Windows only, so the browser test must run on the owner's machine.

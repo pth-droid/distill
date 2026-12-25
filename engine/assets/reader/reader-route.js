@@ -112,6 +112,10 @@
       release();if(!place.node.hasAttribute('tabindex'))place.node.tabIndex=-1;place.node.focus({preventScroll:true});
       announce(t('Back at the place you were reading','Đã về chỗ đang đọc'));
     }
+    // The key is Alt+B ("back"). Alt+Left is the browser's own "leave the page", and a single letter would act while a person writes.
+    // It is heard here when the focus is in the page; when the focus is in the window of the app, the app tells the page (ui/page-edit.js).
+    document.addEventListener('keydown',event=>{if(event.code==='KeyB'&&event.altKey&&!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&trail.length){event.preventDefault();comeBack();}});
+    addEventListener('message',event=>{if(event.source===window.parent&&window.parent!==window&&event.data?.type==='distill-page-back'&&trail.length)comeBack();});
     // A person who scrolls back to the place by hand has no use for the button.
     let drift=0;
     addEventListener('scroll',()=>{clearTimeout(drift);drift=setTimeout(()=>{const top=trail[trail.length-1];if(top&&top.node.isConnected&&Math.abs(top.node.getBoundingClientRect().top-top.offset)<60){trail.pop();showBack();}},300);},{passive:true});

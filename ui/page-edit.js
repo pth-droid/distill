@@ -87,3 +87,5 @@ $('page-edit').addEventListener('click',editPage);
 $('edit-cancel').addEventListener('click',leavePageEdit);
 $('edit-save').addEventListener('click',savePageEdit);
 addEventListener('beforeunload',event=>{if(pageChanges())event.preventDefault();});
+// Back-and-forth reading: Alt+B with the focus in the window of the app goes to the page, which keeps the places (reader-route.js).
+document.addEventListener('keydown',event=>{if(event.code!=='KeyB'||!event.altKey||event.ctrlKey||event.metaKey||event.shiftKey||state.readerDeck||state.editing||!document.getElementById('view-reader')||document.getElementById('view-reader').hidden)return;event.preventDefault();$('reader-frame').contentWindow?.postMessage({type:'distill-page-back'},'*');});
