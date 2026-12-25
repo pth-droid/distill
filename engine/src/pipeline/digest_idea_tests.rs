@@ -202,7 +202,7 @@ async fn the_first_stop_of_an_earlier_request_is_compared_in_the_last_one() {
     let both = json!([{"snippet_ids": ["s000005"], "quote": "Slices dried at 45 °C kept 91.4%"}, {"snippet_ids": ["s000016"], "quote": "Drying at 45 °C took 18.5 h"}]);
     for (verdict, taken) in [("one_sided", true), ("unsupported", false)] {
         let evidence = both.clone();
-        let (_, record, asked) = in_small_requests(move |title, body, answer| match title {
+        let (outcome, record, asked) = in_small_requests(move |title, body, answer| match title {
             "DigestReview" if body.get("later_stops").is_some() && !body.to_string().contains("cho thấy cách này") => json!({"issues": [issue("stop:chapter_01", verdict, "Phần kết quả cho thấy cách này mất 18.5 giờ.")]}),
             "DigestDraft" if body.get("sent_back").is_some() => repaired(body, |id, stop| if id == "stop:chapter_01" {
                 (stop["answer"], stop["result"], stop["evidence"]) = (json!(TWO_SIDES), json!("partly"), evidence.clone());
@@ -216,5 +216,6 @@ async fn the_first_stop_of_an_earlier_request_is_compared_in_the_last_one() {
         let stop = &record["stops"][0];
         assert_eq!(stop["answer"] == TWO_SIDES, taken, "{verdict}: {stop}");
         assert!(!text(stop, "answer").is_empty(), "{verdict}");
+        assert_eq!(outcome.sent_back.contains_key("stop:chapter_01"), taken, "{verdict}: {:?}", outcome.sent_back);
     }
 }
