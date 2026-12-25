@@ -309,6 +309,40 @@ After the record: `origin/master` `e40015f` (PR 39 to 41) was merged into the br
 
 Each track has its own build folder and port. The lead merges B and C into this branch after their review. T8 starts on the merged state. The gates run on the merged state, not on a track.
 
+### Record of M2 and M3 (2026-12-25)
+
+What was built, by track. All builders and the reviewer are Claude agents and the lead; local commits only.
+
+| Task | What it gives | Where |
+| --- | --- | --- |
+| T4 | the vertical route, the thin bar, the words of a section inside its stop, "Continue at <stop>" | `engine/assets/reader/reader-route.*`, `engine/src/sections/route.rs`, `engine/src/last_stop.rs` |
+| T5 | a copy of the PDF beside the piece, "Open the original" with the passage marked | `engine/src/originals*`, `ui/original.js`, `engine/assets/reader/reader-original.*` |
+| T7 | the digest in two AI steps, and the checks by code: numbers, "not in the document", whose claim, limits, language, terms | `engine/src/document_digest/`, `engine/src/pipeline/digest_pass.rs`, `skills/paper-digest/SKILL.md` |
+| T8 | question, result and answer at each stop, the three levels, the card, claim marks, terms, editing, "Document type" on the Create page | `engine/src/digest_page.rs`, `engine/assets/reader/reader-digest*` |
+
+Findings of the lead's reviews and of the first live runs, all repaired and rechecked:
+
+| Finding | What was wrong | Repair |
+| --- | --- | --- |
+| F6 | a sign without a name in the PDF was lost ("≥", "≤") | kept in its place, named when its shape leaves no doubt |
+| F7, F8 | a paragraph joined over a column that does not fit; letters of a cut or turned page lost | stricter join; every letter that is seen is kept |
+| F9 to F11 | the last stop was lost at a restart; long names cut; many quotes of one place | kept by the library; whole name in view; quotes of one place together |
+| F12, F13 | a card line rested on a part of a long paper; "uncertain" without a reason | the card reads all parts; a reason is needed |
+| F14, F23 | old tests of the original page; the place in a row of the full text | tests on the route; the place itself is the button |
+| **F15** | true results that find nothing ("no association with haemorrhagic stroke") were removed as if they said that the paper lacks something: 63 of 120 removed sentences were true | the subject of the sentence decides. The saved ideas of the four papers read again: no true sentence removed, 4 debatable |
+| **F16** | a note said that a number is not in the document, and it was: 8 false notes | the number is looked for in the whole document first: 0 false notes |
+| F17 | one limit stood in two or three lines | one line for one limit |
+| F18 | a sum or a direction that no passage gives | goes back to the AI once; recorded |
+| F19 | numbers with another decimal sign than the document | the digest writes them as the document prints them |
+| F20 to F22 | English words in a Vietnamese page; raised citation marks read as numbers | one language; marks are shown as `[46]` |
+| F24, F26 | up to seven closed boxes at one stop; terms took much room | one closed box, "Đọc nguyên văn (7 phần)"; one small line |
+| F25 | 15 terms had a meaning that no reader could open | a term must stand in a text that the page shows |
+
+**Defaults set during M2 and M3, can be changed:** a place in the full text is itself the button of the original; "Document type" goes back to Automatic for each new file; the numbers of a digest have the decimal and thousands signs of the document; an unclear sum or direction is sent back once and never deleted for that reason alone; a contradiction inside the paper always keeps a line of its own.
+
+@@RUNS@@
+**Known and left:** the result word ("Không.", "Một phần.") cannot be edited alone; a card line that says "not stated" can be hidden but not filled; about one second of the reading place can be lost when the window closes suddenly; a page with sideways text is split into more passages; pieces made before this change keep their page; ideas of the joining steps that no chapter leads to are shown only in the other views, not at a stop.
+
 ## 7. Decisions of the owner
 
 **Decided 2026-12-24, all three as recommended ("Duyệt cả ba"): D1 = A, D2 = A, D3 = A.** The options are kept below for the record.

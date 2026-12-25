@@ -2833,7 +2833,7 @@ fn dropped_charts_limitation(dropped: &[Value], vietnamese: bool) -> Vec<String>
     let description = dropped.len() - numbers;
     let mut lines = Vec::new();
     if vietnamese {
-        for (count, cause) in [(numbers, "không khớp được số liệu của nó với tài liệu"), (description, "mô tả của nó không theo đúng quy tắc của biểu đồ")] {
+        for (count, cause) in [(numbers, "app chưa đối chiếu được số và đơn vị của nó với tài liệu"), (description, "mô tả của nó không theo đúng quy tắc của biểu đồ")] {
             if count > 0 {
                 lines.push(format!("{count} biểu đồ đã bị bỏ vì {cause}."));
             }

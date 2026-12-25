@@ -359,7 +359,7 @@ async fn an_unchanged_card_line_is_not_reviewed_again() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_document_says_in_its_output_language_that_a_chart_was_left_out() {
     let (source, _, _) = piece();
-    for (language, line) in [("vi", "1 biểu đồ đã bị bỏ vì không khớp được số liệu của nó với tài liệu."), ("en", "1 chart was left out because its numbers could not be matched to the source.")] {
+    for (language, line) in [("vi", "1 biểu đồ đã bị bỏ vì app chưa đối chiếu được số và đơn vị của nó với tài liệu."), ("en", "1 chart was left out because its numbers could not be matched to the source.")] {
         let folder = Folder::new();
         let (made, _) = run_in(&folder, &source, json!({"language": language}), |title, body, answer| {
             if title != "FigureSet" {
