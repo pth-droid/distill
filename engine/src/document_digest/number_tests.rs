@@ -257,6 +257,8 @@ fn right_numbers_of_the_next_runs_pass() {
     assert_eq!(faults("người dưới 40 tuổi", "adults aged 40 years or older"), [Fault::Direction]);
     assert_eq!(faults("tỷ lệ 1:3", "a third (1/3) of the fruit"), [Fault::Missing]);
     assert_eq!(faults("tăng 5 lần", "5 replications"), [Fault::NoUnit]);
+    // F40: "lần lượt" says "in turn", it is no unit. The numbers only lack the unit, which gives no note.
+    assert!(!faults("Các mẫu 5, 10, 15 lần lượt đạt thấp hơn.", "substituted with 5, 10, and 15% of the cement").contains(&Fault::Unit));
     assert_eq!(faults("Tốc độ 2,5; 4 và 5 °C/phút.", "at 2.5, 4.0 and 5.0 kPa"), [Fault::NoUnit, Fault::NoUnit, Fault::Unit]);
     assert_eq!(alarms_in("Hình 2 và 7 cho thấy điều này.", "The models are shown.", "Fig 2. Bars.", "vi"), [("7".to_string(), Fault::Label)]);
 }

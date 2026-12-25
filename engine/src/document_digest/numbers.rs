@@ -409,6 +409,8 @@ impl Scan {
             for spelling in *spellings {
                 let long = spelling.chars().count() > 3;
                 let Some(end) = self.reads(index, spelling, false).or_else(|| self.reads(index, spelling, true).filter(|_| long)) else { continue };
+                // "15 lần lượt" is "15, in turn", not fifteen times.
+                if *spelling == "lần" && self.reads(self.after_spaces(end), "lượt", true).is_some() { continue; }
                 let letter = spelling.chars().last().is_some_and(char::is_alphabetic);
                 if (!letter || self.ends(end)) && best.is_none_or(|(_, longest)| end > longest) {
                     best = Some((unit, end));
