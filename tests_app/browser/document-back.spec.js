@@ -217,3 +217,50 @@ test('the shortcuts stay silent while a person types in the search box', async (
   await page.keyboard.press('Alt+Backspace');
   await expect(back(page)).toBeHidden();
 });
+
+test('the right Alt key (AltGr: Ctrl+Alt with the AltGraph state) counts as Alt in the page', async ({page}) => {
+  await open(page);
+  await page.locator('.route-link').nth(1).click();
+  await page.waitForTimeout(1700);
+  await page.locator('.route-link').nth(4).click();
+  await page.waitForTimeout(1700);
+  await expect(back(page)).toBeVisible();
+  const graph = await page.evaluate(() => {
+    const event = new KeyboardEvent('keydown', {code: 'Backspace', key: 'Backspace', ctrlKey: true, altKey: true, modifierAltGraph: true, bubbles: true, cancelable: true});
+    document.body.dispatchEvent(event);
+    return {graph: event.getModifierState('AltGraph'), prevented: event.defaultPrevented};
+  });
+  expect(graph).toEqual({graph: true, prevented: true});
+  // A plain Ctrl+Alt (no AltGraph state) is not the shortcut.
+  await page.locator('.route-link').nth(2).click();
+  await page.waitForTimeout(1700);
+  const plain = await page.evaluate(() => {
+    const event = new KeyboardEvent('keydown', {code: 'Backspace', key: 'Backspace', ctrlKey: true, altKey: true, bubbles: true, cancelable: true});
+    document.body.dispatchEvent(event);
+    return event.defaultPrevented;
+  });
+  expect(plain).toBe(false);
+});
+
+test('the app window loads its shortcut script without an error, and the shortcuts reach the page from outside the frame', async ({page}) => {
+  const errors = watch(page);
+  await page.setViewportSize({width: 1400, height: 800});
+  const id = await makePiece(page, {text: PAPER});
+  await page.goto('/');
+  await page.evaluate(id => openPage(id), id);
+  const frame = page.frameLocator('#reader-frame');
+  await expect(frame.locator('.route-stop').first()).toHaveClass(/here/);
+  // A script that fails to parse (a name that app.js already uses) would leave these undefined.
+  expect(await page.evaluate(() => typeof keys + typeof KEY_ACTIONS)).toBe('objectobject');
+  await frame.locator('.route-link').nth(1).click();
+  await page.waitForTimeout(1700);
+  await frame.locator('.route-link').nth(4).click();
+  await page.waitForTimeout(1700);
+  await expect(frame.locator('.route-back')).toBeVisible();
+  await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); });
+  await page.keyboard.press('Alt+Backspace');
+  await page.waitForTimeout(500);
+  await page.keyboard.press('Alt+Backspace');
+  await expect(frame.locator('.route-back')).toBeHidden();
+  expect(errors).toEqual([]);
+});

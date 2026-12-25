@@ -26,8 +26,8 @@ let keys=(()=>{
   return chosen;
 })();
 // The right Alt key of many Windows keyboards is AltGr, which the browser reports as Ctrl+Alt: it counts as Alt here.
-const pressed=event=>{const graph=Boolean(event.getModifierState?.('AltGraph'));return {code:event.code,alt:event.altKey||graph,ctrl:event.ctrlKey&&!graph,shift:event.shiftKey,meta:event.metaKey};};
-const keyMatches=(event,key)=>comboId(pressed(event))===comboId(key);
+const pressedKey=event=>{const graph=Boolean(event.getModifierState?.('AltGraph'));return {code:event.code,alt:event.altKey||graph,ctrl:event.ctrlKey&&!graph,shift:event.shiftKey,meta:event.metaKey};};
+const keyMatches=(event,key)=>comboId(pressedKey(event))===comboId(key);
 function sendBackKey(target){(target||document.getElementById('reader-frame')?.contentWindow)?.postMessage({type:'distill-page-keys',keys},'*');}  // also called by page-edit.js when a page is ready
 function saveKeys(){try{const changed=Object.fromEntries(Object.entries(keys).filter(([name,key])=>comboId(key)!==comboId(KEY_DEFAULTS[name])));if(Object.keys(changed).length)localStorage.setItem(KEY_STORE,JSON.stringify(changed));else localStorage.removeItem(KEY_STORE);}catch{}}
 function setKey(name,key){keys={...keys,[name]:key};saveKeys();paintKeys();sendBackKey();}
@@ -49,7 +49,7 @@ function paintKeys(){for(const {name} of KEY_ACTIONS){const button=document.getE
       if(!listening||isModifierCode(event.code))return;  // wait for the key itself
       event.preventDefault();event.stopPropagation();
       if(event.code==='Escape'){stop();say(keyHint);return;}
-      const key=pressed(event);
+      const key=pressedKey(event);
       if(!keyOk(key)){say(`${comboName(key)} cannot be used: it needs Alt, Ctrl or the Windows key, and Windows or the browser may already use it. Press other keys.`);return;}
       const other=KEY_ACTIONS.find(item=>item.name!==name&&comboId(keys[item.name])===comboId(key));
       if(other){say(`${comboName(key)} is already used for "${other.label}". Press other keys.`);return;}
