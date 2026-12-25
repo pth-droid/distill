@@ -112,11 +112,11 @@
       release();if(!place.node.hasAttribute('tabindex'))place.node.tabIndex=-1;place.node.focus({preventScroll:true});
       announce(t('Back at the place you were reading','Đã về chỗ đang đọc'));
     }
-    // The key is Alt+B by default, and the person can change it in the settings of the app (ui/keys.js), which tells the page.
+    // The key is Alt+Backspace by default, and the person can change it in the settings of the app (ui/keys.js), which tells the page.
     // Alt+Left is the browser's own "leave the page", and a single letter would act while a person writes, so the key needs Alt, Ctrl or
     // Meta (or is a function key). It is heard here when the focus is in the page; when the focus is in the window of the app, the app
     // tells the page to go back (ui/keys.js). A saved file outside the app keeps the default.
-    let backKey={code:'KeyB',alt:true,ctrl:false,shift:false,meta:false};
+    let backKey={code:'Backspace',alt:true,ctrl:false,shift:false,meta:false};
     const keyName=({code,alt,ctrl,shift,meta})=>[ctrl&&'Ctrl',alt&&'Alt',shift&&'Shift',meta&&'Win',code.replace(/^Key|^Digit/,'').replace('Arrow','')].filter(Boolean).join('+');
     const nameBack=()=>{back.title=t('Shortcut: ','Phím tắt: ')+keyName(backKey);};nameBack();
     document.addEventListener('keydown',event=>{

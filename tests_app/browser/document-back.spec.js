@@ -103,9 +103,9 @@ test('the button is reachable by keyboard and works on a phone-sized window', as
   await expect(page.locator('#route-status, [role=status]').first()).toContainText(/Back at the place/);
 });
 
-test('Alt+B goes back, and does nothing when there is no place to go back to', async ({page}) => {
+test('Alt+Backspace goes back, and does nothing when there is no place to go back to', async ({page}) => {
   await open(page);
-  await page.keyboard.press('Alt+b');
+  await page.keyboard.press('Alt+Backspace');
   await expect(back(page)).toBeHidden();
   await page.locator('.route-link').nth(1).click();
   await scrollSettled(page);
@@ -113,15 +113,15 @@ test('Alt+B goes back, and does nothing when there is no place to go back to', a
   await page.locator('.route-link').nth(4).click();
   await scrollSettled(page);
   await expect(back(page)).toBeVisible();
-  await page.keyboard.press('Alt+b');
+  await page.keyboard.press('Alt+Backspace');
   const after = await reading(page);
   expect(after.text).toBe(before.text);
   expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(2);
-  // The top of the page is the one place left; a second Alt+B goes there, and then it does nothing.
+  // The top of the page is the one place left; a second Alt+Backspace goes there, and then it does nothing.
   await expect(back(page)).toBeVisible();
-  await page.keyboard.press('Alt+b');
+  await page.keyboard.press('Alt+Backspace');
   await expect(back(page)).toBeHidden();
-  await page.keyboard.press('Alt+b');
+  await page.keyboard.press('Alt+Backspace');
   await expect(back(page)).toBeHidden();
 });
 
@@ -129,7 +129,7 @@ test('the shortcut can be changed in the settings and the page hears it, with th
   await page.setViewportSize({width: 1400, height: 800});
   const id = await makePiece(page, {text: PAPER});
   await page.goto('/#settings/keys');
-  await expect(page.locator('#key-back')).toHaveText('Alt+B');
+  await expect(page.locator('#key-back')).toHaveText('Alt+Backspace');
   await page.locator('#key-back').click();
   await page.keyboard.press('Alt+a');
   await expect(page.locator('#key-back')).toHaveText('Alt+A');
@@ -150,8 +150,8 @@ test('the shortcut can be changed in the settings and the page hears it, with th
   await page.waitForTimeout(1700);
   await expect(frame.locator('.route-back')).toBeVisible();
   await expect(frame.locator('.route-back')).toHaveAttribute('title', /Alt\+A/);
-  // Alt+B no longer does it; Alt+A does, with the focus in the page.
-  await page.keyboard.press('Alt+b');
+  // Alt+Backspace no longer does it; Alt+A does, with the focus in the page.
+  await page.keyboard.press('Alt+Backspace');
   await expect(frame.locator('.route-back')).toBeVisible();
   await page.keyboard.press('Alt+a');
   // The first move from the top left an earlier place too, so a second press goes there and then none is left.

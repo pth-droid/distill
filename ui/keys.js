@@ -2,7 +2,7 @@
    kept in this browser (the app has no other place for a setting of the window), applies at once, and is told to the reading page,
    which is in a sandbox and hears keys only when it has the focus. With the focus in the window of the app, this script hears the key
    and tells the page. */
-const BACK_DEFAULT={code:'KeyB',alt:true,ctrl:false,shift:false,meta:false},BACK_STORE='distill-key-back';
+const BACK_DEFAULT={code:'Backspace',alt:true,ctrl:false,shift:false,meta:false},BACK_STORE='distill-key-back';
 // Keys that belong to Windows, the browser or the window, or that a person needs for typing and moving.
 const BACK_TAKEN=['Alt+ArrowLeft','Alt+ArrowRight','Alt+F4','Alt+Tab','Alt+Space','Alt+Home','Ctrl+KeyW','Ctrl+KeyT','Ctrl+KeyN','Ctrl+KeyR','Ctrl+KeyQ','Ctrl+KeyL','Ctrl+KeyC','Ctrl+KeyV','Ctrl+KeyX','Ctrl+KeyA','Ctrl+KeyZ','Ctrl+KeyY','Ctrl+KeyF','Ctrl+KeyS','Ctrl+KeyP','Ctrl+Tab','F5','F11','F12','F1'];
 const comboId=key=>[key.ctrl&&'Ctrl',key.alt&&'Alt',key.shift&&'Shift',key.meta&&'Meta',key.code].filter(Boolean).join('+');
@@ -35,7 +35,7 @@ function setBackKey(key){
     if(!backKeyOk(key)){say(`${comboName(key)} cannot be used: it needs Alt, Ctrl or the Windows key, and Windows or the browser may already use it. Press other keys.`);return;}
     stop();setBackKey(key);say(`The shortcut is now ${comboName(key)}.`);
   });
-  document.getElementById('key-back-reset')?.addEventListener('click',()=>{stop();setBackKey(BACK_DEFAULT);say('The shortcut is Alt+B again.');});
+  document.getElementById('key-back-reset')?.addEventListener('click',()=>{stop();setBackKey(BACK_DEFAULT);say('The shortcut is Alt+Backspace again.');});
   paintBackKey();
 }
 // With the focus in the window of the app, outside the reading frame, the key goes to the page, which keeps the places.
