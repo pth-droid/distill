@@ -2922,6 +2922,9 @@ fn normalize_chart_spec(value: &mut Value) -> Result<(), ShapeError> {
     crate::chart_map::select(value).map_err(rule("no_form_fits"))
 }
 
+#[path = "models/chart_lists.rs"]
+mod chart_lists;
+
 /// How an idea writes a lone separator before three digits, as in "41.200".
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum NumberStyle {
@@ -3078,7 +3081,13 @@ fn chart_number_values(number: &str, style: NumberStyle) -> Vec<f64> {
     readings.into_iter().flatten().collect()
 }
 
+#[cfg(test)]
 fn idea_states_chart_value(text: &str, value: f64, unit: &str, style: NumberStyle) -> bool {
+    text_states_chart_value(text, value, unit, style, false)
+}
+
+/// `lists`: a number also takes the unit at the end of its list, or behind its own "± x".
+fn text_states_chart_value(text: &str, value: f64, unit: &str, style: NumberStyle, lists: bool) -> bool {
     chart_number_spans(text).any(|(start, end)| {
         let mut before = &text[..start];
         let after = &text[end..];
@@ -3092,7 +3101,8 @@ fn idea_states_chart_value(text: &str, value: f64, unit: &str, style: NumberStyl
         }
         let before_is_word = before.ends_with(|c: char| c.is_alphanumeric() || c == '_');
         let grouped = chart_trailing_digits(after);
-        let suffix = chart_unit_follows(after, unit) || chart_range_unit_follows(after, unit);
+        let suffix = chart_unit_follows(after, unit) || chart_range_unit_follows(after, unit)
+            || lists && chart_lists::unit_follows(text, start, end, unit);
         let prefix = matches!(unit, "$" | "€" | "£" | "₫") && before.ends_with(unit)
             && chart_word_ends(after) && !chart_multiplier_follows(after);
         !before_is_word && !grouped && (suffix || prefix)
@@ -3120,6 +3130,8 @@ struct ChartProof<'a> {
     style: NumberStyle,
     snippets: std::collections::HashMap<&'a str, &'a str>,
     source_style: NumberStyle,
+    /// Only a document gives the unit once for a list of numbers (F30).
+    lists: bool,
 }
 
 impl<'a> ChartProof<'a> {
@@ -3136,6 +3148,7 @@ impl<'a> ChartProof<'a> {
             style: number_style(knowledge),
             snippets,
             source_style: source.map_or(NumberStyle::Either, number_style),
+            lists: source.is_some_and(crate::sections::is_document),
         }
     }
 
@@ -3143,12 +3156,12 @@ impl<'a> ChartProof<'a> {
     /// does. A snippet id that is not in the source proves nothing.
     fn states(&self, unit: &Value, value: f64, declared: &str) -> bool {
         chart_number_texts(unit, self.style)
-            .any(|(text, style)| idea_states_chart_value(text, value, declared, style))
+            .any(|(text, style)| text_states_chart_value(text, value, declared, style, self.lists))
             || list(unit, "evidence").iter()
                 .flat_map(|item| list(item, "snippet_ids"))
                 .filter_map(Value::as_str)
                 .filter_map(|id| self.snippets.get(id))
-                .any(|text| idea_states_chart_value(text, value, declared, self.source_style))
+                .any(|text| text_states_chart_value(text, value, declared, self.source_style, self.lists))
     }
 }
 
@@ -4209,6 +4222,97 @@ mod tests {
             ("từ 12 lên18%", 12.0, "%", false),
         ] {
             assert_eq!(idea_states_chart_value(written, value, unit, NumberStyle::Either), accepted, "{written} / {value} {unit}");
+        }
+    }
+
+    #[test]
+    fn a_number_of_a_list_in_a_document_takes_the_unit_at_its_end() {
+        for (written, value, unit, accepted) in [
+            ("loads of 41, 27, and 16 kg, respectively", 41.0, "kg", true),
+            ("loads of 41, 27, and 16 kg, respectively", 27.0, "kg", true),
+            ("41, 27 và 16 kg", 41.0, "kg", true),
+            ("41, 27 hoặc 16 kg", 27.0, "kg", true),
+            ("41, 27 or 16 kg", 41.0, "kg", true),
+            ("4, 9, 14%", 4.0, "%", true),
+            ("4, 9, 14%", 9.0, "%", true),
+            ("4, 9, 14 phần trăm", 9.0, "%", true),
+            ("6.4 ± 0.2 mg", 6.4, "mg", true),
+            ("6.4±0.2 mg", 6.4, "mg", true),
+            ("6.4 ± 0.2, 7.1 ± 0.3 and 8.5 ± 0.1 mg", 6.4, "mg", true),
+            ("(−14.31, −14.22, −14.07 °C)", -14.31, "°C", true),
+            ("(−14.31, −14.22, −14.07 °C)", -14.22, "°C", true),
+            ("3.5, 4.2 kg", 3.5, "kg", true),
+            // The spread is not a value.
+            ("6.4 ± 0.2, 7.1 ± 0.3 and 8.5 ± 0.1 mg", 0.2, "mg", false),
+            // One number with a decimal comma, with and without a space.
+            ("41,27 kg", 41.0, "kg", false),
+            ("41, 27 kg", 41.0, "kg", false),
+            ("In 2021, 41 kg were sold", 2021.0, "kg", false),
+            ("In 2020 and 2021, 41 kg were sold", 2020.0, "kg", false),
+            ("4,9,14%", 4.0, "%", false),
+            // Any other word, mark or unit ends the list.
+            ("41, about 27, and 16 kg", 41.0, "kg", false),
+            ("41, 27 cm, and 16 kg", 41.0, "kg", false),
+            ("41%, 27 and 16 kg", 41.0, "kg", false),
+            ("41, 27 and 16% or 9 kg", 27.0, "kg", false),
+            ("41; 27; 16 kg", 41.0, "kg", false),
+            ("41, 27 and A16 kg", 41.0, "kg", false),
+            ("41, 27-16 kg", 41.0, "kg", false),
+            ("41, 27 và 16 triệu đồng", 41.0, "đồng", false),
+            ("41, 27 and 16 kg/m", 41.0, "kg", false),
+            ("6.4 ± 0.2 × 10³ mg", 6.4, "mg", false),
+        ] {
+            assert_eq!(text_states_chart_value(written, value, unit, NumberStyle::Either, true), accepted, "{written} / {value} {unit}");
+        }
+    }
+
+    /// The rule is for a document: another source keeps its answer (AC-P8).
+    #[test]
+    fn only_a_document_reads_the_unit_of_a_list() {
+        let quote = "The loads were 41, 27, and 16 kg, respectively.";
+        let (mut knowledge, mut plan) = ranked_chart_fixture();
+        for (unit, summary) in knowledge["units"].as_array_mut().unwrap().iter_mut().zip([41, 27, 16]) {
+            unit["title"] = json!("A load");
+            unit["summary"] = json!("One of the loads.");
+            unit["explanation"] = json!("");
+            unit["evidence"] = json!([{"snippet_ids": ["s1"], "quote": quote}]);
+            let index = [41, 27, 16].iter().position(|value| *value == summary).unwrap();
+            let mark = &mut plan["figures"][0]["chart"]["series"][0]["values"][index];
+            mark["value"] = json!(summary);
+            mark.as_object_mut().unwrap().remove("text");
+        }
+        normalize_figure_plan(&mut plan).unwrap();
+        let talk = json!({"language": "en", "metadata": {}, "snippets": [{"id": "s1", "text": quote}]});
+        let mut document = talk.clone();
+        document["metadata"][crate::sections::FIELD] = json!({"version": 1, "stops": [], "aside": {}});
+        assert!(crate::sections::is_document(&document));
+        assert!(validate_figures(&knowledge, &plan, None, None, Some(&talk)).is_err());
+        validate_figures(&knowledge, &plan, None, None, Some(&document)).unwrap();
+    }
+
+    /// The charts that the app left out of saved pieces: which ideas prove the refused value now. A file `chart.json` beside a
+    /// piece holds a figure to check whole.
+    #[test]
+    #[ignore = "needs saved pieces on this machine"]
+    fn measure_the_dropped_charts() {
+        for folder in std::env::var("DISTILL_MEASURE").unwrap().split(';') {
+            let read = |name: &str| std::fs::read_to_string(std::path::Path::new(folder).join(name)).ok().map(|text| serde_json::from_str::<Value>(&text).unwrap());
+            let (source, knowledge) = (read("source.json").unwrap(), read("knowledge.json").unwrap());
+            let proof = ChartProof::new(&knowledge, Some(&source));
+            for dropped in read("figures.json").iter().flat_map(|figures| list(figures, "dropped")) {
+                let Some(value) = dropped["value"].as_f64() else { continue };
+                let unit = dropped["unit"].as_str().unwrap_or_default();
+                let proved: Vec<&str> = list(&knowledge, "units").iter().filter(|idea| proof.states(idea, value, unit)).filter_map(|idea| idea["id"].as_str()).collect();
+                println!("DROPPED {folder} {dropped}: proved now by {proved:?}");
+            }
+            if let Some(figure) = read("chart.json") {
+                let mut plan = json!({"schema_version": "1.0", "figures": [figure]});
+                normalize_figure_plan(&mut plan).unwrap();
+                let mut as_before = plan.clone();
+                let mut talk = source.clone();
+                talk["metadata"].as_object_mut().unwrap().remove(crate::sections::FIELD);
+                println!("CHART {folder}: left out before {:?}, now {:?}, figures shown {}", discard_invalid_charts(&knowledge, &mut as_before, None, Some(&talk)), discard_invalid_charts(&knowledge, &mut plan, None, Some(&source)), list(&plan, "figures").len());
+            }
         }
     }
 
