@@ -70,7 +70,8 @@ async fn a_scanned_pdf_is_drawn_by_pdfium_read_back_and_becomes_a_source() {
         PageSpec::scan(),
         PageSpec::scan(),
     ];
-    let (status, answer) = engine.upload("bản quét.pdf", pdf_maker::pdf(&pages), &[]).await;
+    let bytes = pdf_maker::pdf(&pages);
+    let (status, answer) = engine.upload("bản quét.pdf", bytes.clone(), &[]).await;
     assert_eq!(status, 201, "{answer}");
     let id = answer["job"]["id"].as_str().unwrap().to_string();
     let waiting = waits_for(&engine, &id, "awaiting_approval").await;
@@ -100,8 +101,13 @@ async fn a_scanned_pdf_is_drawn_by_pdfium_read_back_and_becomes_a_source() {
     assert_eq!(texts[2], "Công ty Phở Hà Nội", "the page with a text layer keeps its text and its accents");
     assert!(texts[3].starts_with("Việt Nam là một đất nước có nền ẩm thực") && texts[3].contains("Phở bò là món ăn nổi tiếng nhất của người Hà Nội"), "{texts:#?}");
     assert!(source["metadata"]["document_note"].as_str().unwrap().starts_with("3 pages read from pictures by Claude Vision"), "{}", source["metadata"]);
+    // The page of each passage is known; four short pages without a heading are one part (change paper-profile, T2).
+    let record = &source["metadata"]["document_sections"];
+    assert_eq!((&record["step"], &record["places"]["s000005"]), (&json!("parts"), &json!([[3]])));
     assert!(jpegs_under(&engine.library).is_empty(), "no picture is left in the library");
     assert!(!folder.join("source.pdf").exists(), "the copy of the PDF is gone");
     assert!(!folder.join("pages").exists());
+    // The piece keeps its original all the same, for "Open the original" (change paper-profile, T5).
+    assert_eq!(std::fs::read(folder.join("original.pdf")).unwrap(), bytes);
     assert_eq!(engine.get("/api/health").await.0, 200);
 }

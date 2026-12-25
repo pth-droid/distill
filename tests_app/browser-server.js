@@ -194,4 +194,7 @@ function main() {
 const [command, ...rest] = process.argv.slice(2);
 if (command === '--spawn-janitor') spawnJanitor(rest);
 else if (command === '--janitor') janitor(rest);
-else main();
+else if (require.main === module) main();
+
+// A test that needs an engine of its own (a second start of the app) uses the same build and the same safe surroundings.
+module.exports = {ROOT, PREFIX, builtEngine: () => path.join(TARGET, 'debug', EXECUTABLE), engineEnvironment};

@@ -1,14 +1,37 @@
 /* Edit page: the interactive page in edit mode, in the reader's frame (change editor-finishing, M2). It uses the edit
    bar of the deck editor and nothing else of it: state.editing stays false, so the deck's handlers do nothing here.
    The frame is sandboxed; it reports its changes and its reading place, and this script makes the requests. */
+// The last stop of a document. The sandboxed page cannot keep it, and the app has a new address at each start, so the library
+// keeps it with the piece (last_stop.rs). While the person scrolls there is at most one write a second, with the newest stop.
+const stopWaits=new Map(),stopRoute=id=>`/api/generations/${id}/last-stop`;
+let stopWriting=false;
+const writeStop=(id,stop,more)=>json(stopRoute(id),{method:'PUT',body:JSON.stringify({stop}),...more}).catch(()=>{});  // a lost place is no reason to disturb the person
+async function keepStop(id,stop){
+  stopWaits.set(id,stop);if(stopWriting)return;stopWriting=true;
+  while(stopWaits.size){const [piece,newest]=stopWaits.entries().next().value;stopWaits.delete(piece);const pause=new Promise(done=>setTimeout(done,1000));await writeStop(piece,newest);await pause;}
+  stopWriting=false;
+}
+// The window closes: what still waits goes now.
+addEventListener('pagehide',()=>{for(const [id,stop] of stopWaits)writeStop(id,stop,{keepalive:true});stopWaits.clear();});
+// Only a page that is opened anew offers its last stop; one that is drawn again goes back to its place.
+async function offerStop(frame){
+  const id=state.readerId;let stop=null;
+  const kept=await json(stopRoute(id)).catch(()=>({})),level=levelKept.get(id)??kept.level??null;
+  if(!pageEdit.place)stop=stopWaits.get(id)??kept.stop??null;
+  if(state.readerId===id&&!state.readerDeck)frame.postMessage({type:'distill-page-last',stop,...(level?{level}:{})},'*');
+}
+// The reading level of a paper with a digest is kept beside the last stop. The newest choice also stands here, for a page that
+// is drawn again before it is written.
+const levelKept=new Map();
+function keepLevel(id,level){levelKept.set(id,level);json(stopRoute(id),{method:'PUT',body:JSON.stringify({level}),keepalive:true}).catch(()=>{});}
 const pageEdit={on:false,edit:null,place:null,busy:false};
 const blankPageEdit=()=>({version:'',changes:[],hidden:null,toggled:0,problem:null});
 const pageChanges=()=>pageEdit.on?pageEdit.edit.changes.length+pageEdit.edit.toggled:0;
 const pageRoute=part=>`/api/generations/${state.readerId}/page/${part}`;
 // app.js calls this when it opens a saved page or deck.
-function pageOpened(){leaveAsk();pageEdit.on=false;pageEdit.edit=null;pageEdit.place=null;$('page-edit').hidden=Boolean(state.readerDeck);}
+function pageOpened(){closeOriginal(false);leaveAsk();pageEdit.on=false;pageEdit.edit=null;pageEdit.place=null;$('page-edit').hidden=Boolean(state.readerDeck);}
 function pageEditMode(on){
-  leaveAsk();pageEdit.on=on;pageEdit.edit=blankPageEdit();state.edit=blankEdit(1);
+  closeOriginal(false);leaveAsk();pageEdit.on=on;pageEdit.edit=blankPageEdit();state.edit=blankEdit(1);
   $('edit-bar').hidden=!on;$('edit-add-stop').hidden=true;$('page-edit').hidden=on;$('reader-export').hidden=on;reviewedShown(!on);paintVideoPanel();if(!on)loadPieceVideo();
   $('reader-frame').src=`${pageRoute(on?'edit':'reading')}?r=${Date.now()}`;pageEditStatus();
 }
@@ -50,6 +73,9 @@ async function stepPageEdit(step){
 }
 addEventListener('message',event=>{
   if(event.source!==$('reader-frame').contentWindow||state.readerDeck)return;const data=event.data||{};
+  if(data.type==='distill-page-ready')offerStop(event.source);
+  if(data.type==='distill-page-stop'&&Number.isInteger(data.stop)&&data.stop>0&&data.stop<100)keepStop(state.readerId,data.stop);
+  if(data.type==='distill-page-level'&&['essence','main','detail'].includes(data.level))keepLevel(state.readerId,data.level);
   if(data.type==='distill-page-ready'&&pageEdit.place)event.source.postMessage({type:'distill-page-go',place:pageEdit.place},'*');
   if(data.type==='distill-page-place'&&data.place)pageEdit.place=data.place;
   if(!pageEdit.on)return;

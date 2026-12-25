@@ -39,6 +39,34 @@ async fn a_markdown_file_gives_one_snippet_per_paragraph() {
     assert_eq!(source["metadata"]["timing_note"], "Plain text has no verified timestamps.");
 }
 
+/// Change paper-profile, T2: a Word file, a web page and a Markdown file have the sections of their headings and no page; a
+/// transcript has no such record, and a file cannot bring one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_document_has_its_sections_and_a_file_cannot_bring_them() {
+    use crate::docx_maker::{docx, heading, p};
+    let library = library().await;
+    let files = [
+        ("a.docx", docx(&[heading(1, "Mở đầu"), p("Một."), heading(1, "Kết luận"), p("Hai.")].concat())),
+        ("a.html", "<body><h1>Mở đầu</h1><p>Một.</p><h1>Kết luận</h1><p>Hai.</p></body>".into()),
+        ("a.md", "Mở đầu\n===\nMột.\n\n# Kết luận\nHai.\n".into()),
+    ];
+    for (name, bytes) in files {
+        let (status, answer) = import(&library, name, &bytes).await;
+        assert_eq!(status, 201, "{name}: {answer}");
+        let record = source_of(&library, &answer).await["metadata"]["document_sections"].clone();
+        assert_eq!(record["step"], "headings", "{name}");
+        assert_eq!(record["sections"][1], json!({"title": "Kết luận", "level": 1, "page": null, "from": "s000003"}), "{name}");
+        assert_eq!((&record["places"], &record["aside"]), (&json!({}), &json!({})), "{name}");
+    }
+    let (_, answer) = import(&library, "a.txt", "Introduction\n\nOne.\n\nConclusion\n\nTwo.\n".as_bytes()).await;
+    assert!(source_of(&library, &answer).await["metadata"].get("document_sections").is_none());
+    let forged = json!({"source_id": "own", "title": "T", "snippets": [{"id": "a", "text": "One."}, {"id": "b", "text": "Two."}],
+        "metadata": {"note": "kept", "document_sections": {"version": 1, "aside": {"a": "references"}, "stops": []}}});
+    let (status, answer) = import(&library, "a.json", forged.to_string().as_bytes()).await;
+    assert_eq!(status, 201, "{answer}");
+    assert_eq!(source_of(&library, &answer).await["metadata"], json!({"note": "kept"}));
+}
+
 /// A paragraph that carries what a reader must not take for text: a deleted insertion, a field instruction, and a
 /// text box that Word writes twice (`Choice` for new readers, `Fallback` for old ones).
 const NOISE: &str = "<w:p><w:r><w:t xml:space=\"preserve\">Giữ lại </w:t></w:r><w:del w:id=\"1\"><w:r><w:delText>đã xóa</w:delText></w:r></w:del>\
@@ -317,6 +345,43 @@ async fn a_reader_that_hangs_gives_its_message_and_the_engine_goes_on() {
     assert!(!finished.exists(), "the reader that hung was not stopped");
     drop(reader);
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// Change paper-profile, F4: what a job writes when it fails, and what it answers to a new import, says document for a
+/// document. For a transcript the words stay as they were.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_messages_of_a_job_say_document_only_for_a_document() {
+    let library = library().await;
+    let pool = library.state.pool().unwrap();
+    for (name, lost, failed, wait, imported) in [
+        ("a.md", "The saved text of this document cannot be read. Import the document again.", "Processing could not finish. Your document and completed sections are saved. Retry, switch provider, or import the document as text.",
+         "Wait for processing to stop before importing the document as text.", "Document imported as text. Waiting for analysis."),
+        ("a.txt", "", "Processing could not finish. Your transcript and completed sections are saved. Retry, switch provider, or import a transcript.",
+         "Wait for processing to stop before importing a replacement transcript.", "Transcript imported. Waiting for analysis."),
+    ] {
+        let (status, answer) = import(&library, name, b"# Title\n\nA paragraph.\n").await;
+        assert_eq!(status, 201, "{answer}");
+        let id = answer["job"]["id"].as_str().unwrap().to_string();
+        let again = |bytes: &'static [u8]| {
+            let (content_type, body) = multipart("again.txt", bytes, &[]);
+            let (library, path) = (&library, format!("/api/jobs/{id}/import"));
+            async move { Http::start(library).send("POST", &path, &[("Content-Type", &content_type)], &body).await }
+        };
+        let (status, answer) = again(b"Plain words.").await;
+        assert_eq!((status, answer["detail"].as_str()), (409, Some(wait)), "{name}");
+        assert_eq!(crate::worker::failed_for_tests(&library.state, &pool, &id).await, failed, "{name}");
+        // A document whose saved text is lost never goes to the step that looks for captions.
+        if !lost.is_empty() {
+            clear_checkpoints(&pool, &id, &[]).await;
+            sqlx::query("UPDATE jobs SET state='queued' WHERE id=?").bind(&id).execute(&pool).await.unwrap();
+            assert!(crate::worker::run_next_job(library.state.clone()).await);
+            let job = job_row(&pool, &id).await.unwrap().unwrap();
+            assert_eq!((job["state"].as_str(), job["error"]["message"].as_str()), (Some("failed"), Some(lost)));
+            assert_eq!(crate::worker::caption_fetches(&id), 0);
+        }
+        let (status, job) = again(b"Plain words.").await;
+        assert_eq!((status, job["progress"]["message"].as_str()), (200, Some(imported)), "{name}: {job}");
+    }
 }
 
 /// The job of a document says so in its input, so that the job view names its first stop "Document" (not "Captions").

@@ -1,5 +1,6 @@
 //! Deterministic chapters: duration sets how many there are, content sets how much each shows.
 
+use crate::sections::Chapter;
 use serde_json::Value;
 
 // Leaf ideas shown inline under each chapter key idea, per detail level. The renderer
@@ -245,6 +246,61 @@ pub fn chapter_plan(source: &Value, sections: &[Value]) -> (Vec<Vec<Value>>, Vec
         .filter(|(bucket, _)| !bucket.is_empty())
         .map(|(bucket, chapter)| (bucket, Some(chapter.title)))
         .unzip()
+}
+
+/// The stop of a document in which a passage stands.
+fn stop_of(position: usize, stops: &[Chapter]) -> usize {
+    stops.partition_point(|stop| stop.start <= position).saturating_sub(1)
+}
+
+/// The sections that the AI made, cut where a stop of the document begins, so that every passage is in the chapter of its
+/// own section. A later part has the title of the stop where it stands; an idea goes with its first cited passage.
+pub fn cut_at_stops(source: &Value, sections: &[Value], units: &[Value], stops: &[Chapter]) -> Vec<Value> {
+    let positions = positions(source);
+    let place = |id: &str| positions.get(id).map(|position| stop_of(*position, stops));
+    let first_cited = |unit: &Value| -> Option<usize> {
+        let cited = unit.get("evidence").and_then(Value::as_array)?.iter().flat_map(|entry| string_array(entry.get("snippet_ids")));
+        cited.filter_map(|id| positions.get(&id).copied()).min().map(|position| stop_of(position, stops))
+    };
+    let homes: std::collections::HashMap<&str, usize> = units.iter().filter_map(|unit| Some((unit.get("id")?.as_str()?, first_cited(unit)?))).collect();
+    let mut cut = Vec::new();
+    for section in sections {
+        let mut parts: std::collections::BTreeMap<usize, Vec<String>> = std::collections::BTreeMap::new();
+        for id in string_array(section.get("snippet_ids")) {
+            parts.entry(place(&id).unwrap_or(0)).or_default().push(id);
+        }
+        if parts.len() < 2 {
+            cut.push(section.clone());
+            continue;
+        }
+        let first = *parts.keys().next().unwrap_or(&0);
+        let unit_ids = string_array(section.get("unit_ids"));
+        let homes: Vec<usize> = unit_ids.iter().map(|id| homes.get(id.as_str()).copied().filter(|stop| parts.contains_key(stop)).unwrap_or(first)).collect();
+        for (number, (stop, ids)) in parts.into_iter().enumerate() {
+            let mut part = section.clone();
+            part["snippet_ids"] = serde_json::json!(ids);
+            part["unit_ids"] = serde_json::json!(unit_ids.iter().zip(&homes).filter(|(_, home)| **home == stop).map(|(id, _)| id).collect::<Vec<_>>());
+            if number > 0 {
+                part["id"] = serde_json::json!(format!("{}_{}", section.get("id").and_then(Value::as_str).unwrap_or_default(), number + 1));
+                part["title"] = serde_json::json!(stops[stop].title);
+            }
+            cut.push(part);
+        }
+    }
+    cut
+}
+
+/// The chapters of a document: its stops, with the sections that stand in each (`cut_at_stops` comes first).
+pub fn document_plan(source: &Value, sections: &[Value], stops: &[Chapter]) -> (Vec<Vec<Value>>, Vec<Option<String>>) {
+    let positions = positions(source);
+    let first = |section: &Value| string_array(section.get("snippet_ids")).iter().filter_map(|id| positions.get(id).copied()).min().unwrap_or(0);
+    let mut ordered: Vec<(usize, &Value)> = sections.iter().map(|section| (first(section), section)).collect();
+    ordered.sort_by_key(|(position, _)| *position);
+    let mut groups: Vec<Vec<Value>> = vec![Vec::new(); stops.len()];
+    for (position, section) in ordered {
+        groups[stop_of(position, stops)].push(section.clone());
+    }
+    groups.into_iter().zip(stops).filter(|(group, _)| !group.is_empty()).map(|(group, stop)| (group, Some(stop.title.clone()))).unzip()
 }
 
 fn positions(source: &Value) -> std::collections::HashMap<String, usize> {

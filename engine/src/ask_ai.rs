@@ -347,6 +347,8 @@ pub fn page_evidence(source: &Value, knowledge: &Value, presentation: &Value, fi
         let id = owner(rest);
         let view = list(presentation, "visuals").find(|view| word(view, "id") == id);
         view.into_iter().flat_map(|view| list(view, "node_ids")).filter_map(|id| find("units", id.as_str()?)).collect()
+    } else if let Some(cited) = field.strip_prefix("digest.").map(|rest| crate::digest_page::cited(knowledge, rest)).filter(|cited| !cited.is_empty()) {
+        cited
     } else {
         return whole_piece(source, knowledge);
     };

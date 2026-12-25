@@ -26,6 +26,9 @@ mod deck_convert;
 mod deck_edits;
 mod deck_structure;
 mod docx_text;
+mod digest_page;
+mod document_digest;
+mod document_words;
 mod documents;
 mod downloader;
 mod estimate;
@@ -37,6 +40,7 @@ mod fixture_provider;
 mod html_text;
 mod figures;
 mod illustration;
+mod last_stop;
 mod metrics;
 mod model_catalog;
 mod model_profiles;
@@ -45,11 +49,13 @@ mod most_replayed;
 mod note_labels;
 mod picture_check;
 mod picture_slides;
+mod pdf_layout;
 mod pdf_pages;
 mod pdf_text;
 #[cfg(test)]
 #[path = "../tests/support/docx_maker.rs"]
 mod docx_maker;
+mod originals;
 mod page_edit_routes;
 mod page_edits;
 mod page_hidden;
@@ -70,6 +76,7 @@ mod screen_frames;
 mod screen_slides;
 mod screen_job;
 mod screen_read;
+mod sections;
 mod share;
 mod skills;
 mod slide_export;
@@ -86,6 +93,8 @@ mod test_hooks;
 mod test_notes;
 #[cfg(test)]
 mod test_image_service;
+#[cfg(feature = "test-fixtures")]
+mod test_digest_piece;
 #[cfg(feature = "test-fixtures")]
 mod test_page_piece;
 #[cfg(feature = "test-fixtures")]
@@ -459,7 +468,7 @@ async fn local_guard(State(state): State<AppState>, request: Request, next: Next
             let path = request.uri().path();
             let exclusive = (request.method() == Method::PUT && path == "/api/library/location")
                 || (request.method() == Method::POST && path == "/api/backup");
-            // Drawing slides for export takes seconds and changes nothing, so it does not wait.
+            // Drawing slides for export, or a page of an original, takes seconds and changes nothing, so it does not wait.
             if exclusive {
                 // A page that is reloaded or closed drops its request, and the server then drops this future at its
                 // next wait. A move or a backup cut there left its transaction open on the only connection of the
@@ -471,7 +480,7 @@ async fn local_guard(State(state): State<AppState>, request: Request, next: Next
                     next.run(request).await
                 });
                 work.await.unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
-            } else if path.starts_with("/api/") && !path.ends_with("/slides/export") {
+            } else if path.starts_with("/api/") && !path.ends_with("/slides/export") && !path.ends_with("/original") {
                 let _shared = state.library_gate.read().await;
                 next.run(request).await
             } else {
@@ -782,10 +791,11 @@ async fn cancel_job(State(state): State<AppState>, RoutePath(id): RoutePath<Stri
             .into_response();
     }
     let immediate = job["state"] == "cancelled";
-    if immediate && job.pointer("/input/kind").and_then(Value::as_str) == Some("pdf_pages") {
-        // A cancelled job keeps no copy of the PDF that was uploaded, and no picture.
+    if immediate && is_document_job(&job) {
+        // A cancelled job keeps no copy of the PDF, and no picture.
         if let Some(folder) = artifact_dir(&state.storage(), &id) {
             pdf_pages::forget_files(&folder);
+            originals::forget(&folder);
         }
     }
     if immediate && job.pointer("/input/kind").and_then(Value::as_str) == Some(video::job::KIND) {
@@ -1687,13 +1697,13 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
     let mut fields: Vec<String> = Vec::new();
     let mut preferences = Map::new();
     let mut reserved = false;
-    const PREF_KEYS: [&str; 25] = [
+    const PREF_KEYS: [&str; 26] = [
         "provider", "language", "output_language", "source_language", "knowledge_level",
         "learning_goal", "codex_model", "claude_code_model", "deepseek_model", "api_connections",
         "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
         "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
         "picture_provider", "picture_ask_before_send", "picture_price",
-        "illustration_style", "illustration_provider", "voice_service",
+        "illustration_style", "illustration_provider", "voice_service", "document_type",
     ];
     for (key, item) in object {
         // Pydantic accepts null for every optional field; exclude_none then drops it.
@@ -1860,6 +1870,13 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
             },
             "illustration_provider" => match item {
                 Value::String(text) if text == "off" || provider_id(text) => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            // The kind of a document (change paper-profile, 4e); "auto" lets the app find it.
+            "document_type" => match item.as_str() {
+                Some(kind) if kind == "auto" || kind != "none" && document_digest::PROFILES.contains(&kind) => {
                     preferences.insert(key.clone(), item.clone());
                 }
                 _ => fields.push(field),
@@ -2863,6 +2880,14 @@ fn import_title(title: &str, filename: &str) -> String {
     }
 }
 
+/// The title of a piece made from a document (change `paper-profile`, R3): the one that the person typed, else the title of
+/// the document itself, else the name of the file.
+fn document_title(fields: &Map<String, Value>, named: Option<&str>, paragraphs: &[sections::Paragraph], filename: &str) -> String {
+    let typed = form_text(fields, "title", "");
+    let own = if typed.trim().is_empty() { sections::title_of_document(named, paragraphs, filename) } else { None };
+    import_title(own.as_deref().unwrap_or(&typed), filename)
+}
+
 fn import_preferences(text: &str) -> Result<Map<String, Value>, Response> {
     let value: Value = serde_json::from_str(text).map_err(|_| {
         detail_error(
@@ -3226,7 +3251,8 @@ fn transcript_from_body(body: &Map<String, Value>, now: &str) -> Result<Value, (
     let _schema = string_field("schema_version", "1.1")?;
     let metadata = match body.get("metadata") {
         None => Map::new(),
-        Some(Value::Object(value)) => value.clone(),
+        // Only the reader of a document makes the list of its sections; a file cannot bring one.
+        Some(Value::Object(value)) => value.iter().filter(|(key, _)| key.as_str() != sections::FIELD).map(|(key, value)| (key.clone(), value.clone())).collect(),
         _ => return Err(()),
     };
     let retrieved = match body.get("retrieved_at") {
@@ -3520,7 +3546,7 @@ async fn transcript_job(state: &AppState, pool: &SqlitePool, fields: &Map<String
         Ok(source) => source,
         Err(_) => return server_error(),
     };
-    import_job(state, pool, &fields, paid_usage_approved, source, None).await
+    import_job(state, pool, &fields, paid_usage_approved, source, None, None).await
 }
 
 /// The refusal of a document as an answer: its status and its words.
@@ -3570,7 +3596,7 @@ async fn document_job(
         Err(_) => return Ok(server_error()),
     };
     let mut metadata = Map::new();
-    metadata.insert("title".into(), json!(import_title(&form_text(fields, "title", ""), filename)));
+    metadata.insert("title".into(), json!(document_title(fields, extracted.title.as_deref(), &extracted.paragraphs, filename)));
     metadata.insert("language".into(), json!(form_text(fields, "language", "unknown")));
     metadata.insert("document_kind".into(), json!(extracted.kind));
     if let Some(note) = &extracted.note {
@@ -3580,7 +3606,17 @@ async fn document_job(
         Ok(source) => source,
         Err(_) => return Err(refusal_response(&documents::Refusal::Unreadable)),
     };
-    Ok(import_job(state, pool, fields, paid_usage_approved, source, Some(extracted.kind)).await)
+    // The sections, the places and what the AI does not read stand beside the passages (change `paper-profile`).
+    let kind = extracted.kind;
+    let attached = tokio::task::spawn_blocking(move || {
+        let mut source = source;
+        sections::attach(&mut source, &extracted.paragraphs, &extracted.outline);
+        source
+    })
+    .await;
+    let Ok(source) = attached else { return Ok(server_error()) };
+    let original = (kind == "pdf").then_some((filename, &input));
+    Ok(import_job(state, pool, fields, paid_usage_approved, source, Some(kind), original).await)
 }
 
 /// The job of a PDF whose pages mostly have no usable text (T4): the good pages and the failed pages are kept in its
@@ -3610,7 +3646,9 @@ async fn pdf_pages_job(
     input.insert("video_id".into(), Value::Null);
     input.insert("url".into(), Value::Null);
     input.insert("preferences".into(), Value::Object(selected));
-    input.insert("title".into(), json!(import_title(&form_text(fields, "title", ""), filename)));
+    let good: Vec<sections::Paragraph> =
+        unreadable.good.iter().flat_map(|(page, texts)| texts.iter().map(|text| sections::Paragraph { text: text.clone(), pages: vec![*page], ..Default::default() })).collect();
+    input.insert("title".into(), json!(document_title(fields, unreadable.title.as_deref(), &good, filename)));
     input.insert("pdf".into(), json!({"name": filename, "pages": record.total, "to_read": record.failed.len()}));
     if let DocumentInput::Path(chosen) = origin {
         input.insert("local_source".into(), json!({"name": chosen.name, "size": chosen.size, "kind": "document"}));
@@ -3654,8 +3692,18 @@ async fn pdf_pages_job(
 
 /// The job of an imported source: its preferences, the job row, the source checkpoint and the saved copy.
 /// `document_kind` is set for a written document (`pdf`, `docx`, `html`, `md`): the job says so, and the job view names
-/// its first stop "Document".
-async fn import_job(state: &AppState, pool: &SqlitePool, fields: &Map<String, Value>, paid_usage_approved: bool, source: Value, document_kind: Option<&str>) -> Response {
+/// its first stop "Document". `original` is the PDF that the source was read from: the job keeps it (change
+/// `paper-profile`, T5).
+#[allow(clippy::too_many_arguments)]
+async fn import_job(
+    state: &AppState,
+    pool: &SqlitePool,
+    fields: &Map<String, Value>,
+    paid_usage_approved: bool,
+    source: Value,
+    document_kind: Option<&str>,
+    original: Option<(&str, &DocumentInput)>,
+) -> Response {
     let values = match import_preferences(&form_text(fields, "preference_json", "{}")) {
         Ok(values) => values,
         Err(response) => return response,
@@ -3702,15 +3750,36 @@ async fn import_job(state: &AppState, pool: &SqlitePool, fields: &Map<String, Va
         return missing(StatusCode::SERVICE_UNAVAILABLE);
     }
     write_job_json(&state.storage(), &job_id, "source.json", &source);
-    let _ = sqlx::query("UPDATE jobs SET state='queued', updated_at=? WHERE id=?")
+    let folder = artifact_dir(&state.storage(), &job_id);
+    if let (Some((name, input)), Some(folder)) = (original, folder.clone()) {
+        let (name, input) = (name.to_string(), input.clone());
+        let _ = tokio::task::spawn_blocking(move || match &input {
+            DocumentInput::Bytes(bytes) => originals::keep(&folder, &name, originals::Origin::Upload(bytes)),
+            DocumentInput::Path(chosen) => originals::keep(&folder, &name, originals::Origin::Place(local_files::record(chosen))),
+        })
+        .await;
+    }
+    // A job that was cancelled while its file was copied stays cancelled.
+    let _ = sqlx::query("UPDATE jobs SET state='queued', updated_at=? WHERE id=? AND cancel_requested=0")
         .bind(utcnow())
         .bind(&job_id)
         .execute(pool)
         .await;
-    match job_row(pool, &job_id).await {
+    let job = job_row(pool, &job_id).await;
+    if let (Ok(Some(job)), Some(folder)) = (&job, &folder) {
+        if original.is_some() && job["state"] == "cancelled" {
+            originals::forget(folder);
+        }
+    }
+    match job {
         Ok(Some(job)) => (StatusCode::CREATED, Json(json!({"job": job}))).into_response(),
         _ => missing(StatusCode::SERVICE_UNAVAILABLE),
     }
+}
+
+/// Is this the job of a document? Its input names the kind of document; the job of a transcript or a recording has none.
+fn is_document_job(job: &Value) -> bool {
+    job.pointer("/input/document_kind").is_some_and(Value::is_string)
 }
 
 async fn recover_import(
@@ -3740,10 +3809,15 @@ async fn recover_import(
     if job.pointer("/input/kind").and_then(Value::as_str) == Some(ask_ai::KIND) {
         return detail_error(StatusCode::CONFLICT, "Ask AI uses no transcript. Ask again in the editor.");
     }
+    let document = is_document_job(&job);
     if ACTIVE_STATES.contains(&job_state) || job_state == "queued" || job_state == "complete" {
         return detail_error(
             StatusCode::CONFLICT,
-            "Wait for processing to stop before importing a replacement transcript.",
+            if document {
+                "Wait for processing to stop before importing the document as text."
+            } else {
+                "Wait for processing to stop before importing a replacement transcript."
+            },
         );
     }
     let (_, filename, data) = match read_transcript_form(multipart).await {
@@ -3802,9 +3876,13 @@ async fn recover_import(
         return missing(StatusCode::SERVICE_UNAVAILABLE);
     }
     write_job_json(&state.storage(), &id, "source.json", &source);
+    if let Some(folder) = artifact_dir(&state.storage(), &id) {
+        // The new text does not come from the PDF of before.
+        originals::forget_all(&folder);
+    }
     let progress = serde_json::to_string(&json!({
         "stage": "queued",
-        "message": "Transcript imported. Waiting for analysis.",
+        "message": if document { "Document imported as text. Waiting for analysis." } else { "Transcript imported. Waiting for analysis." },
     }))
     .unwrap_or_else(|_| "{}".into());
     let _ = sqlx::query(
@@ -7008,9 +7086,11 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}/ask", post(ask_routes::ask))
         .route("/api/generations/{id}/ask/apply", post(ask_routes::apply))
         .route("/api/generations/{id}/ask/accept", post(ask_routes::accept))
+        .route("/api/generations/{id}/original", get(originals::show))
         .route("/api/generations/{id}/export", get(release_copy::export))
         .route("/api/generations/{id}/release", get(release_copy::state_get).put(release_copy::state_put))
         .route("/api/generations/{id}/reviewed", put(reviewed::set))
+        .route("/api/generations/{id}/last-stop", get(last_stop::get).put(last_stop::set))
         .route("/api/generations/{id}/details", get(generation_details))
         .route("/api/generations/{id}/slides/edit", get(slides_edit))
         .route("/api/generations/{id}/slides", put(save_slides))
@@ -7046,6 +7126,7 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/_test/pdf-pages-job", post(test_hooks::create_pdf_pages_job))
         .route("/api/_test/screen-piece", post(test_hooks::create_screen_piece))
         .route("/api/_test/page-piece", post(test_page_piece::create))
+        .route("/api/_test/digest-piece", post(test_digest_piece::create))
         // Task I1 of change ai-illustrations: a lecture deck that holds picture slides, drawn by code.
         .route("/api/_test/picture-piece", post(test_hooks::create_picture_piece))
         // Change local-sources: the picker's next answer, and a file kept as the shell's pipe keeps a dropped one.

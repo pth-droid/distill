@@ -151,8 +151,8 @@ impl Record {
     }
 
     /// The paragraphs of the whole file in page order: the text of each good page, and the text read from the picture
-    /// of each failed page.
-    pub fn paragraphs(&self) -> Vec<String> {
+    /// of each failed page. Each comes with its page.
+    pub fn placed_paragraphs(&self) -> Vec<(usize, String)> {
         let mut pages: BTreeMap<usize, &Vec<String>> = BTreeMap::new();
         for (page, paragraphs) in &self.good {
             pages.insert(*page, paragraphs);
@@ -160,7 +160,7 @@ impl Record {
         for (page, paragraphs) in &self.read {
             pages.insert(*page, paragraphs);
         }
-        pages.values().flat_map(|paragraphs| paragraphs.iter().cloned()).collect()
+        pages.into_iter().flat_map(|(page, paragraphs)| paragraphs.iter().map(move |text| (page, text.clone()))).collect()
     }
 
     /// How many pictures gave text.
@@ -273,7 +273,7 @@ mod tests {
 
     fn record(faults: &[Fault]) -> Record {
         let failed: Vec<(usize, Fault)> = faults.iter().copied().enumerate().collect();
-        Record::new("a.pdf", &Unreadable { detection: Detection { pages: faults.len() + 1, failed }, good: vec![(faults.len(), vec!["Good.".to_string()])] })
+        Record::new("a.pdf", &Unreadable { detection: Detection { pages: faults.len() + 1, failed }, good: vec![(faults.len(), vec!["Good.".to_string()])], title: None })
     }
 
     /// The headline of the cards follows the faults of the pages that are to be read: scans, a font that cannot be read,

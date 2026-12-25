@@ -1,0 +1,54 @@
+# Change: back-and-forth reading (task brief, not a spec)
+
+Status: NOT STARTED. Saved on 2026-12-25 at the owner's request. The owner will give it to another agent.
+No design and no code is approved. Everything under "Proposed" is a proposal.
+
+## Request (owner, 2026-12-25, verbatim)
+
+"Công việc tiếp theo sẽ là nghiên cứu cơ chế back and forth reading vì khi navigate giữa các đoạn chi tiết lẫn đoạn đọc skimming thì cần phải nhớ các vị trí người đang đọc để trải nghiệm đọc được liền mạch, không bị đứt dòng suy nghĩ. Có lẽ thậm chí cần hotkey."
+
+In plain words: a person leaves the place they are reading, to go deeper, to check the author's words or to look at another section. They must be able to come back to exactly that place, without searching and without losing the thought. Hotkeys may be needed.
+
+## What exists today
+
+Read from the code on 2026-12-25 (after `paper-profile`). Not measured in a running app.
+
+| Move that leaves a place | Way back today | Source (`engine/assets/reader/` unless said) |
+| --- | --- | --- |
+| Change the level (skim, main points, detail) | the stop being read stays; if it becomes too short, its top is shown. The sentence is not kept | `reader-digest.js`, `setLevel` |
+| Another stop: route, thin bar, arrow keys in the route | none | `reader-route.js`, `go`, `openText` |
+| An idea opened in the panel below | "← Về <stop>" returns to the button that opened it | `reader-document.js`, `openPanel`, `resetFocus` |
+| A mark of a chart to its idea | "← Về hình" | `reader-digest.js`, `openInStop` |
+| A passage in the full text ("jump to source") | no return control found | `reader-document.js`, `jumpSource` |
+| "Xem trang gốc" (the PDF page in a panel beside) | Close or Escape returns the focus to the button. Whether the scroll place holds when the reading column gets narrower: not checked | `reader-original.js`, `ui/original.js` |
+| Close the piece and open it again | "Đọc tiếp ở <stop>" and the level; the stop only, about one second can be lost on a sudden close | `reader-route.js`, `offer`; `engine/src/last_stop.rs`; `ui/page-edit.js` |
+
+Keys today, for reading pages: Escape closes the narrow route menu, a term and the original panel; arrow up and down move between stops only when the focus is in the route. `ui/app.js` uses `f` for slide decks. No key goes back to a reading place.
+
+## Limits the design must respect
+
+- In the app the page runs in a sandbox and can keep nothing. It talks to the app by `postMessage`; the app keeps `last_stop` and `reading_level` with the piece. A saved HTML file uses the browser's storage.
+- A saved page holds the CSS and JavaScript of the day it was made. A change to `reader-*.js` reaches only new pages (or pages drawn again). `reader-original.*` is the exception: the engine adds it when it serves the page.
+- Keys pressed in the app window and keys pressed inside the page are heard by different documents. A hotkey needs both.
+- Phones and narrow screens have no keyboard: each hotkey needs a visible control.
+- While a person edits the page, single-letter keys must not act.
+- Screen readers: today each return moves the focus to the place. Keep that.
+
+## Questions the next agent answers, then asks the owner to decide
+
+1. Which pages: only documents with stops, or every reading page? Slides and video pieces are out of scope unless the owner says otherwise.
+2. One step back, or a short history like a browser? Proposed: a short history, with one visible control "← Về chỗ đang đọc".
+3. What is "the place"? Proposed: the stop, the item inside it and its height on the screen, not a pixel number (the page changes height when boxes open).
+4. Which keys? Check first what the app window and the Windows web view already use (for example Alt+Left can mean "leave the page").
+5. Must the return place survive closing the piece?
+
+## Proposed way to work
+
+1. Look at how readers of long texts solve this (return after a footnote, "back to where you were" in e-readers).
+2. Walk the moves in the table in a real browser and note where the place is lost.
+3. Write a short spec with one recommendation and an HTML preview. The owner prefers to see the advice first and to say "chốt" before the build.
+4. Build with tests in `tests_app/browser/document-*.spec.js` and `original-page.spec.js`.
+
+Acceptance, proposed and not approved: after any move in the table, one action brings the same sentence back to the same height on the screen, with the same boxes open, by mouse, touch and keyboard; the saved piece does not change.
+
+Background: `docs/changes/paper-profile.md` (the digest page and its record).

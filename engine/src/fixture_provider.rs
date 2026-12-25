@@ -113,6 +113,31 @@ fn video_script(body: &Value) -> Value {
     json!({"scenes": scenes})
 }
 
+fn digest_draft(body: &Value) -> Value {
+    let passages = body["original_passages"].as_array().cloned().unwrap_or_default();
+    // Words of one passage, with the quote that proves them.
+    let told = |id: &Value| -> (String, Value) {
+        let text = passages.iter().find(|passage| passage["id"] == *id).and_then(|passage| passage["text"].as_str()).unwrap_or_default();
+        let words: String = text.chars().take(120).collect::<String>().trim().to_string();
+        (words.clone(), json!([{"snippet_ids": [id], "quote": words}]))
+    };
+    let stops: Vec<Value> = body["stops"].as_array().into_iter().flatten().map(|stop| {
+        let (answer, evidence) = told(&stop["passages"][0]);
+        json!({"stop_id": stop["stop_id"], "question": "What does this part say?", "answer": answer, "result": null, "evidence": evidence,
+            "idea_ids": stop["ideas"].as_array().into_iter().flatten().take(3).map(|idea| idea["id"].clone()).collect::<Vec<_>>()})
+    }).collect();
+    let claims: Vec<Value> = body["stops"].as_array().into_iter().flatten().flat_map(|stop| stop["ideas"].as_array().cloned().unwrap_or_default())
+        .filter(|_| body["claims_wanted"] == true).map(|idea| json!({"idea_id": idea["id"], "owner": "this_study", "citations": []})).collect();
+    let card: Vec<Value> = body["card_fields"].as_array().into_iter().flatten().map(|field| match field.as_str() {
+        Some("found") => {
+            let (text, evidence) = told(&body["stops"][0]["passages"][0]);
+            json!({"field": "found", "text": text, "evidence": evidence})
+        }
+        _ => json!({"field": field, "text": null, "evidence": []}),
+    }).collect();
+    json!({"stops": stops, "claims": claims, "terms": [], "card": card})
+}
+
 /// Mirrors `tests_app/test_learning.py::SemanticFixtureProvider`. `None` stands
 /// for the Python fixture's AssertionError on an unknown contract.
 pub fn semantic_response(prompt: &str, schema: &Value) -> Option<Value> {
@@ -175,6 +200,9 @@ pub fn semantic_response(prompt: &str, schema: &Value) -> Option<Value> {
         "GroundingReview" => json!({"issues": [], "limitations": []}),
         // The screen pass (video-analysis F4): the fixture finds nothing to add.
         "ScreenAdditions" => json!({"additions": []}),
+        // The digest of a document (paper-profile T7): each stop answers with the first passage that it has.
+        "DigestDraft" => digest_draft(&body),
+        "DigestReview" => json!({"issues": []}),
         "Synthesis" => {
             let units = body
                 .get("units")

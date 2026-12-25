@@ -1,0 +1,6 @@
+/* What the AI did not read, at the end of the page of a document (change paper-profile, T3). */
+.source-group{margin:22px 0 0}
+.source-group-title{margin:0 0 10px;font-size:1.02rem;overflow-wrap:anywhere;border-radius:6px}
+.source-group-title:focus{outline:2px solid var(--accent);outline-offset:3px}
+.source-group-note{display:block;margin:3px 0 0;font-size:.78rem;font-weight:400;color:var(--muted)}
+.source-aside{border-left:3px solid var(--line);padding-left:14px}
