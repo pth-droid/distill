@@ -312,3 +312,40 @@ fn percents_joined_by_slashes_are_each_a_value() {
     passes("Ba mức tro 5/10/15%.", "with 5%, 10%, and 15% SCG ash");
     assert_eq!(faults("Ba mức tro 5/10/25%.", "with 5%, 10%, and 15% SCG ash"), [Fault::Missing]);
 }
+
+/// F46: a number that a text names as a reference is the mark of a cited work, in brackets or as a raised number.
+#[test]
+fn a_named_reference_is_a_citation() {
+    let raised = "sweet (as the panel said)⁶² but not sour⁶³, dry (rough⁶⁴, bitter⁶⁵)";
+    let brackets = "sweet [62], sour [63] and dry [64,65]";
+    for passage in [raised, brackets, "sweet⁶²⁻⁶⁵", "sweet [62–65]", "as in refs. 62–65"] {
+        for text in [
+            "dẫn từ tài liệu tham khảo 62–65.", "Theo tài liệu tham khảo số 62, 63 và 65, vị này mạnh.", "(tài liệu tham khảo 62,63)", "Tài liệu tham khảo 62 và 63 cho thấy điều này.",
+            "see reference 62.", "refs. 62, 63 and 65", "Ref. 62 and refs 64 to 65 report it.", "References 62 and 63 show it.", "Theo [62] và [65].",
+        ] {
+            passes(text, passage);
+        }
+        for (text, wrong) in [("tài liệu tham khảo 62–66", "66"), ("tài liệu tham khảo 61", "61"), ("refs. 62, 63 and 68", "68"), ("tài liệu tham khảo 62,69", "69")] {
+            assert_eq!(alarms_in(text, passage, "", "vi"), [(wrong.to_string(), Fault::Citation)], "{text} | {passage}");
+        }
+    }
+    // A measured number is no mark.
+    assert_eq!(faults("tài liệu tham khảo 62", "We dried 62 slices for 62 min."), [Fault::Citation]);
+}
+
+/// F46: a raised number proves a citation and nothing else, and a power is no citation.
+#[test]
+fn a_raised_mark_never_proves_a_measured_number() {
+    let passage = "sweet⁶² and sour⁶³ slices of 5 cm² at 3·10⁵ and 7 kg m⁻³, in m² and mol²";
+    for text in ["Có 62 lát xoài.", "Sấy 63 phút.", "Giữ 62% màu.", "62 tài liệu", "Theo tài liệu tham khảo 62, 63 lát xoài đã khô.", "The reference 62 slices were dry.", "tài liệu tham khảo 62 °C"] {
+        assert_eq!(faults(text, passage), [Fault::Missing], "{text}");
+    }
+    for text in ["tài liệu tham khảo 2", "tài liệu tham khảo 3", "reference 5"] {
+        assert_eq!(faults(text, passage), [Fault::Citation], "{text}");
+    }
+    passes("Lát 5 cm² ở 3·10⁵ và 7 kg m⁻³.", passage);
+    assert_eq!(faults("Lát ở 3·10⁶.", passage), [Fault::Power]);
+    // A number of a passage behind such a word still counts alone, as before.
+    passes("Quy trình của công bố 38.", "aligned with ref. 38");
+    passes("so với mẫu đối chứng 0.45OPC và 28 ngày", "Compared to the reference 0.45OPC at the reference 28 days");
+}

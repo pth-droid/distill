@@ -5,7 +5,7 @@
 //! How a text is read:
 //! - A sign that belongs to a name is no number: `O₂`, `N2`, `C18:2`, `Tg1`. So is a mark such as `(1)` that counts a list.
 //! - "four" and "bốn" are 4. Words that mean something else as well ("năm" is also a year) count only in a passage.
-//! - `[24]` is a citation: the passage must have the same one.
+//! - `[24]` is a citation: the passage must have the same one. So is "tài liệu tham khảo 24", and a passage can print it raised.
 //! - "Table 1" and "Hình 2" are labels: the document must have the same one, in any passage.
 //! - `1.400` and `1,400` can be a thousand or a decimal number. Both readings count, unless the language allows only one.
 //! - A list shares its unit and a range its unit and its direction: "2.5, 4.0 and 5.0 °C", "about 4–6%".
@@ -19,6 +19,7 @@
 use std::collections::BTreeSet;
 
 mod dates;
+mod references;
 
 /// The printed sign that the reader of the file could not name.
 pub const UNREAD: char = '\u{FFFD}';
@@ -571,13 +572,13 @@ impl Scan {
         (numbers, lists)
     }
 
-    /// As `read`, with each date as one number in the place of its parts.
-    fn with_dates(&self) -> (Vec<Number>, BTreeSet<String>) {
+    /// As `read`, with each date as one number in the place of its parts, and each named reference as a citation.
+    fn with_names(&self) -> (Vec<Number>, BTreeSet<String>) {
         let (mut numbers, lists) = self.read();
-        for date in self.dates() {
-            let at = numbers.iter().position(|number| number.end > date.start).unwrap_or(numbers.len());
-            numbers.retain(|number| number.end <= date.start || number.start >= date.end);
-            numbers.insert(at, date);
+        for (start, end, named) in self.dates().into_iter().map(|date| (date.start, date.end, vec![date])).chain(self.named_references()) {
+            let at = numbers.iter().position(|number| number.end > start).unwrap_or(numbers.len());
+            numbers.retain(|number| number.end <= start || number.start >= end);
+            numbers.splice(at..at, named);
         }
         (numbers, lists)
     }
@@ -839,6 +840,8 @@ impl Passages {
         let scan = Scan::new(cited, language);
         let (mut numbers, lists) = scan.read();
         numbers.extend(scan.dates_and_ranges());
+        numbers.extend(scan.named_references().into_iter().flat_map(|(_, _, marks)| marks));
+        numbers.extend(references::raised_marks(cited));
         Self { cited: numbers, lists, row: cited.contains(" | "), whole: whole.0.clone() }
     }
 
@@ -846,7 +849,7 @@ impl Passages {
     pub fn alarms(&self, text: &str, language: &str) -> Vec<Alarm> {
         let small = text.to_lowercase();
         let says_unread = SAYS_UNREAD.iter().any(|words| small.contains(words));
-        let (numbers, own_lists) = Scan::new(text, language).with_dates();
+        let (numbers, own_lists) = Scan::new(text, language).with_names();
         let mut alarms: Vec<Alarm> = Vec::new();
         for number in numbers.iter().filter(|number| !number.weak || number.unit.is_some() && number.printed != "một") {
             // "Six rates" of a passage that lists six, "three rates (7.5, 10 and 12.5)": the list is there to count.
@@ -866,7 +869,7 @@ impl Passages {
     /// The numbers of a text that stand in the passages, each as the text prints it. A small count ("3 groups") names nothing.
     pub fn known(&self, text: &str, language: &str) -> Vec<String> {
         let names = |number: &Number| !matches!(number.kind, Kind::Citation | Kind::Label(_)) && !number.word && (number.unit.is_some() || number.values.iter().any(|value| value.len() > 1));
-        Scan::new(text, language).with_dates().0.into_iter().filter(|number| names(number) && self.fault(number, true).is_none()).map(|number| number.printed).collect()
+        Scan::new(text, language).with_names().0.into_iter().filter(|number| names(number) && self.fault(number, true).is_none()).map(|number| number.printed).collect()
     }
 
     /// How many numbers of a text could be looked up.
