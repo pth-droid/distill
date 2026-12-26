@@ -44,9 +44,11 @@ fn hash(page: &str) -> String {
 }
 
 /// AC-R1: the hashes were taken on `1f1c6b6`, the commit before this milestone, by running this test there.
+/// The page hash of both languages was measured again once, in change `golden-page-hashes` (2026-12-26): the reader script of a study page groups the
+/// transcript into timed paragraphs (commit 784be4f). With the two reader files of the commit before it, the old page hashes came out again; the deck hashes did not move.
 const BEFORE: [(&str, &str, &str); 2] = [
-    ("vi", "c86ccdd43ca140e2003a105015c933b32f3c6e86edb5ff30aff6b306747d1339", "1d3e10ddcb150e34f9cd5e60b50b7e9f81e8de4514549f4b43399ebe99cf93d6"),
-    ("en", "2b630a530d6f4a22afc803e1dc640750a67e350c4e007baa46e9ce56f3594588", "5537b7a31cb2b823a97e94edb4bd3ff0d767018a91e3cbb25ab664cd63e7c8eb"),
+    ("vi", "c86ccdd43ca140e2003a105015c933b32f3c6e86edb5ff30aff6b306747d1339", "f5d1aee1f961bbdc194fe57289ed46a22c124de24d930e11049b8085f00bd600"),
+    ("en", "2b630a530d6f4a22afc803e1dc640750a67e350c4e007baa46e9ce56f3594588", "6cdae657d7d92ef1db97cadcab0b1a9d50371a1754b3568461a2fc8d32cc65e0"),
 ];
 
 #[test]

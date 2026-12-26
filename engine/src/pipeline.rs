@@ -4233,7 +4233,7 @@ mod tests {
     fn words_of_page(page: &str) -> String {
         // The styles hold names and comments of the program only.
         let mut words = page.to_lowercase().split("<style").enumerate().map(|(at, part)| if at == 0 { part } else { part.split_once("</style>").map_or("", |(_, rest)| rest) }).collect::<String>();
-        for name in ["transcript-heading", "transcript-list", "leftout.transcript", "part:'transcript'", "transcript:[", "source-speaker", "s.speaker", "\"speaker\""] {
+        for name in ["start:s.start,speaker:s.speaker", "cur.speaker", "g.speaker", "transcript-heading", "transcript-list", "leftout.transcript", "part:'transcript'", "transcript:[", "source-speaker", "s.speaker", "\"speaker\""] {
             words = words.replace(name, "");
         }
         // The mark of an idea that the authors read out of their results: "diễn giải" (to interpret) starts like "diễn giả" (a speaker).
@@ -4673,8 +4673,10 @@ mod tests {
     /// (item A): the no-script text of a study page now prints the time of each passage in bold, where it printed the
     /// passage id. That is the only byte that moved (with the old bold id the earlier digest
     /// `6f6450bb365b24817e5a345672f998bba72f29c6ea50646a211cb5d3a3b7d3d6` came out again); every request, every saved record and the
-    /// deck are unchanged.
-    const BASELINE_DIGEST_PAGE: &str = "9ada1f5c7ba075a38067ac5501e2a009842954779a72a6e4a3814626186f7355";
+    /// deck are unchanged. Measured again once more, in change `golden-page-hashes` (2026-12-26): the reader script of a study page now groups
+    /// the transcript into timed paragraphs (commit 784be4f); with the two reader files of the commit before it, `9ada1f5c...` came out again, and
+    /// only the `page.html` line of the digest moved.
+    const BASELINE_DIGEST_PAGE: &str = "6bae0bf612b23f3b4ae53a68a247f261883bd1598bc19f541419e3a8b273d575";
     const BASELINE_DIGEST_LECTURE: &str = "1cf2687d4e4f48add8919a34d9cbc799dbd1a05c301cab75c5a0ca0b0d80b19f";
 
     /// video-analysis F4, scope point 1: a source without a screen track (or with an empty one) gets

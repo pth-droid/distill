@@ -66,3 +66,12 @@ Keys today, for reading pages: Escape closes the narrow route menu, a term and t
 Acceptance, proposed and not approved: after any move in the table, one action brings the same sentence back to the same height on the screen, with the same boxes open, by mouse, touch and keyboard; the saved piece does not change.
 
 Background: `docs/changes/paper-profile.md` (the digest page and its record).
+
+## Golden hashes, 2026-12-26
+
+Four engine tests were red on master after the transcript panel (commit 784be4f, `reader.js` and `reader.css`). The cause is the same for all four: the reader script and style are part of every study page, and that commit changed them. With the two files of the commit before it, all four tests pass, so nothing else moved. The change is intended (the transcript panel is part of the page), so the golden values were measured again; the back-and-forth reading files (`reader-route.js`, `reader-route.css`, `reader-document.js`) are only part of document pages and were not the cause.
+
+- `release_copy_tests`: "a page and a deck that are not a release copy have the bytes of before". The study-page hash of both languages moved; the deck hashes did not. New values taken from the test.
+- `screen_wiring`: "a job without the screen step leaves what it left before the wiring". Only the `page.html` line of `screen_wiring_base.txt` moved, in both sections. Every other line of the path is the same.
+- `pipeline`: "a source without a screen track runs exactly as before". Only the `page.html` line of the digest moved, so `BASELINE_DIGEST_PAGE` was measured again. The lecture digest did not change.
+- `pipeline`: "a document has the words of a document everywhere". The transcript code in `reader.js` groups fragments by `speaker` (`cur.speaker`, `g.speaker`, `start:s.start,speaker:s.speaker`). It is program text of a script that a document page also carries and never shows. It joins `s.speaker` and the other names that the test already leaves out.
