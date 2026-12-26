@@ -8,7 +8,7 @@ Everything under "Proposed" is still a proposal, except step 1 below.
 Shortcuts, all changeable in Settings > Keyboard (defaults): Alt+Backspace back to the place; Alt+Down / Alt+Up next / previous section (the heading takes the focus; no place is kept); Alt+F go to the search of the full text. Not done: change of reading level (needs the place kept first), open/close the original page.
 
 
-One small button, "← Quay lại" / "← Back" with the key beside it (Alt+Backspace by default, not shown on phones), fixed at the bottom of the
+One small button, "← Quay lại" / "← Back" ; the key (Alt+Backspace by default) shows beside it only when the mouse is over the button or it has the keyboard focus, never on a phone, fixed at the bottom of the
 window. Owner's decision (2026-12-26): it shows only after a link in the text that jumps away from the sentence being read ("Xem trong tài liệu gốc",
 a hit of the search of the full text), not after moving along the route (its links, the arrow keys, Alt+Down/Up, Alt+F). Before such a jump the page
 keeps the thing at the reading line (a node) and its height on the screen. The last 5 places are kept. The button brings the same thing to the same height, opens the boxes around it, and puts the

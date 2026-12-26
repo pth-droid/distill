@@ -65,16 +65,22 @@ test('a link that jumps to the full text shows the button, and the button brings
   expect(errors).toEqual([]);
 });
 
-test('the button is short, shows the key, and follows the key that is set', async ({page}) => {
+test('the button is short, shows the key only on hover or focus, and follows the key that is set', async ({page}) => {
   await open(page);
   await jumpAway(page);
   await expect(back(page)).toBeVisible();
   await expect(back(page)).toContainText('Back');
+  // The key is in the button but stays hidden until the mouse is over it.
   await expect(back(page).locator('.route-back-key')).toHaveText('Alt+Backspace');
+  await expect(back(page).locator('.route-back-key')).toBeHidden();
+  await back(page).hover();
+  await expect(back(page).locator('.route-back-key')).toBeVisible();
+  await page.mouse.move(5, 5);
+  await expect(back(page).locator('.route-back-key')).toBeHidden();
   await expect(back(page)).toHaveAttribute('aria-label', /Back to where I was reading/);
   const box = await back(page).boundingBox();
   expect(box.height).toBeLessThanOrEqual(40);
-  expect(box.width).toBeLessThanOrEqual(220);
+  expect(box.width).toBeLessThanOrEqual(120);
 });
 
 test('scrolling back to the place by hand removes the button', async ({page}) => {
@@ -143,7 +149,7 @@ test('the shortcut can be changed in the settings and the page hears it, with th
   await settle(page);
   await jumpAway(frame);
   await expect(frame.locator('.route-back')).toBeVisible();
-  await expect(frame.locator('.route-back .route-back-key')).toHaveText('Alt+A');
+  await expect(frame.locator('.route-back .route-back-key')).toHaveText('Alt+A');  // in the button; shown on hover
   // Alt+Backspace no longer does it; Alt+A does, with the focus in the page.
   await page.keyboard.press('Alt+Backspace');
   await expect(frame.locator('.route-back')).toBeVisible();
