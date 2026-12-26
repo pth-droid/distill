@@ -5,14 +5,14 @@ Everything under "Proposed" is still a proposal, except step 1 below.
 
 ## Step 1 as built (2026-12-25)
 
-Shortcuts, all changeable in Settings > Keyboard (defaults): Alt+Backspace back to the place; Alt+Down / Alt+Up next / previous section (heading takes the focus; the move is also kept as a place to go back from); Alt+F go to the search of the full text. Not done: change of reading level (needs the place kept first), open/close the original page.
+Shortcuts, all changeable in Settings > Keyboard (defaults): Alt+Backspace back to the place; Alt+Down / Alt+Up next / previous section (the heading takes the focus; no place is kept); Alt+F go to the search of the full text. Not done: change of reading level (needs the place kept first), open/close the original page.
 
 
-One button, "← Về chỗ đang đọc" ("← Back to where I was reading"), fixed at the bottom of the window. Before a move that leaves the place
-being read, the page keeps the thing at the reading line (a node) and its height on the screen: a stop of the route (click, arrow keys,
-the ends under the route), and "Xem trong tài liệu gốc" / a search hit (`jumpSource`). The last 5 places are kept. Moves within 1.5 seconds
-of the last one count as one trip (arrow keys). The button brings the same thing to the same height, opens the boxes around it, and puts the
-focus there. It goes away when the person scrolls back by hand. Hotkey Alt+Backspaceackspace (the owner chose it; Alt+Left is the browser's "leave the page" and was refused; Alt+Left is the browser's "leave the page", a single letter would act while typing): heard in the page, and forwarded by `ui/keys.js` when the focus is in the app window. The owner can change it in Settings > Keyboard (`ui/keys.js`; kept in the browser of the app with `localStorage`, told to the page by `postMessage`; it needs Alt, Ctrl or the Windows key, or an F key, and a short list of keys of Windows and the browser is refused). A saved file outside the app keeps Alt+Backspaceackspace. The button stays for touch and for people who do not know the key. No history across closing the piece, and not yet: change of
+One small button, "← Quay lại" / "← Back" with the key beside it (Alt+Backspace by default, not shown on phones), fixed at the bottom of the
+window. Owner's decision (2026-12-26): it shows only after a link in the text that jumps away from the sentence being read ("Xem trong tài liệu gốc",
+a hit of the search of the full text), not after moving along the route (its links, the arrow keys, Alt+Down/Up, Alt+F). Before such a jump the page
+keeps the thing at the reading line (a node) and its height on the screen. The last 5 places are kept. The button brings the same thing to the same height, opens the boxes around it, and puts the
+focus there. It goes away when the person scrolls back by hand. Hotkey Alt+Backspace (the owner chose it; Alt+Left is the browser's "leave the page", and a single letter would act while typing): heard in the page, and forwarded by `ui/keys.js` when the focus is in the app window. The owner can change it in Settings > Keyboard (`ui/keys.js`; kept in the browser of the app with `localStorage`, told to the page by `postMessage`; it needs Alt, Ctrl or the Windows key, or an F key, and a short list of keys of Windows and the browser is refused). A saved file outside the app keeps Alt+Backspace. The button stays for touch and for people who do not know the key. No history across closing the piece, and not yet: change of
 level, the panel of an idea (it has its own "← Về"), "Xem trang gốc". Code: `reader-route.js` ("Back to the place"), `reader-document.js`
 (`jumpSource`), `reader-route.css`. Test: `tests_app/browser/document-back.spec.js`. Only new or redrawn pages get it.
 Not run: the engine builds on Windows only, so the browser test must run on the owner's machine.

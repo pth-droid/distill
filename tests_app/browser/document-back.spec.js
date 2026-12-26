@@ -1,5 +1,6 @@
 // Change back-and-forth reading (step 1): a move that leaves the place being read keeps that place, and one button brings the person
-// back to the same thing at the same height. The moves here: a stop of the route, and a passage of the full text.
+// back to the same thing at the same height. The move that keeps a place is a link in the text that jumps to a passage of the full text
+// (a hit of the search here); moving along the route keeps nothing.
 const {test, expect} = require('@playwright/test');
 const {long, makePiece, removeMade, watch} = require('./document-tools');
 
@@ -22,81 +23,79 @@ async function open(page, width = 1400) {
   await page.goto(`/api/generations/${id}/page`);
   await expect(page.locator('.route-stop')).toHaveCount(5);
 }
-// The route treats moves within 1.5 s as one trip (arrow keys), so a test that means two trips waits longer than that.
-const scrollSettled = async page => { await page.waitForTimeout(1700); };
+/** Leaves the place by a link in the text: a hit of the search of the full text. A click from the script, because a real click would first
+ *  scroll the found line into view, and that moves the place being read. `where` is the page, or the frame of the app. */
+async function jumpAway(where) {
+  await where.locator('#source-browser').evaluate(node => { node.open = true; });
+  await where.locator('#source-search').fill('warm bean');
+  await where.locator('.source-found').first().evaluate(node => node.click());
+}
+const settle = page => page.waitForTimeout(700);
 
-test('a move in the route can be undone with the button, to the same place', async ({page}) => {
+test('moving along the route keeps no place and shows no button', async ({page}) => {
+  await open(page);
+  await page.locator('.route-link').nth(2).click();
+  await settle(page);
+  await page.locator('.route-link').nth(4).click();
+  await settle(page);
+  await page.keyboard.press('Alt+ArrowUp');
+  await settle(page);
+  await expect(back(page)).toBeHidden();
+});
+
+test('a link that jumps to the full text shows the button, and the button brings the same place back', async ({page}) => {
   const errors = watch(page);
   await open(page);
-  await expect(back(page)).toBeHidden();
   await page.locator('.route-link').nth(2).click();
-  await scrollSettled(page);
+  await settle(page);
   await page.mouse.move(700, 500);
   await page.mouse.wheel(0, 300);
-  await scrollSettled(page);
+  await settle(page);
   const before = await reading(page);
-  await page.locator('.route-link').nth(4).click();
-  await scrollSettled(page);
+  await expect(back(page)).toBeHidden();
+  await jumpAway(page);
+  await settle(page);
   await expect(back(page)).toBeVisible();
   expect((await reading(page)).text).not.toBe(before.text);
   await back(page).click();
   const after = await reading(page);
   expect(after.text).toBe(before.text);
   expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(2);
-  // The first move left the top of the page, which is an earlier place of the trail: one more Back, then no place is left.
-  await expect(back(page)).toBeVisible();
-  await back(page).click();
   await expect(back(page)).toBeHidden();
-  await expect(page.locator('.route-stop.here')).toHaveCount(1);
   expect(errors).toEqual([]);
 });
 
-test('a passage of the full text can be left and come back from', async ({page}) => {
-  const errors = watch(page);
+test('the button is short, shows the key, and follows the key that is set', async ({page}) => {
   await open(page);
-  await page.locator('.route-link').nth(1).click();
-  await scrollSettled(page);
-  const box = page.locator('summary', {hasText: 'section 1'}).first();
-  const before = await box.evaluate(node => Math.round(node.getBoundingClientRect().top));
-  await page.locator('#source-browser').evaluate(node => { node.open = true; });
-  await page.locator('#source-search').fill('warm bean');
-  // A click from the script: a real click would first scroll the found line into view, and that moves the place being read.
-  await page.locator('.source-found').first().evaluate(node => node.click());
-  await scrollSettled(page);
+  await jumpAway(page);
   await expect(back(page)).toBeVisible();
-  await back(page).click();
-  const after = await box.evaluate(node => Math.round(node.getBoundingClientRect().top));
-  expect(Math.abs(after - before)).toBeLessThanOrEqual(2);
-  expect(errors).toEqual([]);
+  await expect(back(page)).toContainText('Back');
+  await expect(back(page).locator('.route-back-key')).toHaveText('Alt+Backspace');
+  await expect(back(page)).toHaveAttribute('aria-label', /Back to where I was reading/);
+  const box = await back(page).boundingBox();
+  expect(box.height).toBeLessThanOrEqual(40);
+  expect(box.width).toBeLessThanOrEqual(220);
 });
 
-test('arrow keys in the route are one trip, and scrolling back by hand removes the button', async ({page}) => {
+test('scrolling back to the place by hand removes the button', async ({page}) => {
   await open(page);
-  await page.locator('.route-link').first().focus();
-  const start = await reading(page);
-  for (let turn = 0; turn < 3; turn++) await page.keyboard.press('ArrowDown');
-  await scrollSettled(page);
-  await expect(back(page)).toBeVisible();
-  await back(page).click();
-  expect((await reading(page)).text).toBe(start.text);
-  await expect(back(page)).toBeHidden();
-  // By hand: go away, then scroll back to where it was.
-  await scrollSettled(page);
   await page.locator('.route-link').nth(3).click();
-  await scrollSettled(page);
+  await settle(page);
+  await jumpAway(page);
   await expect(back(page)).toBeVisible();
-  await page.evaluate(() => scrollTo({top: 0, behavior: 'instant'}));
-  await expect(back(page)).toBeHidden();
+  // By hand: back to where the reading was.
+  await page.locator('.route-link').nth(3).click();
+  await expect(back(page)).toBeHidden({timeout: 5000});
 });
 
-test('the button is reachable by keyboard and works on a phone-sized window', async ({page}) => {
+test('on a phone-sized window the button fits, has no key beside it, and works by keyboard', async ({page}) => {
   await open(page, 375);
-  await page.locator('.route-bar').click();
-  await page.locator('.route-link').nth(3).click();
-  await scrollSettled(page);
+  await jumpAway(page);
+  await expect(back(page)).toBeVisible();
   const box = await back(page).boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(375);
+  await expect(back(page).locator('.route-back-key')).toBeHidden();
   await back(page).focus();
   await page.keyboard.press('Enter');
   await expect(back(page)).toBeHidden();
@@ -108,18 +107,14 @@ test('Alt+Backspace goes back, and does nothing when there is no place to go bac
   await page.keyboard.press('Alt+Backspace');
   await expect(back(page)).toBeHidden();
   await page.locator('.route-link').nth(1).click();
-  await scrollSettled(page);
+  await settle(page);
   const before = await reading(page);
-  await page.locator('.route-link').nth(4).click();
-  await scrollSettled(page);
+  await jumpAway(page);
   await expect(back(page)).toBeVisible();
   await page.keyboard.press('Alt+Backspace');
   const after = await reading(page);
   expect(after.text).toBe(before.text);
   expect(Math.abs(after.top - before.top)).toBeLessThanOrEqual(2);
-  // The top of the page is the one place left; a second Alt+Backspace goes there, and then it does nothing.
-  await expect(back(page)).toBeVisible();
-  await page.keyboard.press('Alt+Backspace');
   await expect(back(page)).toBeHidden();
   await page.keyboard.press('Alt+Backspace');
   await expect(back(page)).toBeHidden();
@@ -145,23 +140,17 @@ test('the shortcut can be changed in the settings and the page hears it, with th
   const frame = page.frameLocator('#reader-frame');
   await expect(frame.locator('.route-stop').first()).toHaveClass(/here/);
   await frame.locator('.route-link').nth(1).click();
-  await page.waitForTimeout(1700);
-  await frame.locator('.route-link').nth(4).click();
-  await page.waitForTimeout(1700);
+  await settle(page);
+  await jumpAway(frame);
   await expect(frame.locator('.route-back')).toBeVisible();
-  await expect(frame.locator('.route-back')).toHaveAttribute('title', /Alt\+A/);
+  await expect(frame.locator('.route-back .route-back-key')).toHaveText('Alt+A');
   // Alt+Backspace no longer does it; Alt+A does, with the focus in the page.
   await page.keyboard.press('Alt+Backspace');
   await expect(frame.locator('.route-back')).toBeVisible();
   await page.keyboard.press('Alt+a');
-  // The first move from the top left an earlier place too, so a second press goes there and then none is left.
-  await expect(frame.locator('.route-back')).toBeVisible();
-  await page.keyboard.press('Alt+a');
   await expect(frame.locator('.route-back')).toBeHidden();
-  // With the focus in the window of the app, outside the frame (a stop other than the one already at).
-  await page.waitForTimeout(1700);
-  await frame.locator('.route-link').nth(2).click();
-  await page.waitForTimeout(1700);
+  // With the focus in the window of the app, outside the frame.
+  await jumpAway(frame);
   await expect(frame.locator('.route-back')).toBeVisible();
   await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); });
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
@@ -171,7 +160,7 @@ test('the shortcut can be changed in the settings and the page hears it, with th
   await page.evaluate(() => setKey('back', KEY_DEFAULTS.back));
 });
 
-test('Alt+Down and Alt+Up move between sections, Alt+F searches, and a key cannot serve two actions', async ({page}) => {
+test('Alt+Down and Alt+Up move between sections, Alt+F searches, and none of them shows the button', async ({page}) => {
   await open(page);
   const here = () => page.locator('.route-stop.here>.route-link .route-name').textContent();
   const first = await here();
@@ -186,6 +175,7 @@ test('Alt+Down and Alt+Up move between sections, Alt+F searches, and a key canno
   // Typing in the search box is not touched by plain letters.
   await page.keyboard.type('bean');
   await expect(page.locator('#source-search')).toHaveValue('bean');
+  await expect(back(page)).toBeHidden();
 });
 
 test('settings: the new shortcuts are listed, and one key cannot be given twice', async ({page}) => {
@@ -202,28 +192,19 @@ test('settings: the new shortcuts are listed, and one key cannot be given twice'
 
 test('the shortcuts stay silent while a person types in the search box', async ({page}) => {
   await open(page);
-  await page.locator('.route-link').nth(1).click();
-  await page.waitForTimeout(1700);
-  await page.locator('.route-link').nth(4).click();
-  await page.waitForTimeout(1700);
+  await jumpAway(page);
   await expect(back(page)).toBeVisible();
-  await page.locator('#source-browser').evaluate(node => { node.open = true; });
   await page.locator('#source-search').focus();
   await page.keyboard.press('Alt+Backspace');
   await expect(back(page)).toBeVisible();
   await page.locator('#source-search').evaluate(node => node.blur());
-  await page.keyboard.press('Alt+Backspace');
-  await expect(back(page)).toBeVisible();   // one earlier place is left (the top of the page)
   await page.keyboard.press('Alt+Backspace');
   await expect(back(page)).toBeHidden();
 });
 
 test('the right Alt key (AltGr: Ctrl+Alt with the AltGraph state) counts as Alt in the page', async ({page}) => {
   await open(page);
-  await page.locator('.route-link').nth(1).click();
-  await page.waitForTimeout(1700);
-  await page.locator('.route-link').nth(4).click();
-  await page.waitForTimeout(1700);
+  await jumpAway(page);
   await expect(back(page)).toBeVisible();
   const graph = await page.evaluate(() => {
     const event = new KeyboardEvent('keydown', {code: 'Backspace', key: 'Backspace', ctrlKey: true, altKey: true, modifierAltGraph: true, bubbles: true, cancelable: true});
@@ -232,8 +213,7 @@ test('the right Alt key (AltGr: Ctrl+Alt with the AltGraph state) counts as Alt 
   });
   expect(graph).toEqual({graph: true, prevented: true});
   // A plain Ctrl+Alt (no AltGraph state) is not the shortcut.
-  await page.locator('.route-link').nth(2).click();
-  await page.waitForTimeout(1700);
+  await jumpAway(page);
   const plain = await page.evaluate(() => {
     const event = new KeyboardEvent('keydown', {code: 'Backspace', key: 'Backspace', ctrlKey: true, altKey: true, bubbles: true, cancelable: true});
     document.body.dispatchEvent(event);
@@ -252,14 +232,9 @@ test('the app window loads its shortcut script without an error, and the shortcu
   await expect(frame.locator('.route-stop').first()).toHaveClass(/here/);
   // A script that fails to parse (a name that app.js already uses) would leave these undefined.
   expect(await page.evaluate(() => typeof keys + typeof KEY_ACTIONS)).toBe('objectobject');
-  await frame.locator('.route-link').nth(1).click();
-  await page.waitForTimeout(1700);
-  await frame.locator('.route-link').nth(4).click();
-  await page.waitForTimeout(1700);
+  await jumpAway(frame);
   await expect(frame.locator('.route-back')).toBeVisible();
   await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); });
-  await page.keyboard.press('Alt+Backspace');
-  await page.waitForTimeout(500);
   await page.keyboard.press('Alt+Backspace');
   await expect(frame.locator('.route-back')).toBeHidden();
   expect(errors).toEqual([]);
