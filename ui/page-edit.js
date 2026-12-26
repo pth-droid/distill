@@ -74,6 +74,7 @@ async function stepPageEdit(step){
 addEventListener('message',event=>{
   if(event.source!==$('reader-frame').contentWindow||state.readerDeck)return;const data=event.data||{};
   if(data.type==='distill-page-ready')offerStop(event.source);
+  if(data.type==='distill-page-ready'&&typeof sendBackKey==='function')sendBackKey(event.source);  // ui/keys.js
   if(data.type==='distill-page-stop'&&Number.isInteger(data.stop)&&data.stop>0&&data.stop<100)keepStop(state.readerId,data.stop);
   if(data.type==='distill-page-level'&&['essence','main','detail'].includes(data.level))keepLevel(state.readerId,data.level);
   if(data.type==='distill-page-ready'&&pageEdit.place)event.source.postMessage({type:'distill-page-go',place:pageEdit.place},'*');

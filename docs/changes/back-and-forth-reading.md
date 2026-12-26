@@ -1,7 +1,21 @@
 # Change: back-and-forth reading (task brief, not a spec)
 
-Status: NOT STARTED. Saved on 2026-12-25 at the owner's request. The owner will give it to another agent.
-No design and no code is approved. Everything under "Proposed" is a proposal.
+Status: STEP 1 BUILT, NOT YET RUN (2026-12-25). The owner asked to build it and to test everything once at the end.
+Everything under "Proposed" is still a proposal, except step 1 below.
+
+## Step 1 as built (2026-12-25)
+
+Shortcuts, all changeable in Settings > Keyboard (defaults): Alt+Backspace back to the place; Alt+Down / Alt+Up next / previous section (the heading takes the focus; no place is kept); Alt+F go to the search of the full text. Not done: change of reading level (needs the place kept first), open/close the original page.
+
+
+One small button, "← Quay lại" / "← Back" ; the key (Alt+Backspace by default) shows beside it only when the mouse is over the button or it has the keyboard focus, never on a phone, fixed at the bottom of the
+window. Owner's decision (2026-12-26): it shows only after a link in the text that jumps away from the sentence being read ("Xem trong tài liệu gốc",
+a hit of the search of the full text), not after moving along the route (its links, the arrow keys, Alt+Down/Up, Alt+F). Before such a jump the page
+keeps the thing at the reading line (a node) and its height on the screen. The last 5 places are kept. The button brings the same thing to the same height, opens the boxes around it, and puts the
+focus there. It goes away when the person scrolls back by hand. Hotkey Alt+Backspace (the owner chose it; Alt+Left is the browser's "leave the page", and a single letter would act while typing): heard in the page, and forwarded by `ui/keys.js` when the focus is in the app window. The owner can change it in Settings > Keyboard (`ui/keys.js`; kept in the browser of the app with `localStorage`, told to the page by `postMessage`; it needs Alt, Ctrl or the Windows key, or an F key, and a short list of keys of Windows and the browser is refused). A saved file outside the app keeps Alt+Backspace. The button stays for touch and for people who do not know the key. No history across closing the piece, and not yet: change of
+level, the panel of an idea (it has its own "← Về"), "Xem trang gốc". Code: `reader-route.js` ("Back to the place"), `reader-document.js`
+(`jumpSource`), `reader-route.css`. Test: `tests_app/browser/document-back.spec.js`. Only new or redrawn pages get it.
+Not run: the engine builds on Windows only, so the browser test must run on the owner's machine.
 
 ## Request (owner, 2026-12-25, verbatim)
 

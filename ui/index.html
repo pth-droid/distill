@@ -15,6 +15,7 @@
   <script src="/static/app.js" defer></script>
   <script src="/static/looks.js" defer></script>
   <script src="/static/page-edit.js" defer></script>
+  <script src="/static/keys.js" defer></script>
   <script src="/static/original.js" defer></script>
   <script src="/static/ask-ai.js" defer></script>
   <script src="/static/release.js" defer></script>
@@ -277,6 +278,7 @@
             <a href="#settings/illustrations" data-section="illustrations"><svg aria-hidden="true"><use href="#i-slides"/></svg><span data-it="nav">Illustration Image</span></a>
             <a href="#settings/audio" data-section="audio"><svg aria-hidden="true"><use href="#i-mic"/></svg>Transcription</a>
             <a href="#settings/voice" data-section="voice"><svg aria-hidden="true"><use href="#i-wave"/></svg><span data-vt="voice" data-video-words>Voice</span></a>
+            <a href="#settings/keys" data-section="keys"><svg aria-hidden="true"><use href="#i-settings"/></svg>Keyboard</a>
             <a href="#settings/library" data-section="library"><svg aria-hidden="true"><use href="#i-folder"/></svg>Library and tools</a>
           </nav>
           <div class="settings-sections">
@@ -375,6 +377,11 @@
               <p id="voice-key-hint" class="hint" data-vt="keyHint"></p>
               <p id="voice-sent" class="hint"></p>
               <p id="voice-charge" class="hint"></p>
+            </section>
+
+            <section id="settings-keys" class="sheet settings-section" aria-labelledby="keys-heading">
+              <div class="section-head"><h2 id="keys-heading">Keyboard</h2><p class="hint">Shortcuts for reading a page: going back, moving between sections, searching the full text. They are kept on this computer and apply at once; the Save bar below is not needed.</p></div>
+              <div id="keys-list" class="field-grid"></div>
             </section>
 
             <section id="settings-library" class="sheet settings-section storage-panel" aria-labelledby="library-heading">

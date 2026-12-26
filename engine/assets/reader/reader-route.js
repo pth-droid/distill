@@ -84,6 +84,74 @@
     function hold(index){if(index<0){release();return;}locked=index;settled=false;settleSoon(400);look();remember(index);}
     function release(){locked=null;settled=false;look();}
     function go(index){hold(index);bring(stopNode(index));}
+
+    // ---------- Back to the place ----------
+    // A link in the text that leaves the sentence being read (a passage in the full text: "Show in the full text", a hit of the
+    // search) keeps that place first: the thing at the reading line, and how far down the window it stands. One small button, "Back",
+    // brings the same thing to the same height, with the boxes around it open. The last five places are kept. Moving along the route
+    // (its links, the arrow keys, Alt+Down and Alt+Up) keeps nothing: the route is always there to go again. The place is a node, not a
+    // number of pixels, because the page changes its height when a box opens.
+    const trail=[],MOST_PLACES=5;
+    const back=button('',()=>comeBack(),'route-back'),backKey=el('kbd','route-back-key');
+    back.append(el('span','route-back-label',t('← Back','← Quay lại')),backKey);back.hidden=true;document.body.append(back);
+    function readingNow(){
+      const column=document.querySelector('.route-column'),box=column?.getBoundingClientRect();if(!box)return null;
+      const x=Math.max(2,Math.min(innerWidth-2,box.left+Math.min(box.width/2,300)));
+      let node=document.elementFromPoint(x,innerHeight/3);if(!node||!column.contains(node)||node===column)node=stopNode(Math.max(0,current));
+      return node?{node,offset:node.getBoundingClientRect().top}:null;
+    }
+    function showBack(){back.hidden=!trail.length;}
+    function leave(){
+      if(!started||hiddenFrame()||root.classList.contains('editing'))return;
+      const place=readingNow(),top=trail[trail.length-1];if(!place||(top&&top.node===place.node&&Math.abs(top.offset-place.offset)<40))return;
+      trail.push(place);if(trail.length>MOST_PLACES)trail.shift();showBack();
+    }
+    function comeBack(){
+      let place=trail.pop();while(place&&!place.node.isConnected)place=trail.pop();showBack();if(!place)return;
+      openAround(place.node);
+      scrollBy({top:place.node.getBoundingClientRect().top-place.offset,behavior:'instant'});
+      release();if(!place.node.hasAttribute('tabindex'))place.node.tabIndex=-1;place.node.focus({preventScroll:true});
+      announce(t('Back at the place you were reading','Đã về chỗ đang đọc'));
+    }
+    // The shortcuts: Alt+Backspace back to the place, Alt+Down and Alt+Up to the next and the previous section, Alt+F to search the full
+    // text. The person can change them in the settings of the app (ui/keys.js), which tells the page. Alt+Left is the browser's own
+    // "leave the page", and a single letter would act while a person writes, so a key needs Alt, Ctrl or Meta (or is a function key).
+    // They are heard here when the focus is in the page; when the focus is in the window of the app, the app tells the page what to do.
+    // A saved file outside the app keeps the defaults.
+    const noMods={alt:true,ctrl:false,shift:false,meta:false};
+    let shortcuts={back:{code:'Backspace',...noMods},next:{code:'ArrowDown',...noMods},prev:{code:'ArrowUp',...noMods},search:{code:'KeyF',...noMods}};
+    const keyName=({code,alt,ctrl,shift,meta})=>[ctrl&&'Ctrl',alt&&'Alt',shift&&'Shift',meta&&'Win',code.replace(/^Key|^Digit/,'').replace('Arrow','')].filter(Boolean).join('+');
+    const nameBack=()=>{
+      const name=keyName(shortcuts.back);backKey.textContent=name;
+      back.title=t('Back to where I was reading','Về chỗ đang đọc')+' ('+name+')';back.setAttribute('aria-label',back.title);
+    };nameBack();
+    function step(by){const to=Math.max(0,Math.min(last,current+by));if(to===current&&!past)return;go(to);stopNode(to).querySelector('h3')?.focus({preventScroll:true});}
+    function searchText(){
+      const browser=document.getElementById('source-browser');if(!browser||browser.hidden)return;
+      menu(false);browser.open=true;bring(browser);document.getElementById('source-search').focus({preventScroll:true});
+    }
+    const actions={back:()=>{if(trail.length)comeBack();},next:()=>step(1),prev:()=>step(-1),search:searchText};
+    document.addEventListener('keydown',event=>{
+      // The right Alt key of many Windows keyboards is AltGr, which the browser reports as Ctrl+Alt: it counts as Alt here.
+      const graph=Boolean(event.getModifierState?.('AltGraph')),alt=event.altKey||graph,ctrl=event.ctrlKey&&!graph;
+      const name=Object.keys(shortcuts).find(item=>{const key=shortcuts[item];return event.code===key.code&&alt===key.alt&&ctrl===key.ctrl&&event.shiftKey===key.shift&&event.metaKey===key.meta;});
+      if(!name||(name==='back'&&!trail.length)||root.classList.contains('editing')&&name!=='back')return;
+      // A person who is typing keeps the key: undo, delete a word, and so on.
+      if(event.target.closest?.('input, textarea, select, [contenteditable]:not([contenteditable=false])'))return;
+      event.preventDefault();actions[name]();
+    });
+    addEventListener('message',event=>{
+      if(event.source!==window.parent||window.parent===window)return;const data=event.data||{};
+      if(data.type==='distill-page-act'&&actions[data.action]&&!(root.classList.contains('editing')&&data.action!=='back'))actions[data.action]();
+      if(data.type==='distill-page-keys'&&data.keys){
+        for(const name of Object.keys(shortcuts)){const key=data.keys[name];
+          if(key&&typeof key.code==='string'&&['alt','ctrl','shift','meta'].every(item=>typeof key[item]==='boolean'))shortcuts[name]={code:key.code,alt:key.alt,ctrl:key.ctrl,shift:key.shift,meta:key.meta};}
+        nameBack();
+      }
+    });
+    // A person who scrolls back to the place by hand has no use for the button.
+    let drift=0;
+    addEventListener('scroll',()=>{clearTimeout(drift);drift=setTimeout(()=>{const top=trail[trail.length-1];if(top&&top.node.isConnected&&Math.abs(top.node.getBoundingClientRect().top-top.offset)<60){trail.pop();showBack();}},300);},{passive:true});
     addEventListener('scroll',()=>{if(hiddenFrame())return;if(locked!==null&&!settled){settleSoon(150);look();return;}locked=null;look();if(started)remember(current);},{passive:true});
     ['wheel','touchmove'].forEach(kind=>addEventListener(kind,event=>{if(locked!==null&&!nav.contains(event.target))locked=null;},{passive:true}));
     addEventListener('resize',look);
@@ -124,7 +192,7 @@
       new ResizeObserver(look).observe(document.querySelector('.route-column'));look();
       let saved=0;try{saved=Number(localStorage.getItem(key));}catch{}offer(saved);
     }
-    return {start,hold};
+    return {start,hold,leave};
   })();
   // After the page is drawn, and in the app after the editor has put its controls on it. The stops go above the other views.
   queueMicrotask(()=>{document.getElementById('view-nav').before(document.getElementById('chapter-notes'));route.start();});

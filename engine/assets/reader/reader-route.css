@@ -113,9 +113,20 @@ main.has-route{display:grid;grid-template-columns:248px minmax(0,1fr);gap:0 clam
 }
 /* On paper: the ideas, their evidence and the figures. The document's own words stay out unless the person opened them. */
 @media print{
-  .route,.route-resume,.source-text:not([open]),.source-texts:not([open]),.source-texts>summary,.source-head,#source-browser,.note-quotes:not([open]),.note-quotes button{display:none!important}
+  .route,.route-resume,.route-back,.source-text:not([open]),.source-texts:not([open]),.source-texts>summary,.source-head,#source-browser,.note-quotes:not([open]),.note-quotes button{display:none!important}
   main.has-route{display:block}
   .print-text-note{display:block;font-size:.85rem}
   #chapter-notes,.stop-figures>.visual-section{break-inside:auto;max-width:none}
   .chapter-head{break-after:avoid}
 }
+
+/* The way back to the place being read (back-and-forth reading). */
+.route-back{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:30;display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:4px 12px;max-width:calc(100vw - 32px);border-color:var(--accent);background:var(--accent);color:#fff;font-size:.82rem;font-weight:650;box-shadow:0 4px 14px #00000033}
+.route-back:hover{background:var(--accent);color:#fff;filter:brightness(1.1)}
+.route-back[hidden]{display:none}
+.route-back-key{display:none;font:inherit;font-size:.72rem;font-weight:500;opacity:.85;border:1px solid #ffffff80;border-radius:4px;padding:0 5px;white-space:nowrap}
+/* The key shows only when the mouse is over the button or the keyboard focus is on it. Not on a phone or a touch screen: no keyboard there. */
+@media(hover:hover) and (min-width:851px){.route-back:hover .route-back-key,.route-back:focus-visible .route-back-key{display:inline}}
+:root[data-theme=dark] .route-back,:root[data-theme=dark] .route-back:hover{color:#10201b}
+:root[data-theme=dark] .route-back-key{border-color:#10201b80}
+@media(hover:none){.route-back{min-height:44px;padding:6px 16px}}
