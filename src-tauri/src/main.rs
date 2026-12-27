@@ -125,9 +125,10 @@ fn tell_page(message: &str) -> String {
 
 /// What the shell does for one drag-and-drop event of the window (change local-sources, spec 4a points 1 and 7):
 /// the line for the engine's private pipe, if any, and the script that tells the page. The page gets the id of a
-/// dropped file, never its path; two or more files send nothing (the page says "one file at a time"). Pure, so it
-/// is tested without a window. `new_id` gives the random id of a dropped file.
-fn drop_actions(event: &DragDropEvent, new_id: impl FnOnce() -> Option<String>) -> (Option<String>, Option<String>) {
+/// dropped file, never its path. Two or more files get one pipe line and one id each, all in one write, and the page
+/// is told `{"type":"drop","ids":[...]}`; if one of them cannot be sent, none is. Pure, so it is tested without a
+/// window. `new_id` gives the random id of a dropped file.
+fn drop_actions(event: &DragDropEvent, mut new_id: impl FnMut() -> Option<String>) -> (Option<String>, Option<String>) {
     match event {
         DragDropEvent::Enter { paths, .. } => (None, Some(tell_page(&format!(r#"{{"type":"over","count":{}}}"#, paths.len())))),
         DragDropEvent::Leave => (None, Some(tell_page(r#"{"type":"leave"}"#))),
@@ -143,7 +144,21 @@ fn drop_actions(event: &DragDropEvent, new_id: impl FnOnce() -> Option<String>) 
             }
         }
         DragDropEvent::Drop { paths, .. } if paths.is_empty() => (None, Some(tell_page(r#"{"type":"leave"}"#))),
-        DragDropEvent::Drop { paths, .. } => (None, Some(tell_page(&format!(r#"{{"type":"drop","count":{}}}"#, paths.len())))),
+        DragDropEvent::Drop { paths, .. } => {
+            let mut lines = String::new();
+            let mut ids = Vec::new();
+            for path in paths {
+                let Some(text) = path.to_str().filter(|text| !text.contains(['\n', '\r'])) else {
+                    return (None, Some(tell_page(r#"{"type":"drop","error":"unreadable"}"#)));
+                };
+                let Some(id) = new_id() else {
+                    return (None, Some(tell_page(r#"{"type":"drop","error":"engine"}"#)));
+                };
+                lines.push_str(&format!("LOCAL-FILE {id} {text}\n"));
+                ids.push(js_string(&id));
+            }
+            (Some(lines), Some(tell_page(&format!(r#"{{"type":"drop","ids":[{}]}}"#, ids.join(",")))))
+        }
         _ => (None, None),
     }
 }
@@ -350,11 +365,17 @@ mod tests {
     }
 
     #[test]
-    fn two_files_send_nothing_and_drag_over_and_leave_reach_the_page() {
+    fn several_files_each_get_an_id_and_drag_over_and_leave_reach_the_page() {
         let two = DragDropEvent::Drop { paths: vec![path(r"C:\a.mkv"), path(r"C:\b.mkv")], position: Default::default() };
-        let (line, script) = drop_actions(&two, || panic!("no id for two files"));
+        let mut ids = ["0123456789abcdef0123456789abcdef", "fedcba9876543210fedcba9876543210"].into_iter();
+        let (line, script) = drop_actions(&two, || ids.next().map(String::from));
+        assert_eq!(line.as_deref(), Some("LOCAL-FILE 0123456789abcdef0123456789abcdef C:\\a.mkv\nLOCAL-FILE fedcba9876543210fedcba9876543210 C:\\b.mkv\n"));
+        assert_eq!(script.as_deref(), Some(r#"typeof distillDrop==='function'&&distillDrop({"type":"drop","ids":["0123456789abcdef0123456789abcdef","fedcba9876543210fedcba9876543210"]})"#));
+        // One path that cannot be a pipe line stops the whole drop: nothing is sent.
+        let mixed = DragDropEvent::Drop { paths: vec![path(r"C:\a.mkv"), path("C:\\new\nline.mkv")], position: Default::default() };
+        let (line, script) = drop_actions(&mixed, || Some("0123456789abcdef0123456789abcdef".into()));
         assert_eq!(line, None);
-        assert_eq!(script.as_deref(), Some(r#"typeof distillDrop==='function'&&distillDrop({"type":"drop","count":2})"#));
+        assert_eq!(script.as_deref(), Some(r#"typeof distillDrop==='function'&&distillDrop({"type":"drop","error":"unreadable"})"#));
         let enter = DragDropEvent::Enter { paths: vec![path(r"C:\a.mkv")], position: Default::default() };
         assert_eq!(drop_actions(&enter, || None), (None, Some(r#"typeof distillDrop==='function'&&distillDrop({"type":"over","count":1})"#.to_string())));
         assert_eq!(drop_actions(&DragDropEvent::Leave, || None), (None, Some(r#"typeof distillDrop==='function'&&distillDrop({"type":"leave"})"#.to_string())));

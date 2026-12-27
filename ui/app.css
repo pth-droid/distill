@@ -376,6 +376,10 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .drop-kinds{font-family:var(--mono);font-size:.8125rem;overflow-wrap:anywhere}
 .chosen-file{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;padding:14px 18px;border-radius:var(--r-tile,20px);border:1px solid var(--line-strong);background:var(--sheet-2)}
 .chosen-file[hidden]{display:none}
+.batch-list{list-style:none;margin:-4px 0 10px;padding:0;display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto}
+.batch-list[hidden]{display:none}
+.batch-list li{display:flex;align-items:center;gap:12px;padding:8px 14px;border-radius:var(--r-tile,20px);border:1px solid var(--line-strong);background:var(--sheet-2)}
+.batch-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
 .chosen-text{display:grid;gap:2px;min-width:0}
 .chosen-text strong{overflow-wrap:anywhere}
 .chosen-facts{color:var(--muted);font-size:.8125rem}

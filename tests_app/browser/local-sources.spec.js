@@ -145,14 +145,12 @@ test('AC-L1 (window): a file dropped on the window is selected; the zone lights 
   await expect(page.locator('#chosen-name')).toHaveText('dropped.srt');
 });
 
-test('AC-L2: an unsupported kind or two files at once give the message and send nothing', async ({page}) => {
+test('AC-L2: an unsupported kind or a failed drop give the message and send nothing', async ({page}) => {
   await desktopPage(page);
   const sent = [];
   page.on('request', request => { if (/local-import|audio-import|\/api\/import/.test(request.url())) sent.push(request.url()); });
-  await page.evaluate(() => window.distillDrop({type: 'drop', count: 2}));
+  await page.evaluate(() => window.distillDrop({type: 'drop', error: 'unreadable'}));
   await expect(page.locator('#new-error')).toBeVisible();
-  const two = await page.locator('#new-error').textContent();
-  expect(two).toMatch(/One file at a time|Mỗi lần một tệp/);
   const {id} = await testRoute(page, '/api/_test/local-file', {path: scratchFile('clip.avi', 'not a supported kind')});
   await page.evaluate(id => window.distillDrop({type: 'drop', id}), id);
   await expect(page.locator('#new-error')).toContainText('.mkv');
@@ -195,7 +193,7 @@ test('AC-L11 and Q-01: the drop zone is a keyboard button with a name for screen
   }
 });
 
-test('AC-L1 and AC-L2 (ordinary browser): one dropped file is selected; two dropped files are refused', async ({page}) => {
+test('AC-L1 and batch (ordinary browser): one dropped file is selected; several become a list of files', async ({page}) => {
   await page.goto('/');
   await page.locator('[data-input="file"]').click();
   const drop = names => page.locator('#drop-zone').evaluate((zone, names) => {
@@ -205,8 +203,14 @@ test('AC-L1 and AC-L2 (ordinary browser): one dropped file is selected; two drop
     zone.dispatchEvent(new DragEvent('drop', {dataTransfer: data, bubbles: true, cancelable: true}));
   }, names);
   await drop(['a.srt', 'b.srt']);
-  await expect(page.locator('#new-error')).toHaveText(/One file at a time|Mỗi lần một tệp/);
-  await expect(page.locator('#chosen-file')).toBeHidden();
+  await expect(page.locator('#chosen-name')).toHaveText(/2 files|2 tệp/);
+  await expect(page.locator('#batch-list li')).toHaveCount(2);
+  await expect(page.locator('#new-error')).toBeHidden();
+  // A file taken out of the list leaves one: the ordinary single choice again.
+  await page.locator('#batch-list li').first().locator('button').click();
+  await expect(page.locator('#chosen-name')).toHaveText('b.srt');
+  await expect(page.locator('#batch-list')).toBeHidden();
+  await page.locator('#change-file').evaluate(button => { state.chosen = null; showChosen(); });
   await drop(['notes.srt']);
   await expect(page.locator('#chosen-name')).toHaveText('notes.srt');
   await expect(page.locator('#new-error')).toBeHidden();
@@ -272,4 +276,78 @@ test('N-04: a refused file is no longer shown as chosen and the message stays', 
   await page.locator('#create-button').click();
   await expect(page.locator('#new-error')).toContainText('no audio track');
   await expect(page.locator('#chosen-file')).toBeHidden();
+});
+
+test('batch (ordinary browser): files of a kind that is not supported are skipped and said so; the rest are kept', async ({page}) => {
+  await page.goto('/');
+  await page.locator('[data-input="file"]').click();
+  await page.locator('#source-file').setInputFiles([
+    {name: 'a.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT)},
+    {name: 'b.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT.replace('Heating', 'Warming'))},
+    {name: 'clip.wmv', mimeType: 'video/x-ms-wmv', buffer: Buffer.from('x')},
+  ]);
+  await expect(page.locator('#batch-list li')).toHaveCount(2);
+  await expect(page.locator('#new-error')).toContainText('clip.wmv');
+  await expect(page.locator('#import-url-row')).toBeHidden();
+});
+
+test('batch (ordinary browser): Create sends one request per file, each its own job, with the same answer on AI usage', async ({page}) => {
+  await page.goto('/');
+  await page.locator('[data-input="file"]').click();
+  // Chromium gives no readable multipart body to Playwright here, so the page itself records each uploaded file name.
+  await page.evaluate(() => {
+    window.__imports = [];
+    const original = window.fetch;
+    window.fetch = (url, options) => {
+      if (String(url).endsWith('/api/import') && options?.body instanceof FormData) window.__imports.push(options.body.get('file').name);
+      return original(url, options);
+    };
+  });
+  await page.locator('#source-file').setInputFiles([
+    {name: 'first.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT)},
+    {name: 'second.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT.replace('Heating', 'Warming'))},
+    {name: 'third.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT.replace('Cooling', 'Chilling'))},
+  ]);
+  await expect(page.locator('#batch-list li')).toHaveCount(3);
+  await page.locator('#create-button').click();
+  await expect(page.locator('#view-jobs')).toBeVisible();
+  expect(await page.evaluate(() => window.__imports)).toEqual(['first.srt', 'second.srt', 'third.srt']);
+  expect(await page.evaluate(() => state.jobs.length)).toBeGreaterThanOrEqual(3);
+});
+
+test('batch (window): several dropped files are listed by their handles and go to the engine as one local import each', async ({page}) => {
+  await desktopPage(page);
+  const ids = [];
+  for (const name of ['one.srt', 'two.srt']) ids.push((await testRoute(page, '/api/_test/local-file', {path: scratchFile(name, SRT.replace('Heating', name))})).id);
+  const sent = [];
+  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/api/local-import')) sent.push(request.postDataJSON()); });
+  await page.evaluate(ids => window.distillDrop({type: 'drop', ids}), ids);
+  await expect(page.locator('#chosen-name')).toHaveText(/2 files|2 tệp/);
+  await expect(page.locator('#batch-list li')).toHaveCount(2);
+  await page.locator('#create-button').click();
+  await expect(page.locator('#view-jobs')).toBeVisible();
+  expect(sent.map(body => body.handle)).toEqual(ids);
+});
+
+test('batch (ordinary browser): two recordings are approved once at Start and each is approved with the default track', async ({page}) => {
+  const files = [makeMedia('one.mp4', ONE_TRACK), makeMedia('two.mkv', TWO_TRACKS)];
+  await page.goto('/');
+  await page.locator('[data-input="file"]').click();
+  await page.locator('#source-file').setInputFiles(files);
+  await expect(page.locator('#batch-list li')).toHaveCount(2);
+  await expect(page.locator('#batch-consent')).toBeVisible();
+  // Without the one answer nothing is sent.
+  const created = [];
+  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/api/audio-import')) created.push(request.url()); });
+  await page.locator('#create-button').click();
+  await expect(page.locator('#new-error')).toContainText('Tick the box');
+  expect(created).toEqual([]);
+  const approvals = [];
+  await page.route('**/api/jobs/*/approve', async route => { approvals.push(route.request().postDataJSON()); await route.fulfill({status: 409, json: {detail: 'Stopped by the test.'}}); });
+  await page.locator('#batch-audio-consent').check();
+  if (await page.locator('#batch-audio-extra-row').isVisible()) await page.locator('#batch-audio-extra').check();
+  await page.locator('#create-button').click();
+  await expect.poll(() => approvals.length).toBe(2);
+  expect(created.length).toBe(2);
+  expect(approvals.every(body => body.approved === true && body.audio_track === undefined)).toBe(true);
 });
