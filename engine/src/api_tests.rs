@@ -1046,6 +1046,7 @@ mod documents;
 mod originals;
 
 mod job_cancel;
+mod join_files;
 
 mod pdf_pages;
 

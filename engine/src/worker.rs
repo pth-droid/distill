@@ -15,6 +15,7 @@ use crate::providers::{Cancelled, ProviderError};
 use crate::{AppState, ACTIVE_STATES};
 
 mod ask_step;
+mod join_step;
 mod pages_step;
 pub(crate) mod screen_step;
 use screen_step::ScreenSeams;
@@ -471,6 +472,14 @@ impl Worker {
         if self.is_cancelled(pool, &job_id).await {
             return Err(Failure::cancelled());
         }
+        // Change join-files: a file of a group waits until every file has its text; the last one joins them.
+        let source = match crate::join::Membership::of(&input) {
+            Some(member) => match self.join_step(pool, &job_id, &member, source).await? {
+                join_step::JoinStep::Wait => return Ok(()),
+                join_step::JoinStep::Go(source) => source,
+            },
+            None => source,
+        };
         let preferences_value = Value::Object(preferences.clone());
         let cancelled = self.cancel_check(pool, &job_id);
         let (provider, profile) = self.job_provider(&preferences_value, &cancelled)?;

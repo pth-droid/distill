@@ -351,3 +351,54 @@ test('batch (ordinary browser): two recordings are approved once at Start and ea
   expect(created.length).toBe(2);
   expect(approvals.every(body => body.approved === true && body.audio_track === undefined)).toBe(true);
 });
+
+// Change join-files: several recordings or transcripts with times become one page, one chapter for each file.
+test('join (ordinary browser): the choice appears for two or more files, orders them by the numbers in their names, and sends one group', async ({page}) => {
+  await page.goto('/');
+  await page.locator('[data-input="file"]').click();
+  const headers = [];
+  page.on('request', request => { if (request.url().endsWith('/api/import')) headers.push(request.headers()['x-distill-join']); });
+  await page.locator('#source-file').setInputFiles([
+    {name: 'Buoi 10.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT)},
+    {name: 'Buoi 2.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT.replace('Heating', 'Warming'))},
+    {name: 'Buoi 1.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT.replace('Cooling', 'Chilling'))},
+  ]);
+  await expect(page.locator('#join-box')).toBeVisible();
+  // Separate pages stay the default: no order, no arrows.
+  await expect(page.locator('#join-on')).not.toBeChecked();
+  await expect(page.locator('[data-batch-move]')).toHaveCount(0);
+  await page.locator('#join-on').check();
+  await expect(page.locator('#batch-list .batch-name')).toHaveText(['Buoi 1.srt', 'Buoi 2.srt', 'Buoi 10.srt']);
+  await expect(page.locator('#join-hint')).toContainText('numbers in the file names');
+  await page.locator('[data-batch-move="0:1"]').click();
+  await expect(page.locator('#batch-list .batch-name').first()).toHaveText('Buoi 2.srt');
+  await page.locator('#create-button').click();
+  await expect(page.locator('#view-jobs')).toBeVisible();
+  expect(headers).toHaveLength(3);
+  const sent = headers.map(value => JSON.parse(decodeURIComponent(value)));
+  expect(new Set(sent.map(item => item.group)).size).toBe(1);
+  expect(sent.map(item => [item.index, item.total, item.part])).toEqual([[0, 3, 'Buoi 2'], [1, 3, 'Buoi 1'], [2, 3, 'Buoi 10']]);
+  // In the real engine the three files end as one page: one job complete, the other two joined into it.
+  await expect.poll(() => page.evaluate(async () => {
+    const answer = await (await fetch('/api/jobs', {headers: {'x-distill': token}})).json();
+    return answer.jobs.filter(job => job.input?.join).map(job => job.state).sort().join();
+  }), {timeout: 40000}).toBe('complete,joined,joined');
+});
+
+test('join (ordinary browser): names without numbers are said to be sorted by name, and a document cannot be joined', async ({page}) => {
+  await page.goto('/');
+  await page.locator('[data-input="file"]').click();
+  await page.locator('#source-file').setInputFiles([
+    {name: 'intro.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT)},
+    {name: 'basics.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT)},
+  ]);
+  await page.locator('#join-on').check();
+  await expect(page.locator('#join-hint')).toContainText('do not say which comes first');
+  await page.locator('#join-on').uncheck();
+  await page.locator('#source-file').setInputFiles([
+    {name: 'a.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT)},
+    {name: 'b.md', mimeType: 'text/markdown', buffer: Buffer.from('# Title\n\nSome words.\n')},
+  ]);
+  await expect(page.locator('#join-on')).toBeDisabled();
+  await expect(page.locator('#join-hint')).toContainText('2 to 12 files');
+});
