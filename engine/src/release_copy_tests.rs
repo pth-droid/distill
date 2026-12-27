@@ -47,8 +47,8 @@ fn hash(page: &str) -> String {
 /// The page hash of both languages was measured again once, in change `golden-page-hashes` (2026-12-26): the reader script of a study page groups the
 /// transcript into timed paragraphs (commit 784be4f). With the two reader files of the commit before it, the old page hashes came out again; the deck hashes did not move.
 const BEFORE: [(&str, &str, &str); 2] = [
-    ("vi", "c86ccdd43ca140e2003a105015c933b32f3c6e86edb5ff30aff6b306747d1339", "f5d1aee1f961bbdc194fe57289ed46a22c124de24d930e11049b8085f00bd600"),
-    ("en", "2b630a530d6f4a22afc803e1dc640750a67e350c4e007baa46e9ce56f3594588", "6cdae657d7d92ef1db97cadcab0b1a9d50371a1754b3568461a2fc8d32cc65e0"),
+    ("vi", "c86ccdd43ca140e2003a105015c933b32f3c6e86edb5ff30aff6b306747d1339", "12c94afd9a0b7de92c0492fbe8b7f646ddc055a63648feae33528b19d88d4d45"),
+    ("en", "2b630a530d6f4a22afc803e1dc640750a67e350c4e007baa46e9ce56f3594588", "28334ab1c32d01edc2083a003b9a635204bb04baa2cfea391b4f7a39be96ac78"),
 ];
 
 #[test]

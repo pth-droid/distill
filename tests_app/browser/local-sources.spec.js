@@ -385,6 +385,19 @@ test('join (ordinary browser): the choice appears for two or more files, orders 
   }), {timeout: 40000}).toBe('complete,joined,joined');
 });
 
+test('join (ordinary browser): a letter before the number does not decide the order, the number does', async ({page}) => {
+  await page.goto('/');
+  await page.locator('[data-input="file"]').click();
+  await page.locator('#source-file').setInputFiles([
+    {name: 'a_Buoi_3.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT)},
+    {name: 'b_Buoi_1.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT)},
+    {name: 'c_Buoi_2.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT)},
+  ]);
+  await page.locator('#join-on').check();
+  await expect(page.locator('#batch-list .batch-name')).toHaveText(['b_Buoi_1.srt', 'c_Buoi_2.srt', 'a_Buoi_3.srt']);
+  await expect(page.locator('#join-hint')).toContainText('numbers in the file names');
+});
+
 test('join (ordinary browser): names without numbers are said to be sorted by name, and a document cannot be joined', async ({page}) => {
   await page.goto('/');
   await page.locator('[data-input="file"]').click();
