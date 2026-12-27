@@ -294,8 +294,15 @@ test('batch (ordinary browser): files of a kind that is not supported are skippe
 test('batch (ordinary browser): Create sends one request per file, each its own job, with the same answer on AI usage', async ({page}) => {
   await page.goto('/');
   await page.locator('[data-input="file"]').click();
-  const sent = [];
-  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/api/import')) sent.push(request.postDataBuffer().toString()); });
+  // Chromium gives no readable multipart body to Playwright here, so the page itself records each uploaded file name.
+  await page.evaluate(() => {
+    window.__imports = [];
+    const original = window.fetch;
+    window.fetch = (url, options) => {
+      if (String(url).endsWith('/api/import') && options?.body instanceof FormData) window.__imports.push(options.body.get('file').name);
+      return original(url, options);
+    };
+  });
   await page.locator('#source-file').setInputFiles([
     {name: 'first.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT)},
     {name: 'second.srt', mimeType: 'text/plain', buffer: Buffer.from(SRT.replace('Heating', 'Warming'))},
@@ -304,8 +311,7 @@ test('batch (ordinary browser): Create sends one request per file, each its own 
   await expect(page.locator('#batch-list li')).toHaveCount(3);
   await page.locator('#create-button').click();
   await expect(page.locator('#view-jobs')).toBeVisible();
-  expect(sent.length).toBe(3);
-  for (const [index, name] of ['first.srt', 'second.srt', 'third.srt'].entries()) expect(sent[index]).toContain(`filename="${name}"`);
+  expect(await page.evaluate(() => window.__imports)).toEqual(['first.srt', 'second.srt', 'third.srt']);
   expect(await page.evaluate(() => state.jobs.length)).toBeGreaterThanOrEqual(3);
 });
 
