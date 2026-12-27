@@ -2415,29 +2415,48 @@ async fn pick_local_file(State(state): State<AppState>) -> Response {
         return detail_error(StatusCode::CONFLICT, "A file picker is already open.");
     }
     let picked = match local_files::take_test_pick() {
-        Some(answer) => Ok(answer),
+        Some(answer) => Ok(answer.map(|path| vec![path])),
         None => {
             let extensions: Vec<String> = formats::all().iter().map(|format| format.ext.trim_start_matches('.').to_string()).collect();
             tokio::task::spawn_blocking(move || {
                 rfd::FileDialog::new()
                     .set_title("Choose an audio, video, transcript or document file")
                     .add_filter("Audio, video, transcripts and documents", &extensions)
-                    .pick_file()
+                    .pick_files()
             })
             .await
         }
     };
     state.local_files.end_picking();
     match picked {
-        Ok(Some(path)) => match local_files::Chosen::of(path) {
-            Ok(chosen) => {
-                let id = local_files::new_id();
-                let value = chosen.value(&id);
-                state.local_files.keep(&id, chosen);
-                Json(value).into_response()
+        Ok(Some(paths)) => {
+            // One file keeps the old answer; several answer `{"files": [...]}`, each with its own handle.
+            let mut values = Vec::new();
+            let mut first_error = None;
+            for path in paths {
+                match local_files::Chosen::of(path) {
+                    Ok(chosen) => {
+                        let id = local_files::new_id();
+                        let value = chosen.value(&id);
+                        state.local_files.keep(&id, chosen);
+                        values.push(value);
+                    }
+                    Err(message) => {
+                        first_error.get_or_insert(message);
+                    }
+                }
             }
-            Err(message) => detail_error(StatusCode::UNPROCESSABLE_ENTITY, message),
-        },
+            if values.is_empty() {
+                match first_error {
+                    Some(message) => detail_error(StatusCode::UNPROCESSABLE_ENTITY, message),
+                    None => Json(json!({"cancelled": true})).into_response(),
+                }
+            } else if values.len() == 1 {
+                Json(values.remove(0)).into_response()
+            } else {
+                Json(json!({"files": values})).into_response()
+            }
+        }
         Ok(None) => Json(json!({"cancelled": true})).into_response(),
         Err(_) => detail_error(StatusCode::CONFLICT, "The file picker did not finish. Try again."),
     }

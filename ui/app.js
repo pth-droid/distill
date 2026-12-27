@@ -81,7 +81,7 @@ function showChosen(){const chosen=state.chosen,queue=state.queue,any=Boolean(ch
 function renderBatchList(){const list=$('batch-list'),queue=state.queue;list.hidden=!queue.length;list.innerHTML=queue.map((item,index)=>`<li><span class="batch-name">${escapeHTML(item.name)}</span><span class="chosen-facts">${escapeHTML(sizeText(item.size))} · ${escapeHTML(localText('kind_'+item.kind))}</span><button type="button" class="button quiet" data-batch-remove="${index}" aria-label="${escapeHTML(localText('batchRemove')(item.name))}">×</button></li>`).join('');$('batch-note').hidden=!queue.length;$('batch-note').textContent=queue.length?localText('batchNote')(queue.length):'';}
 // The recording type (meeting, lecture or talk) is asked only for an audio or video file: not before a file is chosen, not for a document or a transcript (owner, 2026-12-12).
 function fileFields(){if(state.input==='youtube')return;const routes=state.queue.length?batchRoutes():[state.chosen?.route];$('recording-row').hidden=!routes.includes('audio');$('paper-row').hidden=!routes.includes('document');$('import-url-row').hidden=state.queue.length>0||routes[0]!=='transcript';importHelp();renderLobe();}
-async function openPicker(){if(!window.distillDesktop){$('source-file').click();return;}try{const answer=await json('/api/local-files/pick',{method:'POST',body:'{}'});if(!answer.cancelled)chooseHandle(answer);}catch(error){formError(error.message);}}
+async function openPicker(){if(!window.distillDesktop){$('source-file').click();return;}try{const answer=await json('/api/local-files/pick',{method:'POST',body:'{}'});if(answer.files)chooseMany(answer.files.map(info=>({name:info.name,size:info.size,kind:info.kind,route:info.route,handle:info.id})).filter(item=>item.route),answer.files.filter(info=>!info.route).map(info=>info.name));else if(!answer.cancelled)chooseHandle(answer);}catch(error){formError(error.message);}}
 function dropOver(on){$('drop-zone').classList.toggle('is-over',on);$('drop-zone-title').textContent=localText(on?'zoneOver':'zoneTitle');}
 // Called by the desktop shell (webview.eval): {type:'over'|'leave'} while a file is dragged over the window, then
 // {type:'drop', id} for one file (the engine already holds its path), {type:'drop', count} for several, or an error.
@@ -97,7 +97,12 @@ function renderLobe(){scheduleEstimate();const stops=[...(sourceRoute()==='audio
 // Automatic again for the next one.
 function paperMode(kind){state.paper=kind;pressed('paper',kind);}
 function recordingMode(kind){state.recording=kind;pressed('recording',kind);importHelp();scheduleEstimate();}
-function importHelp(){const service=state.settings?.preferences.transcription_providers?.[state.recording];const limit=window.distillDesktop?'':'Audio up to 1 GB. ';$('import-help').textContent=sourceRoute()==='audio'?(service==='local'?limit+'After you approve, it is transcribed on this computer with Qwen3-ASR; nothing is uploaded.':`${limit}The file stays local until you approve sending it to ${transcriptionName(service)}.`):sourceRoute()==='document'?localText(window.distillDesktop?'helpDocumentDesktop':'helpDocumentBrowser'):'TXT, SRT, VTT, or transcript JSON up to 20 MB. Plain text has no verified timestamps.';}
+// One answer, at Start, for every recording of a batch: which service gets the audio, and (for a hosted one) the billing check
+// that the single-file card asks. The same flags are sent with each file's approval, so the engine still enforces its rules; if a
+// file needs something else (another service), its own card waits on the Jobs page.
+function audioPlan(){const preferences=state.settings?.preferences||{};const service=preferences.transcription_providers?.[state.recording]||'soniox';const local=service==='local';return{service,local,free:!local&&service!=='soniox'&&preferences.groq_free_only!==false,name:transcriptionName(service)};}
+function renderBatchConsent(){const count=state.queue.filter(item=>item.route==='audio').length,box=$('batch-consent');box.hidden=!count||state.input!=='file';if(box.hidden)return;const plan=audioPlan();$('batch-audio-consent-text').textContent=plan.local?`I approve transcribing these ${count} recordings on this computer. Nothing is uploaded.`:`I approve sending these ${count} recordings to ${plan.name} for transcription.`;$('batch-audio-extra-row').hidden=plan.local;$('batch-audio-extra-text').textContent=plan.free?`I checked ${plan.name}: this key uses a Free account with no paid billing.`:`I approve paid ${plan.name} transcription for these recordings.`;}
+function importHelp(){renderBatchConsent();const service=state.settings?.preferences.transcription_providers?.[state.recording];const limit=window.distillDesktop?'':'Audio up to 1 GB. ';$('import-help').textContent=sourceRoute()==='audio'?(service==='local'?limit+'After you approve, it is transcribed on this computer with Qwen3-ASR; nothing is uploaded.':`${limit}The file stays local until you approve sending it to ${transcriptionName(service)}.`):sourceRoute()==='document'?localText(window.distillDesktop?'helpDocumentDesktop':'helpDocumentBrowser'):'TXT, SRT, VTT, or transcript JSON up to 20 MB. Plain text has no verified timestamps.';}
 // The server lists the deck looks with each one's light colours and title type, so a swatch is a small slide in that look.
 const lookName=id=>(state.settings?.looks||[]).find(look=>look.id===id)?.name||'Forest green';
 const lookSwatch='<span class="look-preview" aria-hidden="true"><b>Aa</b><i class="eyebrow"></i><i class="feature"><i></i></i><span class="bars"><i></i><i></i><i></i><i></i><i></i></span></span>';
@@ -176,23 +181,29 @@ function jobTitle(job){if(isSlideAdd(job)||isAsk(job))return job.input.title||'A
 // Several files at once: one request per file, each its own job in the background queue. The one answer on AI usage (the box above Create)
 // is sent with every request. A file the engine refuses stays in the list with its reason; the others go on.
 async function createBatch(summaryVideo){
-  const items=[...state.queue],failed=[];let made=0,saved=0,lastJob=null;
+  const items=[...state.queue],failed=[],toApprove=[];let made=0,saved=0,lastJob=null;
+  const recordings=items.filter(item=>item.route==='audio').length,plan=audioPlan();
+  if(recordings){if(!$('batch-audio-consent').checked)throw new Error(plan.local?'Tick the box to approve transcribing the recordings on this computer.':`Tick the box to approve sending the recordings to ${plan.name}.`);if(!plan.local&&!$('batch-audio-extra').checked)throw new Error(plan.free?`Tick the box to confirm that your ${plan.name} key uses a Free account.`:`Tick the box to approve paid ${plan.name} transcription.`);}
   for(const item of items){
     try{
       const preferences=pagePreferences(item);let result;
       if(item.handle){const body={handle:item.handle,title:'',preferences,paid_usage_approved:$('new-paid').checked};if(item.route==='audio')body.recording_type=state.recording;else if(item.route==='transcript'){body.url='';body.language='unknown';}if(summaryVideo)body.video=summaryVideo;result=await json('/api/local-import',{method:'POST',body:JSON.stringify(body)});}
       else{const form=new FormData();form.append('file',item.file);form.append('title','');form.append('preference_json',JSON.stringify(preferences));form.append('paid_usage_approved',String($('new-paid').checked));if(item.route==='audio')form.append('recording_type',state.recording);if(item.route==='transcript'){form.append('url','');form.append('language','unknown');}if(summaryVideo)form.append('video_json',JSON.stringify(summaryVideo));result=await json(item.route==='audio'?'/api/audio-import':'/api/import',{method:'POST',body:form});}
-      if(result.existing?.length)saved++;else{made++;lastJob=result.job?.id||lastJob;}
+      if(result.existing?.length)saved++;else{made++;lastJob=result.job?.id||lastJob;if(item.route==='audio'&&result.job?.state==='awaiting_approval')toApprove.push(result.job.id);}
       state.queue=state.queue.filter(other=>other!==item);
     }catch(error){failed.push(`${item.name}: ${error.message}`);}
   }
+  // The approval given at Start goes to each recording, with its default audio track. A recording that cannot take it stays waiting on its own card.
+  let waiting=0;
+  for(const id of toApprove){try{await json(`/api/jobs/${id}/approve`,{method:'POST',body:JSON.stringify({approved:true,free_account_confirmed:plan.free&&$('batch-audio-extra').checked,paid_usage_approved:!plan.local&&!plan.free&&$('batch-audio-extra').checked})});}catch{waiting++;}}
+  if(recordings){$('batch-audio-consent').checked=false;$('batch-audio-extra').checked=false;}
   if(state.queue.length===1&&failed.length){state.chosen=state.queue[0];state.queue=[];}
   showChosen();
   if(failed.length){formError(failed.join('\n'));}
   if(made){if(lastJob)state.selectedJob=lastJob;await refreshJobs();}
   if(made&&!failed.length){setView('jobs');}
   const parts=[];if(made)parts.push(`${made} request${made===1?'':'s'} saved. Completed work will be kept if processing stops.`);if(saved)parts.push(`${saved} ${saved===1?'was':'were'} already in your library.`);
-  if(parts.length)notice(parts.join(' '));
+  if(waiting)parts.push(`${waiting} recording${waiting===1?' needs':'s need'} its own approval on its card, because it needs something other than what you approved.`);if(parts.length)notice(parts.join(' '));
 }
 const jobDot=job=>job.state==='complete'?'done':job.state==='failed'?'error':['awaiting_approval','waiting_for_quota'].includes(job.state)?'wait':active.has(job.state)?'live':'';
 async function refreshJobs(){const previous=state.jobs.find(job=>job.id===state.selectedJob);const result=await json('/api/jobs');state.jobs=result.jobs;const count=state.jobs.filter(job=>!terminal.has(job.state)).length;$('job-count').hidden=!count;$('job-count').textContent=count;const finished=state.jobs.filter(job=>job.state==='complete').length;if(state.finished!==undefined&&finished!==state.finished)loadRecent();state.finished=finished;drawList($('jobs-list'),'job',state.jobs.map(job=>[job.id,`<button type="button" class="job-item ${job.id===state.selectedJob?'selected':''}" data-job="${job.id}"><span class="job-dot ${jobDot(job)}" aria-hidden="true"></span><span><strong>${escapeHTML(jobTitle(job))}</strong><span class="job-sub">${stageBadge(job)}<small>${date(job.created_at)}</small></span></span></button>`]));$('jobs-list').hidden=!state.jobs.length;$('jobs-list').parentElement.classList.toggle('is-empty',!state.jobs.length);if(!state.selectedJob&&state.jobs.length)state.selectedJob=state.jobs[0].id;const current=state.jobs.find(job=>job.id===state.selectedJob);if(current&&state.view==='jobs'&&($('job-detail').dataset.jobId!==current.id||JSON.stringify(previous)!==JSON.stringify(current)))renderJob();else if(!state.jobs.length&&state.view==='jobs'&&$('job-detail').dataset.jobId!=='none')renderJob();followVideo();}

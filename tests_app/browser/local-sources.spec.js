@@ -322,3 +322,26 @@ test('batch (window): several dropped files are listed by their handles and go t
   await expect(page.locator('#view-jobs')).toBeVisible();
   expect(sent.map(body => body.handle)).toEqual(ids);
 });
+
+test('batch (ordinary browser): two recordings are approved once at Start and each is approved with the default track', async ({page}) => {
+  const files = [makeMedia('one.mp4', ONE_TRACK), makeMedia('two.mkv', TWO_TRACKS)];
+  await page.goto('/');
+  await page.locator('[data-input="file"]').click();
+  await page.locator('#source-file').setInputFiles(files);
+  await expect(page.locator('#batch-list li')).toHaveCount(2);
+  await expect(page.locator('#batch-consent')).toBeVisible();
+  // Without the one answer nothing is sent.
+  const created = [];
+  page.on('request', request => { if (request.method() === 'POST' && request.url().endsWith('/api/audio-import')) created.push(request.url()); });
+  await page.locator('#create-button').click();
+  await expect(page.locator('#new-error')).toContainText('Tick the box');
+  expect(created).toEqual([]);
+  const approvals = [];
+  await page.route('**/api/jobs/*/approve', async route => { approvals.push(route.request().postDataJSON()); await route.fulfill({status: 409, json: {detail: 'Stopped by the test.'}}); });
+  await page.locator('#batch-audio-consent').check();
+  if (await page.locator('#batch-audio-extra-row').isVisible()) await page.locator('#batch-audio-extra').check();
+  await page.locator('#create-button').click();
+  await expect.poll(() => approvals.length).toBe(2);
+  expect(created.length).toBe(2);
+  expect(approvals.every(body => body.approved === true && body.audio_track === undefined)).toBe(true);
+});
