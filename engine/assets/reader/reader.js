@@ -11,7 +11,9 @@
   let selected = null, focused = null, sourceLimit = 80, sourceHighlight = new Set();
   function el(tag, cls, text) {const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;}
   function button(label, callback, cls='') {const n=el('button',cls,label);n.type='button';n.addEventListener('click',callback);return n;}
-  function time(s) {if(s===null||s===undefined)return t('Untimed','Không có mốc');const seconds=Math.floor(s),h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),sec=seconds%60;return h?`${h}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`:`${m}:${String(sec).padStart(2,'0')}`;}
+  // A page joined from several files names the file before the time: "Session 2, 14:35". Other pages have no `joined`.
+  function clock(s) {const seconds=Math.floor(s),h=Math.floor(seconds/3600),m=Math.floor(seconds%3600/60),sec=seconds%60;return h?`${h}:${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}`:`${m}:${String(sec).padStart(2,'0')}`;}
+  function time(s) {if(s===null||s===undefined)return t('Untimed','Không có mốc');const part=source.joined&&[...source.joined].reverse().find(item=>item.start<=s);return part?`${part.title}, ${clock(s-part.start)}`:clock(s);}
   function videoLink(seconds,label) {if(!source.video_id||seconds===null||seconds===undefined)return el('span','source-link',label);const a=el('a','source-link',label);a.href=`https://www.youtube.com/watch?v=${encodeURIComponent(source.video_id)}&t=${Math.floor(seconds)}s`;a.target='_blank';a.rel='noopener noreferrer';return a;}
   function badge(item) {const labels={source:t('Source claim','Theo nguồn'),inference:t('Inference','Suy luận'),background:t('Added background','Kiến thức bổ sung'),uncertain:t('Uncertain','Chưa chắc chắn')};return el('span',`status-badge ${item.status}`,labels[item.status]);}
   function announce(message){status.textContent=message;}
@@ -23,7 +25,7 @@
     const meta=document.getElementById('source-meta');
     meta.append(el('span','',t('Source language: ','Ngôn ngữ nguồn: ')+source.language));
     const end=Math.max(0,...source.snippets.map(s=>s.end||s.start||0));
-    if(end)meta.append(el('span','',t('Source span: ','Thời lượng nguồn: ')+time(end)));
+    if(end)meta.append(el('span','',t('Source span: ','Thời lượng nguồn: ')+clock(end)));
     const origins={generated_captions:t('Automatic captions','Phụ đề tự động'),manual_captions:t('Publisher captions','Phụ đề của tác giả'),groq:t('Audio transcription','Chép lời từ âm thanh'),import:t('Imported text','Văn bản đã nhập')};
     meta.append(el('span','',t('Transcript: ','Bản chép lời: ')+(origins[source.origin]||t('Saved source','Nguồn đã lưu'))));
     if(knowledge.learning_goal)meta.append(el('span','',t('Goal: ','Mục tiêu: ')+knowledge.learning_goal));

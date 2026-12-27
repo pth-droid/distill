@@ -57,6 +57,13 @@ async fn three_files_make_one_page_with_a_chapter_for_each() {
     let knowledge: Value = serde_json::from_str(&std::fs::read_to_string(artifact_dir(&library.state.storage(), &third).unwrap().join("knowledge.json")).unwrap()).unwrap();
     let titles: Vec<&str> = knowledge["chapters"].as_array().unwrap().iter().filter_map(|chapter| chapter["title"].as_str()).collect();
     assert_eq!(titles, ["Session 1", "Session 2", "Session 3"], "{knowledge}");
+    // The page names the file before a time, so "Session 2, 5:00" can be shown for a passage of the second file.
+    let page_html = std::fs::read_to_string(artifact_dir(&library.state.storage(), &third).unwrap().join("page.html")).unwrap();
+    if let Ok(copy) = std::env::var("DISTILL_KEEP_JOIN_PAGE") { std::fs::write(copy, &page_html).unwrap(); }
+    assert!(page_html.contains(r#""joined": [{"#) && page_html.contains(r#""title": "Session 2""#), "the page does not carry where each file starts");
+    if let Ok(copy) = std::env::var("DISTILL_KEEP_JOIN_PAGE") {
+        std::fs::write(copy, &page_html).unwrap();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
