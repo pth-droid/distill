@@ -35,3 +35,29 @@ detail.
 - A saved deck has no such part, so its pages are drawn with the same markup as before; only the deck scripts differ.
 
 ## Evidence
+Run on Linux in a throwaway copy with the Windows-only lines stubbed, and on Windows 11 in a separate worktree.
+
+- Windows, before the last change of the size of the bounding words: `cargo test --features test-fixtures`
+  `1449 passed; 0 failed; 69 ignored`; the browser specs `front-summary`, `slide-overflow`, `layouts` and `slide-editor`
+  `56 passed`. One commit earlier the whole browser suite gave `698 passed`, `3 failed`, `1 skipped`: one of the three
+  also fails on `master`, the other two passed when run again.
+- Linux: `1327 passed; 33 failed`, the same 33 by name as on the base commit.
+- Deck pages of the golden test were byte for byte the same with this renderer and the old deck scripts and styles; the
+  hashes were pinned again for the changed scripts and styles.
+- `the_pdf_has_a_page_for_each_slide_asked_for` (ignored by default, needs a browser): passed with Edge on Windows and
+  with Chrome for Testing 159 on Linux, for the whole deck, the short version and one slide.
+- `lecture_live` (ignored by default, uses a signed-in subscription) wrote real decks three times from saved pieces: a
+  20-minute video in Vietnamese, 3 requests and about 75 s; a research paper, 4 requests and about 100 s. Both got a
+  front summary. A short video had fewer than 8 slides and got none, as meant. In the last run every figure and
+  bounding word on the summary slides was found in the cited ideas.
+- A design critique of the real decks led to: terms and the basis of figures on the slide, long units and bounding words
+  drawn big, the abstract left out, the limits slide in the short export, and the foot line that cut Vietnamese marks.
+
+## Not verified
+- A real talk, a real projector, a screen reader, Firefox and Safari.
+- Decks written by Codex or an API provider.
+
+## Known limits
+- The status badge is for the whole slide; it does not say which line is uncertain.
+- The short export shows the cover of the whole deck, with its length and number of parts.
+- The AI can still leave out what a comparison is with, or the date of a figure; the editor can add it.

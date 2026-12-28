@@ -4902,7 +4902,7 @@ mod tests {
     /// size. Without the sentence the old digests came out again.
     /// The lecture digest was measured again in change `slide-face-notes`: only the `lecture.html` line moved (the summary and limits slides).
     const BASELINE_DIGEST_PAGE: &str = "dc5d79086f7496b0a0bc7476310d3b27cbe4c9242163a589a6c9ee41e3045365";
-    const BASELINE_DIGEST_LECTURE: &str = "b5f9b87abf4e3f3e8da06c11b16316aa65b114e7b4df3bbe3cb3495acea6d8c4";
+    const BASELINE_DIGEST_LECTURE: &str = "c18cafffac04667ed868675ba6978db4b1e9b3680512360d9b5485d6a6d3cf62";
 
     /// video-analysis F4, scope point 1: a source without a screen track (or with an empty one) gets
     /// no screen request, and its requests, saved files, stored stages and generation record are the
