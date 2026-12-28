@@ -1276,7 +1276,7 @@ mod tests {
         assert_eq!(drawn(&["65 triệu tấn", "34%", "63%", "3%"], true), None, "four figures have no room for it");
         assert_eq!(drawn(&["gần 2/3", "chưa tới 1/10", "hơn 84%"], true), Some(vec![3, 4]));
         assert_eq!(drawn(&["gần 2/3", "chưa tới 1/10", "hơn 84%"], false), None);
-        assert_eq!(drawn(&["ở bậc 2 trên thang", "84%"], true), None, "words after the figure are too long to be a unit");
+        assert_eq!(drawn(&["ở bậc 2 trên thang bốn bậc", "84%"], true), None, "words after the figure are too long to be a unit");
         let near = qualified(&Text::editable("gần 2/3", "f", 60)).unwrap();
         assert_eq!((near.0.as_deref(), &*near.1, &*near.2), (Some("gần"), "2", "/3"));
         // Each piece keeps its place in the label, so the editor saves it back whole.
