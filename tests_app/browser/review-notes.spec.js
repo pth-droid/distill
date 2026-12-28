@@ -97,7 +97,7 @@ test('deck: the speaker notes, the summary slide and the limits slide read in wo
   await expect(page.locator('.slide.kind-recap .caveats')).toHaveCount(0);
   await expect(page.locator(`${LIMITS_FRAME} aside.notes ul.limitations li`)).toHaveText([...LIMITS, OLD_LIMIT]);
   await expect(page.locator('.slide.kind-limits li')).toHaveCount(0);
-  await expect(page.locator('.slide.kind-limits .limits-line')).toContainText(`Có ${LIMITS.length + 1} điểm cần lưu ý`);
+  await expect(page.locator('.slide.kind-limits .limits-line')).toHaveText('Nội dung này có điểm cần lưu ý khi dùng lại, xem ghi chú người trình bày.');
   // The notes are on view in the notes panel, and the words are what the presenter reads.
   await show(page, 6);
   await page.locator('#notes-toggle').click();

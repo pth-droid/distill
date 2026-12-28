@@ -117,7 +117,7 @@ for (const deck of DECKS) {
     expect(a.noted).toBeGreaterThanOrEqual(2);
     expect(facts.limits.listed).toBe(0);
     expect(facts.limits.noted).toBeGreaterThanOrEqual(5);
-    expect(facts.limits.face).toBe(`Có ${facts.limits.noted} điểm cần lưu ý khi dùng lại nội dung này, xem ghi chú người trình bày.`);
+    expect(facts.limits.face).toBe('Nội dung này có điểm cần lưu ý khi dùng lại, xem ghi chú người trình bày.');
     expect(facts.builds).toBe(0);
     expect(b).toMatchObject({title: 'Điều cần nhớ (tiếp)', conclusion: false, caveats: false, flag: '', noted: 0, number: facts.total - 1,
       notes: 'Slide này không có ghi chú.'});

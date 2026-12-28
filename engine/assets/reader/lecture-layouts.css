@@ -27,7 +27,7 @@
   .slide .recap-lead .conclusion{margin-bottom:0}
   .slide .recap-flag{margin-top:14px;font-size:max(20px,calc(var(--text) * .78));line-height:1.38}
 
-  /* Limits: how many points there are (they are read in the presenter notes), then the source and the honesty note. */
+  /* Limits: that there are points (they are read in the presenter notes), then the source and the honesty note. */
   .kind-limits .limits-line{margin-bottom:22px;font-size:calc(var(--text) * 1.04);line-height:1.38}
   .kind-limits .source-line{margin-top:14px;font-size:max(20px,var(--small))}
 

@@ -2101,7 +2101,8 @@ fn draw_lecture(
         ));
     }
 
-    // The limitations are read in the presenter notes, all of them; the slide says how many there are.
+    // The limitations are read in the presenter notes, all of them. The slide says only that there are some: a real
+    // run holds more than a hundred, and their number would alarm the room and help nobody.
     let limitations = strings(knowledge, "limitations");
     let mut limits = if limitations.is_empty() {
         format!(
@@ -2113,22 +2114,12 @@ fn draw_lecture(
             }
         )
     } else {
-        let count = limitations.len();
         let (says, look) = if vi {
-            (
-                format!("Có {count} điểm cần lưu ý khi dùng lại nội dung này"),
-                ", xem ghi chú người trình bày",
-            )
+            ("Nội dung này có điểm cần lưu ý khi dùng lại", ", xem ghi chú người trình bày")
         } else {
-            let points = if count == 1 { "is 1 point" } else { &format!("are {count} points") };
-            (
-                format!("There {points} to keep in mind when reusing this content"),
-                "; see the presenter notes",
-            )
+            ("This content has points to keep in mind when reused", "; see the presenter notes")
         };
-        format!(
-            r#"<p class="limits-line" data-part="1">{says}<span class="to-notes">{look}</span>.</p>"#
-        )
+        format!(r#"<p class="limits-line" data-part="1">{says}<span class="to-notes">{look}</span>.</p>"#)
     };
     let limits_notes = notes_list(if vi { "Giới hạn" } else { "Limitations" }, "limitations", &limitations);
     let link = match video_id {
@@ -2875,16 +2866,17 @@ mod tests {
         assert!(!page.contains(r#"class="recap-flag""#));
     }
 
-    /// Change slide-face-notes, the limits slide: the list is not on the slide; the slide says how many points there are
+    /// Change slide-face-notes, the limits slide: the list is not on the slide; the slide says in one line that there are points,
+    /// without their number (a real run holds more than a hundred),
     /// and keeps the source and the honesty line; every limitation is in its notes, not only the first five.
     #[test]
-    fn the_limitations_are_all_in_the_notes_and_the_slide_says_how_many() {
+    fn the_limitations_are_all_in_the_notes_and_the_slide_gives_no_number() {
         let (source, mut knowledge, lecture) = untitled_deck();
         let many: Vec<String> = (1..=7).map(|number| format!("ZLIMIT{number}")).collect();
         for (count, language, label, line) in [
-            (7, "en", "Limitations", r#"There are 7 points to keep in mind when reusing this content<span class="to-notes">; see the presenter notes</span>."#),
-            (1, "en", "Limitations", r#"There is 1 point to keep in mind when reusing this content<span class="to-notes">; see the presenter notes</span>."#),
-            (7, "vi", "Giới hạn", r#"Có 7 điểm cần lưu ý khi dùng lại nội dung này<span class="to-notes">, xem ghi chú người trình bày</span>."#),
+            (7, "en", "Limitations", r#"This content has points to keep in mind when reused<span class="to-notes">; see the presenter notes</span>."#),
+            (1, "en", "Limitations", r#"This content has points to keep in mind when reused<span class="to-notes">; see the presenter notes</span>."#),
+            (7, "vi", "Giới hạn", r#"Nội dung này có điểm cần lưu ý khi dùng lại<span class="to-notes">, xem ghi chú người trình bày</span>."#),
         ] {
             knowledge["language"] = json!(language);
             knowledge["limitations"] = json!(many[..count]);

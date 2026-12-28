@@ -9,10 +9,10 @@ in the presenter notes. Moved, never deleted (PRODUCT.md principle 1: uncertaint
   presenter notes under "Lưu ý" / "Caveats", before the source quotations. With caveats, one muted line stands under the
   conclusion: "This conclusion has caveats; see the presenter notes."
 - Limits slide: every limitation (not only the first five) is in its presenter notes under "Giới hạn" / "Limitations".
-  The slide shows one sentence with the count between two rules, then the source link, the line about AI explanations
+  The slide shows one sentence without their number (a deck from a real run holds 121) between two rules, then the source link, the line about AI explanations
   and, when it applies, the line about added slides. With no limitations the slide reads as before.
 - Print, PDF and PNG pictures have no notes. There the words that point at the notes are left out (`.to-notes`); the
-  slide still says that there are caveats, or how many limitations. The notes are not added to those outputs, so their
+  slide still says that there are caveats, or points to keep in mind. The notes are not added to those outputs, so their
   text is not in them.
 - The size budget of the summary slide (`deck::RECAP_BUDGET`) counts the one line in place of the list of caveats.
 - The export dialog says that other notes stay in the presenter notes, which PDF and PNG do not have.
@@ -42,6 +42,9 @@ Windows checkout has it. The same copy of the base commit gives the same failure
   `--no-sandbox` added): one slide and the pictures are right. The PDF of the whole deck has 1 page instead of 28, on
   this branch and on base. With `history.replaceState` taken out of the deck script it has 28, so this Chrome seems to
   move `:target` on it, and the export style then shows only that slide. Not changed here.
+- After the count left the limits slide: the Rust tests of `renderer`, `deck`, `release_copy`, `note_labels` and the
+  lecture digest gave `134 passed; 0 failed; 1 ignored`; `review-notes` and `slide-overflow` specs gave `25 passed`,
+  `1 skipped`.
 
 ## Not verified
 - On Windows: the engine tests, the page hashes and the browser suite.
