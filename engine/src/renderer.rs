@@ -2002,6 +2002,12 @@ fn draw_lecture(
         };
         format!(r#"<p class="recap-flag">{says}<span class="to-notes">{look}</span>.</p>"#)
     };
+    // The line stands with the conclusion it speaks of, as one block, also where a layout sets the blocks in columns.
+    let lead = if flag.is_empty() {
+        conclusion
+    } else {
+        format!(r#"<div class="recap-lead">{conclusion}{flag}</div>"#)
+    };
     // A summary over its size budget becomes two slides (change slide-overflow): A keeps the conclusion, its status
     // and the line about its caveats; B the takeaways. Both are fixed frames drawn from the same saved fields as one
     // slide was.
@@ -2010,7 +2016,7 @@ fn draw_lecture(
     let mut recap = Vec::new();
     let mut more = Vec::new();
     if split {
-        recap.push(choice("bullets", &[1], format!("{conclusion}{flag}")));
+        recap.push(choice("bullets", &[1], lead.clone()));
         more.push(choice(
             "bullets",
             &[1, 3],
@@ -2029,23 +2035,13 @@ fn draw_lecture(
         recap.push(choice(
             "bullets",
             if summary_length <= 600 { &[3] } else { &[1] },
-            format!(
-                "{}{}{}",
-                conclusion,
-                deck::items(&takeaways, "bullets", "ul", false),
-                flag
-            ),
+            format!("{lead}{}", deck::items(&takeaways, "bullets", "ul", false)),
         ));
         if short_takeaways {
             recap.push(choice(
                 "big-bullets",
                 &[1, 2, 3, 4],
-                format!(
-                    "{}{}{}",
-                    conclusion,
-                    deck::items(&takeaways, "big-list", "ol", false),
-                    flag
-                ),
+                format!("{lead}{}", deck::items(&takeaways, "big-list", "ol", false)),
             ));
         }
     }
@@ -2864,6 +2860,8 @@ mod tests {
                 assert!(["ZONE", "ZTWO", "ZTHREE", "ZFOUR"].iter().all(|word| !face.contains(word)), "{face}");
                 assert!(face.contains(&format!("{line}{flag}")), "{face}");
                 assert_eq!(face.matches(r#"class="recap-flag""#).count(), 1, "{face}");
+                // The line stands under the conclusion it speaks of, in one block with it.
+                assert!(face.contains(r#"<div class="recap-lead"><p class="lede conclusion" data-part="1">Heat makes flavour.</p><p class="recap-flag">"#), "{face}");
                 assert!(face.contains("Heat makes flavour.") && face.contains(">c</") && face.contains(r#"class="status uncertain""#), "{face}");
                 let list = r#"<ul class="caveats"><li>ZONE &lt;b&gt;</li><li>ZTWO</li><li>ZTHREE</li><li>ZFOUR</li></ul>"#;
                 assert!(notes.contains(&format!(r#"<p class="notes-label">{label}</p>{list}"#)), "{notes}");
