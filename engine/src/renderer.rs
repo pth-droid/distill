@@ -97,10 +97,16 @@ fn learning_data_json(
     left_out: Option<&Value>,
     document: Option<&Value>,
 ) -> String {
+    let source_whole = source;
     let mut source = source.clone();
     let mut frames = Value::Null;
     if let Some(map) = source.as_object_mut() {
+        // A page joined from several files keeps where each file starts, so a time can be shown with its file.
+        let joined = if crate::join::is_joined(&source_whole) { source_whole.pointer("/metadata/chapters").cloned() } else { None };
         map.shift_remove("metadata");
+        if let Some(chapters) = joined {
+            map.insert("joined".into(), chapters);
+        }
         // The screen track is read by the app only; the page does not carry it. The frames of the screen
         // additions (task F5) travel in the `screen` part of the page data, once each, and not in the source.
         map.shift_remove(crate::screen::SCREEN_TRACK);

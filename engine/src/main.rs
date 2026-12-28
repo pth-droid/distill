@@ -12,6 +12,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Column, Row, SqlitePool};
 use tower_http::services::ServeDir;
 
+mod join;
 mod audio;
 mod apparatus;
 mod ask_ai;
@@ -2100,8 +2101,25 @@ async fn find_existing(pool: &SqlitePool, video_id: &str) -> Result<Vec<Value>, 
         .collect())
 }
 
+/// Change join-files: the header `x-distill-join` of an import request names the group of files for one page. The job made
+/// while the request is served (in `create_job_row`) carries it.
+async fn join_header(request: Request, next: Next) -> Response {
+    let member = request.headers().get("x-distill-join").and_then(|value| value.to_str().ok()).and_then(join::Membership::from_header);
+    join::REQUEST.scope(std::cell::RefCell::new(member), next.run(request)).await
+}
+
 async fn create_job_row(pool: &SqlitePool, input: &Value, state: &str) -> Result<String, sqlx::Error> {
     let id = random_hex(16);
+    // Change join-files: a file that belongs to a group of files for one page says so in its job.
+    let mut joined;
+    let input = match join::current() {
+        Some(member) if input.is_object() => {
+            joined = input.clone();
+            joined["join"] = member.value();
+            &joined
+        }
+        _ => input,
+    };
     let raw = serde_json::to_string(input).unwrap_or_else(|_| "{}".into());
     let stamp = utcnow();
     sqlx::query("INSERT INTO jobs(id,state,input,created_at,updated_at) VALUES(?,?,?,?,?)")
@@ -7108,7 +7126,7 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/formats", get(read_formats))
         .route("/api/local-files/pick", post(pick_local_file))
         .route("/api/local-files/{id}", post(local_file_info))
-        .route("/api/local-import", post(local_import))
+        .route("/api/local-import", post(local_import).layer(middleware::from_fn(join_header)))
         .route("/api/settings", get(settings_get).put(settings_put))
         .route("/api/models", get(models_get))
         .route("/api/estimate", post(estimate_post))
@@ -7122,9 +7140,9 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/connections", post(add_connection))
         .route("/api/connections/{connection_id}", put(edit_connection).delete(delete_connection))
         .route("/api/jobs", get(jobs).post(new_job))
-        .route("/api/import", post(import_transcript).layer(axum::extract::DefaultBodyLimit::disable()))
+        .route("/api/import", post(import_transcript).layer(axum::extract::DefaultBodyLimit::disable()).layer(middleware::from_fn(join_header)))
         .route("/api/jobs/{id}/import", post(recover_import).layer(axum::extract::DefaultBodyLimit::disable()))
-        .route("/api/audio-import", post(audio_import).layer(axum::extract::DefaultBodyLimit::disable()))
+        .route("/api/audio-import", post(audio_import).layer(axum::extract::DefaultBodyLimit::disable()).layer(middleware::from_fn(join_header)))
         .route("/api/jobs/{id}", get(read_job))
         .route("/api/jobs/{id}/cancel", post(cancel_job))
         .route("/api/jobs/{id}/retry", post(retry_job))

@@ -1001,6 +1001,10 @@ pub struct Chapter {
 
 /// The chapters that the document gives, or `None` for a source without them.
 pub fn chapters(source: &Value, vi: bool) -> Option<Vec<Chapter>> {
+    // Change join-files: a page joined from several files has one stop for each file.
+    if let Some(stops) = crate::join::stops(source) {
+        return Some(stops);
+    }
     let stops = record(source)?.get("stops")?.as_array().filter(|stops| !stops.is_empty())?;
     let mut positions: HashMap<&str, usize> = HashMap::new();
     for (at, snippet) in source.get("snippets")?.as_array()?.iter().enumerate() {

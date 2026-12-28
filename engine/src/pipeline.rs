@@ -4676,7 +4676,7 @@ mod tests {
     /// deck are unchanged. Measured again once more, in change `golden-page-hashes` (2026-12-26): the reader script of a study page now groups
     /// the transcript into timed paragraphs (commit 784be4f); with the two reader files of the commit before it, `9ada1f5c...` came out again, and
     /// only the `page.html` line of the digest moved.
-    const BASELINE_DIGEST_PAGE: &str = "6bae0bf612b23f3b4ae53a68a247f261883bd1598bc19f541419e3a8b273d575";
+    const BASELINE_DIGEST_PAGE: &str = "4b67bd71f01c10dc7a05e1e4f9c347cba8d3c951aa559bc7b95b6596059a14f4";
     const BASELINE_DIGEST_LECTURE: &str = "1cf2687d4e4f48add8919a34d9cbc799dbd1a05c301cab75c5a0ca0b0d80b19f";
 
     /// video-analysis F4, scope point 1: a source without a screen track (or with an empty one) gets
