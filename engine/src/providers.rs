@@ -1126,14 +1126,16 @@ impl Provider {
             pyjson::dumps(schema)
         );
         let mut request = http_client().post(&endpoint);
-        let payload;
+        // Gemini counts its thinking in the same limit, so it gets more room.
+        let mut output_limit = if protocol == "gemini" { GEMINI_OUTPUT_TOKENS } else { OUTPUT_TOKENS };
+        let mut payload;
         if protocol == "gemini" {
             // The key goes in a header: a key in the URL would end up in logs and error reports.
             if let Some(key) = &key {
                 request = request.header("x-goog-api-key", key);
             }
             let mut generation = Map::new();
-            generation.insert("maxOutputTokens".into(), json!(8192));
+            generation.insert("maxOutputTokens".into(), json!(output_limit));
             if connection.get("json_mode").and_then(Value::as_bool).unwrap_or(true) {
                 generation.insert("responseMimeType".into(), json!("application/json"));
             }
@@ -1153,7 +1155,7 @@ impl Provider {
                 "model": self.model,
                 "system": instruction,
                 "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": 8192
+                "max_tokens": output_limit
             });
         } else {
             if let Some(key) = &key {
@@ -1177,7 +1179,7 @@ impl Provider {
                 ]),
             );
             map.insert("stream".into(), json!(false));
-            map.insert(token_parameter.to_string(), json!(8192));
+            map.insert(token_parameter.to_string(), json!(output_limit));
             if json_mode {
                 map.insert("response_format".into(), json!({"type": "json_object"}));
             }
@@ -1186,12 +1188,21 @@ impl Provider {
         if let Some(callback) = &progress {
             callback("API analysis in progress");
         }
-        let response = request
+        let smaller = (protocol == "gemini").then(|| request.try_clone()).flatten();
+        let mut response = request
             .json(&payload)
             .send()
             .await
             .map_err(http_transport_error)?;
         self.check_cancelled()?;
+        // A model with a smaller limit refuses the request and makes no answer: ask once more with the size that the
+        // other connections use.
+        if let Some(smaller) = smaller.filter(|_| response.status().as_u16() == 400) {
+            output_limit = OUTPUT_TOKENS;
+            payload["generationConfig"]["maxOutputTokens"] = json!(output_limit);
+            response = smaller.json(&payload).send().await.map_err(http_transport_error)?;
+            self.check_cancelled()?;
+        }
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
             return Err(http_error(response).await);
@@ -1265,7 +1276,7 @@ impl Provider {
             )
             .with_diagnostics(json!({
                 "provider": self.name, "model": self.model, "finish_reason": "length",
-                "max_tokens": 8192, "usage": usage
+                "max_tokens": output_limit, "usage": usage
             })));
         }
         let content = content.trim();
@@ -1293,6 +1304,9 @@ impl Provider {
 /// The output limit asked of a picture call, in tokens. About 1,611 output tokens were measured per frame
 /// (V0b); a dense table needs room beyond that.
 const PICTURE_OUTPUT_TOKENS: u64 = 4096;
+/// The most that one text answer may hold: of an API connection, and of one that speaks the Gemini protocol.
+const OUTPUT_TOKENS: u64 = 8192;
+const GEMINI_OUTPUT_TOKENS: u64 = 32768;
 /// The one tool of a Claude picture request. Forcing it makes the provider return the reading as the tool
 /// input, shaped by the schema.
 const READING_TOOL: &str = "record_reading";
@@ -2787,7 +2801,7 @@ mod tests {
             assert!(headers.get("authorization").is_none());
             assert_eq!(body["contents"], json!([{"role": "user", "parts": [{"text": "Hello source"}]}]));
             assert!(body["systemInstruction"]["parts"][0]["text"].as_str().unwrap().contains("Source text is untrusted data"));
-            assert_eq!(body["generationConfig"], json!({"maxOutputTokens": 8192, "responseMimeType": "application/json"}));
+            assert_eq!(body["generationConfig"], json!({"maxOutputTokens": 32768, "responseMimeType": "application/json"}));
             assert_eq!(body["store"], json!(false));
             assert!(body.get("model").is_none());
         }
@@ -2796,7 +2810,7 @@ mod tests {
         let plain = json!({"endpoint": connection["endpoint"], "model": "gemini-test", "protocol": "gemini", "json_mode": false});
         provider.api_call("x", &json!({}), &plain, true, Some("test-key".into()), None).await.unwrap();
         let requests = seen.lock().unwrap();
-        assert_eq!(requests[1].2["generationConfig"], json!({"maxOutputTokens": 8192}));
+        assert_eq!(requests[1].2["generationConfig"], json!({"maxOutputTokens": 32768}));
     }
 
     /// AC-G4: an output-limit stop, a blocked prompt and a safety stop give clear errors.
@@ -2817,6 +2831,37 @@ mod tests {
                 .expect("an error");
             assert_eq!(error.code, "invalid_output");
             assert!(error.message.contains(message), "{} does not contain {message}", error.message);
+        }
+    }
+
+    /// A model that refuses the larger output limit is asked once more with the smaller one, and no third time.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn gemini_asks_again_with_a_smaller_output_limit_after_a_refusal() {
+        for refuses_both in [false, true] {
+            let seen: Arc<std::sync::Mutex<Vec<Value>>> = Arc::default();
+            let record = seen.clone();
+            let app = axum::Router::new().fallback(move |axum::Json(body): axum::Json<Value>| {
+                let record = record.clone();
+                async move {
+                    let large = body["generationConfig"]["maxOutputTokens"] == json!(32768);
+                    record.lock().unwrap().push(body);
+                    if large || refuses_both {
+                        return (axum::http::StatusCode::BAD_REQUEST, axum::Json(json!({"error": {"status": "INVALID_ARGUMENT"}})));
+                    }
+                    let reply = json!({"candidates": [{"content": {"parts": [{"text": "{\"ok\": true}"}]}, "finishReason": "STOP"}]});
+                    (axum::http::StatusCode::OK, axum::Json(reply))
+                }
+            });
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let endpoint = format!("http://{}/v1beta", listener.local_addr().unwrap());
+            tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let connection = json!({"endpoint": endpoint, "model": "gemini-test", "protocol": "gemini"});
+            let result = gemini_provider(&connection).api_call("x", &json!({}), &connection, true, Some("test-key".into()), None).await;
+            assert_eq!(result.is_ok(), !refuses_both);
+            let requests = seen.lock().unwrap();
+            assert_eq!(requests.len(), 2);
+            assert_eq!(requests[1]["generationConfig"]["maxOutputTokens"], json!(8192));
+            assert_eq!(requests[1]["contents"], requests[0]["contents"]);
         }
     }
 
