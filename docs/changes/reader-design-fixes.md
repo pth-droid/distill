@@ -25,3 +25,10 @@ Non-goals: citation number size; the language of the app (English) beside a Viet
 - The conclusion's citations are inside the closed conclusion.
 - On a page with a long note at the top, the short answer is below the note; at 1280x720 one of four real papers needs a small scroll to reach it.
 - A screen reached by Back is read from the Library again; the place inside a page comes from the reading-place memory that was there before.
+
+## Evidence (commit 378c091)
+
+- RED first: the 7 tests of `tests_app/browser/reader-app.spec.js` failed before the change, each on its own fault.
+- `cargo test --features test-fixtures`: 1434 passed, 0 failed.
+- Browser tests, with the PDF reader set: 669 passed, 8 failed, 1 skipped. The 8 also fail on master `38b7201` on the same computer: `document-digest.spec.js:225`, `slide-rail-move.spec.js:117` and six of `slide-move.spec.js` "a safe result at 1280x720".
+- Looked at on copies of four real papers, in a headless browser: the top, the search, a jump, the drawing lines, a 640x400 window.
