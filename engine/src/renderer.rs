@@ -43,6 +43,8 @@ const READER_ORIGINAL_JS: &str = include_str!("../assets/reader/reader-original.
 const READER_ORIGINAL_CSS: &str = include_str!("../assets/reader/reader-original.css");
 const READER_APP_JS: &str = include_str!("../assets/reader/reader-app.js");
 const READER_APP_CSS: &str = include_str!("../assets/reader/reader-app.css");
+const READER_FOCUS_JS: &str = include_str!("../assets/reader/reader-focus.js");
+const READER_FOCUS_CSS: &str = include_str!("../assets/reader/reader-focus.css");
 /// The line of reader.js that draws the page. The code of a changed page goes in before it, inside the same function.
 pub(crate) const READER_BOOT: &str = "showLimitations();renderViews();placeFigures();chapterNotes();emptyDetail();renderSource();";
 const THEME_JS: &str = include_str!("../../ui/theme.js");
@@ -275,7 +277,7 @@ pub fn for_export(page: &str) -> String {
     let page = if deck {
         PRESENTING.iter().fold(page.to_string(), |page, (usual, saved)| page.replace(usual, saved))
     } else {
-        page.to_string()
+        with_reading_focus(page)
     };
     match (page.find("</head>"), page.rfind("</body>")) {
         (Some(head), Some(body)) if head < body => format!(
@@ -306,6 +308,17 @@ fn with_reading_keys(page: &str) -> String {
     }
 }
 
+/// Reading without distraction (change `reading-focus`): the notes of a text wait in the margin, the original's words look
+/// unlike Distill's, and a claim of the study carries no label. For the app's view and the exported file.
+fn with_reading_focus(page: &str) -> String {
+    match page.rfind("</body>") {
+        Some(at) if page.contains(r#"id="source-browser""#) => {
+            format!("{}<style>{READER_FOCUS_CSS}</style><script>{READER_FOCUS_JS}</script>{}", &page[..at], &page[at..])
+        }
+        _ => page.to_string(),
+    }
+}
+
 /// What only the app's reader adds: a short top, a search that needs no accents and keeps its hits, and a drawing whose
 /// lines end on their boxes (change `reader-design-fixes`). Added when the page is shown, so the saved and exported file
 /// stay as they are and a page made before has it too.
@@ -322,7 +335,7 @@ fn with_app_reading(page: &str) -> String {
 /// `paper-profile`, T5); every other page is the same as before. In its data a quote inside a text is escaped, so only the
 /// record of the document itself reads like this.
 pub fn for_reading(page: &str) -> String {
-    let page = with_reading_place(&with_app_reading(&with_reading_keys(page)));
+    let page = with_reading_place(&with_app_reading(&with_reading_focus(&with_reading_keys(page))));
     match page.rfind("</body>") {
         Some(at) if page.contains(r#""document": {"kind": "PDF""#) => {
             format!("{}<style>{READER_ORIGINAL_CSS}</style><script>{READER_ORIGINAL_JS}</script>{}", &page[..at], &page[at..])

@@ -1,0 +1,65 @@
+/* Reading without distraction (change reading-focus). The app's view and the exported file get these; the saved page does not. */
+:root{--original-ink:#4d3a12;--original-bg:#f7eed9}
+:root[data-theme=dark]{--original-ink:#f1ddb0;--original-bg:#2c2618}
+
+/* The words of the original: their own letter and, on a screen, their own colour, wherever they stand. A row of the full
+   text keeps its height. */
+.focus-reading :is(blockquote,.source-context p,.source-row p,.source-found .source-found-text){font-family:Cambria,"Noto Serif","Times New Roman",serif}
+.focus-reading blockquote{margin:8px 0;padding:8px 12px;border:0;font-size:.95rem}
+.focus-reading .source-context p{padding:4px 10px}
+.focus-reading .source-row p{padding:0 8px}
+@media screen{
+  .focus-reading :is(blockquote,.source-context p,.source-row p,.source-found .source-found-text){color:var(--original-ink);background:var(--original-bg);border-radius:6px}
+}
+
+/* A claim of the study itself is the usual case: only the other kinds are named. */
+.focus-reading .claim-mark.claim-this_study{display:none}
+
+@media screen{
+  /* The notes wait until the person points at the text, or reaches it with the keyboard. */
+  .focus-reading:not(.notes-pinned) .digest-meta>:not(.claim-mark,.card-none,.status-badge){opacity:0;transition:opacity .15s ease-out}
+  .focus-reading:not(.notes-pinned) .inline-citations{opacity:0;transition:opacity .15s ease-out}
+  .focus-reading:not(.notes-pinned) :is(.note-idea,.stop-reply,.paper-card dl>div):is(:hover,:focus-within) .digest-meta>*,
+  .focus-reading:not(.notes-pinned) .digest-proof:has(>.note-quotes:not([hidden])) .digest-meta>*,
+  .focus-reading:not(.notes-pinned) :is(.idea-card,.orientation,.detail-panel,.argument-card,li,td,p):is(:hover,:focus-within) .inline-citations{opacity:1}
+  .focus-reading .digest-meta{font-size:.78rem}
+  .focus-reading .notes-where{color:var(--muted)}
+}
+/* A screen touched by a finger has no pointing: everything is shown. */
+@media screen and (hover:none){
+  .focus-reading:not(.notes-pinned) .digest-meta>*,.focus-reading:not(.notes-pinned) .inline-citations{opacity:1}
+}
+/* Wide enough: the notes stand in the margin, beside the text they belong to. The page's own rules name #chapter-notes, so
+   these name it too. */
+@media screen{
+  .focus-reading #chapter-notes{max-width:892px}
+  .focus-reading .chapter-list{container:stops/inline-size}
+  @container stops (min-width:760px){
+    .focus-reading #chapter-notes .chapter-note{padding-right:232px}
+    .focus-reading #chapter-notes .paper-card{padding-inline:18px}
+    /* One right edge for the card, the answer and the ideas, so the margin notes stand in one line. */
+    .focus-reading #chapter-notes .chapter-note>:is(.stop-said,.paper-card,.note-ideas){max-width:650px}
+    .focus-reading #chapter-notes :is(.note-idea,.stop-reply,.paper-card dl>div){position:relative}
+    .focus-reading #chapter-notes :is(.note-idea,.stop-reply,.paper-card dl>div) .digest-proof>.digest-meta{position:absolute;left:100%;top:4px;width:208px;margin:0 0 0 24px;flex-direction:column;align-items:flex-start;gap:2px}
+    .focus-reading #chapter-notes .note-idea .digest-proof>.digest-meta{top:12px}
+    .focus-reading #chapter-notes .paper-card dl>div .digest-proof>.digest-meta{margin-left:43px;top:12px}
+    /* A long list of places is cut after three lines (the whole of it is on the pointer), and a very short text keeps the
+       room of its note, so one note never lies on the next. */
+    .focus-reading #chapter-notes .digest-proof>.digest-meta>.source-link{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:0}
+    .focus-reading #chapter-notes .note-idea{min-height:96px}
+  }
+}
+
+/* The choice of the notes, under the switch of the reading level */
+.focus-notes{border:0;margin:14px 0 0;padding:0;min-width:0}
+.focus-notes legend{padding:0;margin-bottom:6px;font-size:.82rem;color:var(--muted)}
+.focus-notes-set{display:flex;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--surface)}
+.focus-notes label{position:relative;flex:1;display:grid;place-items:center;min-height:36px;padding:2px 6px;border-radius:7px;cursor:pointer;font-size:.82rem;text-align:center}
+.focus-notes label:hover{background:var(--tint)}
+.focus-notes input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.focus-notes label:has(:checked){background:var(--accent);color:var(--surface);font-weight:650}
+.focus-notes label:has(:focus-visible){outline:3px solid var(--accent);outline-offset:2px}
+.focus-legend{margin:10px 0 0;font-size:.78rem;line-height:1.5;color:var(--muted)}
+.focus-legend .focus-original{display:inline-block;margin-right:6px;padding:0 7px;border-radius:4px;font-family:Cambria,"Noto Serif","Times New Roman",serif;color:var(--original-ink);background:var(--original-bg)}
+@media(hover:none){.focus-notes{display:none}}
+@media print{.focus-notes-set,.focus-notes legend{display:none}}
