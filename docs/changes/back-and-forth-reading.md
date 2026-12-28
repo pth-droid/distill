@@ -85,3 +85,20 @@ joined files, and every page saved before the shortcuts. The saved file does not
 pages: Alt+Down/Up go to the next or previous section (overview, views, chapters, transcript); Alt+F goes to the search of the transcript;
 a link or button that lands on a passage (a time mark, "Show in transcript") shows "Back", also on Alt+Backspace. A saved HTML file opened
 outside the app does not get them. Also: Alt+Up/Down now work from a text box.
+
+## History of places, back and forward (2026-12-28)
+
+The owner asked for an audit of the Alt and arrow keys after several presses, and for a real back and forth, not one step only.
+Found on master (548e534), in a browser:
+- Alt+Down / Alt+Up, Alt+F and the route kept no place, so "Back" could only undo a jump by a link; there was no way forward.
+- On a transcript page, Alt+Down after scrolling by the keyboard started from the section of the last key press, not from the page.
+- On a document page the first Alt+Down from the top passed over the first stop.
+- A citation that keeps the text in place left an empty step: the first "Back" did nothing.
+
+Now `reader-keys.js` is added to every reading page the app shows (`renderer::with_reading_keys`), pages saved before included, and
+takes the keys before a page's own script does. Every jump (a click that moves the page, Alt+Down/Up, Alt+F) keeps the place it
+left, up to 50. Alt+Left or Alt+Backspace goes back one step, Alt+Right goes forward again, a new jump drops the way forward.
+A place where the person already stands is passed over, so no press does nothing while there are steps left. Alt+Left and Alt+Right
+never leave the piece while it is read (before, they were the browser's back and forward). Jumps by key are instant, so each press
+is one step. The buttons "← Back" and "Forward →" still come only with a jump by a link in the text (the owner's choice of
+2026-12-26). A saved HTML file opened outside the app is unchanged. Test: `tests_app/browser/reading-history.spec.js`.

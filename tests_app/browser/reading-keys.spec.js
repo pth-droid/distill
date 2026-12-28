@@ -7,7 +7,7 @@ const clock = seconds => `00:${String(Math.floor(seconds / 60)).padStart(2, '0')
 const TALK = Array.from({length: 240}, (_, at) => `${at + 1}\n${clock(at * 5)} --> ${clock(at * 5 + 4)}\nCue ${at + 1}: a warm bean loses water while the drum turns and the air grows warm.`).join('\n\n');
 test.afterEach(({page}) => removeMade(page));
 
-const back = where => where.locator('.route-back');
+const back = where => where.locator('.app-back');
 const make = page => makePiece(page, {name: 'talk.srt', text: TALK});
 async function open(page) {
   await page.setViewportSize({width: 1400, height: 800});

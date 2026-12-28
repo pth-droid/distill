@@ -298,12 +298,11 @@ pub fn with_reading_place(page: &str) -> String {
     }
 }
 
-/// The reading shortcuts for a page whose own script has none: a page made from a transcript, and a page saved before the
-/// shortcuts existed. They are added when the page is shown, so the saved file stays as it is and no piece is made again.
+/// The reading shortcuts and the history of places for a reading page. They are added when the page is shown, so the saved
+/// file stays as it is and a piece made before has them too. They take the keys before a page's own shortcuts do.
 fn with_reading_keys(page: &str) -> String {
-    let has_own = page.contains("data.type==='distill-page-keys'") || !page.contains(r#"id="source-browser""#);
     match page.rfind("</body>") {
-        Some(at) if !has_own => format!("{}<style>{READER_KEYS_CSS}</style><script>{READER_KEYS_JS}</script>{}", &page[..at], &page[at..]),
+        Some(at) if page.contains(r#"id="source-browser""#) => format!("{}<style>{READER_KEYS_CSS}</style><script>{READER_KEYS_JS}</script>{}", &page[..at], &page[at..]),
         _ => page.to_string(),
     }
 }
@@ -2411,14 +2410,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_app_gives_reading_shortcuts_to_a_page_that_has_none() {
+    fn the_app_gives_every_reading_page_the_same_shortcuts() {
         let old = r#"<html><body><details id="source-browser"></details></body></html>"#;
         let shown = for_reading(old);
         assert!(shown.ends_with("</body></html>"));
         // The keys listen before the reading place says that the page is ready, which is when the app tells them the keys.
         assert!(shown.find(READER_KEYS_JS).unwrap() < shown.find(READER_PLACE_JS).unwrap());
         let own = format!(r#"<html><body><details id="source-browser"></details><script>{READER_ROUTE_JS}</script></body></html>"#);
-        assert!(!for_reading(&own).contains(READER_KEYS_JS));
+        assert!(for_reading(&own).contains(READER_KEYS_JS));
         assert!(!for_reading("<html><body></body></html>").contains(READER_KEYS_JS));
     }
 

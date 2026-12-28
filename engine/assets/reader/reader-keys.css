@@ -1,11 +1,14 @@
-/* The "Back" button of a page that gets its shortcuts from the app (reader-keys.js). The same look as on a page of a document. */
-.route-back{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:30;display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:4px 12px;max-width:calc(100vw - 32px);border-color:var(--accent);background:var(--accent);color:#fff;font-size:.82rem;font-weight:650;box-shadow:0 4px 14px #00000033}
-.route-back:hover{background:var(--accent);color:#fff;filter:brightness(1.1)}
-.route-back[hidden]{display:none}
-.route-back-key{display:none;font:inherit;font-size:.72rem;font-weight:500;opacity:.85;border:1px solid #ffffff80;border-radius:4px;padding:0 5px;white-space:nowrap}
+/* "Back" and "Forward" of the app's reader (reader-keys.js). A page of a document has one "Back" of its own for the saved file
+   opened outside the app; in the app these two stand in its place. */
+.route-back{display:none!important}
+.app-trail{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:30;display:flex;gap:8px;width:max-content;max-width:calc(100vw - 32px)}
+.app-back,.app-forward{display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:4px 12px;border-color:var(--accent);background:var(--accent);color:#fff;font-size:.82rem;font-weight:650;white-space:nowrap;box-shadow:0 4px 14px #00000033}
+.app-back:hover,.app-forward:hover{background:var(--accent);color:#fff;filter:brightness(1.1)}
+.app-back[hidden],.app-forward[hidden]{display:none}
+.app-trail-key{display:none;font:inherit;font-size:.72rem;font-weight:500;opacity:.85;border:1px solid #ffffff80;border-radius:4px;padding:0 5px;white-space:nowrap}
 /* The key shows only when the mouse is over the button or the keyboard focus is on it. Not on a phone or a touch screen: no keyboard there. */
-@media(hover:hover) and (min-width:851px){.route-back:hover .route-back-key,.route-back:focus-visible .route-back-key{display:inline}}
-:root[data-theme=dark] .route-back,:root[data-theme=dark] .route-back:hover{color:#10201b}
-:root[data-theme=dark] .route-back-key{border-color:#10201b80}
-@media(hover:none){.route-back{min-height:44px;padding:6px 16px}}
-@media print{.route-back{display:none!important}}
+@media(hover:hover) and (min-width:851px){.app-back:hover .app-trail-key,.app-back:focus-visible .app-trail-key,.app-forward:hover .app-trail-key,.app-forward:focus-visible .app-trail-key{display:inline}}
+:root[data-theme=dark] :is(.app-back,.app-forward){color:#10201b}
+:root[data-theme=dark] .app-trail-key{border-color:#10201b80}
+@media(hover:none){.app-back,.app-forward{min-height:44px;padding:6px 16px}}
+@media print{.app-trail{display:none!important}}

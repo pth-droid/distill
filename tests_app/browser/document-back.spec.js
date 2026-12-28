@@ -145,23 +145,21 @@ test('the shortcut can be changed in the settings and the page hears it, with th
   await page.evaluate(id => openPage(id), id);
   const frame = page.frameLocator('#reader-frame');
   await expect(frame.locator('.route-stop').first()).toHaveClass(/here/);
-  await frame.locator('.route-link').nth(1).click();
-  await settle(page);
   await jumpAway(frame);
-  await expect(frame.locator('.route-back')).toBeVisible();
-  await expect(frame.locator('.route-back .route-back-key')).toHaveText('Alt+A');  // in the button; shown on hover
+  await expect(frame.locator('.app-back')).toBeVisible();
+  await expect(frame.locator('.app-back .app-trail-key')).toHaveText('Alt+A');  // in the button; shown on hover
   // Alt+Backspace no longer does it; Alt+A does, with the focus in the page.
   await page.keyboard.press('Alt+Backspace');
-  await expect(frame.locator('.route-back')).toBeVisible();
+  await expect(frame.locator('.app-back')).toBeVisible();
   await page.keyboard.press('Alt+a');
-  await expect(frame.locator('.route-back')).toBeHidden();
+  await expect(frame.locator('.app-back')).toBeHidden();
   // With the focus in the window of the app, outside the frame.
   await jumpAway(frame);
-  await expect(frame.locator('.route-back')).toBeVisible();
+  await expect(frame.locator('.app-back')).toBeVisible();
   await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); });
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
   await page.keyboard.press('Alt+a');
-  await expect(frame.locator('.route-back')).toBeHidden();
+  await expect(frame.locator('.app-back')).toBeHidden();
   // Reset.
   await page.evaluate(() => setKey('back', KEY_DEFAULTS.back));
 });
@@ -239,10 +237,10 @@ test('the app window loads its shortcut script without an error, and the shortcu
   // A script that fails to parse (a name that app.js already uses) would leave these undefined.
   expect(await page.evaluate(() => typeof keys + typeof KEY_ACTIONS)).toBe('objectobject');
   await jumpAway(frame);
-  await expect(frame.locator('.route-back')).toBeVisible();
+  await expect(frame.locator('.app-back')).toBeVisible();
   await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); });
   await page.keyboard.press('Alt+Backspace');
-  await expect(frame.locator('.route-back')).toBeHidden();
+  await expect(frame.locator('.app-back')).toBeHidden();
   expect(errors).toEqual([]);
 });
 
