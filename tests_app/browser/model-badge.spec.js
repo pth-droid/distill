@@ -91,7 +91,13 @@ test('each subscription card keeps its reasoning level', async ({page, request})
   const codex = page.locator('#codex-effort-pick');
   const claude = page.locator('#claude-effort-pick');
   await expect(codex).toHaveValue('');
-  await expect(claude.locator('option:checked')).toHaveText('Reasoning: Low · default');
+  await expect(claude.locator('option:checked')).toHaveText('Effort: Low · default');
+  // The model and the effort of a card stand on one row.
+  for (const tool of ['codex', 'claude']) {
+    const model = await page.locator(`#${tool}-model-pick`).boundingBox();
+    const effort = await page.locator(`#${tool}-effort-pick`).boundingBox();
+    expect(Math.abs(model.y - effort.y)).toBeLessThan(2);
+  }
   await codex.selectOption('high');
   await claude.selectOption('medium');
   await page.getByRole('button', {name: 'Save preferences', exact: true}).click();

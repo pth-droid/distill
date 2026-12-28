@@ -756,7 +756,7 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .provider-access p{margin:4px 0 0;font-size:.8125rem;line-height:1.5;color:var(--muted)}
 .provider-access>.badge{grid-column:2;justify-self:start;margin-top:8px}
 /* The status badge and the model badge stand side by side; the model badge is a picker: a native select drawn as text. */
-.provider-badges{grid-column:2;align-self:start;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin-top:8px}
+.provider-badges{grid-column:1/-1;align-self:start;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;margin-top:8px}
 .model-pick{position:relative;margin:0;gap:6px;color:var(--ink);cursor:pointer;transition:border-color .18s,box-shadow .18s}
 .model-pick::before{display:none}
 .model-pick:hover{border-color:color-mix(in srgb,var(--ink) 30%,transparent)}
@@ -764,6 +764,7 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .model-pick select{margin:0;width:auto;min-height:0;height:auto;padding:0;border:0;border-radius:0;background:none;box-shadow:none;font-size:inherit;font-weight:600;line-height:inherit;overflow:visible;field-sizing:content}
 .model-pick select:focus-visible{outline:none;box-shadow:none}
 .model-pick svg{width:12px;height:12px;flex-shrink:0;color:var(--muted)}
+.provider-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px}
 .model-custom{grid-column:2;margin-top:10px}
 .model-custom input{margin-bottom:0}
 .connection-editor{margin:22px 0;padding:22px;border:1px solid var(--line);border-radius:24px;background:var(--sheet-2)}
