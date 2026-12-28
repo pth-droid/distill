@@ -34,6 +34,8 @@ pub(crate) const READER_DIGEST_JS: &str = include_str!("../assets/reader/reader-
 const READER_DIGEST_EDIT_JS: &str = include_str!("../assets/reader/reader-digest-edit.js");
 const READER_DIGEST_CSS: &str = include_str!("../assets/reader/reader-digest.css");
 /// Tells the app where the person is reading, and goes back there. Never in a saved or exported page.
+const READER_KEYS_JS: &str = include_str!("../assets/reader/reader-keys.js");
+const READER_KEYS_CSS: &str = include_str!("../assets/reader/reader-keys.css");
 const READER_PLACE_JS: &str = include_str!("../assets/reader/reader-place.js");
 const READER_ORIGINAL_JS: &str = include_str!("../assets/reader/reader-original.js");
 const READER_ORIGINAL_CSS: &str = include_str!("../assets/reader/reader-original.css");
@@ -248,11 +250,21 @@ pub fn with_reading_place(page: &str) -> String {
     }
 }
 
+/// The reading shortcuts for a page whose own script has none: a page made from a transcript, and a page saved before the
+/// shortcuts existed. They are added when the page is shown, so the saved file stays as it is and no piece is made again.
+fn with_reading_keys(page: &str) -> String {
+    let has_own = page.contains("data.type==='distill-page-keys'") || !page.contains(r#"id="source-browser""#);
+    match page.rfind("</body>") {
+        Some(at) if !has_own => format!("{}<style>{READER_KEYS_CSS}</style><script>{READER_KEYS_JS}</script>{}", &page[..at], &page[at..]),
+        _ => page.to_string(),
+    }
+}
+
 /// The page as the app's reader shows it. A piece made from a PDF also gets the script of "Open the original" (change
 /// `paper-profile`, T5); every other page is the same as before. In its data a quote inside a text is escaped, so only the
 /// record of the document itself reads like this.
 pub fn for_reading(page: &str) -> String {
-    let page = with_reading_place(page);
+    let page = with_reading_place(&with_reading_keys(page));
     match page.rfind("</body>") {
         Some(at) if page.contains(r#""document": {"kind": "PDF""#) => {
             format!("{}<style>{READER_ORIGINAL_CSS}</style><script>{READER_ORIGINAL_JS}</script>{}", &page[..at], &page[at..])
@@ -2315,6 +2327,18 @@ fn array(value: &Value, key: &str) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_app_gives_reading_shortcuts_to_a_page_that_has_none() {
+        let old = r#"<html><body><details id="source-browser"></details></body></html>"#;
+        let shown = for_reading(old);
+        assert!(shown.ends_with("</body></html>"));
+        // The keys listen before the reading place says that the page is ready, which is when the app tells them the keys.
+        assert!(shown.find(READER_KEYS_JS).unwrap() < shown.find(READER_PLACE_JS).unwrap());
+        let own = format!(r#"<html><body><details id="source-browser"></details><script>{READER_ROUTE_JS}</script></body></html>"#);
+        assert!(!for_reading(&own).contains(READER_KEYS_JS));
+        assert!(!for_reading("<html><body></body></html>").contains(READER_KEYS_JS));
+    }
 
     #[test]
     fn escapes_like_python_html() {

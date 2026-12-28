@@ -75,3 +75,13 @@ Four engine tests were red on master after the transcript panel (commit 784be4f,
 - `screen_wiring`: "a job without the screen step leaves what it left before the wiring". Only the `page.html` line of `screen_wiring_base.txt` moved, in both sections. Every other line of the path is the same.
 - `pipeline`: "a source without a screen track runs exactly as before". Only the `page.html` line of the digest moved, so `BASELINE_DIGEST_PAGE` was measured again. The lecture digest did not change.
 - `pipeline`: "a document has the words of a document everywhere". The transcript code in `reader.js` groups fragments by `speaker` (`cur.speaker`, `g.speaker`, `start:s.start,speaker:s.speaker`). It is program text of a script that a document page also carries and never shows. It joins `s.speaker` and the other names that the test already leaves out.
+
+## Shortcuts on transcript pages and old pages (2026-12-28)
+
+The owner reported that the shortcuts did not work (on a page joined from subtitle files). Cause: only pages made from a document had them
+(`reader-route.js`), and a saved page keeps the script of the day it was made. Now the app's reader adds `reader-keys.js` and
+`reader-keys.css` when it shows a page that has no shortcuts of its own (`renderer::for_reading`): pages from subtitles, video, audio,
+joined files, and every page saved before the shortcuts. The saved file does not change and nothing is made again (no AI use). On these
+pages: Alt+Down/Up go to the next or previous section (overview, views, chapters, transcript); Alt+F goes to the search of the transcript;
+a link or button that lands on a passage (a time mark, "Show in transcript") shows "Back", also on Alt+Backspace. A saved HTML file opened
+outside the app does not get them. Also: Alt+Up/Down now work from a text box.
