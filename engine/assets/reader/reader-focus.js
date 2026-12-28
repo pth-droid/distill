@@ -124,8 +124,9 @@
       pressed = null;
       if (!texts) return;
       found.closest('details').open = true;
-      if (!from.back && scrollY === from.top) back()?.click();
       show(texts, from.anchor);
+      // After this press is over: the saved file reads the same press for the Back of the browser.
+      if (!from.back) setTimeout(() => { if (back() && scrollY === from.top) { back().click(); found.focus({preventScroll: true}); } });
     });
     // Back of the browser gives the place back too.
     addEventListener('popstate', () => { if (open && isTexts(open.node)) close(false); });

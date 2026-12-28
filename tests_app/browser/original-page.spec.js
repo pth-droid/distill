@@ -41,10 +41,15 @@ function watch(page) {
   return errors;
 }
 const appWindow = page => page.addInitScript(() => { window.distillDesktop = true; });
+/** Without a right column the document's own words stand under their stops, all at once (change reading-focus). These tests
+    press many of them, so the page is told that it has no room for the column. */
+const noColumn = page => page.addInitScript(() => {
+  const own = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth');
+  Object.defineProperty(Element.prototype, 'clientWidth', {configurable: true, get() { const width = own.get.call(this); return this.classList.contains('route-column') ? Math.min(700, width) : width; }});
+});
 /** Makes a piece from the PDF (or from Markdown), and opens it as a person does. */
 async function piece(page, {wide = false, name = 'paper.pdf', text = pdf(PAGES), type = 'application/pdf', language = 'en'} = {}) {
-  // A window without a right column shows the document's own words under their stop, all at once (change reading-focus).
-  if (!wide) await page.setViewportSize({width: 1000, height: 720});
+  if (!wide) await noColumn(page);
   await page.goto('/#new');
   await expect(page.locator('#create-button')).toBeEnabled();
   const id = await page.evaluate(async ({name, text, type, language}) => {
@@ -474,6 +479,8 @@ test('AC-P12: a browser, a printed page, an exported page, an edited page and a 
 
   const exported = await page.evaluate(async id => (await fetch(`/api/generations/${id}/export`)).text(), id);
   const other = await browser.newPage();
+  await noColumn(other);
+  await other.goto('about:blank');
   await other.setContent(exported);
   await openTexts(other);
   await expect(other.locator('.source-row', {hasText: 'The brown sample'}).locator('.source-link')).toHaveText('page 1');
@@ -482,6 +489,7 @@ test('AC-P12: a browser, a printed page, an exported page, an edited page and a 
 
   // The same piece in a browser: the script waits for the app window, which never speaks.
   const visitor = await browser.newPage();
+  await noColumn(visitor);
   await visitor.goto('/#library');
   await visitor.evaluate(async id => { await loadLibrary(); openPage(id); }, id);
   const theirs = visitor.frameLocator('#reader-frame');

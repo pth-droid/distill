@@ -14,6 +14,8 @@ different from the words Distill wrote; fewer repeated labels; designed for a co
 - AC5: a narrow window puts the notes under the text. A touch screen and a printed page show them.
 - AC7: the quotes of one text open in the right column in the place of the notes, and nothing else moves. The cross, Escape
   or reading on closes them and the notes come back. A narrow window opens them under the text.
+- AC8: with a right column, the main column holds only what Distill wrote. The original text of a section opens in the right
+  column from a button beside the title of the section, from a citation and from a quote. The text being read stays in place.
 - AC6: the exported file reads the same way. The saved page does not change.
 
 ## How
@@ -28,6 +30,8 @@ different from the words Distill wrote; fewer repeated labels; designed for a co
 - Decks are unchanged.
 
 ## Evidence
+
+Of the first version; the runs for the right column are in its pull request.
 
 - The new tests in `tests_app/browser/reading-focus.spec.js` failed before the change (6 of 7) and pass with it (8 of 8).
 - Engine tests: 1437 passed, 0 failed.

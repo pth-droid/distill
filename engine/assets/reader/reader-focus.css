@@ -65,7 +65,7 @@
 .side-quotes-head,.side-source{display:none}
 @media screen{
   .focus-side .chapter-head{position:relative}
-  .focus-side .side-source{display:block;position:absolute;top:0;left:calc(100% + 14px);width:208px;min-height:28px;padding:2px 0;border:0;background:none;color:var(--accent);font-size:.78rem;font-weight:400;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+  .focus-side .side-source{display:block;position:absolute;top:0;left:calc(100% + 24px);width:208px;min-height:28px;padding:2px 0;border:0;background:none;color:var(--accent);font-size:.78rem;font-weight:400;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
   /* The whole text of a stop, in one narrow column. */
   .in-side .source-texts>summary,.in-side>.source-text:only-of-type>summary{display:none}
   .in-side .source-texts>:not(summary){margin-left:0}
