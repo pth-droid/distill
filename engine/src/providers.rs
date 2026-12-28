@@ -1183,7 +1183,6 @@ impl Provider {
             if json_mode {
                 map.insert("response_format".into(), json!({"type": "json_object"}));
             }
-            deepseek_thinking_off(&mut map, &endpoint, &self.model);
             payload = Value::Object(map);
         }
         if let Some(callback) = &progress {
@@ -1317,16 +1316,6 @@ fn deepseek_picture_model(model: &str) -> PictureCapability {
         PictureCapability::Yes
     } else {
         PictureCapability::No("model_not_documented")
-    }
-}
-
-/// A saved connection to DeepSeek's own address asks `deepseek-flash` not to think, as the built-in DeepSeek entry
-/// does: the thinking is billed and takes from the output limit. Another host is left alone, it may refuse the fields.
-fn deepseek_thinking_off(payload: &mut Map<String, Value>, endpoint: &str, model: &str) {
-    let host = reqwest::Url::parse(endpoint).ok().and_then(|url| url.host_str().map(str::to_ascii_lowercase));
-    if model == "deepseek-flash" && host.as_deref() == Some("api.deepseek.com") {
-        payload.insert("thinking".into(), json!({"type": "disabled"}));
-        payload.insert("reasoning_effort".into(), json!("none"));
     }
 }
 
@@ -2874,20 +2863,6 @@ mod tests {
             assert_eq!(requests[1]["generationConfig"]["maxOutputTokens"], json!(8192));
             assert_eq!(requests[1]["contents"], requests[0]["contents"]);
         }
-    }
-
-    #[test]
-    fn only_deepseek_flash_at_deepseek_is_asked_not_to_think() {
-        let asked = |endpoint: &str, model: &str| {
-            let mut payload = Map::new();
-            deepseek_thinking_off(&mut payload, endpoint, model);
-            Value::Object(payload)
-        };
-        let off = json!({"thinking": {"type": "disabled"}, "reasoning_effort": "none"});
-        assert_eq!(asked("https://api.deepseek.com/chat/completions", "deepseek-flash"), off);
-        assert_eq!(asked("https://api.deepseek.com/v1/chat/completions", "deepseek-flash"), off);
-        assert_eq!(asked("https://api.deepseek.com/chat/completions", "deepseek-v4-pro"), json!({}));
-        assert_eq!(asked("https://openrouter.ai/api/v1/chat/completions", "deepseek-flash"), json!({}));
     }
 
     /// AC-G3: no key means no request; the model ID cannot reshape the URL.
