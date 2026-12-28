@@ -765,9 +765,19 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .model-pick select:focus-visible{outline:none;box-shadow:none}
 .model-pick svg{width:12px;height:12px;flex-shrink:0;color:var(--muted)}
 .provider-title{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 8px}
-/* The cards share their rows, so their lists stand on one line whatever the length of the text above. */
-.provider-cards>.provider-access{grid-row:span 3;grid-template-rows:subgrid;row-gap:0}
-.model-custom{grid-column:2;margin-top:10px}
+/* A subscription card: the icon stands with the name only, and the text, the two lists and the name field share the card's
+   left edge. The two cards share their rows, so their lists stand on one line whatever the length of the text above. */
+.provider-cards>.provider-access{grid-row:span 4;grid-template-rows:subgrid;row-gap:0}
+.provider-access>.provider-head{display:contents}
+.provider-access .tile-icon{grid-area:1/1}
+.provider-access .provider-title{grid-area:1/2;align-self:center}
+.provider-access .provider-head>p{grid-column:1/-1;margin-top:10px}
+/* The two lists take equal halves, one under the other in a narrow card; the whole pill opens its list. */
+.provider-access .provider-badges{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-top:12px}
+.provider-access .model-pick{padding:0}
+.provider-access .model-pick select{flex:1;min-width:0;width:100%;padding:6px 30px 6px 12px;border-radius:999px}
+.provider-access .model-pick svg{position:absolute;right:12px;pointer-events:none}
+.model-custom{grid-column:1/-1;margin-top:14px}
 .model-custom input{margin-bottom:0}
 .connection-editor{margin:22px 0;padding:22px;border:1px solid var(--line);border-radius:24px;background:var(--sheet-2)}
 .connection-editor h3{margin:0;font-size:1.0625rem}
