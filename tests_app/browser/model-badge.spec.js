@@ -49,7 +49,7 @@ test('each subscription card shows its model and switches to another class', asy
   const claude = page.locator('#claude-model-pick');
   await expect(claude).toHaveValue('sonnet');
   await expect(claude.locator('option:checked')).toHaveText('Sonnet · default');
-  await expect(codex.locator('option')).toHaveText(['GPT-6.3 Astra', 'GPT-6.2 Sol', 'GPT-6.1 Terra · default', 'Other model…']);
+  await expect(codex.locator('option')).toHaveText(['Astra', 'Sol', 'Terra · default', 'Other model…']);
   await expect(page.locator('#settings-form')).toBeHidden();
 
   await claude.selectOption('opus');
@@ -92,12 +92,11 @@ test('each subscription card keeps its reasoning level', async ({page, request})
   const claude = page.locator('#claude-effort-pick');
   await expect(codex).toHaveValue('');
   await expect(claude.locator('option:checked')).toHaveText('Effort: Low · default');
-  // The model and the effort of a card stand on one row.
-  for (const tool of ['codex', 'claude']) {
-    const model = await page.locator(`#${tool}-model-pick`).boundingBox();
-    const effort = await page.locator(`#${tool}-effort-pick`).boundingBox();
-    expect(Math.abs(model.y - effort.y)).toBeLessThan(2);
-  }
+  // The model and the effort of a card stand on one row, on the same line in both cards. All four are read at once,
+  // so that the section's entrance does not move the page between two readings.
+  const tops = await page.evaluate(() => ['codex-model', 'codex-effort', 'claude-model', 'claude-effort']
+    .map(name => document.getElementById(`${name}-pick`).getBoundingClientRect().top));
+  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
   await codex.selectOption('high');
   await claude.selectOption('medium');
   await page.getByRole('button', {name: 'Save preferences', exact: true}).click();
