@@ -131,6 +131,39 @@ test('the choice of the notes stands at the right, above the notes, and stays wh
   await expect.poll(() => choice.evaluate(node => Boolean(node.closest('.focus-side-holder')))).toBe(false);
 });
 
+test('the original words take the place of the notes, move nothing, and give the place back', async ({page}) => {
+  const errors = watch(page);
+  await page.setViewportSize({width: 1440, height: 900});
+  await page.goto(reading(await digestPiece(page)));
+  const colour = idea(page, 'u_colour'), summary = colour.locator('.note-summary'), quotes = colour.locator('.note-quotes'), choice = page.locator('.focus-notes');
+  const place = () => page.evaluate(() => [...document.querySelectorAll('.route,.note-idea,.note-summary')].map(node => { const box = node.getBoundingClientRect(); return [box.x, box.y + scrollY, box.width, box.height].map(Math.round).join(); }));
+  await summary.scrollIntoViewIfNeeded();
+  await summary.hover();
+  const before = await place();
+  await colour.locator('.quotes-button').click();
+  await expect(quotes.locator('blockquote').first()).toBeVisible();
+  expect(await place()).toEqual(before);
+  const text = await summary.boundingBox(), side = await quotes.boundingBox();
+  expect(side.x).toBeGreaterThanOrEqual(text.x + text.width);
+  expect(side.x + side.width).toBeLessThanOrEqual(1440);
+  // The cross gives the place back.
+  await quotes.getByRole('button', {name: 'Đóng nguyên văn'}).click();
+  await expect(quotes).toBeHidden();
+  await expect(colour.locator('.quotes-button')).toHaveAttribute('aria-expanded', 'false');
+  await expect(choice).toBeVisible();
+  expect(await place()).toEqual(before);
+  // So does Escape, and reading on.
+  await colour.locator('.quotes-button').click();
+  await expect(quotes).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(quotes).toBeHidden();
+  await colour.locator('.quotes-button').click();
+  await expect(quotes).toBeVisible();
+  await page.evaluate(() => window.scrollTo({top: document.body.scrollHeight, behavior: 'instant'}));
+  await expect(quotes).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test('a narrow window puts the notes under the text', async ({page}) => {
   await page.setViewportSize({width: 700, height: 900});
   await page.goto(reading(await digestPiece(page)));

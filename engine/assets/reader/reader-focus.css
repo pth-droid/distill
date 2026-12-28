@@ -29,25 +29,22 @@
 @media screen and (hover:none){
   .focus-reading:not(.notes-pinned) .digest-meta>*,.focus-reading:not(.notes-pinned) .inline-citations{opacity:1}
 }
-/* Wide enough: the notes stand in the margin, beside the text they belong to. The page's own rules name #chapter-notes, so
+/* Wide enough (main.focus-side, set by reader-focus.js from 760 px): the notes stand in the margin, beside the text they belong to. The page's own rules name #chapter-notes, so
    these name it too. */
 @media screen{
   .focus-reading #chapter-notes{max-width:892px}
-  .focus-reading .chapter-list{container:stops/inline-size}
-  @container stops (min-width:760px){
-    .focus-reading #chapter-notes .chapter-note{padding-right:232px}
-    .focus-reading #chapter-notes .paper-card{padding-inline:18px}
-    /* One right edge for the card, the answer and the ideas, so the margin notes stand in one line. */
-    .focus-reading #chapter-notes .chapter-note>:is(.stop-said,.paper-card,.note-ideas){max-width:650px}
-    .focus-reading #chapter-notes :is(.note-idea,.stop-reply,.paper-card dl>div){position:relative}
-    .focus-reading #chapter-notes :is(.note-idea,.stop-reply,.paper-card dl>div) .digest-proof>.digest-meta{position:absolute;left:100%;top:4px;width:208px;margin:0 0 0 24px;flex-direction:column;align-items:flex-start;gap:2px}
-    .focus-reading #chapter-notes .note-idea .digest-proof>.digest-meta{top:12px}
-    .focus-reading #chapter-notes .paper-card dl>div .digest-proof>.digest-meta{margin-left:43px;top:12px}
-    /* A long list of places is cut after three lines (the whole of it is on the pointer), and a very short text keeps the
-       room of its note, so one note never lies on the next. */
-    .focus-reading #chapter-notes .digest-proof>.digest-meta>.source-link{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:0}
-    .focus-reading #chapter-notes .note-idea{min-height:96px}
-  }
+  .focus-reading .focus-side #chapter-notes .chapter-note{padding-right:232px}
+  .focus-reading .focus-side #chapter-notes .paper-card{padding-inline:18px}
+  /* One right edge for the card, the answer and the ideas, so the margin notes stand in one line. */
+  .focus-reading .focus-side #chapter-notes .chapter-note>:is(.stop-said,.paper-card,.note-ideas){max-width:650px}
+  .focus-reading .focus-side #chapter-notes :is(.note-idea,.stop-reply,.paper-card dl>div){position:relative}
+  .focus-reading .focus-side #chapter-notes :is(.note-idea,.stop-reply,.paper-card dl>div) .digest-proof>.digest-meta{position:absolute;left:100%;top:4px;width:208px;margin:0 0 0 24px;flex-direction:column;align-items:flex-start;gap:2px}
+  .focus-reading .focus-side #chapter-notes .note-idea .digest-proof>.digest-meta{top:12px}
+  .focus-reading .focus-side #chapter-notes .paper-card dl>div .digest-proof>.digest-meta{margin-left:43px;top:12px}
+  /* A long list of places is cut after three lines (the whole of it is on the pointer), and a very short text keeps the
+     room of its note, so one note never lies on the next. */
+  .focus-reading .focus-side #chapter-notes .digest-proof>.digest-meta>.source-link{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;margin:0}
+  .focus-reading .focus-side #chapter-notes .note-idea{min-height:96px}
 }
 
 /* The right column: the choice on top, the notes beside their texts. */
@@ -62,6 +59,21 @@
 }
 @media screen and (max-width:1100px){.focus-side .focus-side-holder{top:64px}}
 .focus-side .focus-side-holder.away{visibility:hidden}
+
+/* The quotes of one text take the place of the notes in the right column, and give it back when they close. They stay where
+   they are in the page and only look moved, so the page's own script and the print find them. */
+.side-quotes-head{display:none}
+@media screen{
+  .focus-side .note-quotes.in-side{position:fixed;z-index:7;top:0;bottom:0;left:var(--side-left);width:var(--side-width);margin:0;padding:0 8px 24px 12px;overflow-y:auto;overscroll-behavior:contain;background:var(--paper);border-left:1px solid var(--line);animation:side-quotes .15s ease-out}
+  .in-side>.side-quotes-head{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:1;margin:0 0 4px;padding:12px 0 6px;background:var(--paper);font-size:.9rem;font-weight:650}
+  .side-quotes-head button{flex:none;width:36px;min-height:36px;padding:0;font-size:1rem;line-height:1}
+  .focus-reading .in-side :is(.evidence-entry,.evidence-group){margin:0 0 16px;padding:0;border:0}
+  .focus-reading .in-side blockquote{margin:0 0 8px;padding:10px 12px;font-size:.92rem;line-height:1.6}
+  .focus-side .is-quoted{background:var(--tint);box-shadow:-10px 0 0 var(--tint);border-radius:0 6px 6px 0}
+}
+@media screen and (max-width:1100px){.focus-side .note-quotes.in-side{top:52px}}
+@media(prefers-reduced-motion:reduce){.focus-side .note-quotes.in-side{animation:none}}
+@keyframes side-quotes{from{opacity:0}}
 
 /* The choice of the notes: in the right column, or under the switch of the reading level */
 .focus-notes{border:0;margin:14px 0 0;padding:0;min-width:0}

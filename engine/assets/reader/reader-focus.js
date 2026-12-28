@@ -54,12 +54,65 @@
   if (home && column && notes) {
     const holder = el('div', 'focus-side-holder');
     column.prepend(holder);
-    new ResizeObserver(() => {
-      const side = column.clientWidth >= 760 && Boolean(notes.querySelector('.chapter-note'));
+    // The quotes of one text at a time, in the place of the notes. The page's own button opens and closes them.
+    let open = null;
+    const isSide = () => main.classList.contains('focus-side');
+    const buttonOf = quotes => document.querySelector(`.quotes-button[aria-controls="${CSS.escape(quotes.id)}"]`);
+    const away = new IntersectionObserver(entries => { if (open && entries.some(entry => entry.target === open.text && !entry.isIntersecting)) close(false); });
+    const release = () => {
+      if (!open) return;
+      away.disconnect();
+      open.quotes.classList.remove('in-side');
+      open.text.classList.remove('is-quoted');
+      open = null;
+    };
+    function close(person) {
+      const {quotes} = open, button = buttonOf(quotes), inside = quotes.contains(document.activeElement);
+      release();
+      if (!quotes.hidden) button.click();
+      if (person || inside) button.focus({preventScroll: true});
+    }
+    function show(quotes) {
+      release();
+      notes.querySelectorAll('.digest-proof>.note-quotes:not([hidden])').forEach(other => { if (other !== quotes) buttonOf(other)?.click(); });
+      const text = quotes.closest('.note-idea,.stop-reply,.paper-card dl>div') || quotes.parentElement;
+      if (!quotes.querySelector(':scope>.side-quotes-head')) {
+        const head = el('div', 'side-quotes-head'), shut = el('button', '', '✕');
+        shut.type = 'button';
+        shut.setAttribute('aria-label', t('Close the original words', 'Đóng nguyên văn'));
+        shut.addEventListener('click', () => close(true));
+        head.append(el('span', '', t('Original words', 'Nguyên văn')), shut);
+        quotes.prepend(head);
+      }
+      open = {quotes, text};
+      quotes.classList.add('in-side');
+      text.classList.add('is-quoted');
+      quotes.scrollTop = 0;
+      // Reading on past the text ends it: the notes come back by themselves.
+      away.observe(text);
+    }
+    document.addEventListener('click', event => {
+      const button = event.target.closest?.('.quotes-button'), quotes = button && document.getElementById(button.getAttribute('aria-controls'));
+      if (!quotes || !isSide() || !notes.contains(quotes)) return;
+      if (quotes.hidden) { if (open?.quotes === quotes) release(); return; }
+      show(quotes);
+      if (event.detail === 0 && event.isTrusted) quotes.querySelector('.side-quotes-head button').focus({preventScroll: true});
+    });
+    addEventListener('keydown', event => { if (event.key === 'Escape' && open && !event.defaultPrevented) close(true); });
+    const measure = () => {
+      const side = column.clientWidth >= 760 && Boolean(notes.querySelector('.chapter-note')), was = isSide();
       main.classList.toggle('focus-side', side);
       const to = side ? holder : home;
       if (box.parentElement !== to) to.append(box);
-    }).observe(column);
+      const left = column.getBoundingClientRect().left + Math.min(662, column.clientWidth - 220);
+      main.style.setProperty('--side-left', `${left}px`);
+      main.style.setProperty('--side-width', `${Math.min(560, document.documentElement.clientWidth - left)}px`);
+      if (was && !side) release();
+      else if (!was && side) { const first = notes.querySelector('.digest-proof>.note-quotes:not([hidden])'); if (first) show(first); }
+    };
+    measure();
+    new ResizeObserver(measure).observe(column);
+    addEventListener('resize', measure);
     // The other views need the whole width: the choice steps aside while they are at the top of the window.
     const views = column.querySelector('.learning-layout');
     if (views) new IntersectionObserver(([entry]) => holder.classList.toggle('away', entry.isIntersecting), {rootMargin: '0px 0px -80% 0px'}).observe(views);

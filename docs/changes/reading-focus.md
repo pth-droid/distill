@@ -12,6 +12,8 @@ different from the words Distill wrote; fewer repeated labels; designed for a co
   which, so colour is not the only sign.
 - AC4: a claim of the study itself carries no label. A claim of another kind keeps its label, always shown.
 - AC5: a narrow window puts the notes under the text. A touch screen and a printed page show them.
+- AC7: the quotes of one text open in the right column in the place of the notes, and nothing else moves. The cross, Escape
+  or reading on closes them and the notes come back. A narrow window opens them under the text.
 - AC6: the exported file reads the same way. The saved page does not change.
 
 ## How
