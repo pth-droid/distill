@@ -6073,7 +6073,7 @@ async fn generation_export(State(state): State<AppState>, RoutePath(id): RoutePa
     };
     match saved_page(pool, &state.storage(), &id).await {
         Ok((page, metadata)) => {
-            let page = with_custom_look(Some(pool), page).await;
+            let page = renderer::for_export(&with_custom_look(Some(pool), page).await);
             let lecture = metadata.get("output_format").and_then(Value::as_str) == Some("lecture");
             let prefix = if lecture { "lecture-slides-" } else { "learning-page-" };
             let safe: String = id.chars().take(8).collect();

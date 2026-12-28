@@ -37,6 +37,8 @@ const READER_DIGEST_CSS: &str = include_str!("../assets/reader/reader-digest.css
 const READER_KEYS_JS: &str = include_str!("../assets/reader/reader-keys.js");
 const READER_KEYS_CSS: &str = include_str!("../assets/reader/reader-keys.css");
 const READER_PLACE_JS: &str = include_str!("../assets/reader/reader-place.js");
+const SAVED_FILE_JS: &str = include_str!("../assets/reader/saved-file.js");
+const SAVED_FILE_CSS: &str = include_str!("../assets/reader/saved-file.css");
 const READER_ORIGINAL_JS: &str = include_str!("../assets/reader/reader-original.js");
 const READER_ORIGINAL_CSS: &str = include_str!("../assets/reader/reader-original.css");
 /// The line of reader.js that draws the page. The code of a changed page goes in before it, inside the same function.
@@ -246,6 +248,42 @@ pub fn study_page_for_edit(
     marks: &Value,
 ) -> Result<String, String> {
     draw_study_page(source, knowledge, presentation, figures, Some(marks), false)
+}
+
+/// The widths at which a deck presents, and the same with a phone held sideways, which is narrower than a desktop.
+const PRESENTING: [(&str, &str); 3] = [
+    (
+        "@media screen and (min-width:761px){",
+        "@media screen and (min-width:761px),screen and (orientation:landscape) and (pointer:coarse) and (min-width:560px){",
+    ),
+    (
+        "@media (min-width:761px){",
+        "@media (min-width:761px),(orientation:landscape) and (pointer:coarse) and (min-width:560px){",
+    ),
+    (
+        "matchMedia('screen and (min-width: 761px)')",
+        "matchMedia('screen and (min-width: 761px), screen and (orientation: landscape) and (pointer: coarse) and (min-width: 560px)')",
+    ),
+];
+
+/// A saved page or deck as the file of an export (change export-html-fixes): with what such a file needs when it is read
+/// on its own. The saved page in the library stays as it is, so a piece made before this has it too.
+pub fn for_export(page: &str) -> String {
+    let deck = page.contains(r#"<main id="deck""#);
+    let page = if deck {
+        PRESENTING.iter().fold(page.to_string(), |page, (usual, saved)| page.replace(usual, saved))
+    } else {
+        page.to_string()
+    };
+    match (page.find("</head>"), page.rfind("</body>")) {
+        (Some(head), Some(body)) if head < body => format!(
+            "{}<style>{SAVED_FILE_CSS}</style>{}<script>{SAVED_FILE_JS}</script>{}",
+            &page[..head],
+            &page[head..body],
+            &page[body..]
+        ),
+        _ => page,
+    }
 }
 
 /// A page on its way to the app's reader: with the script that keeps the reading place.
@@ -2344,6 +2382,22 @@ mod tests {
         let own = format!(r#"<html><body><details id="source-browser"></details><script>{READER_ROUTE_JS}</script></body></html>"#);
         assert!(!for_reading(&own).contains(READER_KEYS_JS));
         assert!(!for_reading("<html><body></body></html>").contains(READER_KEYS_JS));
+    }
+
+    /// The export looks for these texts in a deck: a rename of one would leave a phone held sideways with a list of cards.
+    #[test]
+    fn an_exported_deck_gets_its_additions_once_and_presents_sideways() {
+        let spec: Value = serde_json::from_str(include_str!("../../tests_app/fixtures/spec-pages.json")).unwrap();
+        let figures = &spec["figures"];
+        let deck = lecture_page(&figures["source"], &figures["knowledge"], &figures["lecture"], None, "forest", false).unwrap();
+        let exported = for_export(&deck);
+        for (usual, saved) in PRESENTING {
+            assert!(deck.contains(usual), "the deck no longer says: {usual}");
+            assert!(!exported.contains(usual) && exported.contains(saved), "{usual}");
+        }
+        assert_eq!(exported.matches(SAVED_FILE_JS).count(), 1);
+        assert_eq!(exported.matches(SAVED_FILE_CSS).count(), 1);
+        assert_eq!(for_export("no page"), "no page");
     }
 
     #[test]

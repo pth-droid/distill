@@ -1,0 +1,22 @@
+/* The styles of an exported HTML file (change export-html-fixes), added by renderer::for_export. */
+.made-by{margin:0 0 14px;font-size:.88rem;line-height:1.5;color:var(--muted)}
+
+.reader-header{position:relative}
+.print-choice{position:absolute;top:100%;right:12px;z-index:40;display:flex;flex-direction:column;gap:6px;width:min(320px,calc(100vw - 24px));padding:8px;background:var(--surface);border:1px solid var(--line);border-radius:12px;box-shadow:0 10px 30px #00000040}
+.print-choice[hidden]{display:none}
+.print-choice button{display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%;min-height:44px;text-align:left}
+.print-choice span{font-size:.8rem;color:var(--muted)}
+
+/* A deck with a mouse in the middle of the screen keeps its bars away, unless the keyboard is on one of them. */
+:root[data-pointer=middle].chrome-auto :is(.deck-bar,.deck-nav):not(:has(:focus-visible)){opacity:0;pointer-events:none}
+
+/* On a narrow screen a chart and its table of values stand under each other; side by side the chart is a sliver. */
+@media screen and (max-width:760px){
+  .data-chart[data-value-grid] .chart-panel{display:block}
+}
+
+@media print{
+  .made-by{color:#333}
+  .print-choice{display:none!important}
+  .print-short :is(#print-reference,#source-browser,.note-quotes,.source-text,.source-texts){display:none!important}
+}

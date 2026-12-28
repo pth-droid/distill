@@ -117,7 +117,7 @@ pub async fn export(State(state): State<AppState>, RoutePath(id): RoutePath<Stri
     let Ok(page) = of_piece(&state.storage(), &generation) else {
         return detail_error(StatusCode::GONE, UNREADABLE);
     };
-    let page = with_custom_look(Some(&pool), page).await;
+    let page = renderer::for_export(&with_custom_look(Some(&pool), page).await);
     let prefix = if generation["metadata"]["output_format"] == "lecture" { "lecture-slides" } else { "learning-page" };
     let short: String = id.chars().take(8).collect();
     let name = format!("attachment; filename=\"{prefix}-{short}-release.html\"");

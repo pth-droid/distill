@@ -273,7 +273,8 @@ async fn an_unedited_page_keeps_its_bytes_and_its_records_hold_no_mark() {
     let (id, folder) = saved(&library, &plain).await;
     let on_disk = std::fs::read_to_string(folder.join("page.html")).unwrap();
     assert_eq!(page(&library, &id).await, on_disk);
-    assert_eq!(export(&library, &id).await, on_disk);
+    // The export adds what a file read on its own needs (change export-html-fixes), and nothing else.
+    assert_eq!(export(&library, &id).await, crate::renderer::for_export(&on_disk));
     assert!(!on_disk.contains("startEditing") && !on_disk.contains("distill-page"));
     let title = plain.source["title"].as_str().unwrap();
     let (status, value) = edit(&library, &id, &folder, json!({"changes": [text("title", title), text("idea.heat.title", "Ba đường  truyền nhiệt")]})).await;
