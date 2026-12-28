@@ -49,8 +49,8 @@ fn hash(page: &str) -> String {
 /// The deck hashes were measured again in change `slide-face-notes`: the summary and limits slides keep their long notes in the presenter notes,
 /// and the style of every deck gained the lines that stand there now. The page hashes did not move.
 const BEFORE: [(&str, &str, &str); 2] = [
-    ("vi", "efcf1216bf7808f30d78deb95279053ba66d560925af906cf697d9622c6d9baa", "12c94afd9a0b7de92c0492fbe8b7f646ddc055a63648feae33528b19d88d4d45"),
-    ("en", "ec0fecd6b87c22458333ca7cca47d6180ba6d5e0b3c8d556498fe12a1683fd79", "28334ab1c32d01edc2083a003b9a635204bb04baa2cfea391b4f7a39be96ac78"),
+    ("vi", "ab1ca126f84f2bff85aa7cf6c6d5ceef41f0102f90a0b0c54701e7addff6b880", "12c94afd9a0b7de92c0492fbe8b7f646ddc055a63648feae33528b19d88d4d45"),
+    ("en", "4ef9454c147d589f55cd1f18b5a71787de0bbd87b0d20e19ca67af6d3f4a6558", "28334ab1c32d01edc2083a003b9a635204bb04baa2cfea391b4f7a39be96ac78"),
 ];
 
 #[test]

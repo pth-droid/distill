@@ -4620,11 +4620,10 @@ mod tests {
         let mut folders: Vec<PathBuf> = std::fs::read_dir(&pieces).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.join("knowledge.json").is_file()).collect();
         folders.sort();
         assert!(!folders.is_empty(), "no piece in {}", pieces.display());
-        // A test build never looks for the real tool by itself: this test says where it is, on its own thread.
-        let _tool = (name == "claude_code").then(|| {
-            let (program, arguments) = crate::providers::real_claude_command().expect("Claude Code is installed");
-            crate::providers::tool_seam::place("claude", program, arguments)
-        });
+        // A test build never looks for the real tool by itself: this test says where it is.
+        if name == "claude_code" {
+            crate::providers::tool_seam::use_real_claude(crate::providers::real_claude_command().expect("Claude Code is installed"));
+        }
         for piece in folders {
             let read = |file: &str| -> Option<Value> { serde_json::from_str(&std::fs::read_to_string(piece.join(file)).ok()?).ok() };
             let (source, knowledge, figures) = (read("source.json").unwrap(), read("knowledge.json").unwrap(), read("figures.json"));
@@ -4903,7 +4902,7 @@ mod tests {
     /// size. Without the sentence the old digests came out again.
     /// The lecture digest was measured again in change `slide-face-notes`: only the `lecture.html` line moved (the summary and limits slides).
     const BASELINE_DIGEST_PAGE: &str = "dc5d79086f7496b0a0bc7476310d3b27cbe4c9242163a589a6c9ee41e3045365";
-    const BASELINE_DIGEST_LECTURE: &str = "e5f6782faf2b20c9587a7d8cab43fbbb33321a97abfa309e75e897ee13811c20";
+    const BASELINE_DIGEST_LECTURE: &str = "b5f9b87abf4e3f3e8da06c11b16316aa65b114e7b4df3bbe3cb3495acea6d8c4";
 
     /// video-analysis F4, scope point 1: a source without a screen track (or with an empty one) gets
     /// no screen request, and its requests, saved files, stored stages and generation record are the

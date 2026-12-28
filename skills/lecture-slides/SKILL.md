@@ -38,9 +38,11 @@ A request whose only chapter has the id `summary` asks for the slides that open 
 - Each later slide gives one key idea with its strongest evidence: the figures, the comparison or the reasons that make the audience believe it. Its title states the idea as a claim. Together the titles, read in order, tell the whole story from the question to the conclusion.
 - Pick the three or four ideas the conclusion rests on. Do not go through the chapters one by one, and do not announce what the talk will cover.
 - The audience has seen nothing else. Say what an abbreviation, a sample name or a special term means where it first stands on a slide, in a few words, or use the plain words instead. When a claim uses a scale or a list from the source, say what it counts.
+- A slide that compares with an earlier case names what it compares: the audience must have met those items on this slide or the one before it.
+- When a claim is one source's judgement, or the records call it an inference or uncertain, its slide says so in the title or beside the claim ("the authors suggest", "in ValueLab's view"). A title never states as a fact what the source only suggests.
 - A figure keeps its basis on the slide: the sample, the period or the place it holds for, in a few words, such as "247 mills surveyed" or "after 28 days".
 - Keep each slide light: at most four entries, columns or bullets, each a short phrase. The explanation goes in the notes.
-- On a `stats` slide give two or three figures, each label only the number and its unit: `2/3`, `63%`, `9 bar`, `65 million t`. The text beside it says what the figure measures, as a phrase that is clear when read alone: label `34%`, text "share of the price recovery that came from closing capacity, in the IMF model". When the source says nearly, more than or about, keep that word with the figure in the text: label `2/3`, text "nearly 2/3 of the 247 mills made a profit in May". Never leave a text that hangs on the label, such as "more than this was closed".
+- On a `stats` slide give two or three figures. Each label is only the figure, its unit and the word that bounds it when the source has one: `63%`, `9 bar`, `nearly 2/3`, `over 65 million t`. The text says what the figure measures, as a phrase that is clear when read alone: label `34%`, text "share of the price recovery that came from closing capacity, in the IMF model"; label `nearly 2/3`, text "of the 247 mills surveyed made a profit in May". Do not repeat the figure in the text, and never move its bounding word to the end of the text.
 
 ## Lecture frame
 

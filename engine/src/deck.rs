@@ -484,6 +484,21 @@ fn figure(label: &Text) -> Option<(Text, Text)> {
     Some((value, unit))
 }
 
+/// A figure with the words before it, such as "gần 2/3" or "hơn 65 triệu tấn": the words, the value and the unit.
+fn qualified(label: &Text) -> Option<(Option<Text>, Text, Text)> {
+    if let Some((value, unit)) = figure(label) {
+        return Some((None, value, unit));
+    }
+    let chars: Vec<char> = label.chars().collect();
+    let digit = chars.iter().position(char::is_ascii_digit)?;
+    let words = trim(label, 0, digit);
+    if words.chars().count() > 12 || !words.chars().all(|character| character.is_alphabetic() || character == ' ') {
+        return None;
+    }
+    let (value, unit) = figure(&label.cut(digit, chars.len()))?;
+    Some((Some(words), value, unit))
+}
+
 fn number(value: &str) -> Option<f64> {
     value
         .replace(' ', "")
@@ -943,7 +958,8 @@ pub fn level_choices(layout: &str, entries: &[Entry]) -> Vec<Choice> {
     choices
 }
 
-/// `short`: a slide of the short version at the front, where a figure with a long unit (65 triệu tấn) is still drawn big.
+/// `short`: a slide of the short version at the front, where a figure with a long unit (65 triệu tấn) or a word before it
+/// (gần 2/3) is still drawn big, with the word.
 pub fn stat_choices(entries: &[Entry], short: bool) -> Vec<Choice> {
     let n = entries.len();
     let figures: Vec<Option<(Text, Text)>> =
@@ -951,15 +967,20 @@ pub fn stat_choices(entries: &[Entry], short: bool) -> Vec<Choice> {
     let notes: Vec<Text> = entries.iter().map(|entry| entry.text.clone()).collect();
     let all_figures: Option<Vec<(Text, Text)>> = figures.iter().cloned().collect();
     let mut choices = Vec::new();
-    if let Some(figures) = &all_figures {
+    let stated: Option<Vec<(Option<Text>, Text, Text)>> = if short {
+        entries.iter().map(|entry| qualified(&entry.label)).collect()
+    } else {
+        all_figures.as_ref().map(|figures| figures.iter().map(|(value, unit)| (None, value.clone(), unit.clone())).collect())
+    };
+    if let Some(figures) = &stated {
         let value_limit = if n == 4 { 4 } else { 5 };
-        let compact = |(value, unit): &(Text, Text)| {
+        let compact = |value: &Text, unit: &Text| {
             value.chars().count() <= value_limit && unit.chars().count() as f64 <= 4.0 * ROOM
         };
-        // A long unit has room only in the two variants that give the figure a wide column.
-        let wide = |(value, unit): &(Text, Text)| value.chars().count() <= 4 && unit.chars().count() <= 10;
-        let compact_all = figures.iter().all(compact);
-        if compact_all || (short && n <= 3 && figures.iter().all(|entry| compact(entry) || wide(entry))) {
+        // A long unit or a word has room only in the two variants that give the figure a wide column.
+        let wide = |value: &Text, unit: &Text| value.chars().count() <= 4 && unit.chars().count() <= 10;
+        let compact_all = figures.iter().all(|(words, value, unit)| words.is_none() && compact(value, unit));
+        if compact_all || (short && n <= 3 && figures.iter().all(|(_, value, unit)| compact(value, unit) || wide(value, unit))) {
             let mut allowed: Vec<u8> = Vec::new();
             for (variant, limit) in [(1, 80.0), (2, 60.0), (3, 70.0), (4, 60.0)] {
                 if fits(&notes, limit) && (compact_all || variant >= 3) {
@@ -968,14 +989,15 @@ pub fn stat_choices(entries: &[Entry], short: bool) -> Vec<Choice> {
             }
             if !allowed.is_empty() {
                 let mut kpis = String::from(r#"<ul class="kpis">"#);
-                for (index, ((value, unit), entry)) in
+                for (index, ((words, value, unit), entry)) in
                     figures.iter().zip(entries.iter()).enumerate()
                 {
                     kpis.push_str(&format!(
-                        r#"<li class="kpi"{}><p class="kpi-value">{}<span class="unit{}">{}</span></p><p class="kpi-note">{}</p></li>"#,
+                        r#"<li class="kpi"{}><p class="kpi-value">{}{}<span class="unit{}">{}</span></p><p class="kpi-note">{}</p></li>"#,
                         part(index),
+                        words.as_ref().map(|words| format!(r#"<span class="words">{}</span> "#, slide_text(words))).unwrap_or_default(),
                         slide_text(value),
-                        if compact(&(value.clone(), unit.clone())) { "" } else { " worded" },
+                        if compact(value, unit) { "" } else { " worded" },
                         slide_text(unit),
                         slide_text(&entry.text)
                     ));
@@ -1252,6 +1274,13 @@ mod tests {
         assert_eq!(drawn(&["65 triệu tấn", "34%", "63%"], false), None);
         assert_eq!(drawn(&["42 MPa", "38 MPa", "23 MPa"], true), drawn(&["42 MPa", "38 MPa", "23 MPa"], false));
         assert_eq!(drawn(&["65 triệu tấn", "34%", "63%", "3%"], true), None, "four figures have no room for it");
+        assert_eq!(drawn(&["gần 2/3", "chưa tới 1/10", "hơn 84%"], true), Some(vec![3, 4]));
+        assert_eq!(drawn(&["gần 2/3", "chưa tới 1/10", "hơn 84%"], false), None);
+        assert_eq!(drawn(&["ở bậc 2 trên thang", "84%"], true), None, "words after the figure are too long to be a unit");
+        let near = qualified(&Text::editable("gần 2/3", "f", 60)).unwrap();
+        assert_eq!((near.0.as_deref(), &*near.1, &*near.2), (Some("gần"), "2", "/3"));
+        // Each piece keeps its place in the label, so the editor saves it back whole.
+        assert_eq!([near.0.as_ref().unwrap(), &near.1, &near.2].map(|text| text.edit.as_ref().unwrap().start), [0, 4, 5]);
     }
 
     #[test]

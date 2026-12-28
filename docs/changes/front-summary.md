@@ -23,7 +23,8 @@ detail.
 - The slides of a document's own overview (its abstract, chapter "Tổng quan" / "Overview") are left out of a deck with a
   front summary: both tell the whole story in short. They do not count towards the 8 slides.
 - The question slide of such a deck has no "This talk answers" line: the next slide answers it.
-- On the front summary a figure with a long unit ("65 triệu tấn") is still drawn big, in the two variants with room.
+- On the front summary a figure with a long unit ("65 triệu tấn") or a bounding word ("gần 2/3") is still drawn big, in
+  the two variants with room, and the word stands with the figure, so a rounded figure is never shown as exact.
 - Export (PDF and PNG) offers "The short version" when the open deck has one: the slides up to its last one, and the
   slide with the limits and the source, so the file still says where it comes from and that AI can be wrong. The page carries its last slide in
   `data-summary` on `#deck`; the deck tells the app, and the server reads it from the page it exports.
