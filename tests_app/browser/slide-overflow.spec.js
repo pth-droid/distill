@@ -96,7 +96,7 @@ for (const deck of DECKS) {
         })),
         next: frames[frames.length - 1].querySelector('.kind-limits') !== null,
         limits: {
-          face: text(frames[frames.length - 1], '.slide .limits-count p'),
+          face: text(frames[frames.length - 1], '.slide .limits-line'),
           listed: frames[frames.length - 1].querySelectorAll('.slide li').length,
           noted: frames[frames.length - 1].querySelectorAll('.notes ul.limitations>li').length,
         },

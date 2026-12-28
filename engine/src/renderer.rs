@@ -2127,7 +2127,7 @@ fn draw_lecture(
             )
         };
         format!(
-            r#"<div class="limits-count" data-part="1"><strong aria-hidden="true">{count}</strong><p>{says}<span class="to-notes">{look}</span>.</p></div>"#
+            r#"<p class="limits-line" data-part="1">{says}<span class="to-notes">{look}</span>.</p>"#
         )
     };
     let limits_notes = notes_list(if vi { "Giới hạn" } else { "Limitations" }, "limitations", &limitations);

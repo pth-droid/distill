@@ -93,6 +93,7 @@ test('a deck: the switch is off at first, warns and names what is not filled, an
   await release.focus();
   await page.keyboard.press('Space');
   await expect(release).toBeChecked();
+  await expect(page.locator('#export-release-hint')).toHaveText('Leaves out the marks “Added by the presenter” and the review notes. The limits slide and the status badges stay. Other notes stay in the presenter notes, which PDF and PNG do not have.');
   await expect(says).toContainText('This piece is not marked as reviewed.');
   await dialog.getByLabel(/^HTML/).check();
   await expect(says).toContainText(/Slide \d: title .+, point 1 .+, point 2 .+, point 3/);

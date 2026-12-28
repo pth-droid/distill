@@ -47,11 +47,11 @@ const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "
 /// in another way (`jump` in `lecture-edit.js`). With the `lecture-edit.js` of `8c370a7` in the merged tree this test gave
 /// the hashes of before the merge, so no other asset of the pages changed. `overflow` and `presented` kept theirs.
 const GOLDEN: &[(&str, &str)] = &[
-    ("figures", "781b9ae4a80272978ec5e4055ead54abe7036ad9dcb557ca4ed9205da3db0bd7"),
-    ("variants", "885e758f757d270e05f2813feecdc6d3de3732c743285ef75f0abe583f7c64c3"),
-    ("overflow", "2f22c42a7b4c26501de1c1677d8cb1db87ca18c8e628bdb4b3d7fd1b6904233e"),
-    ("screen", "45383b7594347eb70a7881d3e69489c64440638a399acff95ca5d384b0035f95"),
-    ("presented", "f3d48b6a786c472f238b61d9b71d0441e083ca488788683354e7ca7d36ada06b"),
+    ("figures", "a4c71a00062dff0086d30cbda0b37eb05d5efdaf3a189b52b43bbb8c6adc727c"),
+    ("variants", "6f2de62655d1a9a2dc310442efe7c1cc89d5d63acb50c168c0ed2a1bcee2840e"),
+    ("overflow", "369921ea4e8a5fad0e88b44dde4a5a36be353a5dd86dcdfffacd0ff7bcb6c426"),
+    ("screen", "ede848e4b75906e30735ed8b2771cad91d673b27940d1c3067f2b041cc244d7e"),
+    ("presented", "61471151b5dd97a5e0e2b15e9f1eb7f55a772683322e67bb1516f87d5780c29b"),
 ];
 
 fn digest(pages: &[String]) -> String {

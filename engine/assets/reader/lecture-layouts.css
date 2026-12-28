@@ -28,9 +28,7 @@
   .slide .recap-flag{margin-top:14px;font-size:max(20px,calc(var(--text) * .78));line-height:1.38}
 
   /* Limits: how many points there are (they are read in the presenter notes), then the source and the honesty note. */
-  .kind-limits .limits-count{margin-bottom:22px}
-  .slide.kind-limits .limits-count strong{font-size:calc(var(--h1) * 1.6);color:var(--c-accent)}
-  .kind-limits .limits-count p{font-size:calc(var(--text) * 1.2);line-height:1.3}
+  .kind-limits .limits-line{margin-bottom:22px;font-size:calc(var(--text) * 1.04);line-height:1.38}
   .kind-limits .source-line{margin-top:14px;font-size:max(20px,var(--small))}
 
   /* A slide whose title a person removed: the body takes the heading's place. Most layouts stack, so it simply grows;
