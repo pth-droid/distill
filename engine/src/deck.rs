@@ -173,41 +173,39 @@ pub struct Block {
 
 /// The size budget that splits a long summary slide ("What to remember") in two (change slide-overflow, spec
 /// point 3). The app estimates, without a browser, the height that the whole summary needs and splits it when the
-/// estimate is over the area: slide A keeps the conclusion and its caveats, slide B the takeaways.
+/// estimate is over the area: slide A keeps the conclusion, slide B the takeaways. The caveats of the conclusion are
+/// in the presenter notes (change slide-face-notes); only the line that says they are there counts.
 ///
 /// The estimate is set at the middle text level (`dense`) of the summary's usual layout (bullets, variant 1, text
 /// 1134 px wide): the deck may still fall back to the smallest level (`denser`, 20 px) when the estimate is short by
 /// a line or two, but a summary is never planned to need it, because the smallest text is hard to read in a room
 /// (decisions S1 and S3). Measured in Chromium on the real summaries of runs 3, 5 and 6 at `dense` (lines, line
 /// heights and spaces read from the drawn slide): conclusion 24.84/31.8 px, 5 to 6 lines for 462 to 529 characters;
-/// takeaway rows 23/31.74 px with 11 px padding above and below and a 2 px rule; caveats 20/27.6 px, 14 px above
-/// the list. The whole summary measured 856, 772 and 713 px in an area of 482 px; this estimate gives 856, 804 and
-/// 745 px (it counts a line of 100 to 103 characters as two, so it errs on the high side). A at normal size measured
-/// 434, 472 and 376 px in 474 px; B fits at `dense` (463, 408, 408 px in 482 px). The summaries of all fixture decks
-/// before this change are near 250 px and stay one slide.
+/// takeaway rows 23/31.74 px with 11 px padding above and below and a 2 px rule; the line about the caveats 20/27.6
+/// px with 14 px above it. The estimate counts a line of 100 to 103 characters as two, so it errs on the high side.
+/// B fits at `dense` (463, 408, 408 px in 482 px). The summaries of the short fixture decks are near 250 px and stay
+/// one slide.
 pub struct RecapBudget {
     /// The content area at `dense`, px.
     pub area: f64,
     pub conclusion: Block,
     pub takeaway: Block,
-    pub caveat: Block,
+    /// The one line that says the conclusion has caveats, with the space above it, px.
+    pub flag: f64,
     /// The rule under the last takeaway, px.
     pub list_end: f64,
-    /// The space above the list of caveats, px.
-    pub caveats_above: f64,
 }
 
 pub const RECAP_BUDGET: RecapBudget = RecapBudget {
     area: 482.0,
     conclusion: Block { chars_per_line: 95.0, line: 31.8, extra: 22.0 },
     takeaway: Block { chars_per_line: 96.0, line: 31.74, extra: 24.0 },
-    caveat: Block { chars_per_line: 120.0, line: 27.6, extra: 0.0 },
+    flag: 41.6,
     list_end: 2.0,
-    caveats_above: 14.0,
 };
 
-/// The estimated height, px, of the whole summary at `dense` (see RECAP_BUDGET).
-pub fn recap_height(conclusion: &str, takeaways: &[Text], caveats: &[Text]) -> f64 {
+/// The estimated height, px, of the whole summary at `dense` (see RECAP_BUDGET). `flagged`: the conclusion has caveats.
+pub fn recap_height(conclusion: &str, takeaways: &[Text], flagged: bool) -> f64 {
     let budget = &RECAP_BUDGET;
     let block = |kind: &Block, text: &str| {
         let lines = (text.chars().count() as f64 / kind.chars_per_line).ceil().max(1.0);
@@ -218,15 +216,15 @@ pub fn recap_height(conclusion: &str, takeaways: &[Text], caveats: &[Text]) -> f
     if !takeaways.is_empty() {
         height += budget.list_end;
     }
-    if !caveats.is_empty() {
-        height += budget.caveats_above + caveats.iter().map(|value| block(&budget.caveat, value)).sum::<f64>();
+    if flagged {
+        height += budget.flag;
     }
     height
 }
 
 /// Whether the summary is over its size budget and becomes two slides.
-pub fn recap_splits(conclusion: &str, takeaways: &[Text], caveats: &[Text]) -> bool {
-    recap_height(conclusion, takeaways, caveats) > RECAP_BUDGET.area
+pub fn recap_splits(conclusion: &str, takeaways: &[Text], flagged: bool) -> bool {
+    recap_height(conclusion, takeaways, flagged) > RECAP_BUDGET.area
 }
 
 pub fn fits(values: &[Text], limit: f64) -> bool {
@@ -1258,21 +1256,20 @@ mod tests {
         "a".repeat(count)
     }
 
-    /// The real summaries of runs 3, 5 and 6 (character counts of each block) are over the budget; the
-    /// estimate stays within a line or two above what Chromium drew (856, 772 and 713 px).
+    /// The real summaries of runs 3, 5 and 6 (character counts of each block) are over the budget without their
+    /// caveats, which are in the presenter notes: the conclusion, the takeaway rows and the one line about the caveats.
     #[test]
     fn the_real_long_summaries_are_over_the_budget() {
-        let runs: [(usize, &[usize], &[usize], f64); 3] = [
-            (520, &[166, 118, 126, 109, 60, 48], &[346, 287], 856.0),
-            (529, &[190, 126, 100, 191, 183], &[468, 117], 772.0),
-            (462, &[103, 152, 100, 132, 118], &[315, 105], 713.0),
+        let runs: [(usize, &[usize], f64); 3] = [
+            (520, &[166, 118, 126, 109, 60, 48], 718.0),
+            (529, &[190, 126, 100, 191, 183], 694.0),
+            (462, &[103, 152, 100, 132, 118], 662.0),
         ];
-        for (conclusion, takeaways, caveats, measured) in runs {
+        for (conclusion, takeaways, expected) in runs {
             let takeaways = texts(&takeaways.iter().map(|n| chars(*n)).collect::<Vec<_>>());
-            let caveats = texts(&caveats.iter().map(|n| chars(*n)).collect::<Vec<_>>());
-            let estimate = recap_height(&chars(conclusion), &takeaways, &caveats);
-            assert!(estimate >= measured - 4.0 && estimate <= measured + 2.0 * 31.8, "{estimate} for {measured}");
-            assert!(recap_splits(&chars(conclusion), &takeaways, &caveats));
+            let estimate = recap_height(&chars(conclusion), &takeaways, true);
+            assert!((estimate - expected).abs() < 1.0, "{estimate} for {expected}");
+            assert!(recap_splits(&chars(conclusion), &takeaways, true));
         }
     }
 
@@ -1280,8 +1277,9 @@ mod tests {
     #[test]
     fn a_short_summary_stays_one_slide() {
         let takeaways = texts(&[chars(38), chars(34), chars(31)]);
-        assert!(!recap_splits(&chars(153), &takeaways, &[]));
-        assert!(recap_height(&chars(153), &takeaways, &[]) < 300.0);
+        assert!(!recap_splits(&chars(153), &takeaways, false));
+        assert!(!recap_splits(&chars(153), &takeaways, true));
+        assert!(recap_height(&chars(153), &takeaways, true) < 340.0);
     }
 
     /// Long only in the conclusion: two one-line takeaways and no caveats leave room for ten lines of conclusion
@@ -1289,8 +1287,8 @@ mod tests {
     #[test]
     fn a_long_conclusion_alone_splits_at_its_eleventh_line() {
         let takeaways = texts(&[chars(50), chars(50)]);
-        assert!(!recap_splits(&chars(950), &takeaways, &[]));
-        assert!(recap_splits(&chars(951), &takeaways, &[]));
+        assert!(!recap_splits(&chars(950), &takeaways, false));
+        assert!(recap_splits(&chars(951), &takeaways, false));
     }
 
     /// Long only in the takeaways: under a one-line conclusion, four two-line takeaways fit and five do not; six
@@ -1298,18 +1296,22 @@ mod tests {
     #[test]
     fn long_takeaways_alone_split_at_the_fifth_two_line_row() {
         let conclusion = chars(50);
-        assert!(!recap_splits(&conclusion, &texts(&vec![chars(192); 4]), &[]));
-        assert!(recap_splits(&conclusion, &texts(&vec![chars(97); 5]), &[]));
-        assert!(!recap_splits(&conclusion, &texts(&vec![chars(96); 6]), &[]));
+        assert!(!recap_splits(&conclusion, &texts(&vec![chars(192); 4]), false));
+        assert!(recap_splits(&conclusion, &texts(&vec![chars(97); 5]), false));
+        assert!(!recap_splits(&conclusion, &texts(&vec![chars(96); 6]), false));
     }
 
-    /// Caveats count too: the same summary splits once its caveats add lines past the area.
+    /// Only the one line that says there are caveats counts, whatever their length.
     #[test]
-    fn caveats_count_in_the_budget() {
+    fn caveats_count_as_one_line_in_the_budget() {
         let takeaways = texts(&[chars(50), chars(50)]);
-        let conclusion = chars(570); // six lines
-        assert!(!recap_splits(&conclusion, &takeaways, &texts(&[chars(120)])));
-        assert!(recap_splits(&conclusion, &takeaways, &texts(&[chars(600), chars(120)])));
+        let conclusion = chars(950); // ten lines, the most without a caveat
+        assert!(!recap_splits(&conclusion, &takeaways, false));
+        assert!(recap_splits(&conclusion, &takeaways, true));
+        let shorter = chars(855); // nine lines
+        assert!(!recap_splits(&shorter, &takeaways, true));
+        let one = recap_height(&shorter, &takeaways, true) - recap_height(&shorter, &takeaways, false);
+        assert!(one > 27.0 && one < 42.0, "{one}");
     }
 
     #[test]

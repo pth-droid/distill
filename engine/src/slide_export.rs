@@ -26,7 +26,7 @@ const NO_BROWSER: &str = "Exporting needs Microsoft Edge or Google Chrome, and n
 /// Applied on top of the deck page: the slide at its own size at the top left,
 /// with no controls, motion or waiting build steps.
 const EXPORT_CSS: &str = r#"
-.deck-bar,.deck-nav,.notes,dialog,.controls-toggle,.rotate-hint,.sr-only{display:none!important}
+.deck-bar,.deck-nav,.notes,.to-notes,dialog,.controls-toggle,.rotate-hint,.sr-only{display:none!important}
 *,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent}
 html,body{height:auto!important;overflow:visible!important;background:var(--surface)!important}
 body{display:block!important;margin:0!important}

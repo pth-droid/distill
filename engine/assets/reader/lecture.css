@@ -66,6 +66,10 @@ a{color:var(--accent);text-underline-offset:3px}
    Distill's additions in lecture-layouts.css. These two belong to every look. */
 .caveats{margin:.6em 0 0;padding-left:1.2em;color:var(--warning);font-size:.86em}
 .source-line{font-size:var(--small);color:var(--muted)}
+.recap-flag{font-size:var(--small);color:var(--muted)}
+.limits-count{display:flex;align-items:center;gap:32px;padding:28px 0;border-top:2px solid var(--line);border-bottom:2px solid var(--line)}
+.limits-count strong{font:600 5rem/1 var(--display);color:var(--accent);font-variant-numeric:tabular-nums}
+.limits-count p{margin:0;max-width:26em;text-wrap:balance}
 
 
 /* === Presenter notes and the slide outline === */
@@ -173,7 +177,7 @@ dialog h2{margin:0 0 8px;font-size:1.1rem}
   :root[data-look]{--paper:var(--surface)}
   *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body{display:block!important;height:auto!important;overflow:visible!important}
-  .deck-bar,.deck-nav,.notes,dialog,.sr-only{display:none!important}
+  .deck-bar,.deck-nav,.notes,.to-notes,dialog,.sr-only{display:none!important}
   .deck{display:block!important;position:static!important;max-width:none!important;padding:0!important;margin:0!important}
   .slide-frame{position:static!important;display:block!important;visibility:visible!important;padding:0!important;break-after:page}
   .slide-frame:last-child{break-after:auto}

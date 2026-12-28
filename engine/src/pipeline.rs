@@ -4679,8 +4679,9 @@ mod tests {
     /// Both digests were measured again in change `export-html-fixes` (2026-12-28): the instruction of the review of the
     /// overview gained one sentence (write for the reader, not about the wording), which moves that one request and its
     /// size. Without the sentence the old digests came out again.
+    /// The lecture digest was measured again in change `slide-face-notes`: only the `lecture.html` line moved (the summary and limits slides).
     const BASELINE_DIGEST_PAGE: &str = "dc5d79086f7496b0a0bc7476310d3b27cbe4c9242163a589a6c9ee41e3045365";
-    const BASELINE_DIGEST_LECTURE: &str = "577535ab931e698524a63f6514c40560b7dd90fb327b7719b4670a89623e839c";
+    const BASELINE_DIGEST_LECTURE: &str = "26093af9e9fc92a4060e4099ff22845216e7525a8b5e60ecbce5238e3c9d4e5d";
 
     /// video-analysis F4, scope point 1: a source without a screen track (or with an empty one) gets
     /// no screen request, and its requests, saved files, stored stages and generation record are the

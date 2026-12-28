@@ -40,15 +40,18 @@ const LOOKS: [&str; 7] = ["forest", "maroon", "navy", "contrast", "editorial", "
 /// hashes. They were taken on `d89b710`, the commit before the removal, by running this file there with those pages left
 /// out: the deck and the edit page have the bytes of before the removal.
 ///
+/// Change `slide-face-notes` re-pinned all five: the summary and limits slides keep their long notes in the presenter
+/// notes, and `lecture.css` and `lecture-layouts.css`, which every deck carries, style the lines that stand there now.
+///
 /// Merging `timing-faults` into `editor-finishing` re-pinned the three edit-page groups, because that change opens a slide
 /// in another way (`jump` in `lecture-edit.js`). With the `lecture-edit.js` of `8c370a7` in the merged tree this test gave
 /// the hashes of before the merge, so no other asset of the pages changed. `overflow` and `presented` kept theirs.
 const GOLDEN: &[(&str, &str)] = &[
-    ("figures", "88e86740b4cd3a1347e003ec4d89caf0b1f4f283cc6d0b057c1f92835a137591"),
-    ("variants", "c08f70fd569568030debdb63d6c4244783b87d1e07c5a0560a32b4c8075e3e5e"),
-    ("overflow", "1facd7251728df317dbfd1f59da176b99e53efaaadaf6ff7cda8e13d0804af47"),
-    ("screen", "b653e1a747eb2322b6958025f8796729effb88a67b6de7dcbc46827e289f0357"),
-    ("presented", "b0b1a400eb59fe1c9b76d1a6728f6494c4aaf390cb35b2d8550a674a75554694"),
+    ("figures", "884c93c1f4d7d1a9f2f45707e2bdae9067d8ec0bb8fc99d8ca74a5eb0f5e1b52"),
+    ("variants", "8ff8461ba598f2b5907e7bcc418efccbd00be6e665c50b80c580cc7e07b1c0dd"),
+    ("overflow", "7cecce3bb0bd0bfcd156e464500cc3bc1d58c4bae622bc15701875bc6c5635dc"),
+    ("screen", "8c1dd42bf7e3ca396a0e6ca9cd87d9c4ca52d39cd467c647f14cf4ab198a486a"),
+    ("presented", "2e0e437ad484bd9916f306d09b504d160bc4edc17483d19b6a0f4df9fad9f04f"),
 ];
 
 fn digest(pages: &[String]) -> String {
