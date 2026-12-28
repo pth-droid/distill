@@ -46,7 +46,7 @@ const CORRECTIONS_INSTRUCTION: &str = "Correct only the listed grounding defects
 
 const SYNTHESIS_INSTRUCTION_SUFFIX: &str = "Synthesize at most {MAX} coherent parent ideas, with useful cross-topic connections. EVERY supplied unit ID must be retained under one or more parent child_ids. Do not return existing units. Main question and conclusion must preserve disagreement and uncertainty. The main_conclusion_evidence must quote original passages supporting every significant clause in the main conclusion; don't assume node citations support the headline. Cite original passages for each sourced parent and each relationship. Do not turn temporal sequence into causality. Selected output language applies to all explanations.";
 
-const HEADLINE_INSTRUCTION: &str = "Review the prominent main conclusion against these cited original passages. Report concrete unsupported, exaggerated, contradicted, or missing-caveat claims. Preserve uncertainty and speaker attribution. Do not use outside knowledge. Reasons use the conclusion's language. The review cannot prove that every topic in the transcript was retained.";
+const HEADLINE_INSTRUCTION: &str = "Review the prominent main conclusion against these cited original passages. Report concrete unsupported, exaggerated, contradicted, or missing-caveat claims. Preserve uncertainty and speaker attribution. Do not use outside knowledge. Reasons use the conclusion's language. A person reads each reason under the conclusion: say what the source states or limits, and never remark on the current sentence, the summary or its wording. The review cannot prove that every topic in the transcript was retained.";
 
 const PRESENTATION_INSTRUCTION: &str = "Select 2–3 complementary useful visual forms when justified, or one for a small source. First visual should orient around major ideas; source timeline can be an additional view. Choose forms from the knowledge structure. Use only supplied node/relationship/section IDs, with relationship endpoints included. Causal graph only for source/inference causes. Titles/questions use selected output language. Do not add content or decorative graphs.";
 
@@ -4676,8 +4676,11 @@ mod tests {
     /// deck are unchanged. Measured again once more, in change `golden-page-hashes` (2026-12-26): the reader script of a study page now groups
     /// the transcript into timed paragraphs (commit 784be4f); with the two reader files of the commit before it, `9ada1f5c...` came out again, and
     /// only the `page.html` line of the digest moved.
-    const BASELINE_DIGEST_PAGE: &str = "4b67bd71f01c10dc7a05e1e4f9c347cba8d3c951aa559bc7b95b6596059a14f4";
-    const BASELINE_DIGEST_LECTURE: &str = "1cf2687d4e4f48add8919a34d9cbc799dbd1a05c301cab75c5a0ca0b0d80b19f";
+    /// Both digests were measured again in change `export-html-fixes` (2026-12-28): the instruction of the review of the
+    /// overview gained one sentence (write for the reader, not about the wording), which moves that one request and its
+    /// size. Without the sentence the old digests came out again.
+    const BASELINE_DIGEST_PAGE: &str = "dc5d79086f7496b0a0bc7476310d3b27cbe4c9242163a589a6c9ee41e3045365";
+    const BASELINE_DIGEST_LECTURE: &str = "577535ab931e698524a63f6514c40560b7dd90fb327b7719b4670a89623e839c";
 
     /// video-analysis F4, scope point 1: a source without a screen track (or with an empty one) gets
     /// no screen request, and its requests, saved files, stored stages and generation record are the

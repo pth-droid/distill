@@ -442,7 +442,8 @@ async fn a_saved_deck_is_viewed_with_its_review_notes_in_words_and_not_rewritten
     // No id in any note: the page is the saved one.
     let as_saved = with_custom_look(Some(&pool), saved.clone()).await;
     assert_eq!(view(false).await, as_saved);
-    assert_eq!(view(true).await, as_saved);
+    // The export adds what a file read on its own needs (change export-html-fixes), and nothing else.
+    assert_eq!(view(true).await, crate::renderer::for_export(&as_saved));
 
     // Notes as the reviewing model and the app wrote them: ids of the piece's ideas, a passage and a missing idea.
     let mut knowledge: Value = serde_json::from_str(&std::fs::read_to_string(folder.join("knowledge.json")).unwrap()).unwrap();
@@ -460,7 +461,8 @@ async fn a_saved_deck_is_viewed_with_its_review_notes_in_words_and_not_rewritten
         assert!(text.contains("Kiểm tra nguồn: không có số liệu ở."), "export {export}");
         assert!(text.contains("Còn một giới hạn thường."), "export {export}");
         assert!(!page.contains("extraction_0000_u9") && !page.contains("s000099") && !page.contains("Source review"), "export {export}");
-        assert!(page.contains(r#"data-look="forest""#) && page != as_saved, "export {export}");
+        let unchanged = if export { crate::renderer::for_export(&as_saved) } else { as_saved.clone() };
+        assert!(page.contains(r#"data-look="forest""#) && page != unchanged, "export {export}");
     }
     assert_eq!(std::fs::read_to_string(folder.join("page.html")).unwrap(), saved, "a view writes nothing");
     assert!(std::fs::read_to_string(folder.join("knowledge.json")).unwrap().contains("extraction_0000_u9"), "the record keeps what was saved");

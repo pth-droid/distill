@@ -8,13 +8,16 @@
 # The `page.html` line was measured again once more, in change `golden-page-hashes` (2026-12-26): the reader script of a study page
 # (engine/assets/reader/reader.js, reader.css) groups the transcript into timed paragraphs in a scrolling box (commit 784be4f).
 # With the two files of the commit before it, the old line (e31ca5e5...) came out again. Nothing else of the path changed.
+# Change `export-html-fixes` (2026-12-28): the instruction of the review of the overview gained one sentence (write for
+# the reader, not about the wording), so the size of that one request grew by 157 characters in both sections. Without the
+# sentence the old value (9271) came out again. Nothing else of either path changed.
 [youtube]
 file checkpoints/extraction_0000.json 1a0c8040f40e699b7299a7e3c5769a71024d5d25597bd7a8582c37a84f2bfb95
 file checkpoints/headline_review.json b89c8a36a41e1ab306669edb318e8885d778b64ad3476bd18ecd56240f5c2645
 file checkpoints/presentation_r2.json 8b928c1a3f497ee2b51c691236e505b293c9399825bab3aee7d57e095b697fb5
 file checkpoints/synthesis_00_0000.json aa830704213e556a10cb821223f18b74b80102d5ef4e5af0bc1c6965c4bcfe7d
 file figures.json 50903cebdebc2447f9534bd930c8e366e050f9f6e7f7b30005ee9d56975ebb7d
-generation request_sizes [{"stage":"extraction","characters":14813,"limit":36000},{"stage":"grounding","characters":10316,"limit":36000},{"stage":"synthesis","characters":13285,"limit":36000},{"stage":"grounding","characters":10334,"limit":36000},{"stage":"grounding","characters":9271,"limit":36000},{"stage":"presentation","characters":8901,"limit":36000}]
+generation request_sizes [{"stage":"extraction","characters":14813,"limit":36000},{"stage":"grounding","characters":10316,"limit":36000},{"stage":"synthesis","characters":13285,"limit":36000},{"stage":"grounding","characters":10334,"limit":36000},{"stage":"grounding","characters":9428,"limit":36000},{"stage":"presentation","characters":8901,"limit":36000}]
 generation fingerprint "ada53290dfeade5ceee9c7114a4a85c7a38cf04f137790848bc3732c1eb5d35d"
 generation analysis_windows 1
 generation initial_analysis_windows 1
@@ -63,7 +66,7 @@ file checkpoints/headline_review.json b89c8a36a41e1ab306669edb318e8885d778b64ad3
 file checkpoints/presentation_r2.json 8b928c1a3f497ee2b51c691236e505b293c9399825bab3aee7d57e095b697fb5
 file checkpoints/synthesis_00_0000.json aa830704213e556a10cb821223f18b74b80102d5ef4e5af0bc1c6965c4bcfe7d
 file figures.json 50903cebdebc2447f9534bd930c8e366e050f9f6e7f7b30005ee9d56975ebb7d
-generation request_sizes [{"stage":"extraction","characters":14813,"limit":36000},{"stage":"grounding","characters":10316,"limit":36000},{"stage":"synthesis","characters":13285,"limit":36000},{"stage":"grounding","characters":10334,"limit":36000},{"stage":"grounding","characters":9271,"limit":36000},{"stage":"presentation","characters":8901,"limit":36000}]
+generation request_sizes [{"stage":"extraction","characters":14813,"limit":36000},{"stage":"grounding","characters":10316,"limit":36000},{"stage":"synthesis","characters":13285,"limit":36000},{"stage":"grounding","characters":10334,"limit":36000},{"stage":"grounding","characters":9428,"limit":36000},{"stage":"presentation","characters":8901,"limit":36000}]
 generation fingerprint "ada53290dfeade5ceee9c7114a4a85c7a38cf04f137790848bc3732c1eb5d35d"
 generation analysis_windows 1
 generation initial_analysis_windows 1
