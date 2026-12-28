@@ -63,7 +63,9 @@ function paintKeys(){for(const {name} of KEY_ACTIONS){const button=document.getE
 document.addEventListener('keydown',event=>{
   const view=document.getElementById('view-reader'),capturing=document.querySelector('#keys-list [aria-pressed="true"]');
   if(capturing||state.readerDeck||state.editing||!view||view.hidden)return;
-  if(event.target.closest?.('input, textarea, select, [contenteditable]:not([contenteditable=false])'))return;  // typing keeps the key
   const action=KEY_ACTIONS.find(item=>keyMatches(event,keys[item.name]));if(!action)return;
+  // Typing keeps the key. Alt+Up and Alt+Down type nothing, so in a text box they still move between the sections.
+  const moves=['next','prev'].includes(action.name)&&['Alt+ArrowUp','Alt+ArrowDown'].includes(comboId(keys[action.name]));
+  if(event.target.closest?.(moves?'select, [contenteditable]:not([contenteditable=false])':'input, textarea, select, [contenteditable]:not([contenteditable=false])'))return;
   event.preventDefault();document.getElementById('reader-frame').contentWindow?.postMessage({type:'distill-page-act',action:action.name},'*');
 });

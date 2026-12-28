@@ -136,8 +136,10 @@
       const graph=Boolean(event.getModifierState?.('AltGraph')),alt=event.altKey||graph,ctrl=event.ctrlKey&&!graph;
       const name=Object.keys(shortcuts).find(item=>{const key=shortcuts[item];return event.code===key.code&&alt===key.alt&&ctrl===key.ctrl&&event.shiftKey===key.shift&&event.metaKey===key.meta;});
       if(!name||(name==='back'&&!trail.length)||root.classList.contains('editing')&&name!=='back')return;
-      // A person who is typing keeps the key: undo, delete a word, and so on.
-      if(event.target.closest?.('input, textarea, select, [contenteditable]:not([contenteditable=false])'))return;
+      // A person who is typing keeps the key: undo, delete a word, and so on. Alt+Up and Alt+Down type nothing, so in a text box
+      // (not a list, where Alt+Down opens it) they still move between the sections.
+      const moves=alt&&!ctrl&&/^Arrow(Up|Down)$/.test(event.code)&&(name==='next'||name==='prev');
+      if(event.target.closest?.(moves?'select, [contenteditable]:not([contenteditable=false])':'input, textarea, select, [contenteditable]:not([contenteditable=false])'))return;
       event.preventDefault();actions[name]();
     });
     addEventListener('message',event=>{
