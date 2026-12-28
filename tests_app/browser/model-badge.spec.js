@@ -49,7 +49,7 @@ test('each subscription card shows its model and switches to another class', asy
   const claude = page.locator('#claude-model-pick');
   await expect(claude).toHaveValue('sonnet');
   await expect(claude.locator('option:checked')).toHaveText('Sonnet · default');
-  await expect(codex.locator('option')).toHaveText(['GPT-6.3 Astra', 'GPT-6.2 Sol', 'GPT-6.1 Terra · default']);
+  await expect(codex.locator('option')).toHaveText(['GPT-6.3 Astra', 'GPT-6.2 Sol', 'GPT-6.1 Terra · default', 'Other model…']);
   await expect(page.locator('#settings-form')).toBeHidden();
 
   await claude.selectOption('opus');
@@ -69,13 +69,42 @@ test('each subscription card shows its model and switches to another class', asy
   await expect(page.locator('#claude-code-model')).toHaveValue('');
 });
 
-test('a model typed in Defaults that the list does not know is still shown', async ({page}) => {
+test('Other model shows a name field, and the typed name is the one chosen', async ({page}) => {
   await page.route('**/api/models', route => route.fulfill({json: catalog}));
-  await page.goto('/#settings/defaults');
-  await expect(page.locator('#claude-status')).not.toHaveText('Checking');
-  await page.locator('#claude-code-model').fill('claude-sonnet-5-5');
   await page.goto('/#settings/ai');
+  await expect(page.locator('#claude-status')).not.toHaveText('Checking');
+  await expect(page.locator('#claude-code-model')).toBeHidden();
+  await page.locator('#claude-model-pick').selectOption({label: 'Other model…'});
+  await page.locator('#claude-code-model').fill('claude-sonnet-5-5');
   await expect(page.locator('#claude-model-pick option:checked')).toHaveText('claude-sonnet-5-5');
+  await expect(page.locator('#settings-form')).toBeVisible();
+  await page.locator('#claude-model-pick').selectOption('opus');
+  await expect(page.locator('#claude-code-model')).toBeHidden();
+  await page.goto('/#settings/defaults');
+  await expect(page.locator('#settings-defaults input[type="text"], #settings-defaults input:not([type])')).toHaveCount(0);
+});
+
+test('each subscription card keeps its reasoning level', async ({page, request}) => {
+  await page.route('**/api/models', route => route.fulfill({json: catalog}));
+  await page.goto('/#settings/ai');
+  await expect(page.locator('#claude-status')).not.toHaveText('Checking');
+  const codex = page.locator('#codex-effort-pick');
+  const claude = page.locator('#claude-effort-pick');
+  await expect(codex).toHaveValue('');
+  await expect(claude.locator('option:checked')).toHaveText('Reasoning: Low · default');
+  await codex.selectOption('high');
+  await claude.selectOption('medium');
+  await page.getByRole('button', {name: 'Save preferences', exact: true}).click();
+  await expect(page.locator('#settings-form')).toBeHidden();
+  await page.reload();
+  await expect(codex).toHaveValue('high');
+  await expect(claude).toHaveValue('medium');
+  await codex.selectOption('');
+  await claude.selectOption('');
+  await page.getByRole('button', {name: 'Save preferences', exact: true}).click();
+  await expect(page.locator('#settings-form')).toBeHidden();
+  const saved = (await (await request.get('/api/settings')).json()).preferences;
+  expect(saved).toMatchObject({codex_reasoning: '', claude_code_reasoning: ''});
 });
 
 test('a change made before the saved settings arrive stays, and can be saved', async ({page, request}) => {

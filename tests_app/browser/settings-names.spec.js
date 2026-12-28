@@ -65,14 +65,16 @@ test('settings: an empty model field shows the default model of its tool and one
   const before = await saved(page);
   await put(page, {codex_model: '', claude_code_model: ''});
   try {
-    await open(page, 'defaults');
+    await open(page, 'ai');
     const fields = [
-      {input: '#codex-model', hint: '#codex-model-hint', name: 'gpt-6.1-terra', key: 'codex_model'},
-      {input: '#claude-code-model', hint: '#claude-code-model-hint', name: 'sonnet', key: 'claude_code_model'},
+      {input: '#codex-model', pick: '#codex-model-pick', hint: '#codex-model-hint', name: 'gpt-6.1-terra', key: 'codex_model'},
+      {input: '#claude-code-model', pick: '#claude-model-pick', hint: '#claude-code-model-hint', name: 'sonnet', key: 'claude_code_model'},
     ];
     for (const field of fields) {
       await expect(page.locator(field.input)).toHaveValue('');
       await expect(page.locator(field.input)).toHaveAttribute('placeholder', field.name);
+      await expect(page.locator(field.input)).toBeHidden();
+      await page.locator(field.pick).selectOption('__other__');
       await expect(page.locator(field.hint)).toHaveText(`Empty uses ${field.name}. Type CLI default to use the tool's own default.`);
     }
     // Nothing is saved for an empty field; a typed name is saved as typed (CLI default too), and an empty field again is empty.
@@ -84,6 +86,8 @@ test('settings: an empty model field shows the default model of its tool and one
     await page.reload();
     await expect(page.locator('#claude-code-model')).toHaveValue('haiku');
     await expect(page.locator('#codex-model')).toHaveValue('CLI default');
+    await page.locator('#codex-model-pick').selectOption('__other__');
+    await page.locator('#claude-model-pick').selectOption('__other__');
     await page.locator('#claude-code-model').fill('');
     await page.locator('#codex-model').fill('');
     await page.locator('#settings-form').getByRole('button', {name: 'Save preferences'}).click();

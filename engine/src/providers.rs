@@ -2543,6 +2543,11 @@ fn claude_failure(
     }))
 }
 
+/// The reasoning levels that Settings offers for the two subscription tools. Every model that both tools list takes these.
+pub(crate) const REASONING_LEVELS: [&str; 3] = ["low", "medium", "high"];
+/// The level of the calls that read or draw a picture: they have short time limits, so the chosen level is not for them.
+const PICTURE_REASONING: &str = "low";
+
 pub fn make_provider(
     settings: &Value,
     cancelled: Option<Cancelled>,
@@ -2559,6 +2564,10 @@ pub fn make_provider(
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_string()
+    };
+    let reasoning_setting = |key: &str| {
+        let value = model_setting(key);
+        if REASONING_LEVELS.contains(&value.as_str()) { value } else { "low".to_string() }
     };
     match name.as_str() {
         "codex" => {
@@ -2577,7 +2586,7 @@ pub fn make_provider(
                 } else {
                     model
                 },
-                reasoning_effort: "low".into(),
+                reasoning_effort: reasoning_setting("codex_reasoning"),
                 max_input_chars: 60000,
                 kind: Kind::Codex,
                 cancelled,
@@ -2599,7 +2608,7 @@ pub fn make_provider(
                 } else {
                     model
                 },
-                reasoning_effort: "low".into(),
+                reasoning_effort: reasoning_setting("claude_code_reasoning"),
                 max_input_chars: 60000,
                 kind: Kind::ClaudeCode,
                 cancelled,
@@ -2734,6 +2743,19 @@ mod tests {
         assert_eq!(deepseek.model, "deepseek-v4");
         assert_eq!(deepseek.reasoning_effort, "none");
         assert!(make_provider(&json!({"provider": "nope"}), None).is_err());
+    }
+
+    #[test]
+    fn the_chosen_reasoning_level_is_used_for_text_and_not_for_pictures() {
+        for (name, key) in [("codex", "codex_reasoning"), ("claude_code", "claude_code_reasoning")] {
+            for (chosen, level) in [("", "low"), ("medium", "medium"), ("high", "high"), ("ultra", "low")] {
+                assert_eq!(make_provider(&json!({"provider": name, key: chosen}), None).unwrap().reasoning_effort, level);
+            }
+        }
+        let codex = make_provider(&json!({"provider": "codex", "codex_reasoning": "high"}), None).unwrap();
+        let (dir, file) = (PathBuf::from("D"), PathBuf::from("F"));
+        assert!(codex.codex_text_args(&[], &dir, &file, &file).contains(&"model_reasoning_effort=\"high\"".to_string()));
+        assert!(codex.codex_picture_args(&[], &dir, &file, &file, &file, "p").contains(&"model_reasoning_effort=\"low\"".to_string()));
     }
 
     #[test]
