@@ -245,3 +245,17 @@ test('the app window loads its shortcut script without an error, and the shortcu
   await expect(frame.locator('.route-back')).toBeHidden();
   expect(errors).toEqual([]);
 });
+
+test('Alt+Down and Alt+Up still move between sections from the search box', async ({page}) => {
+  await open(page);
+  const here = () => page.locator('.route-stop.here>.route-link .route-name').textContent();
+  const first = await here();
+  await page.keyboard.press('Alt+f');
+  await expect(page.locator('#source-search')).toBeFocused();
+  await page.locator('.route-link').nth(1).click();
+  await expect.poll(here).not.toBe(first);
+  const second = await here();
+  await page.locator('#source-search').evaluate(node => node.focus({preventScroll: true}));
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect.poll(here).not.toBe(second);
+});
