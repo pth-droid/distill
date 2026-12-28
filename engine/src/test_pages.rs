@@ -71,6 +71,7 @@ pub fn write_from_file(json: &Path, out: &Path) -> Result<usize, String> {
     written += write_screen_display(&spec, out)?;
     written += write_picture_display(&spec, out)?;
     written += write_review_notes(&spec, out)?;
+    written += write_front_summary(&spec, out)?;
     written += write_arrange(&spec, out)?;
     Ok(written)
 }
@@ -213,6 +214,66 @@ fn write_picture_display(spec: &Value, out: &Path) -> Result<usize, String> {
     Ok(written)
 }
 
+
+/// The deck of the coffee piece with a front summary, as a run makes one: the answer, then the key ideas with evidence.
+pub(crate) fn front_summary(spec: &Value) -> Result<Value, String> {
+    let mut lecture = part(part(spec, "figures")?, "lecture")?.clone();
+    let slide = |layout: &str, title: &str, ideas: Value| json!({
+        "layout": layout, "title": title, "points": [], "columns": [], "entries": [], "unit_ids": ideas,
+        "notes": "Nói bằng chứng trong một, hai câu.", "hidden": false, "title_hidden": false,
+    });
+    let mut answer = slide("points", "Nhiệt quyết định hạt, áp suất quyết định ly", json!(["heat", "airflow", "pressure"]));
+    answer["points"] = json!(["Ba đường truyền nhiệt đưa hạt qua từng pha", "Gió đổi tốc độ tăng nhiệt", "Áp suất đẩy nước qua bánh cà phê"]);
+    let mut stats = slide("stats", "Hạt mất gần hết ẩm trước khi đổi màu", json!(["drying"]));
+    stats["entries"] = json!([{"label": "11%", "text": "độ ẩm lúc vào trống, khoảng"}, {"label": "2%", "text": "độ ẩm sau khi sấy, gần"}]);
+    let mut columns = slide("columns", "Ba đường đưa nhiệt vào hạt", json!(["heat"]));
+    columns["columns"] = json!([
+        {"heading": "Dẫn nhiệt", "points": ["Trống chạm vào hạt"]},
+        {"heading": "Đối lưu", "points": ["Khí nóng đi qua hạt"]},
+        {"heading": "Bức xạ", "points": ["Thành trống tỏa nhiệt"]},
+    ]);
+    let mut shot = slide("stats", "Một shot là 36 g trong 28 giây", json!(["shot", "pressure"]));
+    shot["entries"] = json!([{"label": "9 bar", "text": "áp suất bơm tạo ra"}, {"label": "36 g", "text": "cà phê trong ly"}, {"label": "28 giây", "text": "thời gian chảy"}]);
+    lecture["parts"].as_array_mut().ok_or("the parts are not a list")?.insert(0, json!({
+        "chapter_id": crate::models::SUMMARY_PART, "slides": [answer, stats, columns, shot],
+    }));
+    lecture["takeaways"] = json!(["Nhiệt đi vào hạt theo ba đường", "Gió đổi tốc độ tăng nhiệt", "Áp suất đẩy nước qua bánh cà phê"]);
+    Ok(lecture)
+}
+
+/// `front-summary/`: that deck, presented, in the editor, in a release copy, with the third slide of the short version
+/// hidden, and with takeaways as long as a person may type.
+fn write_front_summary(spec: &Value, out: &Path) -> Result<usize, String> {
+    let Some(piece) = spec.get("figures") else {
+        return Ok(0);
+    };
+    let output = folder(out, "front-summary")?;
+    let (source, knowledge) = (part(piece, "source")?, part(piece, "knowledge")?);
+    let lecture = front_summary(spec)?;
+    let mut hidden = lecture.clone();
+    hidden["parts"][0]["slides"][3]["hidden"] = json!(true);
+    let mut long = lecture.clone();
+    let line = "Nhiệt đi vào hạt theo ba đường và gió đổi tốc độ tăng nhiệt, nên cùng một mẻ hạt có thể ra ly rất khác nhau khi người rang đổi lượng gió giữa chừng. ";
+    long["takeaways"] = json!(vec![line.trim(); 4]);
+    let english = {
+        let mut knowledge = knowledge.clone();
+        knowledge["language"] = json!("en");
+        knowledge
+    };
+    let pages = [
+        ("deck.html", crate::renderer::lecture_page(source, knowledge, &lecture, None, "forest", false)),
+        ("deck-edit.html", crate::renderer::lecture_page(source, knowledge, &lecture, None, "forest", true)),
+        ("deck-hidden.html", crate::renderer::lecture_page(source, knowledge, &hidden, None, "forest", false)),
+        ("deck-long.html", crate::renderer::lecture_page(source, knowledge, &long, None, "forest", false)),
+        ("deck-en.html", crate::renderer::lecture_page(source, &english, &lecture, None, "forest", false)),
+    ];
+    let count = pages.len();
+    for (name, page) in pages {
+        let page = page.map_err(|error| format!("front summary {name}: {error}"))?;
+        crate::renderer::write_page(&output.join(name), &page).map_err(|error| format!("front summary {name}: {error}"))?;
+    }
+    Ok(count)
+}
 
 /// `review-notes/`: the coffee piece with review notes that name the app's own ids, as the reviewing model writes
 /// them (change small-fixes, item A): the study page, the deck and the editor, and the page and the

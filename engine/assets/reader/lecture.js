@@ -14,6 +14,8 @@
   // Build steps: the renderer marks them with data-build. The first item of a list arrives with the slide;
   // each advance reveals the next marked item.
   const builds = frames.map(frame => [...frame.querySelectorAll('[data-build]')]);
+  // The last slide of the short version at the front of the deck; 0 for a deck without one.
+  const summary = Number(deck.dataset.summary) || 0;
   let current = 0, shown = 0;
 
   // While presenting on a wide screen, the top and bottom bars float over the slide and fade out after
@@ -151,7 +153,7 @@
     // Stacked reading mode keeps the address unchanged; the browser would scroll to the fragment.
     if (hide) try { history.replaceState(null, '', `#slide-${current + 1}`); } catch {}
     // In the app the workspace keeps the slide in view, so its edit mode opens at the same slide.
-    if (framed) window.parent.postMessage({type: 'distill-slide', slide: current + 1}, '*');
+    if (framed) window.parent.postMessage({type: 'distill-slide', slide: current + 1, ...(summary && {summary})}, '*');
     fit();
   }
   // The click wins (motion rules, after Emil Kowalski): a step first finishes the slide's running entrances, so

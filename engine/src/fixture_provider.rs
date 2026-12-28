@@ -265,6 +265,19 @@ pub fn semantic_response(prompt: &str, schema: &Value) -> Option<Value> {
                         "unit_ids": ids.iter().take(4).cloned().collect::<Vec<_>>(),
                         "notes": "Explain how the supplied ideas connect.",
                     })];
+                    // The short version at the front of a deck: the answer, then one slide for each key idea.
+                    if chapter.get("id").and_then(Value::as_str) == Some(crate::models::SUMMARY_PART) {
+                        slides[0]["title"] = json!("Short answer");
+                        slides.extend((0..3).filter_map(|index| units.get(index)).map(|unit| json!({
+                            "layout": "points",
+                            "title": unit.get("title").cloned().unwrap_or(Value::Null),
+                            "points": [unit.get("summary").cloned().unwrap_or(Value::Null)],
+                            "columns": [],
+                            "unit_ids": [unit.get("id").cloned().unwrap_or(Value::Null)],
+                            "notes": "Say the evidence in one or two sentences.",
+                        })));
+                        return json!({"chapter_id": crate::models::SUMMARY_PART, "slides": slides});
+                    }
                     let quoted: Vec<Value> = units
                         .iter()
                         .filter(|unit| {

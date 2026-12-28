@@ -53,8 +53,8 @@ function releaseSays(){
   $('export-release-hint').textContent=deck
     ?'Leaves out the marks “Added by the presenter” and the review notes. The limits slide and the status badges stay. Other notes stay in the presenter notes, which PDF and PNG do not have.'
     :'Leaves out the review notes. The limitations, the status badges and every other note stay.';
-  const only=format!=='html'&&radioValue('export-slide')!=='all'?state.readerSlide||1:0,slides=new Map();
-  for(const item of releaseState.unfilled)if(!only||item.slide===only)slides.set(item.slide,[...(slides.get(item.slide)||[]),`${item.what} “${item.text}”`]);
+  const only=format!=='html'&&exportOnly(),slides=new Map();
+  for(const item of releaseState.unfilled)if(!only||item.slide>=only[0]&&item.slide<=only[1])slides.set(item.slide,[...(slides.get(item.slide)||[]),`${item.what} “${item.text}”`]);
   const said=(releaseState.reviewed?.at?'':'<p>This piece is not marked as reviewed. You can still download it.</p>')
     +(slides.size?`<p>These texts of blank slides are not filled in, and they show in the copy:</p><ul>${[...slides].map(([slide,texts])=>`<li>Slide ${slide}: ${escapeHTML(texts.join(', '))}</li>`).join('')}</ul>`:'');
   box.innerHTML=said;box.hidden=!$('export-release').checked||!said;

@@ -30,9 +30,21 @@ Follow the slide range given for each chapter. A brief chapter needs one or two 
 
 Each slide lists the idea IDs it teaches. Every bullet and note must be supported by those ideas. Keep caveats and uncertainty visible: an `inference`, `background` or `uncertain` idea is presented as such, never as the speaker's verified claim. Keep numbers, units, conditions and technical terms exactly.
 
+## Front summary
+
+A request whose only chapter has the id `summary` asks for the slides that open the deck, before its chapters. A presenter with a few minutes shows only these, so they must stand on their own. The chapters follow and hold the detail.
+
+- The first slide answers `main_question` in plain words, as `points` with at most three short lines. Its title is the answer itself, not a label such as "Short answer" or "Overview". Keep the caveats of the conclusion in its notes, and say on the slide whose view it is when the conclusion is one source's judgement.
+- Each later slide gives one key idea with its strongest evidence: the figures, the comparison or the reasons that make the audience believe it. Its title states the idea as a claim. Together the titles, read in order, tell the whole story from the question to the conclusion.
+- Pick the three or four ideas the conclusion rests on. Do not go through the chapters one by one, and do not announce what the talk will cover.
+- Keep each slide light: at most four entries, columns or bullets, each a short phrase. The explanation goes in the notes.
+- On a `stats` slide give two or three figures, each label as short as the source allows: write `2/3`, `63%` or `9 bar` as the label, and put words such as nearly, more than or about in the text beside it, so that the meaning stays exact.
+
 ## Lecture frame
 
 Objectives say what the audience can explain or do after the talk, using verbs such as explain, compare, apply or identify. Takeaways restate the main conclusion and the few ideas the audience must remember.
+
+Closing: when the request says that the deck opens with a front summary, write exactly three takeaways. Each is one short sentence of at most twelve words that the audience can repeat after the talk, without figures unless the figure is the point. Keep the qualification when a claim is one source's judgement.
 
 Write all slide text, notes, objectives and takeaways in the selected output language. Keep original technical terms where useful, as the learning-depth guidance describes.
 
