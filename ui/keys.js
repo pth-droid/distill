@@ -3,13 +3,14 @@
    has the focus. With the focus in the window of the app, this script hears the key and tells the page what to do. */
 const KEY_ACTIONS=[
   {name:'back',label:'Back to where I was reading',key:{code:'Backspace',alt:true,ctrl:false,shift:false,meta:false}},
+  {name:'forward',label:'Forward again',key:{code:'ArrowRight',alt:true,ctrl:false,shift:false,meta:false}},
   {name:'next',label:'Next section',key:{code:'ArrowDown',alt:true,ctrl:false,shift:false,meta:false}},
   {name:'prev',label:'Previous section',key:{code:'ArrowUp',alt:true,ctrl:false,shift:false,meta:false}},
   {name:'search',label:'Search the full text',key:{code:'KeyF',alt:true,ctrl:false,shift:false,meta:false}},
 ];
 const KEY_DEFAULTS=Object.fromEntries(KEY_ACTIONS.map(item=>[item.name,item.key])),KEY_STORE='distill-keys';
 // Keys that belong to Windows, the browser or the window, or that a person needs for typing and moving.
-const KEY_TAKEN=['Alt+ArrowLeft','Alt+ArrowRight','Alt+F4','Alt+Tab','Alt+Space','Alt+Home','Ctrl+KeyW','Ctrl+KeyT','Ctrl+KeyN','Ctrl+KeyR','Ctrl+KeyQ','Ctrl+KeyL','Ctrl+KeyC','Ctrl+KeyV','Ctrl+KeyX','Ctrl+KeyA','Ctrl+KeyZ','Ctrl+KeyY','Ctrl+KeyF','Ctrl+KeyS','Ctrl+KeyP','Ctrl+Tab','F5','F11','F12','F1'];
+const KEY_TAKEN=['Alt+ArrowLeft','Alt+F4','Alt+Tab','Alt+Space','Alt+Home','Ctrl+KeyW','Ctrl+KeyT','Ctrl+KeyN','Ctrl+KeyR','Ctrl+KeyQ','Ctrl+KeyL','Ctrl+KeyC','Ctrl+KeyV','Ctrl+KeyX','Ctrl+KeyA','Ctrl+KeyZ','Ctrl+KeyY','Ctrl+KeyF','Ctrl+KeyS','Ctrl+KeyP','Ctrl+Tab','F5','F11','F12','F1'];
 const comboId=key=>[key.ctrl&&'Ctrl',key.alt&&'Alt',key.shift&&'Shift',key.meta&&'Meta',key.code].filter(Boolean).join('+');
 const comboName=key=>[key.ctrl&&'Ctrl',key.alt&&'Alt',key.shift&&'Shift',key.meta&&'Win',key.code.replace(/^Key|^Digit/,'').replace('Arrow','')].filter(Boolean).join('+');
 const isModifierCode=code=>/^(Control|Alt|Shift|Meta)(Left|Right)$/.test(code);
@@ -63,9 +64,13 @@ function paintKeys(){for(const {name} of KEY_ACTIONS){const button=document.getE
 document.addEventListener('keydown',event=>{
   const view=document.getElementById('view-reader'),capturing=document.querySelector('#keys-list [aria-pressed="true"]');
   if(capturing||state.readerDeck||state.editing||!view||view.hidden)return;
-  const action=KEY_ACTIONS.find(item=>keyMatches(event,keys[item.name]));if(!action)return;
-  // Typing keeps the key. Alt+Up and Alt+Down type nothing, so in a text box they still move between the sections.
-  const moves=['next','prev'].includes(action.name)&&['Alt+ArrowUp','Alt+ArrowDown'].includes(comboId(keys[action.name]));
+  // Alt+Left and Alt+Right would leave the piece (they are the browser's back and forward): while it is read they walk the places
+  // kept by the page instead. Alt+Left goes back beside the key chosen for it.
+  const sideways=['Alt+ArrowLeft','Alt+ArrowRight'].includes(comboId(pressedKey(event)));
+  if(sideways)event.preventDefault();
+  const action=KEY_ACTIONS.find(item=>keyMatches(event,keys[item.name]))||(comboId(pressedKey(event))==='Alt+ArrowLeft'?KEY_ACTIONS[0]:null);if(!action)return;
+  // Typing keeps the key. Alt with an arrow types nothing, so in a text box it still moves.
+  const moves=/^Alt\+Arrow/.test(comboId(pressedKey(event)));
   if(event.target.closest?.(moves?'select, [contenteditable]:not([contenteditable=false])':'input, textarea, select, [contenteditable]:not([contenteditable=false])'))return;
   event.preventDefault();document.getElementById('reader-frame').contentWindow?.postMessage({type:'distill-page-act',action:action.name},'*');
 });
