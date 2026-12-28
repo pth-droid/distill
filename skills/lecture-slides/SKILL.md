@@ -30,9 +30,25 @@ Follow the slide range given for each chapter. A brief chapter needs one or two 
 
 Each slide lists the idea IDs it teaches. Every bullet and note must be supported by those ideas. Keep caveats and uncertainty visible: an `inference`, `background` or `uncertain` idea is presented as such, never as the speaker's verified claim. Keep numbers, units, conditions and technical terms exactly.
 
+## Front summary
+
+A request whose only chapter has the id `summary` asks for the slides that open the deck, before its chapters. A presenter with a few minutes shows only these, so they must stand on their own. The chapters follow and hold the detail.
+
+- The first slide answers `main_question` in plain words, as `points` with at most three short lines. Its title is the answer itself, not a label such as "Short answer" or "Overview". Each line gives a reason or a result, not a bare verdict: write why 5% is the best share, not only that it is. Keep the caveats of the conclusion in its notes, and say on the slide whose view it is when the conclusion is one source's judgement.
+- Each later slide gives one key idea with its strongest evidence: the figures, the comparison or the reasons that make the audience believe it. Its title states the idea as a claim. Together the titles, read in order, tell the whole story from the question to the conclusion.
+- Pick the three or four ideas the conclusion rests on. Do not go through the chapters one by one, and do not announce what the talk will cover.
+- The audience has seen nothing else. Say what an abbreviation, a sample name or a special term means where it first stands on a slide, in a few words, or use the plain words instead. When a claim uses a scale or a list from the source, say what it counts.
+- A slide that compares with an earlier case names what it compares: the audience must have met those items on this slide or the one before it.
+- When a claim is one source's judgement, or the records call it an inference or uncertain, its slide says so in the title or beside the claim ("the authors suggest", "in ValueLab's view"). A title never states as a fact what the source only suggests.
+- A figure keeps its basis on the slide: the sample, the period or the place it holds for, in a few words, such as "247 mills surveyed" or "after 28 days".
+- Keep each slide light: at most four entries, columns or bullets, each a short phrase. The explanation goes in the notes.
+- On a `stats` slide give two or three figures. Each label is only the figure, its unit and the word that bounds it when the source has one: `63%`, `9 bar`, `nearly 2/3`, `over 65 million t`. The text says what the figure measures, as a phrase that is clear when read alone: label `34%`, text "share of the price recovery that came from closing capacity, in the IMF model"; label `nearly 2/3`, text "of the 247 mills surveyed made a profit in May". Do not repeat the figure in the text, and never move its bounding word to the end of the text.
+
 ## Lecture frame
 
 Objectives say what the audience can explain or do after the talk, using verbs such as explain, compare, apply or identify. Takeaways restate the main conclusion and the few ideas the audience must remember.
+
+Closing: when the request says that the deck opens with a front summary, write exactly three takeaways. Each is one short sentence of at most twelve words that the audience can repeat after the talk, without figures unless the figure is the point. Keep the qualification when a claim is one source's judgement.
 
 Write all slide text, notes, objectives and takeaways in the selected output language. Keep original technical terms where useful, as the learning-depth guidance describes.
 

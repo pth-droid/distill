@@ -1884,8 +1884,17 @@ pub(crate) mod tool_seam {
         }
     }
 
+    static LIVE_CLAUDE: std::sync::OnceLock<Command> = std::sync::OnceLock::new();
+
+    /// The real Claude Code, for every thread of this test program: a call starts its tool on a worker thread. Only a test
+    /// that is ignored, and that a person starts by hand to use their own account, says this.
+    pub fn use_real_claude(command: Command) {
+        let _ = LIVE_CLAUDE.set(command);
+    }
+
     pub fn command(name: &str) -> Option<Command> {
-        slot(name).with(|cell| cell.borrow().clone())
+        let placed = slot(name).with(|cell| cell.borrow().clone());
+        placed.or_else(|| (name == "claude").then(|| LIVE_CLAUDE.get().cloned()).flatten())
     }
 
     /// Puts the stand-in of a tool in place on this thread until the guard is dropped.
@@ -1973,7 +1982,7 @@ fn real_codex_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
     Ok((executable, Vec::new()))
 }
 
-fn real_claude_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
+pub(crate) fn real_claude_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
     let executable = if cfg!(windows) {
         which("claude.exe").or_else(|| which("claude"))
     } else {

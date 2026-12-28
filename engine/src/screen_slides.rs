@@ -110,10 +110,12 @@ pub fn plan(source: &Value, knowledge: &Value, lecture: &Value, release: bool) -
 }
 
 /// The last slide of the plan that teaches the idea, and whether the presenter hid it. A slide of the idea is one
-/// that cites it. An idea that no slide cites has no screen slide: the addition stays on the page.
+/// that cites it. An idea that no slide cites has no screen slide: the addition stays on the page. The short version
+/// at the front of the deck is left out: a frame of the video belongs with the chapter that explains it.
 fn anchor(lecture: &Value, unit_id: &str) -> Option<((usize, usize), bool)> {
     let mut found = None;
-    for (part, item) in list(lecture, "parts").iter().enumerate() {
+    let front = usize::from(crate::models::has_summary(lecture));
+    for (part, item) in list(lecture, "parts").iter().enumerate().skip(front) {
         for (position, slide) in list(item, "slides").iter().enumerate() {
             if list(slide, "unit_ids").iter().any(|id| id.as_str() == Some(unit_id)) {
                 found = Some(((part, position), slide.get("hidden").and_then(Value::as_bool).unwrap_or(false)));

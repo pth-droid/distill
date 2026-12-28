@@ -6773,6 +6773,7 @@ async fn export_slides(
     }
     let slide = params.get("slide").map(String::as_str).unwrap_or("all");
     if slide != "all"
+        && slide != "summary"
         && !((1..=3).contains(&slide.chars().count())
             && slide.bytes().all(|byte| byte.is_ascii_digit()))
     {
@@ -6834,6 +6835,16 @@ async fn export_slides(
     let count = slide_export::slide_count(&page);
     let wanted: Vec<usize> = if slide == "all" {
         (1..=count).collect()
+    } else if slide == "summary" {
+        match slide_export::summary_end(&page) {
+            Some(end) => (1..=end.min(count)).chain((end < count).then_some(count)).collect(),
+            None => {
+                return detail_error(
+                    StatusCode::UNPROCESSABLE_ENTITY,
+                    "This deck does not open with a short version. Export all of its slides, or one of them.",
+                )
+            }
+        }
     } else {
         vec![slide.parse::<usize>().unwrap_or(0)]
     };
@@ -6853,12 +6864,17 @@ async fn export_slides(
         name.push_str("-release");
     }
     let rendered = if format == "pdf" {
-        let one = if slide == "all" { None } else { wanted.first().copied() };
-        match slide_export::render_pdf(&page, one, theme, None).await {
+        let pages = match slide {
+            "all" => slide_export::Pages::All,
+            "summary" => slide_export::Pages::Short(slide_export::summary_end(&page).unwrap_or(count)),
+            _ => slide_export::Pages::One(wanted[0]),
+        };
+        match slide_export::render_pdf(&page, pages, theme, None).await {
             Ok(data) => {
-                let filename = match one {
-                    Some(number) => format!("{name}-slide-{number:02}.pdf"),
-                    None => format!("{name}.pdf"),
+                let filename = match pages {
+                    slide_export::Pages::One(number) => format!("{name}-slide-{number:02}.pdf"),
+                    slide_export::Pages::Short(_) => format!("{name}-summary.pdf"),
+                    slide_export::Pages::All => format!("{name}.pdf"),
                 };
                 Ok(("application/pdf", filename, data))
             }
@@ -6875,7 +6891,7 @@ async fn export_slides(
                 ))
             }
             Ok(pictures) => match slide_export::pictures_zip(&pictures, &name) {
-                Ok(data) => Ok(("application/zip", format!("{name}-slides.zip"), data)),
+                Ok(data) => Ok(("application/zip", format!("{name}-{}.zip", if slide == "summary" { "summary" } else { "slides" }), data)),
                 Err(error) => Err(error),
             },
             Err(error) => Err(error),

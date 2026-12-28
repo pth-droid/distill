@@ -1429,6 +1429,9 @@ fn draw_lecture(
         })
         .collect();
     let parts = array(lecture, "parts");
+    // A deck with a front summary opens with its short version, as its first part. That part has no section slide and
+    // no number: the parts the audience hears of are the chapters after it.
+    let front = usize::from(models::has_summary(lecture));
     let main_question = knowledge
         .get("main_question")
         .and_then(Value::as_str)
@@ -1481,7 +1484,7 @@ fn draw_lecture(
     }
     meta.push((
         if vi { "Số phần" } else { "Parts" }.to_string(),
-        parts.len().to_string(),
+        (parts.len() - front).to_string(),
     ));
     let card = crate::source_card::of(source, vi);
     let cover = match &card {
@@ -1545,34 +1548,37 @@ fn draw_lecture(
         "",
         false,
     ));
-    let mut objective_choices = deck::point_choices(&deck::Text::default(), &objectives, vi);
-    objective_choices.retain(|choice| choice.layout != "accent");
-    slides.push(slide(
-        "objectives",
-        if vi {
-            "Sau bài này, bạn có thể"
-        } else {
-            "After this lecture you can"
-        },
-        "",
-        if vi {
-            "MỤC TIÊU BÀI HỌC"
-        } else {
-            "LEARNING OBJECTIVES"
-        },
-        None,
-        "",
-        "",
-        "",
-        objective_choices,
-        "",
-        false,
-    ));
+    // A deck that opens with its short version goes from the title to the question at once.
+    if front == 0 {
+        let mut objective_choices = deck::point_choices(&deck::Text::default(), &objectives, vi);
+        objective_choices.retain(|choice| choice.layout != "accent");
+        slides.push(slide(
+            "objectives",
+            if vi {
+                "Sau bài này, bạn có thể"
+            } else {
+                "After this lecture you can"
+            },
+            "",
+            if vi {
+                "MỤC TIÊU BÀI HỌC"
+            } else {
+                "LEARNING OBJECTIVES"
+            },
+            None,
+            "",
+            "",
+            "",
+            objective_choices,
+            "",
+            false,
+        ));
+    }
     let question = format!(
         r#"<figure class="quote" data-part="1"><blockquote><p>{}</p></blockquote></figure>"#,
         escape(main_question)
     );
-    slides.push(slide(
+    let mut question_slide = slide(
         "question",
         main_question,
         "",
@@ -1581,21 +1587,28 @@ fn draw_lecture(
         } else {
             "THE CENTRAL QUESTION"
         },
-        Some(format!(
-            r#"<h2 data-part="0">{}</h2>"#,
-            if vi {
-                "Bài giảng trả lời"
-            } else {
-                "This talk answers"
-            }
-        )),
+        // Before a front summary the question stands alone: the next slide answers it.
+        Some(if front == 1 {
+            String::new()
+        } else {
+            format!(
+                r#"<h2 data-part="0">{}</h2>"#,
+                if vi {
+                    "Bài giảng trả lời"
+                } else {
+                    "This talk answers"
+                }
+            )
+        }),
         "",
         "",
         "",
         vec![choice("quote", &[2, 4], question)],
         "",
         false,
-    ));
+    );
+    question_slide.untitled = front == 1;
+    slides.push(question_slide);
 
     // Part titles are the chapter titles of the knowledge model; edit mode changes them there.
     let mut part_titles: HashMap<String, deck::Text> = HashMap::new();
@@ -1617,6 +1630,7 @@ fn draw_lecture(
     }
     let title_texts: Vec<deck::Text> = parts
         .iter()
+        .skip(front)
         .map(|part| {
             let chapter_id = part.get("chapter_id").and_then(Value::as_str).unwrap_or_default();
             part_titles
@@ -1631,6 +1645,7 @@ fn draw_lecture(
         .collect();
     let starts: Vec<String> = parts
         .iter()
+        .skip(front)
         .map(|part| {
             let chapter_id = part.get("chapter_id").and_then(Value::as_str).unwrap_or_default();
             chapters
@@ -1647,12 +1662,13 @@ fn draw_lecture(
         screen_after.entry(planned.after).or_default().push(planned.slide);
     }
     // A figure follows the part whose chapter holds most of the ideas it cites;
-    // the rest come before the summary.
+    // the rest come before the summary. None goes into the short version at the front.
     let mut placed: HashMap<Option<usize>, Vec<deck::Slide>> = HashMap::new();
     if let Some(plan) = figures {
         let overview_ids = strings(knowledge, "overview_ids");
         let part_ideas: Vec<HashSet<String>> = parts
             .iter()
+            .skip(front)
             .map(|part| {
                 chapter_ideas(
                     part.get("chapter_id")
@@ -1739,7 +1755,9 @@ fn draw_lecture(
         }
     }
 
-    if parts.len() > 1 {
+    // The slides of the short version, then the agenda of the chapters, which is where a short talk may stop.
+    let mut agenda_slide = None;
+    if titles.len() > 1 || front == 1 {
         let mut agenda = deck::point_choices(&deck::Text::default(), &title_texts, vi);
         agenda.retain(|choice| choice.layout == "bullets" || choice.layout == "big-bullets");
         if (4..=8).contains(&titles.len()) && deck::fits(&title_texts, 60.0) {
@@ -1756,13 +1774,26 @@ fn draw_lecture(
                 .collect();
             agenda.push(choice("timeline-v", &[1, 2, 3], deck::timeline(&rows)));
         }
-        slides.push(slide(
+        let stop = format!(
+            "<p>{}</p>",
+            if vi {
+                "Nếu chỉ có ít phút, bạn có thể dừng ở đây. Các slide sau đi từng phần, theo thứ tự trong nguồn."
+            } else {
+                "With only a few minutes, you can stop here. The slides after this go part by part, in the order of the source."
+            }
+        );
+        agenda_slide = Some(slide(
             "agenda",
-            if vi { "Nội dung" } else { "Agenda" },
+            match (front == 1, vi) {
+                (true, true) => "Phần chi tiết",
+                (true, false) => "The details",
+                (false, true) => "Nội dung",
+                (false, false) => "Agenda",
+            },
             "",
             if vi { "LỘ TRÌNH" } else { "ROADMAP" },
             None,
-            "",
+            if front == 1 { &stop } else { "" },
             "",
             "",
             agenda,
@@ -1770,13 +1801,19 @@ fn draw_lecture(
             false,
         ));
     }
+    if front == 0 {
+        slides.extend(agenda_slide.take());
+    }
 
     let indexed = (3..=6).contains(&titles.len()) && deck::fits(&title_texts, 28.0);
-    for (number, ((part, title), title_text)) in
-        parts.iter().zip(titles.iter()).zip(title_texts.iter()).enumerate()
-    {
-        let number = number + 1;
-        if parts.len() > 1 {
+    let summary_title = deck::Text::plain(if vi { "TÓM TẮT" } else { "SUMMARY" });
+    for (index, part) in parts.iter().enumerate() {
+        // `index` is the part's place in the plan, which edits name; `number` is the one the audience sees.
+        let summary = index < front;
+        let title_text = if summary { &summary_title } else { &title_texts[index - front] };
+        let title = &title_text.value;
+        let number = index + 1 - front;
+        if titles.len() > 1 && !summary {
             let span = part
                 .get("chapter_id")
                 .and_then(Value::as_str)
@@ -1791,8 +1828,8 @@ fn draw_lecture(
             }
             if indexed {
                 section.push_str(r#"<ol class="parts" data-part="3">"#);
-                for (index, name) in titles.iter().enumerate() {
-                    let current = if index + 1 == number {
+                for (place, name) in titles.iter().enumerate() {
+                    let current = if place + 1 == number {
                         r#" aria-current="true""#
                     } else {
                         ""
@@ -1819,7 +1856,7 @@ fn draw_lecture(
                 "",
                 "",
                 vec![choice("section", &variants, section)],
-                &(number - 1).to_string(),
+                &index.to_string(),
                 false,
             ));
         }
@@ -1841,7 +1878,7 @@ fn draw_lecture(
             if layout == crate::models::PICTURE_LAYOUT && picture.is_none() {
                 layout = "points".to_string();
             }
-            let at = format!("parts.{}.slides.{position}", number - 1);
+            let at = format!("parts.{index}.slides.{position}");
             let slide_title = part_slide
                 .get("title")
                 .and_then(Value::as_str)
@@ -1874,7 +1911,7 @@ fn draw_lecture(
                 }
                 "table" => deck::table_choices(&slide_columns),
                 "pyramid" | "funnel" => deck::level_choices(&layout, &slide_entries),
-                "stats" => deck::stat_choices(&slide_entries),
+                "stats" => deck::stat_choices(&slide_entries, summary),
                 "picture" => vec![choice(
                     "picture",
                     &[1, 2],
@@ -1966,16 +2003,18 @@ fn draw_lecture(
                 &footer,
                 &badges(&statuses_of(&unit_ids, &units), vi),
                 choices,
-                &format!("{}.{}", number - 1, position),
+                &format!("{index}.{position}"),
                 hidden,
             );
             content_slide.untitled = title_hidden && !editable;
             slides.push(content_slide);
-            if let Some(screen_slides) = screen_after.remove(&(number - 1, position)) {
+            if let Some(screen_slides) = screen_after.remove(&(index, position)) {
                 slides.extend(screen_slides);
             }
         }
-        if let Some(figure_slides) = placed.remove(&Some(number - 1)) {
+        if summary {
+            slides.extend(agenda_slide.take());
+        } else if let Some(figure_slides) = placed.remove(&Some(number - 1)) {
             slides.extend(figure_slides);
         }
     }
@@ -1995,9 +2034,9 @@ fn draw_lecture(
         String::new()
     } else {
         let (says, look) = if vi {
-            ("Kết luận này có điểm cần lưu ý", ", xem ghi chú người trình bày")
+            (if front == 1 { "Kết luận của bài có điểm cần lưu ý" } else { "Kết luận này có điểm cần lưu ý" }, ", xem ghi chú người trình bày")
         } else {
-            ("This conclusion has caveats", "; see the presenter notes")
+            (if front == 1 { "The conclusion has caveats" } else { "This conclusion has caveats" }, "; see the presenter notes")
         };
         format!(r#"<p class="recap-flag">{says}<span class="to-notes">{look}</span>.</p>"#)
     };
@@ -2010,11 +2049,18 @@ fn draw_lecture(
     // A summary over its size budget becomes two slides (change slide-overflow): A keeps the conclusion, its status
     // and the line about its caveats; B the takeaways. Both are fixed frames drawn from the same saved fields as one
     // slide was.
-    let split = deck::recap_splits(main_conclusion, &takeaways, !caveat_values.is_empty());
+    // After a front summary the audience has heard the conclusion, so the last slide holds only what to remember.
+    let split = front == 0 && deck::recap_splits(main_conclusion, &takeaways, !caveat_values.is_empty());
     let short_takeaways = (2..=4).contains(&takeaways.len()) && deck::fits(&takeaways, 56.0);
     let mut recap = Vec::new();
     let mut more = Vec::new();
-    if split {
+    if front == 1 {
+        recap.push(if short_takeaways {
+            choice("big-bullets", &[1, 3], format!("{}{flag}", deck::items(&takeaways, "big-list", "ol", false)))
+        } else {
+            choice("bullets", &[1], format!("{}{flag}", deck::items(&takeaways, "bullets", "ul", false)))
+        });
+    } else if split {
         recap.push(choice("bullets", &[1], lead.clone()));
         more.push(choice(
             "bullets",
@@ -2045,7 +2091,16 @@ fn draw_lecture(
         }
     }
     let conclusion_evidence = array(knowledge, "main_conclusion_evidence");
-    let mut recap_notes = notes_list(if vi { "Lưu ý" } else { "Caveats" }, "caveats", &caveat_values);
+    let mut recap_notes = if front == 1 {
+        format!(
+            r#"<p class="notes-label">{}</p><p>{}</p>"#,
+            if vi { "Kết luận" } else { "Conclusion" },
+            escape(main_conclusion)
+        )
+    } else {
+        String::new()
+    };
+    recap_notes.push_str(&notes_list(if vi { "Lưu ý" } else { "Caveats" }, "caveats", &caveat_values));
     if !conclusion_evidence.is_empty() {
         recap_notes.push_str(&format!(
             r#"<p class="notes-label">{}</p>{}"#,
@@ -2071,7 +2126,12 @@ fn draw_lecture(
             "What to remember"
         },
         "",
-        if vi { "TÓM TẮT" } else { "SUMMARY" },
+        match (front == 1, vi) {
+            (true, true) => "KẾT THÚC",
+            (true, false) => "TO CLOSE",
+            (false, true) => "TÓM TẮT",
+            (false, false) => "SUMMARY",
+        },
         None,
         &recap_notes,
         "",
@@ -2215,6 +2275,9 @@ fn draw_lecture(
         names.clear();
     }
     let mut any_moved = false;
+    // The number of the last slide of the short version, for the app: Export can take the slides up to it.
+    let short = if front == 1 { slides.iter().rposition(|slide| slide.at.starts_with("0.")).map_or(0, |last| last + 1) } else { 0 };
+    let short = if short > 0 { format!(r#" data-summary="{short}""#) } else { String::new() };
 
     let total = slides.len();
     let no_notes = format!(
@@ -2340,7 +2403,7 @@ fn draw_lecture(
 <button id="theme-toggle" type="button">{light_mode}</button>
 <button id="print-button" type="button">{print}</button>
 <button id="fullscreen-button" type="button" title="F" hidden>{full_screen}</button></header>
-<main id="deck" class="deck" aria-label="{deck_label}">{frames}</main>
+<main id="deck" class="deck"{short} aria-label="{deck_label}">{frames}</main>
 <nav class="deck-nav" aria-label="{nav_label}"><button id="prev" type="button" aria-label="{previous}">‹</button>
 <span id="counter">1 / {total}</span><button id="next" type="button" aria-label="{next}">›</button>
 <span class="progress" aria-hidden="true"><span id="progress-bar"></span></span>
@@ -2904,7 +2967,7 @@ mod tests {
         let (source, mut knowledge, lecture) = untitled_deck();
         knowledge["main_conclusion_caveats"] = json!(["ZONE"]);
         let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
-        let export = crate::slide_export::export_page(&page, "light");
+        let export = crate::slide_export::export_page(&page, "light", crate::slide_export::Pages::All);
         let style = &export[export.find(r#"<style id="export">"#).unwrap()..];
         assert!(style[..style.find("</style>").unwrap()].contains(".to-notes"));
     }
@@ -2991,6 +3054,61 @@ mod tests {
         let error = crate::deck_edits::remove(&mut records, &["takeaways.0", "takeaways.1", "takeaways.2", "takeaways.3"].map(String::from))
             .unwrap_err();
         assert_eq!(error.message, "The summary needs at least two takeaways.");
+    }
+
+    /// Change front-summary: the deck opens with its short version. It has no section slide and no number, the agenda of
+    /// the chapters follows it with the note that one may stop there, and every slide keeps its place in the plan.
+    #[cfg(feature = "test-fixtures")]
+    #[test]
+    fn a_deck_with_a_front_summary_opens_with_the_answer_and_then_its_chapters() {
+        let spec: Value = serde_json::from_str(include_str!("../../tests_app/fixtures/spec-pages.json")).unwrap();
+        let piece = &spec["figures"];
+        let lecture = crate::test_pages::front_summary(&spec).unwrap();
+        let draw = |lecture: &Value| lecture_page(&piece["source"], &piece["knowledge"], lecture, None, "forest", false).unwrap();
+        let kinds = |page: &str| -> Vec<String> {
+            page.split("<section class=\"slide kind-").skip(1).map(|rest| rest.split([' ', '"']).next().unwrap().to_string()).collect()
+        };
+        let page = draw(&lecture);
+        assert_eq!(kinds(&page), ["title", "question", "points", "stats", "columns", "stats", "agenda", "divider", "points", "divider", "points", "recap", "limits"]);
+        assert!(page.contains(r#"<main id="deck" class="deck" data-summary="6" "#));
+        assert!(page.contains("<dt>Số phần</dt><dd>2</dd>"));
+        assert!(frame(&page, "0.0").contains(r#"<p class="eyebrow">TÓM TẮT</p>"#));
+        assert!(page.contains(r#"data-divider="1""#) && page.contains(r#"<p class="eyebrow">PHẦN 1</p>"#));
+        assert!(!page.contains(r#"data-divider="0""#) && !page.contains("PHẦN 3"));
+        assert!(frame(&page, "1.0").contains("Rang cà phê"));
+        assert!(page.contains("bạn có thể dừng ở đây"));
+        // The closing slide holds what to remember; the conclusion is in its notes, not on its face.
+        let closing = &page[page.find("kind-recap").unwrap()..];
+        let (face, notes) = closing[..closing.find("</article>").unwrap()].split_once("<aside").unwrap();
+        assert!(!face.contains("lede conclusion") && notes.contains(&escape(piece["knowledge"]["main_conclusion"].as_str().unwrap())));
+
+        // A hidden last slide of the short version leaves the count the app exports by.
+        let mut hidden = lecture.clone();
+        hidden["parts"][0]["slides"][3]["hidden"] = json!(true);
+        assert!(draw(&hidden).contains(r#" data-summary="5" "#));
+        // One chapter still gets the slide where a short talk stops, and no section slide.
+        let mut one = lecture.clone();
+        one["parts"].as_array_mut().unwrap().truncate(2);
+        assert_eq!(kinds(&draw(&one)), ["title", "question", "points", "stats", "columns", "stats", "agenda", "points", "recap", "limits"]);
+        // Only the first part can be the short version, and a deck without one says nothing of it.
+        let mut late = lecture.clone();
+        late["parts"].as_array_mut().unwrap().swap(0, 1);
+        assert!(lecture_page(&piece["source"], &piece["knowledge"], &late, None, "forest", false).unwrap_err().contains("unknown chapter summary"));
+        assert!(!draw(&piece["lecture"]).contains("data-summary"));
+    }
+
+    /// Change front-summary: a figure goes with the chapter of its ideas, never into the short version that names them too.
+    #[cfg(feature = "test-fixtures")]
+    #[test]
+    fn figures_stay_out_of_the_front_summary() {
+        let spec: Value = serde_json::from_str(include_str!("../../tests_app/fixtures/spec-pages.json")).unwrap();
+        let piece = &spec["figures"];
+        let lecture = crate::test_pages::front_summary(&spec).unwrap();
+        for plan in piece["plans"].as_object().unwrap().values() {
+            let page = lecture_page(&piece["source"], &piece["knowledge"], &lecture, Some(plan), "forest", false).unwrap();
+            let agenda = page.find("kind-agenda").unwrap();
+            assert!(page.find("<section class=\"slide kind-figure").is_none_or(|figure| figure > agenda));
+        }
     }
 
     #[test]

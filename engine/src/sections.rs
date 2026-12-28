@@ -1014,6 +1014,12 @@ pub fn chapters(source: &Value, vi: bool) -> Option<Vec<Chapter>> {
     chapters.filter(|chapters| chapters.windows(2).all(|pair| pair[0].start < pair[1].start))
 }
 
+/// Whether the first stop of a document is its overview: the abstract and what stands before the first section, which say
+/// in short what the sections say in full.
+pub fn opens_with_overview(source: &Value) -> bool {
+    record(source).is_some_and(|record| record["stops"][0]["kind"] == "overview")
+}
+
 fn title_of(stop: &Value, vi: bool) -> String {
     let heading = match &stop["title"] {
         Value::Array(ends) => ends.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" – "),

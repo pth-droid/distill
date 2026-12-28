@@ -36,12 +36,34 @@ body{display:block!important;margin:0!important}
 .slide-box{width:1280px!important;height:720px!important}
 .slide{width:1280px!important;height:720px!important;transform:none!important;border:0!important;border-radius:0!important;box-shadow:none!important;user-select:text!important}
 .build-pending{opacity:1!important}
-:root:has(.slide-frame:target) .slide-frame:not(:target){display:none!important}
 @page{size:1280px 720px;margin:0}
 "#;
+/// One slide alone: the one the address names.
+const ONE_CSS: &str = ":root:has(.slide-frame:target) .slide-frame:not(:target){display:none!important}";
 /// A preview inside the editor shows the slide alone at the canvas's own size.
 const PREVIEW_CSS: &str = ".deck-bar,.deck-nav,.notes{display:none!important}\
 .js-deck .deck{--scale:1!important}.js-deck .slide-frame{padding:0!important}";
+
+/// The slides of a file: every one; the short version, which is the slides up to one and the last slide, with the limits
+/// and the source; or a single one.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Pages {
+    All,
+    Short(usize),
+    One(usize),
+}
+
+impl Pages {
+    /// The rules that leave the other slides out. Only a single slide goes by the address: the deck's script writes the
+    /// slide in view there, and a browser that then takes it as the target would print that slide alone.
+    fn css(self) -> String {
+        match self {
+            Pages::All => String::new(),
+            Pages::Short(end) => format!(".slide-frame:nth-child(n+{}):not(:last-child){{display:none!important}}", end + 1),
+            Pages::One(_) => ONE_CSS.to_string(),
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct ExportError {
@@ -121,13 +143,14 @@ pub fn find_browser() -> Result<String, ExportError> {
 
 /// The deck page prepared for the browser; paper and projectors are light, so
 /// that is the look drawn unless asked.
-pub fn export_page(page: &str, theme: &str) -> String {
+pub fn export_page(page: &str, theme: &str, pages: Pages) -> String {
     let theme = if theme == "dark" { "dark" } else { "light" };
     let pick = format!(
         "document.documentElement.dataset.theme=\"{theme}\";document.documentElement.style.colorScheme=\"{theme}\""
     );
     let head = format!(
-        "<style id=\"export\">{EXPORT_CSS}</style><script>{pick};document.addEventListener(\"DOMContentLoaded\",()=>{{{pick}}})</script>"
+        "<style id=\"export\">{EXPORT_CSS}{}</style><script>{pick};document.addEventListener(\"DOMContentLoaded\",()=>{{{pick}}})</script>",
+        pages.css()
     );
     // The canvas rules are for screens wider than a phone. Edge measures that width on its own paper size, before it reads
     // the page's 1280x720, so a PDF took the phone's stacked reading: no layout and no moved part. Here they always apply.
@@ -138,6 +161,13 @@ pub fn export_page(page: &str, theme: &str) -> String {
 
 pub fn slide_count(page: &str) -> usize {
     page.matches("class=\"slide-frame\"").count()
+}
+
+/// The last slide of the short version at the front of the deck, as the deck was drawn; none for a deck without one.
+pub fn summary_end(page: &str) -> Option<usize> {
+    let (_, deck) = page.split_once("<main id=\"deck\"")?;
+    let (tag, _) = deck.split_once('>')?;
+    tag.split_once(" data-summary=\"")?.1.split_once('"')?.0.parse().ok()
 }
 
 /// The deck page with only the slide at "P.S" in view, for a preview in the editor.
@@ -196,14 +226,15 @@ fn command(browser: &str, profile: &Path, flags: &[String]) -> Vec<String> {
     arguments
 }
 
-/// Print the deck page, or one slide of it, to a PDF without headers and footers.
+/// Print the prepared page, or the one slide it was prepared for, to a PDF without headers and footers.
 pub fn pdf_command(
     browser: &str,
     profile: &Path,
     page: &Path,
     output: &Path,
-    slide: Option<usize>,
+    pages: Pages,
 ) -> Vec<String> {
+    let slide = if let Pages::One(number) = pages { Some(number) } else { None };
     let flags = vec![
         format!("--print-to-pdf={}", output.display()),
         "--no-pdf-header-footer".into(),
@@ -362,7 +393,7 @@ fn clean(folder: &Path) {
 
 pub async fn render_pdf(
     page: &str,
-    slide: Option<usize>,
+    pages: Pages,
     theme: &str,
     browser: Option<&str>,
 ) -> Result<Vec<u8>, ExportError> {
@@ -373,11 +404,11 @@ pub async fn render_pdf(
     let folder = work_folder()?;
     let result = async {
         let file = folder.join("deck.html");
-        std::fs::write(&file, export_page(page, theme))
+        std::fs::write(&file, export_page(page, theme, pages))
             .map_err(|error| ExportError::new(error.to_string(), 500))?;
         let output = folder.join("slides.pdf");
         launch(
-            &pdf_command(&browser, &folder.join("profile"), &file, &output, slide),
+            &pdf_command(&browser, &folder.join("profile"), &file, &output, pages),
             &output,
         )
         .await
@@ -402,7 +433,7 @@ pub async fn render_png(
     let folder = work_folder()?;
     let result = async {
         let file = folder.join("deck.html");
-        std::fs::write(&file, export_page(page, theme))
+        std::fs::write(&file, export_page(page, theme, Pages::One(1)))
             .map_err(|error| ExportError::new(error.to_string(), 500))?;
         let mut pictures = Vec::new();
         for chunk in slides.chunks(PARALLEL) {
@@ -523,7 +554,7 @@ mod tests {
             .map(|(index, _)| index + 1).collect();
         assert_eq!(slides.len(), ids.len());
         let browser = find_browser().unwrap();
-        let pdf = render_pdf(&page, None, "light", Some(&browser)).await.unwrap();
+        let pdf = render_pdf(&page, Pages::All, "light", Some(&browser)).await.unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
         std::fs::write(evidence.join("chart-forms.pdf"), &pdf).unwrap();
         let mut manifest = serde_json::Map::new();
@@ -556,7 +587,7 @@ mod tests {
         let chart_slide = page.split("class=\"slide-frame\"").skip(1)
             .position(|frame| frame.contains("data-chart-mode=\"slide\""))
             .expect("the chart has its own slide") + 1;
-        let pdf = render_pdf(&page, None, "light", Some(&browser)).await.unwrap();
+        let pdf = render_pdf(&page, Pages::All, "light", Some(&browser)).await.unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
         std::fs::write(evidence.join("ranked-chart.pdf"), &pdf).unwrap();
         println!("exported slide {chart_slide} of {} with {browser}; PDF {} bytes",
@@ -592,7 +623,7 @@ mod tests {
         let labelled = page.split("class=\"slide-frame\"").skip(1)
             .position(|frame| frame.contains("<span class=\"replayed\""))
             .expect("a slide has the label") + 1;
-        let pdf = render_pdf(&page, None, "light", Some(&browser)).await.unwrap();
+        let pdf = render_pdf(&page, Pages::All, "light", Some(&browser)).await.unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
         std::fs::write(evidence.join("youtube-deck.pdf"), &pdf).unwrap();
         for (theme, scale) in [("light", 1), ("dark", 2)] {
@@ -622,7 +653,7 @@ mod tests {
             .map(|(index, _)| index + 1).collect();
         assert_eq!(slides.len(), 3);
         assert_eq!(page.matches("<img src=\"data:image/").count(), 3);
-        let pdf = render_pdf(&page, None, "light", Some(&browser)).await.unwrap();
+        let pdf = render_pdf(&page, Pages::All, "light", Some(&browser)).await.unwrap();
         assert!(pdf.starts_with(b"%PDF-"));
         std::fs::write(evidence.join("picture-deck.pdf"), &pdf).unwrap();
         for theme in ["light", "dark"] {
@@ -639,12 +670,12 @@ mod tests {
     #[test]
     fn the_export_page_sets_the_canvas_and_the_light_theme() {
         let page = "<html><head><script>x</script></head><body></body></html>";
-        let prepared = export_page(page, "light");
+        let prepared = export_page(page, "light", Pages::All);
         assert_eq!(prepared.matches("<style id=\"export\">").count(), 1);
         assert!(prepared.contains("@page{size:1280px 720px;margin:0}"));
         assert!(prepared.contains("dataset.theme=\"light\""));
-        assert!(export_page(page, "dark").contains("dataset.theme=\"dark\""));
-        assert!(export_page(page, "sepia").contains("dataset.theme=\"light\""));
+        assert!(export_page(page, "dark", Pages::All).contains("dataset.theme=\"dark\""));
+        assert!(export_page(page, "sepia", Pages::All).contains("dataset.theme=\"light\""));
     }
 
     /// The paper's width must not decide between the canvas and the phone's stacked reading. The slides' own words stay.
@@ -652,10 +683,42 @@ mod tests {
     fn the_export_page_draws_the_canvas_at_every_paper_width() {
         let rule = "@media (min-width:761px)";
         let page = format!("<html><head><style>{rule}{{.a{{top:0}}}}@media screen and (min-width:761px){{.b{{top:0}}}}</style></head><body>{rule}</body></html>");
-        let prepared = export_page(&page, "light");
+        let prepared = export_page(&page, "light", Pages::All);
         assert!(prepared.contains("<style>@media (min-width:0px){.a{top:0}}@media screen and (min-width:761px){.b{top:0}}</style>"));
         assert!(prepared.ends_with(&format!("<body>{rule}</body></html>")));
-        assert_eq!(export_page("no head", "light"), "no head");
+        assert_eq!(export_page("no head", "light", Pages::All), "no head");
+    }
+
+    /// Every slide, or those of the short version, does not go by the address the deck's script writes; one slide does.
+    #[test]
+    fn a_file_holds_every_slide_the_short_version_or_one_slide() {
+        let page = "<html><head></head><body><main id=\"deck\" class=\"deck\" data-summary=\"6\" aria-label=\"x\"></main></body></html>";
+        assert_eq!(summary_end(page), Some(6));
+        assert_eq!(summary_end(&page.replace(" data-summary=\"6\"", "")), None);
+        assert_eq!(summary_end("no deck"), None);
+        assert!(!export_page(page, "light", Pages::All).contains(":target"));
+        let short = export_page(page, "light", Pages::Short(6));
+        assert!(!short.contains(":target") && short.contains(".slide-frame:nth-child(n+7):not(:last-child){display:none!important}"));
+        assert!(export_page(page, "light", Pages::One(2)).contains(":not(:target){display:none!important}"));
+        let short = pdf_command("edge", Path::new("p"), Path::new("deck.html"), Path::new("out.pdf"), Pages::Short(6));
+        assert!(short.last().unwrap().ends_with("deck.html"));
+    }
+
+    /// The PDF of a deck has a page for each slide asked for.
+    #[cfg(feature = "test-fixtures")]
+    #[tokio::test]
+    #[ignore = "runs the installed headless browser"]
+    async fn the_pdf_has_a_page_for_each_slide_asked_for() {
+        let spec: serde_json::Value = serde_json::from_str(include_str!("../../tests_app/fixtures/spec-pages.json")).unwrap();
+        let piece = &spec["figures"];
+        let lecture = crate::test_pages::front_summary(&spec).unwrap();
+        let page = crate::renderer::lecture_page(&piece["source"], &piece["knowledge"], &lecture, None, "forest", false).unwrap();
+        for (pages, expected) in [(Pages::All, slide_count(&page)), (Pages::Short(6), 7), (Pages::One(3), 1)] {
+            let pdf = render_pdf(&page, pages, "light", None).await.unwrap();
+            let text = String::from_utf8_lossy(&pdf);
+            let count = text.matches("/Type /Page").count() - text.matches("/Type /Pages").count();
+            assert_eq!(count, expected, "{pages:?}");
+        }
     }
 
     #[test]
@@ -671,7 +734,7 @@ mod tests {
     #[test]
     fn the_browser_arguments_print_one_page_or_one_picture() {
         let page = Path::new(r"C:\Temp\deck.html");
-        let pdf = pdf_command("edge", Path::new(r"C:\Temp\profile"), page, Path::new(r"C:\Temp\out.pdf"), Some(4));
+        let pdf = pdf_command("edge", Path::new(r"C:\Temp\profile"), page, Path::new(r"C:\Temp\out.pdf"), Pages::One(4));
         assert_eq!(pdf[0], "edge");
         assert!(pdf.contains(&"--headless=new".to_string()));
         assert!(pdf.contains(&"--user-data-dir=C:\\Temp\\profile".to_string()));

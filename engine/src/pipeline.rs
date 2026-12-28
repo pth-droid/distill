@@ -30,6 +30,10 @@ const LECTURE_PARTS_INSTRUCTION: &str = "Write lecture slides for each supplied 
 const ADDED_SLIDES_INSTRUCTION: &str = "Write the slides the presenter asked for, following the added-slides guidance. Decide how many slides presenter_content needs, at most most_slides, and the layout of each.";
 pub const ADDED_FAILED: &str = "The AI could not write slides that keep to the deck's rules after three tries, so nothing was added. Try again, or reword the content.";
 const LECTURE_FRAME_INSTRUCTION: &str = "Write the lecture title, objectives and takeaways for a presenter explaining the ideas to an audience.";
+const LECTURE_SUMMARY_INSTRUCTION: &str = "Write the front summary of this lecture as one part with chapter_id \"summary\", following the front-summary guidance. The first slide answers main_question; each later slide gives one key idea with its strongest evidence. Cite only the supplied idea IDs.";
+const LECTURE_CLOSING_INSTRUCTION: &str = "Write the lecture title, objectives and takeaways for a presenter explaining the ideas to an audience. The deck opens with a front summary, so write exactly three takeaways, following the closing guidance.";
+/// A deck with fewer slides on its chapters than this has no front summary: it would say nearly the same twice.
+const SUMMARY_FROM_SLIDES: usize = 8;
 // These idea kinds can open the figure stage through the process gate.
 pub const PROCESS_KINDS: [&str; 2] = ["mechanism", "step"];
 pub const DETAIL_KINDS: [&str; 4] = ["step", "choice", "objection", "mechanism"];
@@ -1287,7 +1291,26 @@ impl Pipeline {
             }
         }
 
-        let name = format!("lecture_r{LECTURE_REVISION}_frame");
+        // The abstract of a document tells its story in short, as the front summary does: a deck that has the summary
+        // leaves out the slides of the abstract.
+        let abstract_id = array(knowledge, "chapters")
+            .first()
+            .filter(|chapter| {
+                crate::sections::opens_with_overview(source) && matches!(chapter["title"].as_str(), Some("Tổng quan" | "Overview"))
+            })
+            .and_then(|chapter| chapter["id"].as_str().map(str::to_string));
+        let chapter_parts: Vec<Value> = parts.iter().filter(|part| part["chapter_id"].as_str() != abstract_id.as_deref()).cloned().collect();
+        let summary = self
+            .lecture_summary(knowledge, &context, &chapter_parts, &units, &section_units, &order, &positions, &relationships, budget, work_dir)
+            .await?;
+        if summary.is_some() {
+            parts = chapter_parts;
+        }
+        let name = if summary.is_some() {
+            format!("lecture_r{LECTURE_REVISION}_closing")
+        } else {
+            format!("lecture_r{LECTURE_REVISION}_frame")
+        };
         let mut frame: Option<Value> = self.load_stage(&name).and_then(|cached| {
             let mut cached = cached;
             if let Some(map) = cached.as_object_mut() {
@@ -1300,15 +1323,7 @@ impl Pipeline {
         });
         if frame.is_none() {
             self.notify("rendering", "Writing lecture objectives and summary", json!({}))?;
-            let mut frame_ids: Vec<String> = string_ids(knowledge.get("overview_ids"));
-            for chapter in array(knowledge, "chapters") {
-                for id in string_ids(chapter.get("unit_ids")) {
-                    if !frame_ids.contains(&id) {
-                        frame_ids.push(id);
-                    }
-                }
-            }
-            frame_ids.truncate(24);
+            let frame_ids = key_ideas(knowledge);
             let titles: HashMap<String, String> = batches
                 .iter()
                 .flatten()
@@ -1351,7 +1366,7 @@ impl Pipeline {
                     "lecture",
                     Contract::LectureFrame,
                     body,
-                    LECTURE_FRAME_INSTRUCTION,
+                    if summary.is_some() { LECTURE_CLOSING_INSTRUCTION } else { LECTURE_FRAME_INSTRUCTION },
                     work_dir,
                     None,
                 )
@@ -1365,12 +1380,78 @@ impl Pipeline {
             .and_then(|value| value.as_object().cloned())
             .unwrap_or_default();
         lecture.insert("schema_version".into(), json!(SCHEMA_VERSION));
+        if let Some(summary) = summary {
+            parts.insert(0, summary);
+        }
         lecture.insert("parts".into(), Value::Array(parts));
         lecture.insert("layout_seed".into(), json!(""));
         let lecture = Value::Object(lecture);
         models::validate_lecture(knowledge, &lecture).map_err(PipelineError::new)?;
         write_json(&work_dir.join("lecture.json"), &lecture)?;
         Ok(lecture)
+    }
+
+    /// The short version that opens a deck: the answer to the main question, then the key ideas with their evidence,
+    /// so a presenter with little time can stop after it. One request, over the ideas the source is built on, held to
+    /// the same contracts as every slide. A short deck has none, and a deck whose summary the AI could not write
+    /// within the rules is made without one rather than not at all.
+    #[allow(clippy::too_many_arguments)]
+    async fn lecture_summary(
+        &self,
+        knowledge: &Value,
+        context: &Value,
+        parts: &[Value],
+        units: &HashMap<String, Value>,
+        section_units: &HashMap<String, Vec<String>>,
+        order: &HashMap<String, usize>,
+        positions: &HashMap<String, f64>,
+        relationships: &[Value],
+        budget: usize,
+        work_dir: &Path,
+    ) -> Result<Option<Value>, PipelineFailure> {
+        if parts.iter().map(|part| array(part, "slides").len()).sum::<usize>() < SUMMARY_FROM_SLIDES {
+            return Ok(None);
+        }
+        let main_question = knowledge.get("main_question").cloned().unwrap_or(json!(""));
+        let ideas = json!({"id": models::SUMMARY_PART, "title": main_question, "section_ids": [], "unit_ids": key_ideas(knowledge)});
+        let Some(mut chapter) = lecture_chapter_body(&ideas, units, section_units, order, positions, relationships, budget) else {
+            return Ok(None);
+        };
+        chapter["slides"] = json!("4-5");
+        let batch = [chapter];
+        let units = units.clone();
+        let supplied = batch.to_vec();
+        let check = move |value: &mut Value| -> Result<(), String> {
+            models::check_lecture_parts(value, &supplied, &units)?;
+            let slides = array(&value["parts"][0], "slides").len();
+            if (3..=5).contains(&slides) { Ok(()) } else { Err("The front summary has 4 or 5 slides".into()) }
+        };
+        let name = format!("lecture_r{LECTURE_REVISION}_summary");
+        if let Some(mut cached) = self.load_stage(&name) {
+            if models::normalize_lecture_parts(&mut cached).is_ok() && check(&mut cached).is_ok() {
+                return Ok(array(&cached, "parts").into_iter().next());
+            }
+        }
+        self.notify("rendering", "Writing the short version of the lecture", json!({}))?;
+        let mut body = context.clone();
+        body["main_question"] = main_question;
+        body["main_conclusion"] = knowledge.get("main_conclusion").cloned().unwrap_or(Value::Null);
+        body["main_conclusion_caveats"] = knowledge.get("main_conclusion_caveats").cloned().unwrap_or(json!([]));
+        body["chapters"] = json!(batch);
+        match self
+            .request("lecture", Contract::LectureParts, body, LECTURE_SUMMARY_INSTRUCTION, work_dir, Some(&check))
+            .await
+        {
+            Ok(value) => {
+                self.save_stage(&name, value.clone())?;
+                Ok(array(&value, "parts").into_iter().next())
+            }
+            Err(PipelineFailure::Pipeline(error)) if error.message.contains("after three attempts") => {
+                self.notify("rendering", "The short version could not be written within the rules, so the slides are made without it", json!({}))?;
+                Ok(None)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     async fn figures(
@@ -2689,6 +2770,20 @@ fn string_ids(value: Option<&Value>) -> Vec<String> {
         .and_then(Value::as_array)
         .map(|items| items.iter().filter_map(Value::as_str).map(str::to_string).collect())
         .unwrap_or_default()
+}
+
+/// The ideas the whole source is built on: those of its overview, then the key ideas of each chapter.
+fn key_ideas(knowledge: &Value) -> Vec<String> {
+    let mut ids = string_ids(knowledge.get("overview_ids"));
+    for chapter in array(knowledge, "chapters") {
+        for id in string_ids(chapter.get("unit_ids")) {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+    }
+    ids.truncate(24);
+    ids
 }
 
 fn slide_range(detail: &str) -> &'static str {
@@ -4109,6 +4204,60 @@ mod tests {
         }
     }
 
+    /// A source of four chapters, which is a deck long enough for a front summary.
+    fn four_chapter_source() -> Value {
+        let mut source = author_chapter_source(true);
+        let chapters: Vec<Value> = (0..4).map(|index| json!({"start_time": index * 150, "end_time": index * 150 + 150, "title": format!("Part {index}")})).collect();
+        let info = json!({"duration": 620, "upload_date": "20240101", "description": "", "chapters": chapters});
+        source["metadata"]["chapters"] = crate::downloader::video_metadata(&info)["chapters"].clone();
+        source
+    }
+
+    fn runs(source: &Value, output: &FixtureOutput, answer: impl Fn(&str, &Value) -> Value + Send + Sync + 'static) -> (Pipeline, Value) {
+        let provider = Provider::fixture(answer);
+        (Pipeline::new(provider.clone(), provider.profile(None).unwrap(), None, None, None, None, &output.0), source.clone())
+    }
+
+    /// Change front-summary: one more request writes the short version, over the key ideas; it is the deck's first part,
+    /// and the closing slide is asked for three takeaways.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_long_enough_deck_opens_with_a_front_summary() {
+        let (output, prompts) = run_per_caption(&four_chapter_source(), "lecture").await;
+        let lecture = output.read("lecture.json");
+        let parts = array(&lecture, "parts");
+        assert_eq!(parts.len(), 5);
+        assert!(models::has_summary(&lecture));
+        assert_eq!(array(&parts[0], "slides").len(), 4);
+        assert_eq!(prompts.iter().filter(|prompt| prompt.contains(LECTURE_SUMMARY_INSTRUCTION)).count(), 1);
+        assert_eq!(prompts.iter().filter(|prompt| prompt.contains(LECTURE_CLOSING_INSTRUCTION)).count(), 1);
+        assert!(!prompts.iter().any(|prompt| prompt.contains(LECTURE_FRAME_INSTRUCTION) && !prompt.contains(LECTURE_CLOSING_INSTRUCTION)));
+        // Three chapters are six slides here: such a deck keeps its objectives and has no short version.
+        let (output, prompts) = run_per_caption(&author_chapter_source(true), "lecture").await;
+        assert!(!models::has_summary(&output.read("lecture.json")));
+        assert!(!prompts.iter().any(|prompt| prompt.contains(LECTURE_SUMMARY_INSTRUCTION)));
+    }
+
+    /// A short version that breaks the rules three times is left out; the deck is still made, as one without it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_front_summary_the_ai_cannot_write_does_not_stop_the_deck() {
+        let output = FixtureOutput::new();
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = asked.clone();
+        let (pipeline, source) = runs(&four_chapter_source(), &output, move |prompt, schema| {
+            let mut answer = per_caption_response(prompt, schema);
+            if prompt.contains(LECTURE_SUMMARY_INSTRUCTION) {
+                count.fetch_add(1, Ordering::SeqCst);
+                answer["parts"][0]["slides"][1]["unit_ids"] = json!(["not_an_idea"]);
+            }
+            answer
+        });
+        pipeline.run(&source, &json!({"language": "en", "output_format": "lecture"})).await.unwrap();
+        assert_eq!(asked.load(Ordering::SeqCst), 3);
+        let lecture = output.read("lecture.json");
+        assert!(!models::has_summary(&lecture));
+        assert_eq!(array(&lecture, "parts").len(), 4);
+    }
+
     /// Y2 (AC-M2): without author chapters the piece keeps today's computed chapters, also when
     /// the source carries a chapter list that YouTube made.
     #[tokio::test(flavor = "multi_thread")]
@@ -4226,6 +4375,30 @@ mod tests {
         assert_eq!(array(&knowledge, "sections")[0]["unit_ids"].as_array().unwrap().len(), 1);
         let page = String::from_utf8(page).unwrap();
         assert!(page.contains("zqthanks") && page.contains("Zqreference"), "the full text is on the page");
+    }
+
+    /// Change front-summary: the slides of a document's abstract say what the front summary says, so a deck with the
+    /// summary leaves them out, and one without it keeps them.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_front_summary_takes_the_place_of_the_abstract_of_a_document() {
+        let source = document_source("coffee.md", PAPER.as_bytes());
+        for (copies, expected) in [(2, &["summary", "chapter_02", "chapter_03", "chapter_04"][..]), (0, &["chapter_01", "chapter_02", "chapter_03", "chapter_04"])] {
+            let output = FixtureOutput::new();
+            let (pipeline, source) = runs(&source, &output, move |prompt, schema| {
+                let mut answer = per_caption_response(prompt, schema);
+                if schema["title"] == "LectureParts" && !prompt.contains(LECTURE_SUMMARY_INSTRUCTION) {
+                    for part in answer["parts"].as_array_mut().unwrap() {
+                        let slides = part["slides"].as_array_mut().unwrap();
+                        slides.truncate(1);
+                        slides.extend(vec![slides[0].clone(); copies]);
+                    }
+                }
+                answer
+            });
+            pipeline.run(&source, &json!({"language": "en", "output_format": "lecture"})).await.unwrap();
+            let parts = array(&output.read("lecture.json"), "parts");
+            assert_eq!(parts.iter().map(|part| part["chapter_id"].as_str().unwrap()).collect::<Vec<_>>(), expected);
+        }
     }
 
     /// The words of a page that a person can meet: its text, its labels and the texts in its scripts, without the names that only
@@ -4432,6 +4605,54 @@ mod tests {
             .and_then(|text| serde_json::from_str(&text).ok())
             .unwrap_or_else(|| json!({"language": "en"}));
         pipeline.run(&source, &preferences).await.unwrap();
+    }
+
+    /// Writes the lecture of saved pieces again with the account signed in on this computer, to read and to look at. Each
+    /// folder of DISTILL_LIVE_PIECES holds a source.json, a knowledge.json and, if it has one, a figures.json; the plan,
+    /// the deck, the same deck without its front summary and the requests go to a folder of that name in DISTILL_LIVE_OUT.
+    /// Only a subscription account is used, never a provider that charges for each call.
+    #[tokio::test]
+    #[ignore = "uses the subscription signed in on this computer"]
+    async fn lecture_live() {
+        let folder = |name: &str| PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("set {name}")));
+        let (pieces, out) = (folder("DISTILL_LIVE_PIECES"), folder("DISTILL_LIVE_OUT"));
+        let name = std::env::var("DISTILL_LIVE_PROVIDER").unwrap_or_else(|_| "claude_code".into());
+        let mut folders: Vec<PathBuf> = std::fs::read_dir(&pieces).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.join("knowledge.json").is_file()).collect();
+        folders.sort();
+        assert!(!folders.is_empty(), "no piece in {}", pieces.display());
+        // A test build never looks for the real tool by itself: this test says where it is.
+        if name == "claude_code" {
+            crate::providers::tool_seam::use_real_claude(crate::providers::real_claude_command().expect("Claude Code is installed"));
+        }
+        for piece in folders {
+            let read = |file: &str| -> Option<Value> { serde_json::from_str(&std::fs::read_to_string(piece.join(file)).ok()?).ok() };
+            let (source, knowledge, figures) = (read("source.json").unwrap(), read("knowledge.json").unwrap(), read("figures.json"));
+            let work = out.join(piece.file_name().unwrap());
+            std::fs::create_dir_all(&work).unwrap();
+            let provider = crate::providers::make_provider(&json!({"provider": name}), None).unwrap();
+            assert!(provider.is_subscription(), "{name} is not a subscription account");
+            let profile = provider.profile(None).unwrap();
+            let pipeline = Pipeline::new(provider, profile, None, None, None, None, &work);
+            let preferences = json!({"language": knowledge["language"], "output_format": "lecture"});
+            let started = std::time::Instant::now();
+            let lecture = match pipeline.lecture(&source, &knowledge, &preferences, &work).await {
+                Ok(lecture) => lecture,
+                Err(error) => {
+                    println!("{}: {error}", work.display());
+                    continue;
+                }
+            };
+            println!("{}: {:?}, front summary: {}", work.display(), started.elapsed(), models::has_summary(&lecture));
+            std::fs::write(work.join("usage.json"), serde_json::to_vec_pretty(&*pipeline.usage.lock().unwrap()).unwrap()).unwrap();
+            let mut before = lecture.clone();
+            if models::has_summary(&lecture) {
+                before["parts"].as_array_mut().unwrap().remove(0);
+            }
+            for (file, plan) in [("deck.html", &lecture), ("deck-before.html", &before)] {
+                let page = crate::renderer::lecture_page(&source, &knowledge, plan, figures.as_ref(), "forest", false).unwrap();
+                std::fs::write(work.join(file), page).unwrap();
+            }
+        }
     }
 
     #[test]
@@ -4681,7 +4902,7 @@ mod tests {
     /// size. Without the sentence the old digests came out again.
     /// The lecture digest was measured again in change `slide-face-notes`: only the `lecture.html` line moved (the summary and limits slides).
     const BASELINE_DIGEST_PAGE: &str = "dc5d79086f7496b0a0bc7476310d3b27cbe4c9242163a589a6c9ee41e3045365";
-    const BASELINE_DIGEST_LECTURE: &str = "85b4d994c5496d2a43938cc40118f2b629b37ae2392185414f68322b3d15f53e";
+    const BASELINE_DIGEST_LECTURE: &str = "c18cafffac04667ed868675ba6978db4b1e9b3680512360d9b5485d6a6d3cf62";
 
     /// video-analysis F4, scope point 1: a source without a screen track (or with an empty one) gets
     /// no screen request, and its requests, saved files, stored stages and generation record are the

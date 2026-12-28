@@ -124,7 +124,7 @@
   const aiText = field => written.has(field) && !typedIn.has(field);
   const insertAt = (number, edge) => {
     const spotAt = points[number]?.[edge];
-    if (spotAt && !adding) window.parent.postMessage({type: 'distill-insert', part: spotAt[0], at: spotAt[1], slide: shownNumber(number - 1), edge}, '*');
+    if (spotAt && !adding) window.parent.postMessage({type: 'distill-insert', part: spotAt[0], at: spotAt[1], slide: shownNumber(number - 1), edge, ...(deck.dataset.summary && {front: true})}, '*');
   };
   addEventListener('click', event => {
     const add = event.target.closest?.('.insert-add');
@@ -278,6 +278,9 @@
   const sizes = {};  // slides in each part
   for (const frame of frames) if (frame.dataset.slide) { const [part] = spot(frame.dataset.slide); sizes[part] = (sizes[part] || 0) + 1; }
   const parts = Object.keys(sizes).length;
+  // A deck that opens with its short version holds it as the first part, which has no number for the audience.
+  const front = deck.dataset.summary ? 1 : 0;
+  const partName = part => part < front ? 'summary' : `part ${part + 1 - front}`;
   const element = (tag, className, text) => {
     const node = document.createElement(tag);
     if (className) node.className = className;
@@ -444,7 +447,7 @@
       item.classList.toggle('is-current', on);
       if (on) { open.setAttribute('aria-current', 'true'); item.scrollIntoView({block: 'nearest'}); } else open.removeAttribute('aria-current');
     });
-    label.textContent = type === 'slide' ? `Slide ${shown + 1} · part ${part + 1}` : type === 'divider' ? `Part ${part + 1} divider` : `Slide ${shown + 1} · made from the deck`;
+    label.textContent = type === 'slide' ? `Slide ${shown + 1} · ${partName(part)}` : type === 'divider' ? `Part ${part + 1 - front} divider` : `Slide ${shown + 1} · made from the deck`;
     for (const name of ['up', 'down', 'hide', 'title', 'duplicate', 'layout', 'delete']) buttons[name].disabled = type !== 'slide';
     const untitled = type === 'slide' && titleHidden(frame);
     buttons.title.setAttribute('aria-pressed', String(untitled));

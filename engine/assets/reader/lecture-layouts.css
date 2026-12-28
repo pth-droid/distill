@@ -27,6 +27,13 @@
   .slide .recap-lead .conclusion{margin-bottom:0}
   .slide .recap-flag{margin-top:14px;font-size:max(20px,calc(var(--text) * .78));line-height:1.38}
 
+  /* Big figures: the words stand level with their figure, and a unit that is a word stands a space away from it. */
+  .layout-big-numbers:is(.variant-3,.variant-4) .kpi-note{grid-row:1/3;align-self:center}
+  .layout-big-numbers.variant-4 .kpi:first-child .kpi-note{padding-bottom:0}
+  .layout-big-numbers.variant-3 .kpis:has(.words){--fig:80px}
+  .kpi-value .words{display:block;margin-bottom:.1em;font-size:max(28px,.36em);line-height:1.05;letter-spacing:0;color:var(--ink)}
+  .kpi-value .unit.worded{margin-left:.24em}
+
   /* Limits: that there are points (they are read in the presenter notes), then the source and the honesty note. */
   .kind-limits .limits-line{margin-bottom:22px;font-size:calc(var(--text) * 1.04);line-height:1.38}
   .kind-limits .source-line{margin-top:14px;font-size:max(20px,var(--small))}

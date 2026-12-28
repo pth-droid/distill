@@ -2054,6 +2054,17 @@ pub fn check_lecture_parts(
     Ok(())
 }
 
+/// The part that opens a deck with its short version: the answer, then the key ideas with their evidence. It holds
+/// slides as every part does, so they are edited, moved and asked about the same way, but it belongs to no chapter.
+/// Only the first part of a deck can be one. A deck made before this part existed has none.
+pub const SUMMARY_PART: &str = "summary";
+
+pub fn has_summary(lecture: &Value) -> bool {
+    list(lecture, "parts")
+        .first()
+        .is_some_and(|part| part.get("chapter_id").and_then(Value::as_str) == Some(SUMMARY_PART))
+}
+
 pub fn validate_lecture(knowledge: &Value, lecture: &Value) -> Result<(), String> {
     let units = units_by_id(knowledge);
     let mut chapters: std::collections::HashSet<String> = list(knowledge, "chapters")
@@ -2062,8 +2073,9 @@ pub fn validate_lecture(knowledge: &Value, lecture: &Value) -> Result<(), String
         .map(str::to_string)
         .collect();
     chapters.insert("overview".into());
-    for part in list(lecture, "parts") {
-        if !chapters.contains(part.get("chapter_id").and_then(Value::as_str).unwrap_or_default()) {
+    let summary = has_summary(lecture);
+    for (index, part) in list(lecture, "parts").iter().enumerate() {
+        if !(summary && index == 0) && !chapters.contains(part.get("chapter_id").and_then(Value::as_str).unwrap_or_default()) {
             return Err(format!(
                 "Lecture part references unknown chapter {}",
                 part.get("chapter_id").and_then(Value::as_str).unwrap_or_default()
