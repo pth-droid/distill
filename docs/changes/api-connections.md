@@ -27,6 +27,15 @@ Status: built (PR 50); not released. Written 2026-12-28.
 
 32,768 is below all of these, keeps one request inside the app's 10-minute wait, and bounds what a run that goes wrong can cost. The app sets no limit for the Codex and Claude Code tools.
 
+## Why there is an output limit at all
+- It is a fuse for one request: a model that runs on cannot write, and bill, without end. It is not a limit on a whole job, which makes several requests.
+- It helps a request end inside the app's 10-minute wait. A request that is cut off by the wait gives nothing, and the service may still bill it. The limit does not guarantee this: a slow model can take longer.
+- The Anthropic API requires the number. Other services use their own default when it is missing, which differs from service to service.
+
+What follows when an answer reaches the limit: while the source is read, the app splits that part and asks again; in the later stages it cannot, and the job stops with an error. A model's own limit does the same, so this is not a reason to set ours.
+
+The earlier limit of 8,192 had no reason recorded in the repository.
+
 ## Why thinking was off for DeepSeek
 `EVALUATION.md`: on 2026-10-05 a real run at 32,768 tokens used all of them for thinking and left no room for the answer. That was an earlier DeepSeek model and its default (high) level.
 
