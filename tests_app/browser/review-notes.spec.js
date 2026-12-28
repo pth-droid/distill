@@ -33,6 +33,11 @@ const LIMITS = [
 const OLD_LIMIT = 'Authored fixture; numbers are teaching examples, not measurements.';
 const HOSTILE = '<img src=x onerror="window.__noteXss=1"> & "q"';
 
+// The frames of the deck by what their slide is: the summary, the limits, and every other one.
+const RECAP = '.slide-frame:has(.kind-recap)';
+const LIMITS_FRAME = '.slide-frame:has(.kind-limits)';
+const CITING = '.slide-frame:not(:has(.kind-recap, .kind-limits))';
+
 // Nothing leaves the machine: the page makes no request and raises no error.
 function watch(page, context) {
   const problems = [];
@@ -85,11 +90,14 @@ test('deck: the speaker notes, the summary slide and the limits slide read in wo
   const problems = await watch(page, context);
   await page.goto(fixture('deck'));
   // The notes of the slide that cites the idea (the first points slide).
-  await expect(page.locator('aside.notes ul.caveats li')).toHaveText([UNIT]);
-  await expect(page.locator('.slide.kind-recap .caveats li')).toHaveText(CONCLUSION);
-  const limits = page.locator('.slide.kind-limits li');
-  await expect(limits).toHaveCount(5);
-  for (const [index, limit] of LIMITS.entries()) await expect(limits.nth(index)).toContainText(limit);
+  await expect(page.locator(`${CITING} aside.notes ul.caveats li`)).toHaveText([UNIT]);
+  // The caveats of the conclusion and the limitations are in the notes of their slides, all of them, not on the slides
+  // (change slide-face-notes).
+  await expect(page.locator(`${RECAP} aside.notes ul.caveats li`)).toHaveText(CONCLUSION);
+  await expect(page.locator('.slide.kind-recap .caveats')).toHaveCount(0);
+  await expect(page.locator(`${LIMITS_FRAME} aside.notes ul.limitations li`)).toHaveText([...LIMITS, OLD_LIMIT]);
+  await expect(page.locator('.slide.kind-limits li')).toHaveCount(0);
+  await expect(page.locator('.slide.kind-limits .limits-count p')).toContainText(`Có ${LIMITS.length + 1} điểm cần lưu ý`);
   // The notes are on view in the notes panel, and the words are what the presenter reads.
   await show(page, 6);
   await page.locator('#notes-toggle').click();
@@ -101,9 +109,9 @@ test('deck: the speaker notes, the summary slide and the limits slide read in wo
 test('the editor of the deck reads in words too', async ({page}) => {
   const words = async selector => [...new Set(await page.locator(selector).allTextContents())];
   await page.goto(fixture('deck-edit'));
-  await expect(page.locator('.slide.kind-recap .caveats li').first()).toBeAttached();
-  expect(await words('.slide.kind-recap .caveats li')).toEqual(CONCLUSION);
-  expect(await words('aside.notes ul.caveats li')).toEqual([UNIT]);
+  await expect(page.locator(`${RECAP} aside.notes ul.caveats li`).first()).toBeAttached();
+  expect(await words(`${RECAP} aside.notes ul.caveats li`)).toEqual(CONCLUSION);
+  expect(await words(`${CITING} aside.notes ul.caveats li`)).toEqual([UNIT]);
   expect(await page.evaluate(() => document.documentElement.textContent)).not.toMatch(ID);
 });
 
@@ -116,7 +124,7 @@ test('a title that is markup stays text in the notes of the page and of the deck
   await expect(page.locator('#detail-content img')).toHaveCount(0);
   expect(await page.evaluate(() => window.__noteXss)).toBeUndefined();
   await page.goto(fixture('deck-hostile'));
-  await expect(page.locator('aside.notes ul.caveats li')).toContainText(`“${HOSTILE}”`);
+  await expect(page.locator(`${CITING} aside.notes ul.caveats li`)).toContainText(`“${HOSTILE}”`);
   await expect(page.locator('aside.notes img, .slide img')).toHaveCount(0);
   expect(await page.evaluate(() => window.__noteXss)).toBeUndefined();
   expect(problems).toEqual([]);

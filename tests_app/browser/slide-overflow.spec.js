@@ -88,11 +88,19 @@ for (const deck of DECKS) {
           number: frames.indexOf(frame) + 1,
           title: text(frame, 'h2'),
           conclusion: Boolean(frame.querySelector('.conclusion')),
-          caveats: Boolean(frame.querySelector('.caveats')),
+          caveats: Boolean(frame.querySelector('.slide .caveats')),
+          flag: text(frame, '.slide .recap-flag'),
+          noted: frame.querySelectorAll('.notes ul.caveats>li').length,
           takeaways: frame.querySelectorAll('.bullets>li, .big-list>li').length,
           notes: text(frame, '.notes'),
         })),
         next: frames[frames.length - 1].querySelector('.kind-limits') !== null,
+        limits: {
+          face: text(frames[frames.length - 1], '.slide .limits-count p'),
+          listed: frames[frames.length - 1].querySelectorAll('.slide li').length,
+          noted: frames[frames.length - 1].querySelectorAll('.notes ul.limitations>li').length,
+        },
+        builds: document.querySelectorAll('.kind-recap ~ * [data-build], .slide-frame:has(.kind-recap, .kind-limits) .notes [data-build]').length,
       };
     });
     // Every slide of these decks fits: none is cut (spec point 4 is only a last resort).
@@ -103,8 +111,15 @@ for (const deck of DECKS) {
     expect(facts.notes).toBe(facts.total);
     expect(facts.recaps.length).toBe(2);
     const [a, b] = facts.recaps;
-    expect(a).toMatchObject({title: 'Điều cần nhớ', conclusion: true, caveats: true, takeaways: 0, number: facts.total - 2});
-    expect(b).toMatchObject({title: 'Điều cần nhớ (tiếp)', conclusion: false, caveats: false, number: facts.total - 1,
+    expect(a).toMatchObject({title: 'Điều cần nhớ', conclusion: true, caveats: false, takeaways: 0, number: facts.total - 2,
+      flag: 'Kết luận này có điểm cần lưu ý, xem ghi chú người trình bày.'});
+    // The long review notes are in the presenter notes, all of them (change slide-face-notes).
+    expect(a.noted).toBeGreaterThanOrEqual(2);
+    expect(facts.limits.listed).toBe(0);
+    expect(facts.limits.noted).toBeGreaterThanOrEqual(5);
+    expect(facts.limits.face).toBe(`Có ${facts.limits.noted} điểm cần lưu ý khi dùng lại nội dung này, xem ghi chú người trình bày.`);
+    expect(facts.builds).toBe(0);
+    expect(b).toMatchObject({title: 'Điều cần nhớ (tiếp)', conclusion: false, caveats: false, flag: '', noted: 0, number: facts.total - 1,
       notes: 'Slide này không có ghi chú.'});
     expect(b.takeaways).toBeGreaterThanOrEqual(5);
     expect(facts.outline.slice(-3)).toEqual(['Điều cần nhớ', 'Điều cần nhớ (tiếp)', 'Giới hạn và nguồn']);
@@ -180,9 +195,10 @@ test('slide overflow: recap-cut, stacked reading: the whole text of the slide th
     return {cut: slide.classList.contains('cut'), overflow: getComputedStyle(content).overflowY,
       mark: document.querySelectorAll('.cut-mark, .cut-text').length, length: conclusion.textContent.length,
       end: conclusion.textContent.trim().slice(-39), caveats: slide.querySelectorAll('.caveats>li').length,
+      noted: slide.closest('.slide-frame').querySelectorAll('.notes ul.caveats>li').length,
       shown: content.scrollHeight <= content.clientHeight + 1};
   });
-  expect(facts).toMatchObject({cut: false, overflow: 'visible', mark: 0, caveats: 3, shown: true});
+  expect(facts).toMatchObject({cut: false, overflow: 'visible', mark: 0, caveats: 0, noted: 3, shown: true});
   expect(facts.length).toBeGreaterThan(1250);
   expect(facts.end).toBe('cũng không nêu ngân sách cho từng việc.');
 });
@@ -207,7 +223,9 @@ test('slide overflow: recap-cut: the full text of the cut slide is in its notes 
       first: notes.firstElementChild === block,
       heading: block?.querySelector('.notes-label')?.textContent,
       text: block?.textContent.replace(/\s+/g, ' ') || '',
-      caveats: [...frame.querySelectorAll('.slide .caveats>li')].map(item => item.textContent.replace(/\s+/g, ' ').trim()),
+      caveats: [...notes.querySelectorAll('ul.caveats>li')].map(item => item.textContent.replace(/\s+/g, ' ').trim()),
+      face: frame.querySelectorAll('.slide .caveats').length,
+      all: notes.textContent.replace(/\s+/g, ' '),
       conclusion: frame.querySelector('.slide .conclusion').textContent.replace(/\s+/g, ' ').trim(),
       others: frames.filter(item => item !== frame && item.querySelector('.cut-text')).length,
       fields: block ? block.querySelectorAll('[data-field], [id], [contenteditable]').length : -1,
@@ -216,8 +234,11 @@ test('slide overflow: recap-cut: the full text of the cut slide is in its notes 
   expect(facts).toMatchObject({first: true, heading: 'Toàn văn của slide', others: 0, fields: 0});
   expect(facts.text).toContain('cũng không nêu ngân sách cho từng việc.');
   expect(facts.text).toContain(facts.conclusion);
+  // The caveats are not on the slide: they are in its notes, below the copy of the slide's text.
+  expect(facts.face).toBe(0);
   expect(facts.caveats.length).toBe(3);
-  for (const caveat of facts.caveats) expect(facts.text).toContain(caveat);
+  for (const caveat of facts.caveats) expect(facts.all).toContain(caveat);
+  expect(facts.text).toContain('Kết luận này có điểm cần lưu ý');
   // The mark has a name, and Enter on it opens the notes without moving the deck.
   const mark = frame.getByRole('button', {name: 'Slide bị cắt bớt: toàn văn ở phần ghi chú'});
   await expect(mark).toHaveCount(1);
@@ -245,4 +266,18 @@ test('slide overflow: recap-cut: the full text of the cut slide is in its notes 
   await expect(frame.locator('.cut-text')).toHaveCount(0);
   await expect(frame.locator('.cut-mark')).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+// Change slide-face-notes: the summary and limits slides point at the presenter notes, where the long review notes are.
+// Print and pictures have no notes, so there the words that point at them are left out; nothing else changes.
+test('slide face notes: the pointer to the notes is shown on the screen and left out of print', async ({page}) => {
+  await page.setViewportSize({width: 1280, height: 720});
+  await page.goto(page_('recap-run6'));
+  const pointers = page.locator('.slide .to-notes');
+  await expect(pointers).toHaveCount(2);
+  const shown = () => pointers.evaluateAll(items => items.map(item => getComputedStyle(item).display !== 'none'));
+  expect(await shown()).toEqual([true, true]);
+  await page.emulateMedia({media: 'print'});
+  expect(await shown()).toEqual([false, false]);
+  expect((await page.locator('.slide .recap-flag').innerText()).trim()).toBe('Kết luận này có điểm cần lưu ý.');
 });
