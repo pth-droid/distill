@@ -42,7 +42,9 @@ function watch(page) {
 }
 const appWindow = page => page.addInitScript(() => { window.distillDesktop = true; });
 /** Makes a piece from the PDF (or from Markdown), and opens it as a person does. */
-async function piece(page, {name = 'paper.pdf', text = pdf(PAGES), type = 'application/pdf', language = 'en'} = {}) {
+async function piece(page, {wide = false, name = 'paper.pdf', text = pdf(PAGES), type = 'application/pdf', language = 'en'} = {}) {
+  // A window without a right column shows the document's own words under their stop, all at once (change reading-focus).
+  if (!wide) await page.setViewportSize({width: 1000, height: 720});
   await page.goto('/#new');
   await expect(page.locator('#create-button')).toBeEnabled();
   const id = await page.evaluate(async ({name, text, type, language}) => {
@@ -65,7 +67,7 @@ async function piece(page, {name = 'paper.pdf', text = pdf(PAGES), type = 'appli
   made.push(id);
   await page.evaluate(async id => { await loadLibrary(); openPage(id); }, id);
   const frame = page.frameLocator('#reader-frame');
-  await openTexts(frame);
+  if (!wide) await openTexts(frame);
   return {id, frame};
 }
 /** The document's own words stand in closed boxes in the stops of the route: opens each, as a person does. */
@@ -239,6 +241,17 @@ test('F24: in the one box of many sections each row keeps its button', async ({p
   await box.locator('.source-text', {hasText: 'The white sample'}).locator('summary').click();
   await button(frame, 'The white sample').click();
   await expect(page.locator('#original-passages')).toContainText('The white sample was dried');
+});
+
+test('in a wide window a row of the right column opens the page of the original', async ({page}) => {
+  await appWindow(page);
+  await page.setViewportSize({width: 1440, height: 900});
+  const {frame} = await piece(page, {wide: true}), place = row(frame, 'The green sample');
+  await expect(place).toBeHidden();
+  await frame.locator('.chapter-note', {has: place}).locator('.side-source').click();
+  await expect(place).toBeVisible();
+  await button(frame, 'The green sample').click();
+  await expect(page.locator('#original-passages')).toContainText('The green sample');
 });
 
 test('AC-P11: in the rows of the full text the place itself is the button, and it can be seen, named and pressed', async ({page}) => {

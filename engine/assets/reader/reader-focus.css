@@ -62,17 +62,32 @@
 
 /* The quotes of one text take the place of the notes in the right column, and give it back when they close. They stay where
    they are in the page and only look moved, so the page's own script and the print find them. */
-.side-quotes-head{display:none}
+.side-quotes-head,.side-source{display:none}
 @media screen{
-  .focus-side .note-quotes.in-side{position:fixed;z-index:7;top:0;bottom:0;left:var(--side-left);width:var(--side-width);margin:0;padding:0 8px 24px 12px;overflow-y:auto;overscroll-behavior:contain;background:var(--paper);border-left:1px solid var(--line);animation:side-quotes .15s ease-out}
+  .focus-side .chapter-head{position:relative}
+  .focus-side .side-source{display:block;position:absolute;top:0;left:calc(100% + 14px);width:208px;min-height:28px;padding:2px 0;border:0;background:none;color:var(--accent);font-size:.78rem;font-weight:400;text-align:left;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+  /* The whole text of a stop, in one narrow column. */
+  .in-side .source-texts>summary,.in-side>.source-text:only-of-type>summary{display:none}
+  .in-side .source-texts>:not(summary){margin-left:0}
+  .in-side :is(.source-text,.source-texts){border:0}
+  .in-side .source-text-title{display:none}
+  .focus-reading .in-side .source-row{display:block;padding:6px 0;border:0}
+  .focus-reading .in-side .source-row p{padding:8px 12px;font-size:.92rem;line-height:1.6}
+  .focus-reading .in-side .source-row.highlight{background:none}
+  .focus-reading .in-side .source-row.highlight p{box-shadow:0 0 0 2px var(--accent)}
+  .in-side .source-row:focus{outline:none}
+}
+@media screen{
+  .focus-side .stop-texts.to-side:not(.in-side){display:none}
+  .focus-side :is(.note-quotes,.stop-texts).in-side{position:fixed;z-index:7;top:0;bottom:0;left:var(--side-left);width:var(--side-width);margin:0;padding:0 8px 24px 12px;overflow-y:auto;overscroll-behavior:contain;background:var(--paper);border-left:1px solid var(--line);animation:side-quotes .15s ease-out}
   .in-side>.side-quotes-head{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;z-index:1;margin:0 0 4px;padding:12px 0 6px;background:var(--paper);font-size:.9rem;font-weight:650}
   .side-quotes-head button{flex:none;width:36px;min-height:36px;padding:0;font-size:1rem;line-height:1}
   .focus-reading .in-side :is(.evidence-entry,.evidence-group){margin:0 0 16px;padding:0;border:0}
   .focus-reading .in-side blockquote{margin:0 0 8px;padding:10px 12px;font-size:.92rem;line-height:1.6}
   .focus-side .is-quoted{background:var(--tint);box-shadow:-10px 0 0 var(--tint);border-radius:0 6px 6px 0}
 }
-@media screen and (max-width:1100px){.focus-side .note-quotes.in-side{top:52px}}
-@media(prefers-reduced-motion:reduce){.focus-side .note-quotes.in-side{animation:none}}
+@media screen and (max-width:1100px){.focus-side :is(.note-quotes,.stop-texts).in-side{top:52px}}
+@media(prefers-reduced-motion:reduce){.focus-side .in-side{animation:none!important}}
 @keyframes side-quotes{from{opacity:0}}
 
 /* The choice of the notes: in the right column, or under the switch of the reading level */

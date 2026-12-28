@@ -17,8 +17,9 @@
   });
   document.querySelectorAll('.quotes-button').forEach(button => {
     const count = Number(button.textContent.match(/\d+/)?.[0] || 1);
-    button.textContent = count > 1 ? t(`Show original (${count})`, `Xem nguyên văn (${count})`) : t('Show original', 'Xem nguyên văn');
+    button.textContent = count > 1 ? t(`Show quotes (${count})`, `Xem câu gốc (${count})`) : t('Show quote', 'Xem câu gốc');
   });
+  if (JSON.parse(data.textContent).document) document.querySelectorAll('.note-quotes button.source-link').forEach(button => { button.textContent = t('See it in its section', 'Xem câu này trong mục'); });
 
   // ---------- The choice: notes on demand, or always ----------
   const KEY = 'distill-notes', framed = window.parent !== window;
@@ -54,49 +55,102 @@
   if (home && column && notes) {
     const holder = el('div', 'focus-side-holder');
     column.prepend(holder);
-    // The quotes of one text at a time, in the place of the notes. The page's own button opens and closes them.
+    // The main column holds only what Distill wrote. The document's own words open in the right column, one at a time, in the
+    // place of the notes: the quotes of one text, or the whole text of a stop.
     let open = null;
     const isSide = () => main.classList.contains('focus-side');
     const buttonOf = quotes => document.querySelector(`.quotes-button[aria-controls="${CSS.escape(quotes.id)}"]`);
+    const isTexts = node => node.classList.contains('stop-texts');
     const away = new IntersectionObserver(entries => { if (open && entries.some(entry => entry.target === open.text && !entry.isIntersecting)) close(false); });
+    const shut = node => {
+      if (isTexts(node)) node.querySelectorAll('details[open]').forEach(part => { part.open = false; });
+      else if (!node.hidden) buttonOf(node)?.click();
+    };
     const release = () => {
       if (!open) return;
       away.disconnect();
-      open.quotes.classList.remove('in-side');
+      open.node.classList.remove('in-side');
       open.text.classList.remove('is-quoted');
       open = null;
     };
     function close(person) {
-      const {quotes} = open, button = buttonOf(quotes), inside = quotes.contains(document.activeElement);
+      const {node, text} = open, inside = node.contains(document.activeElement);
+      const from = isTexts(node) ? node.closest('.chapter-note').querySelector('.side-source') : buttonOf(node);
       release();
-      if (!quotes.hidden) button.click();
-      if (person || inside) button.focus({preventScroll: true});
+      shut(node);
+      if (person || inside) from?.focus({preventScroll: true});
     }
-    function show(quotes) {
+    // `anchor` is what the person reads while the column shows a passage: the main column then stays where it is.
+    function show(node, anchor) {
+      const last = open?.node;
       release();
-      notes.querySelectorAll('.digest-proof>.note-quotes:not([hidden])').forEach(other => { if (other !== quotes) buttonOf(other)?.click(); });
-      const text = quotes.closest('.note-idea,.stop-reply,.paper-card dl>div') || quotes.parentElement;
-      if (!quotes.querySelector(':scope>.side-quotes-head')) {
-        const head = el('div', 'side-quotes-head'), shut = el('button', '', '✕');
-        shut.type = 'button';
-        shut.setAttribute('aria-label', t('Close the original words', 'Đóng nguyên văn'));
-        shut.addEventListener('click', () => close(true));
-        head.append(el('span', '', t('Original words', 'Nguyên văn')), shut);
-        quotes.prepend(head);
+      if (last && last !== node) shut(last);
+      notes.querySelectorAll('.digest-proof>.note-quotes:not([hidden])').forEach(other => { if (other !== node) shut(other); });
+      const texts = isTexts(node), own = node.closest(texts ? '.chapter-note' : '.note-idea,.stop-reply,.paper-card dl>div') || node.parentElement, text = anchor || own;
+      if (!node.querySelector(':scope>.side-quotes-head')) {
+        const head = el('div', 'side-quotes-head'), cross = el('button', '', '✕');
+        cross.type = 'button';
+        cross.setAttribute('aria-label', t('Close the original words', 'Đóng bản gốc'));
+        cross.addEventListener('click', () => close(true));
+        head.append(el('span', '', texts ? t('The original of this section', 'Bản gốc của mục này') : t('Original words', 'Câu gốc')), cross);
+        node.prepend(head);
       }
-      open = {quotes, text};
-      quotes.classList.add('in-side');
-      text.classList.add('is-quoted');
-      quotes.scrollTop = 0;
+      open = {node, text};
+      node.classList.add('in-side');
+      if (!texts) text.classList.add('is-quoted');
+      node.scrollTop = 0;
+      if (texts) {
+        const box = text.getBoundingClientRect(), found = node.querySelector('.highlight,.app-found');
+        if (!anchor && (box.bottom < 0 || box.top > innerHeight)) text.scrollIntoView({block: 'start', behavior: 'instant'});
+        if (found) {
+          node.scrollTop = found.getBoundingClientRect().top - node.getBoundingClientRect().top - node.clientHeight / 3;
+          found.focus({preventScroll: true});
+        }
+      }
       // Reading on past the text ends it: the notes come back by themselves.
       away.observe(text);
     }
+    // A citation, or "see it in its section", opens a part of a text. The person stays at the sentence, so the page's own way
+    // back, which this very press brought up, has nothing to go back to.
+    const back = () => document.querySelector('.route-back:not([hidden])');
+    let pressed = null;
+    document.addEventListener('click', event => {
+      const link = event.target.closest?.('.inline-citation,.note-quotes button.source-link');
+      const inside = link && isSide() && column.contains(link) && !link.closest('.learning-layout,#source-browser,.stop-texts');
+      pressed = inside ? {anchor: open?.node.contains(link) ? open.text : link.closest('.note-idea,.stop-reply,dl>div,p,li,section'), back: Boolean(back()), top: scrollY} : null;
+    }, true);
+    document.addEventListener('click', () => {
+      const from = pressed, found = from && notes.querySelector('.stop-texts.to-side .highlight'), texts = found?.closest('.stop-texts');
+      pressed = null;
+      if (!texts) return;
+      found.closest('details').open = true;
+      if (!from.back && scrollY === from.top) back()?.click();
+      show(texts, from.anchor);
+    });
+    // Back of the browser gives the place back too.
+    addEventListener('popstate', () => { if (open && isTexts(open.node)) close(false); });
     document.addEventListener('click', event => {
       const button = event.target.closest?.('.quotes-button'), quotes = button && document.getElementById(button.getAttribute('aria-controls'));
       if (!quotes || !isSide() || !notes.contains(quotes)) return;
-      if (quotes.hidden) { if (open?.quotes === quotes) release(); return; }
+      if (quotes.hidden) { if (open?.node === quotes) release(); return; }
       show(quotes);
       if (event.detail === 0 && event.isTrusted) quotes.querySelector('.side-quotes-head button').focus({preventScroll: true});
+    });
+    // Each stop has one button in the margin for its whole text. The contents, a search and "see it in its section" open a part
+    // of the text themselves: the column follows them.
+    notes.querySelectorAll('.stop-texts').forEach(texts => {
+      const parts = texts.querySelectorAll('details'), head = texts.closest('.chapter-note')?.querySelector('.chapter-head');
+      if (!parts.length || !head) return;
+      texts.classList.add('to-side');
+      const button = el('button', 'side-source', t('Read the original of this section', 'Đọc bản gốc của mục này'));
+      button.type = 'button';
+      button.addEventListener('click', event => {
+        parts.forEach(part => { part.open = true; });
+        show(texts);
+        if (event.detail === 0 && event.isTrusted) texts.querySelector('.side-quotes-head button').focus({preventScroll: true});
+      });
+      head.append(button);
+      texts.addEventListener('toggle', event => { if (event.target.open && isSide() && open?.node !== texts) show(texts); }, true);
     });
     addEventListener('keydown', event => { if (event.key === 'Escape' && open && !event.defaultPrevented) close(true); });
     const measure = () => {
@@ -108,7 +162,7 @@
       main.style.setProperty('--side-left', `${left}px`);
       main.style.setProperty('--side-width', `${Math.min(560, document.documentElement.clientWidth - left)}px`);
       if (was && !side) release();
-      else if (!was && side) { const first = notes.querySelector('.digest-proof>.note-quotes:not([hidden])'); if (first) show(first); }
+      else if (!was && side) { const first = notes.querySelector('.digest-proof>.note-quotes:not([hidden]),.stop-texts.to-side:has(details[open])'); if (first) show(first); }
     };
     measure();
     new ResizeObserver(measure).observe(column);

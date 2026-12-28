@@ -84,9 +84,20 @@ test('after a jump to a passage, Back of the browser returns to the place and ke
   const before = await page.evaluate(() => scrollY);
   await link.click();
   await expect.poll(() => page.evaluate(() => Boolean(document.activeElement.closest('[data-snippet-id]')))).toBe(true);
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(before + 200);
+  // The passage opens in the right column and the text stays (change reading-focus).
+  await expect(page.locator('.stop-texts.in-side')).toBeVisible();
+  expect(await page.evaluate(() => scrollY)).toBe(before);
   await page.goBack();
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(before + 60);
+  await expect(page.locator('.stop-texts.in-side')).toHaveCount(0);
+  expect(await page.evaluate(() => scrollY)).toBe(before);
+  // A narrow window has no right column: the page jumps, and Back returns.
+  await page.setViewportSize({width: 700, height: 300});
+  await link.scrollIntoViewIfNeeded();
+  const narrow = await page.evaluate(() => scrollY);
+  await link.click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(narrow + 200);
+  await page.goBack();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeLessThan(narrow + 60);
   expect(page.url().startsWith(url)).toBe(true);
   expect(errors).toEqual([]);
 });
