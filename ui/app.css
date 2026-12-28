@@ -1016,16 +1016,19 @@ input[type=color]::-moz-color-swatch{border:0;border-radius:50%}
   .app-footer{flex-direction:column;gap:4px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
-/* A small or zoomed window while a piece is open: the text gets the screen. The actions wait behind one button. */
-.reader-more{display:none}
-@media (max-width:640px),(max-height:500px){
+/* A low window (a small or zoomed one) while a piece is open: the text gets the screen. The actions wait behind one button. */
+.reader-more,.reader-theme{display:none}
+@media (max-height:560px){
   body:has(#view-reader:not([hidden])) .rail{display:none}
   body:has(#view-reader:not([hidden])) main{margin:0;padding:8px}
   #view-reader{position:relative;gap:8px}
-  #view-reader .reader-header{flex-wrap:nowrap;gap:8px}
+  #view-reader .reader-header{gap:8px}
   #view-reader .reader-header h1{order:0;flex:1 1 0;min-width:0;font-size:1rem}
   #view-reader .reader-more{display:inline-flex;margin-left:auto}
   #view-reader .reader-actions{display:none;position:absolute;z-index:40;top:52px;right:0;flex-direction:column;align-items:stretch;max-height:calc(100dvh - 68px);overflow:auto;padding:10px;border-radius:18px;background:var(--sheet);box-shadow:var(--shadow-sheet)}
   #view-reader .reader-header.more-open .reader-actions{display:flex}
+  #view-reader .reader-theme{display:inline-flex}
+  #view-reader .edit-bar{order:5;flex-basis:100%}
   #view-reader .frame-wrap{height:calc(100dvh - 68px);min-height:240px;border-radius:14px}
+  body:has(#edit-bar:not([hidden])) #view-reader .frame-wrap{height:calc(100dvh - 120px)}
 }

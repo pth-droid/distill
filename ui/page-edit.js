@@ -33,7 +33,7 @@ function pageOpened(){closeOriginal(false);leaveAsk();pageEdit.on=false;pageEdit
 function pageEditMode(on){
   closeOriginal(false);leaveAsk();pageEdit.on=on;pageEdit.edit=blankPageEdit();state.edit=blankEdit(1);
   $('edit-bar').hidden=!on;$('edit-add-stop').hidden=true;$('page-edit').hidden=on;$('reader-export').hidden=on;reviewedShown(!on);paintVideoPanel();if(!on)loadPieceVideo();
-  showFrame(`${pageRoute(on?'edit':'reading')}?r=${Date.now()}`);pageEditStatus();
+  reloadFrame(`${pageRoute(on?'edit':'reading')}?r=${Date.now()}`);pageEditStatus();
 }
 async function editPage(){
   const button=$('page-edit');button.disabled=true;

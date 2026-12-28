@@ -18,10 +18,8 @@
   .graph-grid .idea-card>.inline-citations{position:absolute;right:12px;bottom:8px;vertical-align:baseline}
   .idea-node.app-linked{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent)}
 
-  /* The search: its hits stand where the page's own list stood, as long as the field holds a word. */
+  /* The search: what was found in the page's own words stands above the page's list, as long as the field holds a word. */
   #source-search:placeholder-shown~.app-hits{display:none}
-  #source-search:not(:placeholder-shown)~#transcript-list{display:none}
-  .app-show-list #source-search~#transcript-list{display:block}
   .app-hits{max-width:900px}
   .app-hits-group{margin:18px 0 8px;font-size:.9rem;color:var(--muted)}
   .app-hit{display:block;width:100%;margin:0 0 8px;text-align:left;font-size:.88rem;line-height:1.55;overflow-wrap:anywhere}
@@ -29,16 +27,20 @@
   .app-hit mark{background:#f2d06b;color:#222b30;border-radius:3px;padding:0 1px}
   .app-hits-none{color:var(--muted)}
   .app-found{outline:3px solid var(--accent);outline-offset:4px;border-radius:6px}
-  .app-search-return{position:fixed;z-index:31;left:16px;bottom:16px;min-height:40px;border-color:var(--accent);background:var(--accent);color:var(--surface);font-size:.85rem;font-weight:650;box-shadow:0 4px 14px #00000033}
+  .app-search-return{position:fixed;z-index:31;right:16px;bottom:16px;min-height:40px;border-color:var(--accent);background:var(--accent);color:var(--surface);font-size:.85rem;font-weight:650;box-shadow:0 4px 14px #00000033}
   .app-search-return:hover{background:var(--accent);color:var(--surface);filter:brightness(1.1)}
   .app-search-return[hidden]{display:none}
 }
 /* Wide: the "Back" of the page stands under the route, where it covers no text. */
 @media screen and (min-width:1101px){
   body:has(>main.has-route) .route-back{left:16px;transform:none}
-  body:has(>main.has-route) .route-back:not([hidden])~.app-search-return{bottom:62px}
+  /* "Search results" stands under the route too, above the page's "Back" when both are there. */
+  body:has(>main.has-route) .app-search-return{left:16px;right:auto}
+  body:has(>main.has-route):has(>.route-back:not([hidden])) .app-search-return{bottom:62px}
 }
 @media screen and (max-width:1100px){
-  .app-search-return{bottom:70px}
+  /* Narrow: it stands in the route's bar, where it covers no text. */
+  body:has(>main.has-route) .app-search-return{top:6px;bottom:auto;right:calc(var(--space,16px) + 76px)}
+  body:has(>.app-search-return:not([hidden])) main.has-route .route-now{margin-right:176px}
 }
 @media print{.app-hits,.app-search-return{display:none}}

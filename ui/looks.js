@@ -59,7 +59,7 @@ async function openLookEditor(id){
 function leaveLook(){
   if($('view-look').hidden||!lookEdit.values)return true;
   if(lookDirty()&&!confirm('Leave without saving your changes to this look?')){keepAddress(`#settings/looks/${lookEdit.id}`);return false;}
-  lookEdit.id=null;lookEdit.values=null;$('look-fields').innerHTML='';$('look-checks').innerHTML='';$('look-frame').src='about:blank';document.title='Distill · Your learning workspace';
+  lookEdit.id=null;lookEdit.values=null;$('look-fields').innerHTML='';$('look-checks').innerHTML='';moveFrame($('look-frame'),'about:blank');document.title='Distill · Your learning workspace';
   return true;
 }
 
@@ -100,7 +100,7 @@ function renderChecks(tokens){
 function loadLookPreview(){
   const deck=$('look-preview-source').value;
   $('look-sample').hidden=Boolean(deck);$('look-deck').hidden=!deck;$('look-deck-hint').hidden=!deck;
-  $('look-frame').src=deck?`/api/looks/${lookEdit.id}/preview/${deck}?`+new URLSearchParams({display:lookEdit.values.display,sans:lookEdit.values.sans}):'about:blank';
+  moveFrame($('look-frame'),deck?`/api/looks/${lookEdit.id}/preview/${deck}?`+new URLSearchParams({display:lookEdit.values.display,sans:lookEdit.values.sans}):'about:blank');
   scaleLookFrame();
 }
 function postLook(){const frame=$('look-frame').contentWindow;if(!frame||$('look-deck').hidden||!lookEdit.values)return;frame.postMessage({type:'visual-learning-theme',theme:lookEdit.mode},'*');frame.postMessage({type:'distill-look',colours:lookEdit.values[lookEdit.mode]},'*');}

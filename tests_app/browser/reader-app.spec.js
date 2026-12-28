@@ -89,6 +89,12 @@ test('a reload keeps a deck, and Back leaves it for the Library', async ({page})
   await page.reload();
   await expect(page.locator('#view-reader')).toBeVisible();
   await expect(inFrame(page).locator('#counter')).toHaveText(/^2 \//);
+  // Editing and leaving the editor load the frame again: neither is a step of Back.
+  await page.locator('#reader-edit').click();
+  await expect(inFrame(page).locator('html')).toHaveClass(/editing/);
+  await page.locator('#edit-cancel').click();
+  await expect(inFrame(page).locator('html')).not.toHaveClass(/editing/);
+  await expect(page).toHaveURL(new RegExp(`#reader/${id}$`));
   await page.goBack();
   await expect(page.locator('#view-library')).toBeVisible();
   await page.evaluate(id => fetch(`/api/generations/${id}`, {method: 'DELETE', headers: {'x-distill': token}}), id);
@@ -122,13 +128,15 @@ test('the search needs no accents, finds ideas and source text, and keeps its hi
   await expect(hits.first()).toBeInViewport();
   await expect(hits.first()).toBeFocused();
   await expect(back).toBeHidden();
-  // The words of the document are English: a hit there opens the closed box it stands in.
+  // The page's own search of the source text stays. A jump from one of its results keeps what was typed.
   await search.fill('mango');
-  await expect(page.locator('.app-hits-group')).toHaveCount(2);
-  const passage = page.locator('.app-hits-group').nth(1).locator('xpath=following-sibling::button[1]');
+  await expect(page.locator('.app-hits-group').first()).toBeVisible();
+  const passage = page.locator('.source-found').first();
   await passage.click();
-  await expect(page.locator('.app-found[data-snippet-id]')).toBeInViewport();
+  await expect(search).not.toBeInViewport();
+  await search.scrollIntoViewIfNeeded();
   await expect(search).toHaveValue('mango');
+  await expect(page.locator('.source-found').first()).toBeVisible();
   await search.fill('zzzzqq');
   await expect(hits).toHaveCount(0);
   await expect(page.locator('.app-hits')).toContainText('zzzzqq');
@@ -172,6 +180,12 @@ test('a window at 200% zoom gives the text the screen, and the actions stay with
   await expect(page.locator('#reader-export')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.locator('#reader-export')).toBeHidden();
+  // The light and dark switch of the hidden rail is in the same menu.
+  const theme = () => page.evaluate(() => document.documentElement.dataset.theme);
+  const before = await theme();
+  await page.locator('#reader-more').click();
+  await page.locator('#reader-theme').click();
+  await expect.poll(theme).not.toBe(before);
   await page.locator('#view-reader .back').click();
   await expect(page.locator('.rail-nav')).toBeVisible();
   await page.setViewportSize({width: 1280, height: 800});

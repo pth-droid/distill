@@ -186,13 +186,17 @@ function keepAddress(hash){if(location.hash!==hash)history.pushState(null,'',has
 // The slide in view is kept for this tab only, so that a reload of a deck does not go back to the first one.
 function keepSlide(){try{sessionStorage.setItem('distill-slide',JSON.stringify([state.readerId,state.readerSlide]));}catch{}}
 function keptSlide(id){try{const [piece,slide]=JSON.parse(sessionStorage.getItem('distill-slide'))||[];return piece===id&&Number.isInteger(slide)&&slide>0?slide:1;}catch{return 1;}}
+// The same piece drawn another way (to edit it, or back): the frame goes to the new address in place of the old one, so the
+// history gets no step. The old page stays until the new one is there, and what it still says (the reading place) is heard.
+function moveFrame(frame,src){frame.contentWindow.location.replace(new URL(src,location.href).href);}
+function reloadFrame(src){document.querySelectorAll('.frame-wrap iframe:not(#reader-frame)').forEach(frame=>frame.remove());moveFrame($('reader-frame'),src);}
 function showFrame(src){const old=$('reader-frame'),next=old.cloneNode(false);document.querySelectorAll('.frame-wrap iframe:not(#reader-frame)').forEach(frame=>frame.remove());next.addEventListener('load',frameLoaded);next.src=src;old.replaceWith(next);}
 let addressTurn=0;
 async function followAddress(){
   const turn=++addressTurn,hash=location.hash.slice(1),[name,id]=hash.split('/');
   document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close());
   if(name!=='reader'){setView(hash||'new',false);return;}
-  if(id&&id===state.readerId){setView('reader',false);return;}
+  if(state.readerId&&(!id||id===state.readerId)){history.replaceState(null,'',`#reader/${state.readerId}`);setView('reader',false);return;}
   if(!leaveEdit()||(typeof leavePageEdit==='function'&&!leavePageEdit()))return;
   let page=null,failure='';
   if(id){try{const {generations}=await json('/api/library');page=generations.find(item=>item.id===id)||null;if(page)state.recent=generations;}catch(error){failure=error.message;}}
@@ -488,7 +492,7 @@ const blankEdit=slide=>({version:'',changes:[],removals:[],titles:{},problems:[]
 const pendingCount=edit=>edit.changes.length+(edit.removals?.length||0)+Object.keys(edit.titles||{}).length;
 // Each change of mode has its own address (r). With the address that the frame already shows, the browser only moves within the
 // page: a page asked for a moment before still loads, and the frame then shows the other mode than the app.
-function setEditing(on,slide=state.readerSlide||1){leaveAsk();state.editing=on;state.edit=blankEdit(slide);state.addError='';state.illustrationTick=null;if(on)resumeAdding();$('edit-bar').hidden=!on;['reader-look','reader-edit'].forEach(id=>$(id).hidden=on||!state.readerDeck);$('reader-export').hidden=on;reviewedShown(!on);paintVideoPanel();if(!on)loadPieceVideo();$('reader-frame').src=`/api/generations/${state.readerId}/${on?'slides/edit':'page'}?r=${Date.now()}#slide-${slide}`;editStatus();}
+function setEditing(on,slide=state.readerSlide||1){leaveAsk();state.editing=on;state.edit=blankEdit(slide);state.addError='';state.illustrationTick=null;if(on)resumeAdding();$('edit-bar').hidden=!on;['reader-look','reader-edit'].forEach(id=>$(id).hidden=on||!state.readerDeck);$('reader-export').hidden=on;reviewedShown(!on);paintVideoPanel();if(!on)loadPieceVideo();reloadFrame(`/api/generations/${state.readerId}/${on?'slides/edit':'page'}?r=${Date.now()}#slide-${slide}`);editStatus();}
 function editStatus(){const edit=state.edit||blankEdit(1);const problem=edit.problems[0];const count=pendingCount(edit);const adding=state.adding&&state.adding.deck===state.readerId;const left=edit.placeholders?`${edit.placeholders} placeholder ${edit.placeholders===1?'text':'texts'} left on the slides.`:'';
   $('edit-add-stop').hidden=!adding;
   $('edit-status').textContent=askStatus()?askStatus():adding?`Adding slides… ${state.adding.message||'Waiting for the worker.'}`:state.addError&&!count?state.addError:problem?`Slide ${problem.slide}: ${problem.problem==='removal'?problem.message.charAt(0).toLowerCase()+problem.message.slice(1):problem.problem==='empty'?'a text is empty. Type it, or press Esc in it to put it back.':`a text is too long, ${problem.length} of ${problem.limit} characters.`}`:count?[`${count} ${count===1?'change':'changes'} not saved yet.`,left].filter(Boolean).join(' '):left||'Click a text on a slide to select it, click again to type. Notes are under each slide.';
@@ -511,7 +515,7 @@ async function openDeckLook(){const button=$('reader-look');button.disabled=true
     paintSwatches($('deck-look-options'),looks);pressDeckLook(look);$('deck-look-dialog').showModal();document.querySelector(`[data-deck-look="${CSS.escape(look)}"]`)?.focus();}
   catch(error){notice(error.message,true);}finally{button.disabled=false;}}
 async function applyDeckLook(){const look=deckLook.choice,apply=$('deck-look-apply');if(!look)return;if(look===deckLook.current){$('deck-look-dialog').close();return;}apply.disabled=true;
-  try{await json(`/api/generations/${state.readerId}/look`,{method:'PUT',body:JSON.stringify({look})});$('deck-look-dialog').close();showFrame(`/api/generations/${state.readerId}/page?r=${Date.now()}#slide-${state.readerSlide||1}`);notice(`These slides now show in ${lookName(look)}.`);}
+  try{await json(`/api/generations/${state.readerId}/look`,{method:'PUT',body:JSON.stringify({look})});$('deck-look-dialog').close();reloadFrame(`/api/generations/${state.readerId}/page?r=${Date.now()}#slide-${state.readerSlide||1}`);notice(`These slides now show in ${lookName(look)}.`);}
   catch(error){notice(error.message,true);}finally{apply.disabled=false;}}
 $('reader-look').addEventListener('click',openDeckLook);
 $('deck-look-options').addEventListener('click',event=>{const button=event.target.closest('[data-deck-look]');if(button)pressDeckLook(button.dataset.deckLook);});
@@ -559,6 +563,7 @@ window.addEventListener('hashchange',followAddress);
 // The actions of a piece in a small window (change reader-design-fixes).
 function moreActions(open){const header=$('reader-more').closest('.reader-header');header.classList.toggle('more-open',open);$('reader-more').setAttribute('aria-expanded',String(open));}
 $('reader-more').addEventListener('click',()=>moreActions($('reader-more').getAttribute('aria-expanded')!=='true'));
+$('reader-theme').addEventListener('click',()=>$('theme-toggle').click());
 document.addEventListener('click',event=>{if(!event.target.closest?.('#reader-more'))moreActions(false);});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&$('reader-more').getAttribute('aria-expanded')==='true'){moreActions(false);$('reader-more').focus();}});
 async function poll(){try{await refreshJobs();followAdding();if(state.view==='library'&&state.jobs.some(job=>job.state==='complete'))await loadLibrary();}catch(error){if(state.view==='jobs')notice('The app is not reachable. Your saved work stays on this computer.',true);}setTimeout(poll,2500);}
@@ -578,7 +583,7 @@ $('library-browse-button').addEventListener('click',async()=>{const button=$('li
 const structureNotes={hide:'Slide hidden. Show brings it back.',show:'Slide shown again.',delete:'Slide deleted. Undo brings it back.',duplicate:'Slide duplicated.',move:'Slide moved.',add:'Blank slide added. Type over its marked placeholder texts.',layout:'Layout changed.',picture_set:'Picture added.',picture_clear:'Picture removed. Undo brings it back.',reorder:'Block moved in its list.',offset:'Block moved. Reset position puts it back.',reset:'Back on the layout place.',add_block:'Block added. Type over its placeholder text.',undo:'Undone.',redo:'Redone.'};
 // The new frame takes the reader-frame id at once: messages are taken only from that frame, so the old page, still on
 // screen while the new one loads, can no longer change the edit state. A second edit before the swap reloads the new frame.
-function swapFrame(src){const old=$('reader-frame');if(document.querySelector('.frame-leaving')){old.src=src;return;}const next=old.cloneNode(false);next.addEventListener('load',frameLoaded);next.src=src;old.removeAttribute('id');old.classList.add('frame-leaving');old.after(next);}
+function swapFrame(src){const old=$('reader-frame');if(document.querySelector('.frame-leaving')){moveFrame(old,src);return;}const next=old.cloneNode(false);next.addEventListener('load',frameLoaded);next.src=src;old.removeAttribute('id');old.classList.add('frame-leaving');old.after(next);}
 function editReload(at,select){const slide=state.edit.slide;state.edit=blankEdit(slide);swapFrame(`/api/generations/${state.readerId}/slides/edit?r=${Date.now()}${select?`&select=${encodeURIComponent(select)}`:''}#${at?`at-${at}`:`slide-${slide}`}`);editStatus();}
 async function structureOp(op){
   const edit=state.edit;if(state.structuring)return;
@@ -645,7 +650,7 @@ function chooseLayout(layout){
   const option=layoutState.options.find(item=>item.layout===layout);if(!option?.available)return;layoutState.choice=layout;
   document.querySelectorAll('.layout-option').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.layout===layout)));
   $('layout-warnings').innerHTML=option.warnings.map(text=>`<li>${escapeHTML(text)}</li>`).join('');
-  $('layout-empty').hidden=true;fitLayoutPreview();$('layout-frame').src=`/api/generations/${state.readerId}/slides/layout-preview?slide=${layoutState.slide}&layout=${layout}`;$('layout-apply').disabled=false;
+  $('layout-empty').hidden=true;fitLayoutPreview();moveFrame($('layout-frame'),`/api/generations/${state.readerId}/slides/layout-preview?slide=${layoutState.slide}&layout=${layout}`);$('layout-apply').disabled=false;
 }
 // The preview is the slide at its own 1280 x 720 size, scaled to the room the dialog gives it (the CSP forbids style attributes, so the CSSOM sets it).
 function fitLayoutPreview(){const box=$('layout-frame').parentElement;box.style.setProperty('--preview-scale',(box.clientWidth/1280).toFixed(4));}

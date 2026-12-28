@@ -2,7 +2,8 @@
    and the exported file do not get it, and a page made before it has it without being made again. It reads the page as it
    stands and calls nothing of the page's own script.
    - The top is short: the app has its own bar, and the long conclusion opens on request.
-   - The search needs no accents, looks through the whole page and keeps its hits after a jump.
+   - The search also looks through the page's own words and needs no accents. The page's search of the source text stays as
+     it is; what was typed comes back after a jump from one of its results.
    - A sentence about two linked ideas lights their two boxes in the drawing. */
 (() => {
   'use strict';
@@ -50,7 +51,7 @@
   const label = browser.querySelector('.search-label');
   if (label) label.textContent = t('Search the whole page (accents not needed)', 'Tìm trong cả bài (gõ không dấu cũng được)');
   const hits = el('div', 'app-hits');
-  list.before(hits);
+  count.before(hits);
   const back = el('button', 'app-search-return');
   back.type = 'button'; back.hidden = true;
   document.body.append(back);
@@ -123,7 +124,7 @@
     return words;
   }
 
-  let last = null;
+  let last = null, total = 0;
   const openAround = node => { for (let box = node.closest('details'); box; box = box.parentElement.closest('details')) box.open = true; };
   function jump(hit, row) {
     let target = hit.target();
@@ -133,7 +134,6 @@
     if (more && !target.getClientRects().length) more.closest('.note-idea')?.querySelector('.note-idea-title')?.click();
     // A part of a deeper reading level shows only at the deepest level.
     if (!target.getClientRects().length) [...document.querySelectorAll('.depth input')].at(-1)?.click();
-    browser.classList.toggle('app-show-list', list.contains(target));
     if (!target.getClientRects().length) target = target.closest('article, section') || target;
     document.querySelectorAll('.app-found').forEach(node => node.classList.remove('app-found'));
     target.classList.add('app-found');
@@ -141,7 +141,7 @@
     target.scrollIntoView({block: 'center', behavior: 'instant'});
     target.focus({preventScroll: true});
     last = row;
-    back.textContent = t(`← Search results (${hits.querySelectorAll('.app-hit').length})`, `← Kết quả tìm (${hits.querySelectorAll('.app-hit').length})`);
+    back.textContent = t(`← Search results (${total})`, `← Kết quả tìm (${total})`);
     back.hidden = false;
   }
   back.addEventListener('click', event => {
@@ -153,7 +153,7 @@
     last.focus({preventScroll: true});
   });
 
-  const MOST = 30;
+  const MOST = 10;
   function group(title, found) {
     if (!found.length) return;
     hits.append(el('h3', 'app-hits-group', `${title} (${found.length})`));
@@ -180,21 +180,35 @@
     const query = input.value.trim();
     hits.replaceChildren();
     back.hidden = true;
-    browser.classList.remove('app-show-list');
-    const own = find(ownWords(), query), original = find(sourceWords(), query);
+    if (!query) return;
+    const own = find(ownWords(), query);
+    // The page's own list below has the passages with the word as typed: here are only those it misses for their accents.
+    const missed = find(sourceWords(), query).filter(hit => !hit.exact);
     group(t('In the page', 'Trong bài'), own);
-    group(source.video_id || !knowledge.document && !document.querySelector('.stop-texts') ? t('In the transcript', 'Trong bản chép lời') : t('In the original text', 'Trong tài liệu gốc'), original);
-    count.textContent = own.length + original.length ? t(`${own.length + original.length} hits`, `${own.length + original.length} kết quả`) : '';
-    if (!own.length && !original.length) hits.append(el('p', 'app-hits-none', t(`Nothing found for “${query}”. Try a shorter word.`, `Không thấy “${query}”. Thử từ ngắn hơn.`)));
+    group(t('In the source text, accents ignored', 'Trong tài liệu gốc, bỏ qua dấu'), missed);
+    total = own.length + missed.length;
+    if (!total) hits.append(el('p', 'app-hits-none', t(`“${query}” is not in the words of this page.`, `Trong phần bài viết không có “${query}”.`)));
   }
-  // Heard before the page's own search: with a word in the field, this search stands in for it; an empty field is the page's.
-  document.addEventListener('input', event => {
-    if (event.target !== input) return;
-    if (input.value.trim()) { event.stopImmediatePropagation(); search(); return; }
-    hits.replaceChildren();
-    back.hidden = true;
-    browser.classList.remove('app-show-list');
+  // Added after the page's own listener on the same field, so the page has drawn its list first.
+  input.addEventListener('input', search);
+
+  // A result of the page's own list empties the field as it jumps. What was typed comes back, with its results, once the
+  // person is at the field again (the page's "Back", or scrolling there).
+  let kept = '', away = false;
+  document.addEventListener('click', event => {
+    if (event.target.closest?.('.source-found') && input.value.trim()) { kept = input.value; away = false; }
+    else if (event.target.closest?.('.route-column')) kept = '';
   }, true);
-  // A link of the page that empties the field (a citation, a part not read) ends this search.
-  addEventListener('click', () => setTimeout(() => { if (!input.value) back.hidden = true; }, 0));
+  input.addEventListener('input', event => { if (event.isTrusted) kept = ''; });
+  new IntersectionObserver(entries => {
+    const seen = entries.at(-1).isIntersecting;
+    if (!kept) return;
+    if (!seen) { away = true; return; }
+    if (!away) return;
+    const words = kept;
+    kept = '';
+    if (input.value) return;
+    input.value = words;
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+  }).observe(input);
 })();
