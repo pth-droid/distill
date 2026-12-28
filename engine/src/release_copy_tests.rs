@@ -46,9 +46,11 @@ fn hash(page: &str) -> String {
 /// AC-R1: the hashes were taken on `1f1c6b6`, the commit before this milestone, by running this test there.
 /// The page hash of both languages was measured again once, in change `golden-page-hashes` (2026-12-26): the reader script of a study page groups the
 /// transcript into timed paragraphs (commit 784be4f). With the two reader files of the commit before it, the old page hashes came out again; the deck hashes did not move.
+/// The deck hashes were measured again in change `slide-face-notes`: the summary and limits slides keep their long notes in the presenter notes,
+/// and the style of every deck gained the lines that stand there now. The page hashes did not move.
 const BEFORE: [(&str, &str, &str); 2] = [
-    ("vi", "c86ccdd43ca140e2003a105015c933b32f3c6e86edb5ff30aff6b306747d1339", "12c94afd9a0b7de92c0492fbe8b7f646ddc055a63648feae33528b19d88d4d45"),
-    ("en", "2b630a530d6f4a22afc803e1dc640750a67e350c4e007baa46e9ce56f3594588", "28334ab1c32d01edc2083a003b9a635204bb04baa2cfea391b4f7a39be96ac78"),
+    ("vi", "f80281422675cc5753183498622c531c33b7b01bb994616b71ac24984012abab", "12c94afd9a0b7de92c0492fbe8b7f646ddc055a63648feae33528b19d88d4d45"),
+    ("en", "04788b412f827740affa0e63fed62ed4c5f3175b27818a25ca4c6eeb56e5acd3", "28334ab1c32d01edc2083a003b9a635204bb04baa2cfea391b4f7a39be96ac78"),
 ];
 
 #[test]
@@ -118,8 +120,12 @@ fn a_release_deck_leaves_out_the_foot_marks_and_the_review_notes_and_nothing_els
         let own = release_sentence(language);
         assert!(usual.contains(sentence) && !usual.contains(own), "{language}: the usual deck keeps its sentence");
         assert!(release.contains(own) && !release.contains(sentence), "{language}: the sentence of a release copy");
-        // H5: the reasons of the overview review stay on the summary slide.
-        assert!(cut(&release, NOTES, "</aside>").0.contains(REASON), "{language}: H5, the summary slide keeps the reason");
+        // H5: the reasons of the overview review stay, in the presenter notes of the summary slide (change slide-face-notes).
+        for page in [&usual, &release] {
+            let (slides, notes) = cut(page, NOTES, "</aside>");
+            assert!(!slides.contains(REASON), "{language}: the reason is not on a slide");
+            assert!(notes.iter().any(|note| note.contains(REASON)), "{language}: H5, the summary slide keeps the reason");
+        }
         for kept in [PLAIN[0], r#"<span class="status uncertain">"#, "Mọi con số là số liệu minh họa để kiểm thử.", "nguồn không nêu số liệu đo"] {
             assert!(usual.contains(kept) && release.contains(kept), "{language}: {kept}");
         }

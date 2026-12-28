@@ -51,7 +51,7 @@ function releaseSays(){
   const deck=state.readerDeck,format=exportFormat(),box=$('export-release-says');
   $('export-title').textContent=deck?'Export these slides':'Export this page';$('export-lede').hidden=!deck;$('export-format-group').hidden=!deck;
   $('export-release-hint').textContent=deck
-    ?'Leaves out the marks “Added by the presenter” and the review notes. The limits slide, the status badges and every other note stay.'
+    ?'Leaves out the marks “Added by the presenter” and the review notes. The limits slide and the status badges stay. Other notes stay in the presenter notes, which PDF and PNG do not have.'
     :'Leaves out the review notes. The limitations, the status badges and every other note stay.';
   const only=format!=='html'&&radioValue('export-slide')!=='all'?state.readerSlide||1:0,slides=new Map();
   for(const item of releaseState.unfilled)if(!only||item.slide===only)slides.set(item.slide,[...(slides.get(item.slide)||[]),`${item.what} “${item.text}”`]);
