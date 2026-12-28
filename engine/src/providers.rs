@@ -1126,9 +1126,12 @@ impl Provider {
             pyjson::dumps(schema)
         );
         let mut request = http_client().post(&endpoint);
-        // Gemini counts its thinking in the same limit, so it gets more room.
-        let mut output_limit = if protocol == "gemini" { GEMINI_OUTPUT_TOKENS } else { OUTPUT_TOKENS };
+        let mut output_limit = OUTPUT_TOKENS;
         let mut payload;
+        let token_parameter = connection
+            .get("token_parameter")
+            .and_then(Value::as_str)
+            .unwrap_or("max_tokens");
         if protocol == "gemini" {
             // The key goes in a header: a key in the URL would end up in logs and error reports.
             if let Some(key) = &key {
@@ -1161,10 +1164,6 @@ impl Provider {
             if let Some(key) = &key {
                 request = request.header("Authorization", format!("Bearer {key}"));
             }
-            let token_parameter = connection
-                .get("token_parameter")
-                .and_then(Value::as_str)
-                .unwrap_or("max_tokens");
             let json_mode = connection
                 .get("json_mode")
                 .and_then(Value::as_bool)
@@ -1183,23 +1182,28 @@ impl Provider {
             if json_mode {
                 map.insert("response_format".into(), json!({"type": "json_object"}));
             }
+            deepseek_low_thinking(&mut map, &endpoint);
             payload = Value::Object(map);
         }
         if let Some(callback) = &progress {
             callback("API analysis in progress");
         }
-        let smaller = (protocol == "gemini").then(|| request.try_clone()).flatten();
+        let smaller = request.try_clone();
         let mut response = request
             .json(&payload)
             .send()
             .await
             .map_err(http_transport_error)?;
         self.check_cancelled()?;
-        // A model with a smaller limit refuses the request and makes no answer: ask once more with the size that the
-        // other connections use.
-        if let Some(smaller) = smaller.filter(|_| response.status().as_u16() == 400) {
-            output_limit = OUTPUT_TOKENS;
-            payload["generationConfig"]["maxOutputTokens"] = json!(output_limit);
+        // A model or service with a smaller limit refuses the request (400, 413 or 422) and makes no answer: ask once
+        // more with the smaller number.
+        if let Some(smaller) = smaller.filter(|_| matches!(response.status().as_u16(), 400 | 413 | 422)) {
+            output_limit = SMALLER_OUTPUT_TOKENS;
+            match protocol {
+                "gemini" => payload["generationConfig"]["maxOutputTokens"] = json!(output_limit),
+                "anthropic" => payload["max_tokens"] = json!(output_limit),
+                _ => payload[token_parameter] = json!(output_limit),
+            }
             response = smaller.json(&payload).send().await.map_err(http_transport_error)?;
             self.check_cancelled()?;
         }
@@ -1304,9 +1308,11 @@ impl Provider {
 /// The output limit asked of a picture call, in tokens. About 1,611 output tokens were measured per frame
 /// (V0b); a dense table needs room beyond that.
 const PICTURE_OUTPUT_TOKENS: u64 = 4096;
-/// The most that one text answer may hold: of an API connection, and of one that speaks the Gemini protocol.
-const OUTPUT_TOKENS: u64 = 8192;
-const GEMINI_OUTPUT_TOKENS: u64 = 32768;
+/// The most that one text answer of an API connection may hold, the same for every protocol. The current models of
+/// Claude, Gemini, OpenAI and DeepSeek all take at least twice this (2026-12-28), and thinking counts against it.
+const OUTPUT_TOKENS: u64 = 32768;
+/// What is asked of a model or service that refuses the request with the larger number.
+const SMALLER_OUTPUT_TOKENS: u64 = 8192;
 /// The one tool of a Claude picture request. Forcing it makes the provider return the reading as the tool
 /// input, shaped by the schema.
 const READING_TOOL: &str = "record_reading";
@@ -1316,6 +1322,17 @@ fn deepseek_picture_model(model: &str) -> PictureCapability {
         PictureCapability::Yes
     } else {
         PictureCapability::No("model_not_documented")
+    }
+}
+
+/// A saved connection to DeepSeek's own address asks for low thinking. DeepSeek's default is high, and it runs
+/// "medium" as high; on 2026-10-05 a run spent its whole limit on thinking and sent no answer (EVALUATION.md).
+/// Another host is left alone: it may refuse the fields.
+fn deepseek_low_thinking(payload: &mut Map<String, Value>, endpoint: &str) {
+    let host = reqwest::Url::parse(endpoint).ok().and_then(|url| url.host_str().map(str::to_ascii_lowercase));
+    if host.as_deref() == Some("api.deepseek.com") {
+        payload.insert("thinking".into(), json!({"type": "enabled"}));
+        payload.insert("reasoning_effort".into(), json!("low"));
     }
 }
 
@@ -2834,35 +2851,58 @@ mod tests {
         }
     }
 
-    /// A model that refuses the larger output limit is asked once more with the smaller one, and no third time.
+    /// Every protocol asks for the same output limit; a refusal of it is followed by one request with the smaller one.
     #[tokio::test(flavor = "multi_thread")]
-    async fn gemini_asks_again_with_a_smaller_output_limit_after_a_refusal() {
-        for refuses_both in [false, true] {
-            let seen: Arc<std::sync::Mutex<Vec<Value>>> = Arc::default();
-            let record = seen.clone();
-            let app = axum::Router::new().fallback(move |axum::Json(body): axum::Json<Value>| {
-                let record = record.clone();
-                async move {
-                    let large = body["generationConfig"]["maxOutputTokens"] == json!(32768);
-                    record.lock().unwrap().push(body);
-                    if large || refuses_both {
-                        return (axum::http::StatusCode::BAD_REQUEST, axum::Json(json!({"error": {"status": "INVALID_ARGUMENT"}})));
+    async fn every_protocol_asks_again_with_a_smaller_output_limit_after_a_refusal() {
+        let cases = [
+            ("gemini", "max_tokens", "/generationConfig/maxOutputTokens", json!({"candidates": [{"content": {"parts": [{"text": "{\"ok\": true}"}]}, "finishReason": "STOP"}]})),
+            ("anthropic", "max_tokens", "/max_tokens", json!({"content": [{"type": "text", "text": "{\"ok\": true}"}], "stop_reason": "end_turn"})),
+            ("openai", "max_tokens", "/max_tokens", json!({"choices": [{"message": {"content": "{\"ok\": true}"}, "finish_reason": "stop"}]})),
+            ("openai", "max_completion_tokens", "/max_completion_tokens", json!({"choices": [{"message": {"content": "{\"ok\": true}"}, "finish_reason": "stop"}]})),
+        ];
+        for (protocol, token_parameter, place, reply) in cases {
+            for (status, refuses_both) in [(400_u16, false), (413, false), (422, true)] {
+                let seen: Arc<std::sync::Mutex<Vec<Value>>> = Arc::default();
+                let record = seen.clone();
+                let reply = reply.clone();
+                let app = axum::Router::new().fallback(move |axum::Json(body): axum::Json<Value>| {
+                    let record = record.clone();
+                    let reply = reply.clone();
+                    async move {
+                        let large = body.pointer(place) == Some(&json!(32768));
+                        record.lock().unwrap().push(body);
+                        if large || refuses_both {
+                            return (axum::http::StatusCode::from_u16(status).unwrap(), axum::Json(json!({"error": {}})));
+                        }
+                        (axum::http::StatusCode::OK, axum::Json(reply))
                     }
-                    let reply = json!({"candidates": [{"content": {"parts": [{"text": "{\"ok\": true}"}]}, "finishReason": "STOP"}]});
-                    (axum::http::StatusCode::OK, axum::Json(reply))
-                }
-            });
-            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let endpoint = format!("http://{}/v1beta", listener.local_addr().unwrap());
-            tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-            let connection = json!({"endpoint": endpoint, "model": "gemini-test", "protocol": "gemini"});
-            let result = gemini_provider(&connection).api_call("x", &json!({}), &connection, true, Some("test-key".into()), None).await;
-            assert_eq!(result.is_ok(), !refuses_both);
-            let requests = seen.lock().unwrap();
-            assert_eq!(requests.len(), 2);
-            assert_eq!(requests[1]["generationConfig"]["maxOutputTokens"], json!(8192));
-            assert_eq!(requests[1]["contents"], requests[0]["contents"]);
+                });
+                let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+                let endpoint = format!("http://{}/v1", listener.local_addr().unwrap());
+                tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+                let connection = json!({"endpoint": endpoint, "model": "some-model", "protocol": protocol, "token_parameter": token_parameter});
+                let result = gemini_provider(&connection).api_call("x", &json!({}), &connection, true, Some("test-key".into()), None).await;
+                assert_eq!(result.is_ok(), !refuses_both, "{protocol} {status}");
+                let requests = seen.lock().unwrap();
+                assert_eq!(requests.len(), 2, "{protocol} {status}");
+                assert_eq!(requests[0].pointer(place), Some(&json!(32768)), "{protocol}");
+                assert_eq!(requests[1].pointer(place), Some(&json!(8192)), "{protocol}");
+            }
         }
+    }
+
+    #[test]
+    fn a_connection_to_deepseek_asks_for_low_thinking() {
+        let asked = |endpoint: &str| {
+            let mut payload = Map::new();
+            deepseek_low_thinking(&mut payload, endpoint);
+            Value::Object(payload)
+        };
+        let low = json!({"thinking": {"type": "enabled"}, "reasoning_effort": "low"});
+        assert_eq!(asked("https://api.deepseek.com/chat/completions"), low);
+        assert_eq!(asked("https://API.DeepSeek.com/v1/chat/completions"), low);
+        assert_eq!(asked("https://openrouter.ai/api/v1/chat/completions"), json!({}));
+        assert_eq!(asked("https://api.deepseek.com.example.org/chat/completions"), json!({}));
     }
 
     /// AC-G3: no key means no request; the model ID cannot reshape the URL.
