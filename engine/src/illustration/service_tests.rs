@@ -176,7 +176,7 @@ async fn the_text_of_the_slide_and_the_wish_stay_data_in_what_the_service_receiv
             // The body of the request holds the prompt and the few fields of the call, and nothing else of the library.
             let body = seen[0].json();
             let fields: Vec<&str> = body.as_object().unwrap().keys().map(String::as_str).collect();
-            assert_eq!(fields, if protocol == "gemini" { vec!["contents", "generationConfig"] } else { vec!["model", "prompt", "n"] }, "{protocol}");
+            assert_eq!(fields, if protocol == "gemini" { vec!["contents", "generationConfig", "store"] } else { vec!["model", "prompt", "n"] }, "{protocol}");
             assert_eq!(body.to_string().matches("HELLO").count(), 2, "the text and the wish, once each, as data");
         }
     }

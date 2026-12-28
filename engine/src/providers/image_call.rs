@@ -84,7 +84,7 @@ impl Provider {
             if let Some(key) = &key {
                 request = request.header("x-goog-api-key", key);
             }
-            (request, json!({"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]}}))
+            (request, json!({"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]}, "store": false}))
         } else {
             let base = endpoint.trim_end_matches("/chat/completions").trim_end_matches("/images/generations");
             let mut request = picture_client().post(format!("{base}/images/generations"));
@@ -119,7 +119,8 @@ impl Provider {
             .with_diagnostics(diagnostics));
         };
         let parts = candidate.get("content").and_then(|content| content.get("parts")).and_then(Value::as_array).cloned().unwrap_or_default();
-        let found = parts.iter().find_map(|part| {
+        // A thinking model can send its draft pictures first, marked as thought: only an unmarked one is the result.
+        let found = parts.iter().filter(|part| part.get("thought").and_then(Value::as_bool) != Some(true)).find_map(|part| {
             let data = part.get("inlineData").or_else(|| part.get("inline_data"))?;
             let mime = data.get("mimeType").or_else(|| data.get("mime_type")).and_then(Value::as_str)?;
             mime.starts_with("image/").then(|| data.get("data").and_then(Value::as_str)).flatten()

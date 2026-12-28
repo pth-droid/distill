@@ -43,7 +43,7 @@ function renderConnections(preferences, credentials) {
 // changes, so a name, address or model the person typed stays.
 const CONNECTION_KINDS={
   openai:{name:'',endpoint:'',model:'The exact model name from your provider',key:'Enter an API key, if required',hint:'Enter the base URL or the full request URL.'},
-  gemini:{name:'Google Gemini',endpoint:'https://generativelanguage.googleapis.com/v1beta',model:'For example: gemini-2.5-flash',key:'Your Gemini API key from Google AI Studio',hint:'Google\'s API address is filled in. Change it only for a Gemini-compatible gateway.'},
+  gemini:{name:'Google Gemini',endpoint:'https://generativelanguage.googleapis.com/v1beta',model:'For example: gemini-3.5-flash-lite',key:'Your Gemini API key from Google AI Studio',hint:'Google\'s API address is filled in. Change it only for a Gemini-compatible gateway.'},
   anthropic:{name:'',endpoint:'',model:'For example: claude-sonnet-4-5',key:'Enter an API key, if required',hint:'Enter the base URL or the full request URL.'},
 };
 
