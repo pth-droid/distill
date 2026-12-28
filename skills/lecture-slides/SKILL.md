@@ -34,11 +34,13 @@ Each slide lists the idea IDs it teaches. Every bullet and note must be supporte
 
 A request whose only chapter has the id `summary` asks for the slides that open the deck, before its chapters. A presenter with a few minutes shows only these, so they must stand on their own. The chapters follow and hold the detail.
 
-- The first slide answers `main_question` in plain words, as `points` with at most three short lines. Its title is the answer itself, not a label such as "Short answer" or "Overview". Keep the caveats of the conclusion in its notes, and say on the slide whose view it is when the conclusion is one source's judgement.
+- The first slide answers `main_question` in plain words, as `points` with at most three short lines. Its title is the answer itself, not a label such as "Short answer" or "Overview". Each line gives a reason or a result, not a bare verdict: write why 5% is the best share, not only that it is. Keep the caveats of the conclusion in its notes, and say on the slide whose view it is when the conclusion is one source's judgement.
 - Each later slide gives one key idea with its strongest evidence: the figures, the comparison or the reasons that make the audience believe it. Its title states the idea as a claim. Together the titles, read in order, tell the whole story from the question to the conclusion.
 - Pick the three or four ideas the conclusion rests on. Do not go through the chapters one by one, and do not announce what the talk will cover.
+- The audience has seen nothing else. Say what an abbreviation, a sample name or a special term means where it first stands on a slide, in a few words, or use the plain words instead. When a claim uses a scale or a list from the source, say what it counts.
+- A figure keeps its basis on the slide: the sample, the period or the place it holds for, in a few words, such as "247 mills surveyed" or "after 28 days".
 - Keep each slide light: at most four entries, columns or bullets, each a short phrase. The explanation goes in the notes.
-- On a `stats` slide give two or three figures, each label as short as the source allows: write `2/3`, `63%` or `9 bar` as the label, and put words such as nearly, more than or about in the text beside it, so that the meaning stays exact.
+- On a `stats` slide give two or three figures, each label only the number and its unit: `2/3`, `63%`, `9 bar`, `65 million t`. The text beside it says what the figure measures, as a phrase that is clear when read alone: label `34%`, text "share of the price recovery that came from closing capacity, in the IMF model". When the source says nearly, more than or about, keep that word with the figure in the text: label `2/3`, text "nearly 2/3 of the 247 mills made a profit in May". Never leave a text that hangs on the label, such as "more than this was closed".
 
 ## Lecture frame
 

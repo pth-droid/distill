@@ -943,7 +943,8 @@ pub fn level_choices(layout: &str, entries: &[Entry]) -> Vec<Choice> {
     choices
 }
 
-pub fn stat_choices(entries: &[Entry]) -> Vec<Choice> {
+/// `short`: a slide of the short version at the front, where a figure with a long unit (65 triệu tấn) is still drawn big.
+pub fn stat_choices(entries: &[Entry], short: bool) -> Vec<Choice> {
     let n = entries.len();
     let figures: Vec<Option<(Text, Text)>> =
         entries.iter().map(|entry| figure(&entry.label)).collect();
@@ -952,12 +953,16 @@ pub fn stat_choices(entries: &[Entry]) -> Vec<Choice> {
     let mut choices = Vec::new();
     if let Some(figures) = &all_figures {
         let value_limit = if n == 4 { 4 } else { 5 };
-        if figures.iter().all(|(value, unit)| {
+        let compact = |(value, unit): &(Text, Text)| {
             value.chars().count() <= value_limit && unit.chars().count() as f64 <= 4.0 * ROOM
-        }) {
+        };
+        // A long unit has room only in the two variants that give the figure a wide column.
+        let wide = |(value, unit): &(Text, Text)| value.chars().count() <= 4 && unit.chars().count() <= 10;
+        let compact_all = figures.iter().all(compact);
+        if compact_all || (short && n <= 3 && figures.iter().all(|entry| compact(entry) || wide(entry))) {
             let mut allowed: Vec<u8> = Vec::new();
             for (variant, limit) in [(1, 80.0), (2, 60.0), (3, 70.0), (4, 60.0)] {
-                if fits(&notes, limit) {
+                if fits(&notes, limit) && (compact_all || variant >= 3) {
                     allowed.push(variant);
                 }
             }
@@ -967,9 +972,10 @@ pub fn stat_choices(entries: &[Entry]) -> Vec<Choice> {
                     figures.iter().zip(entries.iter()).enumerate()
                 {
                     kpis.push_str(&format!(
-                        r#"<li class="kpi"{}><p class="kpi-value">{}<span class="unit">{}</span></p><p class="kpi-note">{}</p></li>"#,
+                        r#"<li class="kpi"{}><p class="kpi-value">{}<span class="unit{}">{}</span></p><p class="kpi-note">{}</p></li>"#,
                         part(index),
                         slide_text(value),
+                        if compact(&(value.clone(), unit.clone())) { "" } else { " worded" },
                         slide_text(unit),
                         slide_text(&entry.text)
                     ));
@@ -1232,6 +1238,20 @@ mod tests {
             arrange_pinned(&mut gone, seed, &HashMap::from([(2, ("pyramid".to_string(), 1)), (3, ("bullets".to_string(), 9))]));
             assert_eq!(names(&gone), drawn, "seed {seed}");
         }
+    }
+
+    /// Change front-summary: on the short version a figure with a long unit is still drawn big, where it has room.
+    #[test]
+    fn a_long_unit_is_drawn_big_only_on_the_short_version() {
+        let entry = |label: &str| Entry { label: Text::plain(label), text: Text::plain("một câu ngắn") };
+        let drawn = |labels: &[&str], short| {
+            let entries: Vec<Entry> = labels.iter().map(|label| entry(label)).collect();
+            stat_choices(&entries, short).into_iter().find(|choice| choice.layout == "big-numbers").map(|choice| choice.variants)
+        };
+        assert_eq!(drawn(&["65 triệu tấn", "34%", "63%"], true), Some(vec![3, 4]));
+        assert_eq!(drawn(&["65 triệu tấn", "34%", "63%"], false), None);
+        assert_eq!(drawn(&["42 MPa", "38 MPa", "23 MPa"], true), drawn(&["42 MPa", "38 MPa", "23 MPa"], false));
+        assert_eq!(drawn(&["65 triệu tấn", "34%", "63%", "3%"], true), None, "four figures have no room for it");
     }
 
     #[test]

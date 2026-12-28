@@ -1291,9 +1291,21 @@ impl Pipeline {
             }
         }
 
+        // The abstract of a document tells its story in short, as the front summary does: a deck that has the summary
+        // leaves out the slides of the abstract.
+        let abstract_id = array(knowledge, "chapters")
+            .first()
+            .filter(|chapter| {
+                crate::sections::opens_with_overview(source) && matches!(chapter["title"].as_str(), Some("Tổng quan" | "Overview"))
+            })
+            .and_then(|chapter| chapter["id"].as_str().map(str::to_string));
+        let chapter_parts: Vec<Value> = parts.iter().filter(|part| part["chapter_id"].as_str() != abstract_id.as_deref()).cloned().collect();
         let summary = self
-            .lecture_summary(knowledge, &context, &parts, &units, &section_units, &order, &positions, &relationships, budget, work_dir)
+            .lecture_summary(knowledge, &context, &chapter_parts, &units, &section_units, &order, &positions, &relationships, budget, work_dir)
             .await?;
+        if summary.is_some() {
+            parts = chapter_parts;
+        }
         let name = if summary.is_some() {
             format!("lecture_r{LECTURE_REVISION}_closing")
         } else {
@@ -4365,6 +4377,30 @@ mod tests {
         assert!(page.contains("zqthanks") && page.contains("Zqreference"), "the full text is on the page");
     }
 
+    /// Change front-summary: the slides of a document's abstract say what the front summary says, so a deck with the
+    /// summary leaves them out, and one without it keeps them.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_front_summary_takes_the_place_of_the_abstract_of_a_document() {
+        let source = document_source("coffee.md", PAPER.as_bytes());
+        for (copies, expected) in [(2, &["summary", "chapter_02", "chapter_03", "chapter_04"][..]), (0, &["chapter_01", "chapter_02", "chapter_03", "chapter_04"])] {
+            let output = FixtureOutput::new();
+            let (pipeline, source) = runs(&source, &output, move |prompt, schema| {
+                let mut answer = per_caption_response(prompt, schema);
+                if schema["title"] == "LectureParts" && !prompt.contains(LECTURE_SUMMARY_INSTRUCTION) {
+                    for part in answer["parts"].as_array_mut().unwrap() {
+                        let slides = part["slides"].as_array_mut().unwrap();
+                        slides.truncate(1);
+                        slides.extend(vec![slides[0].clone(); copies]);
+                    }
+                }
+                answer
+            });
+            pipeline.run(&source, &json!({"language": "en", "output_format": "lecture"})).await.unwrap();
+            let parts = array(&output.read("lecture.json"), "parts");
+            assert_eq!(parts.iter().map(|part| part["chapter_id"].as_str().unwrap()).collect::<Vec<_>>(), expected);
+        }
+    }
+
     /// The words of a page that a person can meet: its text, its labels and the texts in its scripts, without the names that only
     /// a program reads (ids, classes, fields).
     fn words_of_page(page: &str) -> String {
@@ -4575,7 +4611,7 @@ mod tests {
     /// folder of DISTILL_LIVE_PIECES holds a source.json, a knowledge.json and, if it has one, a figures.json; the plan,
     /// the deck, the same deck without its front summary and the requests go to a folder of that name in DISTILL_LIVE_OUT.
     /// Only a subscription account is used, never a provider that charges for each call.
-    #[tokio::test(flavor = "multi_thread")]
+    #[tokio::test]
     #[ignore = "uses the subscription signed in on this computer"]
     async fn lecture_live() {
         let folder = |name: &str| PathBuf::from(std::env::var(name).unwrap_or_else(|_| panic!("set {name}")));
@@ -4584,6 +4620,11 @@ mod tests {
         let mut folders: Vec<PathBuf> = std::fs::read_dir(&pieces).unwrap().map(|entry| entry.unwrap().path()).filter(|path| path.join("knowledge.json").is_file()).collect();
         folders.sort();
         assert!(!folders.is_empty(), "no piece in {}", pieces.display());
+        // A test build never looks for the real tool by itself: this test says where it is, on its own thread.
+        let _tool = (name == "claude_code").then(|| {
+            let (program, arguments) = crate::providers::real_claude_command().expect("Claude Code is installed");
+            crate::providers::tool_seam::place("claude", program, arguments)
+        });
         for piece in folders {
             let read = |file: &str| -> Option<Value> { serde_json::from_str(&std::fs::read_to_string(piece.join(file)).ok()?).ok() };
             let (source, knowledge, figures) = (read("source.json").unwrap(), read("knowledge.json").unwrap(), read("figures.json"));
@@ -4862,7 +4903,7 @@ mod tests {
     /// size. Without the sentence the old digests came out again.
     /// The lecture digest was measured again in change `slide-face-notes`: only the `lecture.html` line moved (the summary and limits slides).
     const BASELINE_DIGEST_PAGE: &str = "dc5d79086f7496b0a0bc7476310d3b27cbe4c9242163a589a6c9ee41e3045365";
-    const BASELINE_DIGEST_LECTURE: &str = "85b4d994c5496d2a43938cc40118f2b629b37ae2392185414f68322b3d15f53e";
+    const BASELINE_DIGEST_LECTURE: &str = "e5f6782faf2b20c9587a7d8cab43fbbb33321a97abfa309e75e897ee13811c20";
 
     /// video-analysis F4, scope point 1: a source without a screen track (or with an empty one) gets
     /// no screen request, and its requests, saved files, stored stages and generation record are the

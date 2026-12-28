@@ -1579,7 +1579,7 @@ fn draw_lecture(
         r#"<figure class="quote" data-part="1"><blockquote><p>{}</p></blockquote></figure>"#,
         escape(main_question)
     );
-    slides.push(slide(
+    let mut question_slide = slide(
         "question",
         main_question,
         "",
@@ -1588,21 +1588,28 @@ fn draw_lecture(
         } else {
             "THE CENTRAL QUESTION"
         },
-        Some(format!(
-            r#"<h2 data-part="0">{}</h2>"#,
-            if vi {
-                "Bài giảng trả lời"
-            } else {
-                "This talk answers"
-            }
-        )),
+        // Before a front summary the question stands alone: the next slide answers it.
+        Some(if front == 1 {
+            String::new()
+        } else {
+            format!(
+                r#"<h2 data-part="0">{}</h2>"#,
+                if vi {
+                    "Bài giảng trả lời"
+                } else {
+                    "This talk answers"
+                }
+            )
+        }),
         "",
         "",
         "",
         vec![choice("quote", &[2, 4], question)],
         "",
         false,
-    ));
+    );
+    question_slide.untitled = front == 1;
+    slides.push(question_slide);
 
     // Part titles are the chapter titles of the knowledge model; edit mode changes them there.
     let mut part_titles: HashMap<String, deck::Text> = HashMap::new();
@@ -1905,7 +1912,7 @@ fn draw_lecture(
                 }
                 "table" => deck::table_choices(&slide_columns),
                 "pyramid" | "funnel" => deck::level_choices(&layout, &slide_entries),
-                "stats" => deck::stat_choices(&slide_entries),
+                "stats" => deck::stat_choices(&slide_entries, summary),
                 "picture" => vec![choice(
                     "picture",
                     &[1, 2],

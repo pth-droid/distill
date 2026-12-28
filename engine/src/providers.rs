@@ -1973,7 +1973,7 @@ fn real_codex_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
     Ok((executable, Vec::new()))
 }
 
-fn real_claude_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
+pub(crate) fn real_claude_command() -> Result<(PathBuf, Vec<String>), ProviderError> {
     let executable = if cfg!(windows) {
         which("claude.exe").or_else(|| which("claude"))
     } else {

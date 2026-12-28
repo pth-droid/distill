@@ -44,11 +44,12 @@ const ONE_CSS: &str = ":root:has(.slide-frame:target) .slide-frame:not(:target){
 const PREVIEW_CSS: &str = ".deck-bar,.deck-nav,.notes{display:none!important}\
 .js-deck .deck{--scale:1!important}.js-deck .slide-frame{padding:0!important}";
 
-/// The slides of a file: every one, those up to a slide, or a single one.
+/// The slides of a file: every one; the short version, which is the slides up to one and the last slide, with the limits
+/// and the source; or a single one.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Pages {
     All,
-    First(usize),
+    Short(usize),
     One(usize),
 }
 
@@ -58,10 +59,7 @@ impl Pages {
     fn css(self) -> String {
         match self {
             Pages::All => String::new(),
-            Pages::First(last) => format!(
-                ".slide-frame:nth-child(n+{}){{display:none!important}}.slide-frame:nth-child({last}){{break-after:auto!important}}",
-                last + 1
-            ),
+            Pages::Short(end) => format!(".slide-frame:nth-child(n+{}):not(:last-child){{display:none!important}}", end + 1),
             Pages::One(_) => ONE_CSS.to_string(),
         }
     }
@@ -699,10 +697,10 @@ mod tests {
         assert_eq!(summary_end(&page.replace(" data-summary=\"6\"", "")), None);
         assert_eq!(summary_end("no deck"), None);
         assert!(!export_page(page, "light", Pages::All).contains(":target"));
-        let short = export_page(page, "light", Pages::First(6));
-        assert!(!short.contains(":target") && short.contains(".slide-frame:nth-child(n+7){display:none!important}"));
+        let short = export_page(page, "light", Pages::Short(6));
+        assert!(!short.contains(":target") && short.contains(".slide-frame:nth-child(n+7):not(:last-child){display:none!important}"));
         assert!(export_page(page, "light", Pages::One(2)).contains(":not(:target){display:none!important}"));
-        let short = pdf_command("edge", Path::new("p"), Path::new("deck.html"), Path::new("out.pdf"), Pages::First(6));
+        let short = pdf_command("edge", Path::new("p"), Path::new("deck.html"), Path::new("out.pdf"), Pages::Short(6));
         assert!(short.last().unwrap().ends_with("deck.html"));
     }
 
@@ -715,7 +713,7 @@ mod tests {
         let piece = &spec["figures"];
         let lecture = crate::test_pages::front_summary(&spec).unwrap();
         let page = crate::renderer::lecture_page(&piece["source"], &piece["knowledge"], &lecture, None, "forest", false).unwrap();
-        for (pages, expected) in [(Pages::All, slide_count(&page)), (Pages::First(6), 6), (Pages::One(3), 1)] {
+        for (pages, expected) in [(Pages::All, slide_count(&page)), (Pages::Short(6), 7), (Pages::One(3), 1)] {
             let pdf = render_pdf(&page, pages, "light", None).await.unwrap();
             let text = String::from_utf8_lossy(&pdf);
             let count = text.matches("/Type /Page").count() - text.matches("/Type /Pages").count();

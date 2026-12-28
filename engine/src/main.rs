@@ -6837,7 +6837,7 @@ async fn export_slides(
         (1..=count).collect()
     } else if slide == "summary" {
         match slide_export::summary_end(&page) {
-            Some(last) => (1..=last.min(count)).collect(),
+            Some(end) => (1..=end.min(count)).chain((end < count).then_some(count)).collect(),
             None => {
                 return detail_error(
                     StatusCode::UNPROCESSABLE_ENTITY,
@@ -6866,14 +6866,14 @@ async fn export_slides(
     let rendered = if format == "pdf" {
         let pages = match slide {
             "all" => slide_export::Pages::All,
-            "summary" => slide_export::Pages::First(wanted.len()),
+            "summary" => slide_export::Pages::Short(slide_export::summary_end(&page).unwrap_or(count)),
             _ => slide_export::Pages::One(wanted[0]),
         };
         match slide_export::render_pdf(&page, pages, theme, None).await {
             Ok(data) => {
                 let filename = match pages {
                     slide_export::Pages::One(number) => format!("{name}-slide-{number:02}.pdf"),
-                    slide_export::Pages::First(_) => format!("{name}-summary.pdf"),
+                    slide_export::Pages::Short(_) => format!("{name}-summary.pdf"),
                     slide_export::Pages::All => format!("{name}.pdf"),
                 };
                 Ok(("application/pdf", filename, data))

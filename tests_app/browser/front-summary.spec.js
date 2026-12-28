@@ -79,7 +79,7 @@ async function openWith(page, name) {
 test('Export offers the short version of a deck that has one, and asks for it by name', async ({page}) => {
   await openWith(page, 'deck-hidden');
   await page.locator('#reader-export').click();
-  const dialog = page.locator('#export-dialog'), short = dialog.getByRole('radio', {name: 'The short version (slides 1 to 5)'});
+  const dialog = page.locator('#export-dialog'), short = dialog.getByRole('radio', {name: 'The short version: slides 1 to 5, and the slide with limits and source'});
   await expect(short).toBeVisible();
   let asked = '';
   await page.route(/\/slides\/export\?/, route => { asked = route.request().url(); return route.fulfill({contentType: 'application/pdf', headers: {'content-disposition': 'attachment; filename="x-summary.pdf"'}, body: '%PDF-1.4'}); });
