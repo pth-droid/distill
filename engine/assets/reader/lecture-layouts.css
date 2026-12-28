@@ -22,10 +22,13 @@
 
   /* The summary opens with the main conclusion, then the takeaways the room should keep. */
   .slide .conclusion{margin-bottom:22px;font-size:calc(var(--text) * 1.08)}
-  .layout-big-bullets .conclusion+.big-list{margin-top:4px}
-  .slide .caveats{margin-top:14px;font-size:max(20px,calc(var(--text) * .78))}
+  .layout-big-bullets :is(.conclusion,.recap-lead)+.big-list{margin-top:4px}
+  .slide .recap-lead{display:block;margin-bottom:22px}
+  .slide .recap-lead .conclusion{margin-bottom:0}
+  .slide .recap-flag{margin-top:14px;font-size:max(20px,calc(var(--text) * .78));line-height:1.38}
 
-  /* Limits: the source and the honesty note under the list. */
+  /* Limits: that there are points (they are read in the presenter notes), then the source and the honesty note. */
+  .kind-limits .limits-line{margin-bottom:22px;font-size:calc(var(--text) * 1.04);line-height:1.38}
   .kind-limits .source-line{margin-top:14px;font-size:max(20px,var(--small))}
 
   /* A slide whose title a person removed: the body takes the heading's place. Most layouts stack, so it simply grows;

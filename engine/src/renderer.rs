@@ -943,6 +943,15 @@ fn notes_for(
     body
 }
 
+/// A list in the presenter notes under its label, or nothing. Plain items: a note is never a build step of the slide.
+fn notes_list(label: &str, class: &str, values: &[String]) -> String {
+    if values.is_empty() {
+        return String::new();
+    }
+    let items: String = values.iter().map(|value| format!("<li>{}</li>", escape(value))).collect();
+    format!(r#"<p class="notes-label">{label}</p><ul class="{class}">{items}</ul>"#)
+}
+
 fn chapter_start(
     chapter: &Value,
     sections: &HashMap<String, Value>,
@@ -1364,7 +1373,7 @@ fn draw_lecture(
     let checked_figures = crate::figures::figure_plan_for_render(knowledge, source, figures)?;
     let figures = checked_figures.as_deref();
     // The review notes are known by the text the app stored, so they go before the notes are put in words.
-    // The notes of a slide come from the ideas; the caveats of the summary slide are on the slide and stay.
+    // The notes of a slide come from the ideas; the caveats of the conclusion, in the notes of the summary slide, stay.
     let released = release.then(|| crate::release_copy::without_idea_notes(knowledge));
     let knowledge = released.as_ref().unwrap_or(knowledge);
     // Review notes that name internal ids are drawn in words: the speaker notes, the summary slide and the limits
@@ -1979,23 +1988,35 @@ fn draw_lecture(
         r#"<p class="lede conclusion" data-part="1">{}</p>"#,
         escape(main_conclusion)
     );
-    let caveat_values: Vec<deck::Text> = strings(knowledge, "main_conclusion_caveats")
-        .into_iter()
-        .map(deck::Text::plain)
-        .collect();
-    let caveats = if caveat_values.is_empty() {
+    // The caveats of the conclusion are long review text: they are read in the presenter notes, and the slide says
+    // in one line that they are there (change slide-face-notes). The words that point at the notes are marked, so
+    // print, PDF and pictures, which have no notes, leave them out.
+    let caveat_values = strings(knowledge, "main_conclusion_caveats");
+    let flag = if caveat_values.is_empty() {
         String::new()
     } else {
-        deck::items(&caveat_values, "caveats", "ul", false)
+        let (says, look) = if vi {
+            ("Kết luận này có điểm cần lưu ý", ", xem ghi chú người trình bày")
+        } else {
+            ("This conclusion has caveats", "; see the presenter notes")
+        };
+        format!(r#"<p class="recap-flag">{says}<span class="to-notes">{look}</span>.</p>"#)
+    };
+    // The line stands with the conclusion it speaks of, as one block, also where a layout sets the blocks in columns.
+    let lead = if flag.is_empty() {
+        conclusion
+    } else {
+        format!(r#"<div class="recap-lead">{conclusion}{flag}</div>"#)
     };
     // A summary over its size budget becomes two slides (change slide-overflow): A keeps the conclusion, its status
-    // and its caveats; B the takeaways. Both are fixed frames drawn from the same saved fields as one slide was.
-    let split = deck::recap_splits(main_conclusion, &takeaways, &caveat_values);
+    // and the line about its caveats; B the takeaways. Both are fixed frames drawn from the same saved fields as one
+    // slide was.
+    let split = deck::recap_splits(main_conclusion, &takeaways, !caveat_values.is_empty());
     let short_takeaways = (2..=4).contains(&takeaways.len()) && deck::fits(&takeaways, 56.0);
     let mut recap = Vec::new();
     let mut more = Vec::new();
     if split {
-        recap.push(choice("bullets", &[1], format!("{conclusion}{caveats}")));
+        recap.push(choice("bullets", &[1], lead.clone()));
         more.push(choice(
             "bullets",
             &[1, 3],
@@ -2010,39 +2031,24 @@ fn draw_lecture(
         }
     } else {
         let summary_length = main_conclusion.chars().count()
-            + takeaways.iter().map(|value| value.chars().count()).sum::<usize>()
-            + caveat_values
-                .iter()
-                .map(|value| value.chars().count())
-                .sum::<usize>();
+            + takeaways.iter().map(|value| value.chars().count()).sum::<usize>();
         recap.push(choice(
             "bullets",
             if summary_length <= 600 { &[3] } else { &[1] },
-            format!(
-                "{}{}{}",
-                conclusion,
-                deck::items(&takeaways, "bullets", "ul", false),
-                caveats
-            ),
+            format!("{lead}{}", deck::items(&takeaways, "bullets", "ul", false)),
         ));
         if short_takeaways {
             recap.push(choice(
                 "big-bullets",
                 &[1, 2, 3, 4],
-                format!(
-                    "{}{}{}",
-                    conclusion,
-                    deck::items(&takeaways, "big-list", "ol", false),
-                    caveats
-                ),
+                format!("{lead}{}", deck::items(&takeaways, "big-list", "ol", false)),
             ));
         }
     }
     let conclusion_evidence = array(knowledge, "main_conclusion_evidence");
-    let recap_notes = if conclusion_evidence.is_empty() {
-        String::new()
-    } else {
-        format!(
+    let mut recap_notes = notes_list(if vi { "Lưu ý" } else { "Caveats" }, "caveats", &caveat_values);
+    if !conclusion_evidence.is_empty() {
+        recap_notes.push_str(&format!(
             r#"<p class="notes-label">{}</p>{}"#,
             if vi { "Trích nguồn" } else { "From the source" },
             quotes(
@@ -2050,8 +2056,8 @@ fn draw_lecture(
                 &snippets,
                 video_id
             )
-        )
-    };
+        ));
+    }
     let conclusion_status = knowledge
         .get("main_conclusion_status")
         .and_then(Value::as_str)
@@ -2095,10 +2101,9 @@ fn draw_lecture(
         ));
     }
 
-    let limitations: Vec<deck::Text> = strings(knowledge, "limitations")
-        .into_iter()
-        .map(deck::Text::plain)
-        .collect();
+    // The limitations are read in the presenter notes, all of them. The slide says only that there are some: a real
+    // run holds more than a hundred, and their number would alarm the room and help nobody.
+    let limitations = strings(knowledge, "limitations");
     let mut limits = if limitations.is_empty() {
         format!(
             "<p>{}</p>",
@@ -2109,8 +2114,14 @@ fn draw_lecture(
             }
         )
     } else {
-        deck::small_icons(&limitations[..limitations.len().min(5)])
+        let (says, look) = if vi {
+            ("Nội dung này có điểm cần lưu ý khi dùng lại", ", xem ghi chú người trình bày")
+        } else {
+            ("This content has points to keep in mind when reused", "; see the presenter notes")
+        };
+        format!(r#"<p class="limits-line" data-part="1">{says}<span class="to-notes">{look}</span>.</p>"#)
     };
+    let limits_notes = notes_list(if vi { "Giới hạn" } else { "Limitations" }, "limitations", &limitations);
     let link = match video_id {
         Some(video) => format!(
             r#"<a href="https://www.youtube.com/watch?v={video}" target="_blank" rel="noopener noreferrer">{}</a>"#,
@@ -2153,7 +2164,7 @@ fn draw_lecture(
             "BEFORE YOU REUSE THIS"
         },
         None,
-        "",
+        &limits_notes,
         "",
         "",
         vec![choice("small-icons", &[3], limits)],
@@ -2808,6 +2819,97 @@ mod tests {
         page.split(r#"<article class="slide-frame""#).skip(1).map(|rest| &rest[..rest.find("</article>").unwrap()]).collect()
     }
 
+    /// The slide of a frame (what the audience sees) and its presenter notes.
+    fn face_and_notes(frame: &str) -> (&str, &str) {
+        frame.split_once(r#"<aside class="notes""#).unwrap()
+    }
+
+    fn of_kind<'a>(page: &'a str, kind: &str) -> Vec<&'a str> {
+        frames(page).into_iter().filter(|frame| frame.contains(&format!("kind-{kind}"))).collect()
+    }
+
+    /// Change slide-face-notes, the summary slide: the caveats of the conclusion are not on the slide; all of them are
+    /// in its presenter notes under the label of caveats, before the source quotations. The slide keeps the conclusion,
+    /// the takeaways and the status, and one line that says there is something to read. The part of that line that
+    /// points at the notes is marked, so print and pictures, which have no notes, leave it out.
+    #[test]
+    fn the_caveats_of_the_conclusion_are_in_the_notes_and_the_slide_has_one_line() {
+        let (source, mut knowledge, lecture) = untitled_deck();
+        knowledge["main_conclusion_status"] = json!("uncertain");
+        knowledge["main_conclusion_caveats"] = json!(["ZONE <b>", "ZTWO", "ZTHREE", "ZFOUR"]);
+        knowledge["main_conclusion_evidence"] = json!([{"snippet_ids": [], "quote": "ZQUOTE"}]);
+        for (language, label, line, flag) in [
+            ("en", "Caveats", "This conclusion has caveats", r#"<span class="to-notes">; see the presenter notes</span>."#),
+            ("vi", "Lưu ý", "Kết luận này có điểm cần lưu ý", r#"<span class="to-notes">, xem ghi chú người trình bày</span>."#),
+        ] {
+            knowledge["language"] = json!(language);
+            for editable in [false, true] {
+                let page = lecture_page(&source, &knowledge, &lecture, None, "forest", editable).unwrap();
+                let recap = of_kind(&page, "recap");
+                assert_eq!(recap.len(), 1);
+                let (face, notes) = face_and_notes(recap[0]);
+                assert!(["ZONE", "ZTWO", "ZTHREE", "ZFOUR"].iter().all(|word| !face.contains(word)), "{face}");
+                assert!(face.contains(&format!("{line}{flag}")), "{face}");
+                assert_eq!(face.matches(r#"class="recap-flag""#).count(), 1, "{face}");
+                // The line stands under the conclusion it speaks of, in one block with it.
+                assert!(face.contains(r#"<div class="recap-lead"><p class="lede conclusion" data-part="1">Heat makes flavour.</p><p class="recap-flag">"#), "{face}");
+                assert!(face.contains("Heat makes flavour.") && face.contains(">c</") && face.contains(r#"class="status uncertain""#), "{face}");
+                let list = r#"<ul class="caveats"><li>ZONE &lt;b&gt;</li><li>ZTWO</li><li>ZTHREE</li><li>ZFOUR</li></ul>"#;
+                assert!(notes.contains(&format!(r#"<p class="notes-label">{label}</p>{list}"#)), "{notes}");
+                assert!(notes.find(list).unwrap() < notes.find("ZQUOTE").unwrap(), "{notes}");
+                // A note is never a build step: the presenter would click on with nothing to see.
+                assert!(!notes.contains("data-build") && !notes.contains("data-part"), "{notes}");
+            }
+        }
+        knowledge["main_conclusion_caveats"] = json!([]);
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
+        assert!(!page.contains(r#"class="recap-flag""#));
+    }
+
+    /// Change slide-face-notes, the limits slide: the list is not on the slide; the slide says in one line that there are points,
+    /// without their number (a real run holds more than a hundred),
+    /// and keeps the source and the honesty line; every limitation is in its notes, not only the first five.
+    #[test]
+    fn the_limitations_are_all_in_the_notes_and_the_slide_gives_no_number() {
+        let (source, mut knowledge, lecture) = untitled_deck();
+        let many: Vec<String> = (1..=7).map(|number| format!("ZLIMIT{number}")).collect();
+        for (count, language, label, line) in [
+            (7, "en", "Limitations", r#"This content has points to keep in mind when reused<span class="to-notes">; see the presenter notes</span>."#),
+            (1, "en", "Limitations", r#"This content has points to keep in mind when reused<span class="to-notes">; see the presenter notes</span>."#),
+            (7, "vi", "Giới hạn", r#"Nội dung này có điểm cần lưu ý khi dùng lại<span class="to-notes">, xem ghi chú người trình bày</span>."#),
+        ] {
+            knowledge["language"] = json!(language);
+            knowledge["limitations"] = json!(many[..count]);
+            for editable in [false, true] {
+                let page = lecture_page(&source, &knowledge, &lecture, None, "forest", editable).unwrap();
+                let (face, notes) = face_and_notes(of_kind(&page, "limits")[0]);
+                assert!(!face.contains("ZLIMIT") && !face.contains("<li"), "{face}");
+                assert!(face.contains(line), "{face}");
+                assert!(face.contains(r#"<p class="source-line">"#) && face.contains("Roasting talk"), "{face}");
+                let list: String = many[..count].iter().map(|text| format!("<li>{text}</li>")).collect();
+                assert!(notes.contains(&format!(r#"<p class="notes-label">{label}</p><ul class="limitations">{list}</ul>"#)), "{notes}");
+            }
+        }
+        knowledge["language"] = json!("en");
+        knowledge["limitations"] = json!([]);
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
+        let (face, notes) = face_and_notes(of_kind(&page, "limits")[0]);
+        assert!(face.contains("No limitations were recorded for this source.") && !face.contains("to-notes"), "{face}");
+        assert!(notes.contains("No presenter notes for this slide."), "{notes}");
+    }
+
+    /// Print, PDF and pictures have no presenter notes, so the words that point at them are left out there.
+    #[test]
+    fn print_and_pictures_do_not_point_at_notes() {
+        assert!(LECTURE_CSS.contains(".to-notes,dialog,.sr-only{display:none!important}"));
+        let (source, mut knowledge, lecture) = untitled_deck();
+        knowledge["main_conclusion_caveats"] = json!(["ZONE"]);
+        let page = lecture_page(&source, &knowledge, &lecture, None, "forest", false).unwrap();
+        let export = crate::slide_export::export_page(&page, "light");
+        let style = &export[export.find(r#"<style id="export">"#).unwrap()..];
+        assert!(style[..style.find("</style>").unwrap()].contains(".to-notes"));
+    }
+
     /// AC-S2: a summary over its size budget is drawn as two slides of kind recap: A with the conclusion, its status
     /// mark, its caveats and the source notes, under today's title; B with the takeaways, under a title that says it
     /// goes on. The slide count, the head of every slide, the outline and the notes agree with it.
@@ -2835,12 +2937,14 @@ mod tests {
         let (a, b) = (recaps[0], recaps[1]);
         assert!(all[total - 3] == *a && all[total - 2] == *b && all[total - 1].contains("kind-limits"));
         assert!(a.contains(": What to remember\"") && a.contains("<h2 data-part=\"0\">What to remember</h2>"));
-        assert!(a.contains("conclusion conclusion") && a.contains(r#"class="caveats""#) && !a.contains("takeaway0"));
+        let (face, notes) = face_and_notes(a);
+        assert!(face.contains("conclusion conclusion") && face.contains(r#"class="recap-flag""#) && !face.contains("caveat caveat") && !a.contains("takeaway0"));
+        assert!(!face.contains(r#"class="caveats""#) && notes.contains(r#"class="caveats""#) && notes.matches("<li>caveat caveat").count() == 2);
         assert!(a.contains(r#"<span class="status inference">Inference</span>"#));
         assert!(b.contains(": What to remember (continued)\"") && b.contains(">What to remember (continued)</h2>"));
         assert!(b.contains(r#"class="bullets""#) || b.contains(r#"class="big-list""#));
         assert!((0..5).all(|index| b.contains(&format!("takeaway{index}"))), "{b}");
-        assert!(!b.contains("conclusion conclusion") && !b.contains("caveat") && !b.contains("class=\"status"));
+        assert!(!b.contains("conclusion conclusion") && !b.contains("caveat") && !b.contains("recap-flag") && !b.contains("class=\"status"));
         assert!(b.contains("No presenter notes for this slide."));
         assert!(page.contains(">What to remember</button></li><li><button type=\"button\" data-go=\""));
         assert!(page.contains(">What to remember (continued)</button></li>"));

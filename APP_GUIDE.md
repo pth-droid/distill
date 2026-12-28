@@ -25,7 +25,7 @@ If the source already has a saved page, open it or create a new version. A new v
 
 At the top of the start view, choose what to create: **Interactive page** or **Lecture slides**. Set the usual choice in **Settings → Defaults → Make**.
 
-Lecture slides teach the same checked analysis as a talk you present to a group. The deck has a title, learning objectives, the central question, an agenda, one part per chapter, a summary, and a final slide with limits and the source. It has no quiz. Each content slide lists the times it comes from; a quote slide shows the speaker's original words. Inferences, added background and uncertain points keep their label. The lecture stage makes two or more extra AI requests after the analysis; it never re-reads the transcript.
+Lecture slides teach the same checked analysis as a talk you present to a group. The deck has a title, learning objectives, the central question, an agenda, one part per chapter, a summary, and a final slide with limits and the source. It has no quiz. Long review notes are not on the slides: the caveats of the main conclusion and the list of limitations are in the presenter notes of the summary and the final slide, all of them. The summary slide says in one line that its conclusion has caveats, and the final slide says that there are points to keep in mind, without their number. Each content slide lists the times it comes from; a quote slide shows the speaker's original words. Inferences, added background and uncertain points keep their label. The lecture stage makes two or more extra AI requests after the analysis; it never re-reads the transcript.
 
 The AI chooses each slide's structure: points, steps, a timeline, a comparison, parallel columns, a table, a pyramid, a funnel, stated figures or a quote. A figure is shown only when the cited ideas state it. The app then draws the slide with a layout from the slide-design library that fits the content: columns, cards, accent panels, timelines, arrows, pyramids, funnels, big numbers, tables and more, each in four variants. It rotates them so two neighbouring slides never share a frame. Re-rendering a deck keeps the same layouts.
 
@@ -111,6 +111,10 @@ When you present a deck, **Export** opens a dialog:
 
 PDF and pictures use the light colours, for paper and projectors, unless you choose **Dark**. They show every point of every slide, with no controls or motion, and leave out hidden slides. They are drawn on this computer with Microsoft Edge or Google Chrome, which Distill finds in their usual folders; set the `DISTILL_BROWSER` environment variable to the program's path to use another Chromium browser. Nothing is uploaded. Drawing takes a few seconds for the whole deck and about a second a picture, three at a time. If no browser is found, the dialog says so.
 
+PDF, pictures and **Print / PDF** have no presenter notes. The summary and final slides there say that there are caveats and limitations, but do not list them and do not point at notes. To give someone the text of those notes, give the HTML file.
+
+A deck saved by an earlier version of the app keeps its saved slides, with the notes on the slide, until it is drawn again, for example by **Save changes** or another slide look.
+
 ### Make a release copy
 
 A release copy is a file that you give to other people. **Export** has the switch **Release copy**, for a deck (PDF, PNG pictures and HTML) and for a page (HTML). It leaves out two things:
@@ -120,7 +124,7 @@ A release copy is a file that you give to other people. **Export** has the switc
 
 Two texts have other words. In a comparison, an idea without a condition reads "No condition stated". On the slide with the limits, the sentence about added slides reads "Some slides were added by the presenter and were not checked against the source."
 
-These stay, because they tell the reader how far to trust the piece: the slide with the limits, the reasons why the overview is uncertain, the status badges such as **Uncertain**, **Source scope and limitations**, every other note, and the label **AI-made illustration**.
+These stay, because they tell the reader how far to trust the piece: the slide with the limits, the reasons why the overview is uncertain (on a deck, these and the limitations are in the presenter notes, so the HTML file has them and the PDF and pictures do not), the status badges such as **Uncertain**, **Source scope and limitations**, every other note, and the label **AI-made illustration**.
 
 The app draws the release copy from the saved piece. The piece in your library does not change. The name of the file ends in `-release`. The dialog remembers your last choice for each piece and always shows it before the download.
 
