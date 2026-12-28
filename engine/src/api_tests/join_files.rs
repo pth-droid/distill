@@ -91,3 +91,50 @@ async fn a_stopped_file_stops_the_page_with_a_plain_message() {
     assert_eq!(job["state"], "failed", "{job}");
     assert!(job["error"]["message"].as_str().unwrap().contains("was stopped"), "{job}");
 }
+
+/// Recordings come in through the import routes, which write the job's input a second time once the audio is known. The
+/// group of the file must still be in the job after that, or every recording becomes a page of its own. Both ways in are
+/// tried: the upload of an ordinary browser, and the file read in place in the Distill window.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_recordings_sent_as_one_group_make_one_page() {
+    use super::local_sources::{approve, choose, local_library, multipart, Http, Media};
+    let media = Media::new();
+    for window in [false, true] {
+        let library = local_library().await;
+        library.state.local_files.set_desktop(window);
+        let http = Http::start(&library);
+        let pool = library.state.pool().unwrap();
+        let mut ids = Vec::new();
+        for (index, (name, hertz, seconds)) in [("Session 1.mov", 440, 7), ("Session 2.mkv", 660, 9)].into_iter().enumerate() {
+            let path = media.video_of(&format!("{window}-{name}"), hertz, seconds);
+            let group = json!({"group": "g4", "index": index, "total": 2, "part": name.split('.').next().unwrap()}).to_string();
+            let (status, value) = if window {
+                let body = json!({"handle": choose(&library, &path), "recording_type": "meeting"}).to_string();
+                http.send("POST", "/api/local-import", &[("Content-Type", "application/json"), ("x-distill-join", &group)], body.as_bytes()).await
+            } else {
+                let (content_type, body) = multipart(name, &std::fs::read(&path).unwrap(), &[("recording_type", "meeting")]);
+                http.send("POST", "/api/audio-import", &[("Content-Type", &content_type), ("x-distill-join", &group)], &body).await
+            };
+            assert_eq!(status, 201, "window {window}, {name}: {value}");
+            let join = &value["job"]["input"]["join"];
+            assert_eq!((join["group"].as_str(), join["index"].as_u64()), (Some("g4"), Some(index as u64)), "window {window}, {name}: the job lost its group: {}", value["job"]["input"]);
+            ids.push(value["job"]["id"].as_str().unwrap().to_string());
+        }
+        for id in &ids {
+            let (status, value) = approve(&library, id, json!({"approved": true})).await;
+            assert_eq!(status, StatusCode::OK, "window {window}: {value}");
+        }
+        run_all(&library).await;
+        let mut pages = Vec::new();
+        for id in &ids {
+            pages.push(job_row(&pool, id).await.unwrap().unwrap());
+        }
+        let mut seen: Vec<&str> = pages.iter().filter_map(|job| job["state"].as_str()).collect();
+        seen.sort();
+        assert_eq!(seen, ["complete", "joined"], "window {window}: {pages:?}");
+        let page = pages.iter().find(|job| job["state"] == "complete").and_then(|job| job["id"].as_str()).unwrap();
+        let knowledge: Value = serde_json::from_str(&std::fs::read_to_string(artifact_dir(&library.state.storage(), page).unwrap().join("knowledge.json")).unwrap()).unwrap();
+        let titles: Vec<&str> = knowledge["chapters"].as_array().unwrap().iter().filter_map(|chapter| chapter["title"].as_str()).collect();
+        assert_eq!(titles, ["Session 1", "Session 2"], "window {window}: {knowledge}");
+    }
+}

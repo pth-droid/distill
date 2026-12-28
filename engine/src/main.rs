@@ -4174,6 +4174,10 @@ async fn finish_audio_job(
     if let Some(media) = media {
         add_media_facts(&mut updated_input, &mut approval, media);
     }
+    // Change join-files: this input replaces the one `create_job_row` wrote, so the group of the file is written again.
+    if let Some(member) = join::current() {
+        updated_input.insert("join".into(), member.value());
+    }
     let provider = approval
         .get("provider")
         .and_then(Value::as_str)
