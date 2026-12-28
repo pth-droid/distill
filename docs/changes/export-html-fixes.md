@@ -1,8 +1,8 @@
 # Change: fixes for the exported HTML file
 
 Branch `claude/export-html-fixes`, worktree `D:\Working\distill-worktrees\export-html-fixes`, base `38b7201`.
-Source of approval: the owner asked on 2026-12-28 to fix all six findings of the design critique of the exported
-HTML file ("thực hiện sửa hết đi").
+Source of approval: owner request of 2026-12-28 to fix all six findings of the design critique of the exported
+HTML file.
 
 ## How
 
@@ -31,7 +31,10 @@ Not in scope: small citation numbers, the dark start with a light system setting
 - RED: `tests_app/browser/saved-file.spec.js`, 5 of 5 failed before the fix, each for the expected reason. After the fix: 5 passed.
 - Back on a long page: the first fix passed the spec but failed on a real paper (the browser restored the far position).
   Fixed by setting `scrollRestoration` before the history entries. The spec now uses a low window, so the jump is instant.
-- Engine: `cargo test --features test-fixtures` and `cargo test`, with `DISTILL_PDFIUM` set. See the result in the PR.
+- Engine: `cargo test --features test-fixtures` and `cargo test`, with `DISTILL_PDFIUM` set: exit 0 for both.
+- Browser tests, all: 669 passed, 6 failed, 1 skipped. The 6 were run again; 4 still failed
+  (`document-digest.spec.js:225`, `document-return.spec.js:35`, `slide-move` "figures",
+  `slide-rail-move.spec.js:117`). The same 4 fail on `38b7201`, without this change.
 - Two pinned values moved because of the one new sentence in the instruction of the headline review (AC2). With the old
   sentence they came out unchanged.
 - Three real exported papers, print pages (A4), summary / full: 12 / 75, 12 / 64, 8 / 27.
