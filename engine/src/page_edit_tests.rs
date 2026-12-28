@@ -336,7 +336,8 @@ async fn the_edit_page_is_drawn_from_the_records_and_refused_without_them() {
     assert_eq!((status, body["detail"].as_str()), (StatusCode::CONFLICT, Some("Only an interactive page can be edited here.")));
 }
 
-/// The reader's own copy differs from the saved page only by the script that keeps the reading place.
+/// The reader's own copy differs from the saved page only by what is added at its end: the reading shortcuts (a page whose own
+/// script has none) and the script that keeps the reading place.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_reader_gets_the_saved_page_with_the_reading_place() {
     let library = library().await;
@@ -344,10 +345,14 @@ async fn the_reader_gets_the_saved_page_with_the_reading_place() {
     let (status, body) = body_of(page_edit_routes::page_reading(State(library.state.clone()), RoutePath(id.clone())).await).await;
     assert_eq!(status, StatusCode::OK);
     let reading = body.as_str().unwrap();
-    let start = reading.rfind("<script>").unwrap();
-    let end = start + reading[start..].find("</script>").unwrap() + "</script>".len();
-    assert!(reading[start..end].contains("distill-page-place"));
-    assert_eq!(format!("{}{}", &reading[..start], &reading[end..]), page(&library, &id).await);
+    let saved_page = page(&library, &id).await;
+    let at = saved_page.rfind("</body>").unwrap();
+    let (head, tail) = saved_page.split_at(at);
+    assert!(reading.starts_with(head) && reading.ends_with(tail));
+    let added = &reading[head.len()..reading.len() - tail.len()];
+    assert!(added.contains("distill-page-place"));
+    // The piece is made from a transcript, which has no shortcuts of its own.
+    assert!(added.contains("distill-page-keys"));
 }
 
 // ---------- Hidden parts (AC-P3, AC-P4) ----------
