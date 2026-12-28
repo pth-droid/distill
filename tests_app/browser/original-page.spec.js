@@ -41,8 +41,15 @@ function watch(page) {
   return errors;
 }
 const appWindow = page => page.addInitScript(() => { window.distillDesktop = true; });
+/** Without a right column the document's own words stand under their stops, all at once (change reading-focus). These tests
+    press many of them, so the page is told that it has no room for the column. */
+const noColumn = page => page.addInitScript(() => {
+  const own = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth');
+  Object.defineProperty(Element.prototype, 'clientWidth', {configurable: true, get() { const width = own.get.call(this); return this.classList.contains('route-column') ? Math.min(700, width) : width; }});
+});
 /** Makes a piece from the PDF (or from Markdown), and opens it as a person does. */
-async function piece(page, {name = 'paper.pdf', text = pdf(PAGES), type = 'application/pdf', language = 'en'} = {}) {
+async function piece(page, {wide = false, name = 'paper.pdf', text = pdf(PAGES), type = 'application/pdf', language = 'en'} = {}) {
+  if (!wide) await noColumn(page);
   await page.goto('/#new');
   await expect(page.locator('#create-button')).toBeEnabled();
   const id = await page.evaluate(async ({name, text, type, language}) => {
@@ -65,7 +72,7 @@ async function piece(page, {name = 'paper.pdf', text = pdf(PAGES), type = 'appli
   made.push(id);
   await page.evaluate(async id => { await loadLibrary(); openPage(id); }, id);
   const frame = page.frameLocator('#reader-frame');
-  await openTexts(frame);
+  if (!wide) await openTexts(frame);
   return {id, frame};
 }
 /** The document's own words stand in closed boxes in the stops of the route: opens each, as a person does. */
@@ -239,6 +246,17 @@ test('F24: in the one box of many sections each row keeps its button', async ({p
   await box.locator('.source-text', {hasText: 'The white sample'}).locator('summary').click();
   await button(frame, 'The white sample').click();
   await expect(page.locator('#original-passages')).toContainText('The white sample was dried');
+});
+
+test('in a wide window a row of the right column opens the page of the original', async ({page}) => {
+  await appWindow(page);
+  await page.setViewportSize({width: 1440, height: 900});
+  const {frame} = await piece(page, {wide: true}), place = row(frame, 'The green sample');
+  await expect(place).toBeHidden();
+  await frame.locator('.chapter-note', {has: place}).locator('.side-source').click();
+  await expect(place).toBeVisible();
+  await button(frame, 'The green sample').click();
+  await expect(page.locator('#original-passages')).toContainText('The green sample');
 });
 
 test('AC-P11: in the rows of the full text the place itself is the button, and it can be seen, named and pressed', async ({page}) => {
@@ -461,6 +479,8 @@ test('AC-P12: a browser, a printed page, an exported page, an edited page and a 
 
   const exported = await page.evaluate(async id => (await fetch(`/api/generations/${id}/export`)).text(), id);
   const other = await browser.newPage();
+  await noColumn(other);
+  await other.goto('about:blank');
   await other.setContent(exported);
   await openTexts(other);
   await expect(other.locator('.source-row', {hasText: 'The brown sample'}).locator('.source-link')).toHaveText('page 1');
@@ -469,6 +489,7 @@ test('AC-P12: a browser, a printed page, an exported page, an edited page and a 
 
   // The same piece in a browser: the script waits for the app window, which never speaks.
   const visitor = await browser.newPage();
+  await noColumn(visitor);
   await visitor.goto('/#library');
   await visitor.evaluate(async id => { await loadLibrary(); openPage(id); }, id);
   const theirs = visitor.frameLocator('#reader-frame');

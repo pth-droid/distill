@@ -205,7 +205,9 @@ The exported HTML file does not have these four changes: they belong to the app.
 
 These changes are in the app and in the exported HTML file.
 
-- **Notes and quotes** wait at the side of each text. Point at the text to see where it stands in the original and the button **Show original**. Under **Notes and quotes**, select **Always shown** to keep them in view.
+- **Notes and quotes** wait at the side of each text. Point at the text to see where it stands in the original and the button **Show quote**. At the top of the right column, under **Notes and quotes**, select **Always shown** to keep them in view. In a narrow window this choice is under the reading level.
+- **Show quote** puts the quotes in the right column, in the place of the notes. The text does not move. The notes come back when you select the cross, press Escape or read on past the text. In a narrow window the quotes open under the text.
+- **Read the original of this section**, beside the title of a section, opens its whole original text in the same column. **See it in its section** under a quote does so too, and marks the passage.
 - The **words of the original** have their own colour and letter. All other text was written by Distill.
 - A claim of the study itself has no label. A claim from another study, from the authors' reading or added by Distill keeps its label.
 
