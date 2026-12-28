@@ -48,6 +48,22 @@
   }
   const home = document.getElementById('route-depth') || document.getElementById('global-limitations');
   if (home) home.append(box);
+  // Where the notes have their margin (reader-focus.css, the same 760 px), the choice stands at the top of that column and
+  // stays there while reading. In a narrower window it goes back under the reading level.
+  const column = main.querySelector('.route-column'), notes = document.getElementById('chapter-notes');
+  if (home && column && notes) {
+    const holder = el('div', 'focus-side-holder');
+    column.prepend(holder);
+    new ResizeObserver(() => {
+      const side = column.clientWidth >= 760 && Boolean(notes.querySelector('.chapter-note'));
+      main.classList.toggle('focus-side', side);
+      const to = side ? holder : home;
+      if (box.parentElement !== to) to.append(box);
+    }).observe(column);
+    // The other views need the whole width: the choice steps aside while they are at the top of the window.
+    const views = column.querySelector('.learning-layout');
+    if (views) new IntersectionObserver(([entry]) => holder.classList.toggle('away', entry.isIntersecting), {rootMargin: '0px 0px -80% 0px'}).observe(views);
+  }
   choose(kept() === 'pinned' ? 'pinned' : 'ask', false);
   addEventListener('message', event => {
     if (event.source === window.parent && framed && event.data?.type === 'distill-notes') choose(event.data.notes === 'pinned' ? 'pinned' : 'ask', false);

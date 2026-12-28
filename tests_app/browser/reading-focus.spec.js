@@ -106,6 +106,31 @@ test('pinned notes stay in view, and the app keeps the choice', async ({page}) =
   await expect.poll(() => opacity(where)).toBe(0);
 });
 
+test('the choice of the notes stands at the right, above the notes, and stays while reading', async ({page}) => {
+  await page.setViewportSize({width: 1440, height: 900});
+  await page.goto(reading(await digestPiece(page)));
+  const choice = page.locator('.focus-notes'), summary = idea(page, 'u_colour').locator('.note-summary');
+  await expect(choice).toBeVisible();
+  const at = await choice.boundingBox(), text = await summary.boundingBox();
+  expect(at.x).toBeGreaterThanOrEqual(text.x + text.width);
+  expect(at.x + at.width).toBeLessThanOrEqual(1440);
+  // It covers no text of the overview, and it is still there at the end of the page.
+  const title = await page.locator('#overview h1').boundingBox();
+  expect(title.x + title.width).toBeLessThanOrEqual(at.x);
+  await page.evaluate(() => window.scrollTo({top: document.body.scrollHeight / 2, behavior: 'instant'}));
+  await expect(choice).toBeInViewport({ratio: 1});
+  // The other views are two columns wide and keep their width: the choice steps aside for them.
+  const views = page.locator('.learning-layout');
+  expect((await views.boundingBox()).width).toBeGreaterThan(700);
+  await views.evaluate(node => node.scrollIntoView({block: 'start', behavior: 'instant'}));
+  await expect(choice).toBeHidden();
+  await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
+  await expect(choice).toBeVisible();
+  // A narrow window has no right column: the choice goes back under the reading level.
+  await page.setViewportSize({width: 700, height: 900});
+  await expect.poll(() => choice.evaluate(node => Boolean(node.closest('.focus-side-holder')))).toBe(false);
+});
+
 test('a narrow window puts the notes under the text', async ({page}) => {
   await page.setViewportSize({width: 700, height: 900});
   await page.goto(reading(await digestPiece(page)));

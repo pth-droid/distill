@@ -7,7 +7,7 @@ different from the words Distill wrote; fewer repeated labels; designed for a co
 
 - AC1: where a text stands and its quote button wait in the margin. They show when the pointer is on the text, when the
   keyboard is in it, and while its quotes are open.
-- AC2: a choice under the reading level keeps them shown. The app keeps the choice for the next piece.
+- AC2: a choice at the top of the notes column (under the reading level in a narrow window) keeps them shown. The app keeps the choice for the next piece.
 - AC3: the words of the original (quotes, context, source passages) have their own colour and letter. A line says which is
   which, so colour is not the only sign.
 - AC4: a claim of the study itself carries no label. A claim of another kind keeps its label, always shown.
