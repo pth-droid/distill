@@ -51,13 +51,16 @@ async fn a_gemini_call_sends_the_prompt_with_the_key_in_a_header_and_returns_the
     let body = request.json();
     assert_eq!(body["contents"], json!([{"role": "user", "parts": [{"text": PROMPT}]}]), "the prompt is the whole message, unchanged");
     assert_eq!(body["generationConfig"], json!({"responseModalities": ["TEXT", "IMAGE"]}));
+    assert_eq!(body["store"], json!(false));
     assert!(body.get("systemInstruction").is_none() && body.get("model").is_none());
 }
 
 #[tokio::test]
 async fn a_gemini_picture_in_a_jpeg_or_in_the_older_field_names_is_read_too() {
     let jpeg = crate::test_pictures::slide_jpeg(320, 256, 2, &[], b"");
-    let reply = json!({"candidates": [{"content": {"parts": [{"inline_data": {"mime_type": "image/jpeg", "data": crate::renderer::base64(&jpeg)}}]}, "finishReason": "STOP"}]});
+    // A draft of a thinking model comes first and is passed over.
+    let draft = crate::renderer::base64(&png(320, 256, 9));
+    let reply = json!({"candidates": [{"content": {"parts": [{"thought": true, "inlineData": {"mimeType": "image/png", "data": draft}}, {"inline_data": {"mime_type": "image/jpeg", "data": crate::renderer::base64(&jpeg)}}]}, "finishReason": "STOP"}]});
     let service = Service::always(Reply::json(reply)).await;
     let (result, _) = call(&connection("gemini", &service.endpoint, "gemini-img"), Some("k")).await;
     let reply = result.unwrap();

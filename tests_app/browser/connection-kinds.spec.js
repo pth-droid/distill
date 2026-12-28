@@ -26,7 +26,7 @@ test('add a connection: choose OpenAI-compatible, Google Gemini or Anthropic', a
   await expect(kinds.getByRole('button', {name: 'Google Gemini'})).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#connection-name')).toHaveValue('Google Gemini');
   await expect(page.locator('#connection-endpoint')).toHaveValue('https://generativelanguage.googleapis.com/v1beta');
-  await expect(page.locator('#connection-model')).toHaveAttribute('placeholder', /gemini-2\.5-flash/);
+  await expect(page.locator('#connection-model')).toHaveAttribute('placeholder', /gemini-3\.5-flash-lite/);
   await expect(page.locator('#connection-token-row')).toBeHidden();
   await expect(page.locator('#connection-key-optional')).toBeHidden();
 
