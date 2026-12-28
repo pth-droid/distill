@@ -195,6 +195,14 @@ Open **Generation details** on a completed job to see reported token usage. Thes
 
 The exported HTML file does not have these four changes: they belong to the app.
 
+### Read without distraction
+
+These changes are in the app and in the exported HTML file.
+
+- **Notes and quotes** wait at the side of each text. Point at the text to see where it stands in the original and the button **Show original**. Under **Notes and quotes**, select **Always shown** to keep them in view.
+- The **words of the original** have their own colour and letter. All other text was written by Distill.
+- A claim of the study itself has no label. A claim from another study, from the authors' reading or added by Distill keeps its label.
+
 ## Edit an interactive page
 
 Open a saved page and select **Edit page**. The page stays at the place you were reading.
