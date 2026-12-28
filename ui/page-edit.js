@@ -33,7 +33,7 @@ function pageOpened(){closeOriginal(false);leaveAsk();pageEdit.on=false;pageEdit
 function pageEditMode(on){
   closeOriginal(false);leaveAsk();pageEdit.on=on;pageEdit.edit=blankPageEdit();state.edit=blankEdit(1);
   $('edit-bar').hidden=!on;$('edit-add-stop').hidden=true;$('page-edit').hidden=on;$('reader-export').hidden=on;reviewedShown(!on);paintVideoPanel();if(!on)loadPieceVideo();
-  $('reader-frame').src=`${pageRoute(on?'edit':'reading')}?r=${Date.now()}`;pageEditStatus();
+  reloadFrame(`${pageRoute(on?'edit':'reading')}?r=${Date.now()}`);pageEditStatus();
 }
 async function editPage(){
   const button=$('page-edit');button.disabled=true;
@@ -49,7 +49,7 @@ function pageEditStatus(){
 }
 function leavePageEdit(){
   if(!pageEdit.on)return true;
-  if((pageChanges()||askHolds())&&!confirm(askHolds()?'Discard the new text of the AI and your changes that are not saved?':'Discard your changes to this page?')){history.replaceState(null,'','#reader');return false;}
+  if((pageChanges()||askHolds())&&!confirm(askHolds()?'Discard the new text of the AI and your changes that are not saved?':'Discard your changes to this page?')){keepAddress(`#reader/${state.readerId}`);return false;}
   pageEditMode(false);return true;
 }
 // The library names a page by the page's own title, so a save or a step can change the name in the reader's header.

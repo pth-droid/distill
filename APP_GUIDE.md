@@ -186,6 +186,15 @@ Keys use the operating-system credential store. They do not appear in saved page
 
 Open **Generation details** on a completed job to see reported token usage. These records describe the latest processing run; earlier work reused from checkpoints may be missing. Subscription allowance and billed cost are shown as unknown or unavailable because the app cannot read those account details.
 
+## Read a saved piece
+
+- **Back, Forward and reload** work between the screens of the app. A reload opens the same page or slides again. Slides open at the slide you were on, in the same window.
+- **Search** (at the foot of a page) looks through the questions, answers and ideas of the page, and through the original text. You can type Vietnamese words without accents. Select a result to go to it. **Search results** or **Back** takes you to the list again.
+- A page with a question and a short answer keeps its long conclusion closed. Select **Read the full conclusion** to open it. The notes and limits stay in view.
+- In a low window (small, or zoomed), the text gets the screen. **More** holds the actions of the piece and the light or dark switch.
+
+The exported HTML file does not have these four changes: they belong to the app.
+
 ## Edit an interactive page
 
 Open a saved page and select **Edit page**. The page stays at the place you were reading.
