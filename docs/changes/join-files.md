@@ -25,3 +25,11 @@ Owner decisions (project thread, 2026-12-27): one long source with one chapter p
 
 ## Checks
 `cargo test --bin distill-engine join` (unit tests of `join` and 3 tests with the worker: three files one page, waiting for the last file, a stopped file) and the Playwright tests "join (…)" in `tests_app/browser/local-sources.spec.js` (the second one runs the real engine to the end).
+
+## Fix, 2026-12-28: recordings were not joined
+- Fault: with the box ticked, recordings and videos each became a page of their own. An audio import writes the job's input a second time when the audio is known (`finish_audio_job`), and that second input did not carry `join`. Transcripts were joined, because their import writes the input once.
+- Found by a run in the test app with three recordings (fixture speech recognition): three jobs, none with a group.
+- Fix: `finish_audio_job` writes the group of the request again. It covers both ways in, the upload (`/api/audio-import`) and the file read in place in the window (`/api/local-import`).
+- Test: `api_tests::join_files::two_recordings_sent_as_one_group_make_one_page` sends two recordings through the real router by each way, approves them and runs the worker: one page with a chapter for each file, the other file "joined". It fails without the fix.
+- Run on Linux, on a throwaway copy with the Windows-only calls stubbed out: `cargo test --bin distill-engine join` 15 passed; Playwright `local-sources` batch and join tests 8 passed (before the fix, which does not change the page); in the test app three recordings ended as one page "Buoi 1 – Buoi 3". `api_tests::local_sources`: 11 passed, 2 failed with and without the fix (the tone read from a made file is 680 or 690 hertz here, not 660).
+- Not run: Windows, a real speech service, a real AI provider.

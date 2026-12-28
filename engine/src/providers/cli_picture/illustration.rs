@@ -150,7 +150,7 @@ impl Provider {
             args.push(self.model.clone());
         }
         args.push("-c".into());
-        args.push(format!("model_reasoning_effort=\"{}\"", self.reasoning_effort));
+        args.push(format!("model_reasoning_effort=\"{PICTURE_REASONING}\""));
         args.push("-".into());
         args
     }

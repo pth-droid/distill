@@ -1698,9 +1698,9 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
     let mut fields: Vec<String> = Vec::new();
     let mut preferences = Map::new();
     let mut reserved = false;
-    const PREF_KEYS: [&str; 26] = [
+    const PREF_KEYS: [&str; 28] = [
         "provider", "language", "output_language", "source_language", "knowledge_level",
-        "learning_goal", "codex_model", "claude_code_model", "deepseek_model", "api_connections",
+        "learning_goal", "codex_model", "claude_code_model", "codex_reasoning", "claude_code_reasoning", "deepseek_model", "api_connections",
         "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
         "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
         "picture_provider", "picture_ask_before_send", "picture_price",
@@ -1747,6 +1747,12 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
             },
             "codex_model" | "claude_code_model" | "deepseek_model" => match item {
                 Value::String(text) if text.chars().count() <= 100 => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "codex_reasoning" | "claude_code_reasoning" => match item {
+                Value::String(text) if text.is_empty() || providers::REASONING_LEVELS.contains(&text.as_str()) => {
                     preferences.insert(key.clone(), item.clone());
                 }
                 _ => fields.push(field),
@@ -4173,6 +4179,10 @@ async fn finish_audio_job(
     );
     if let Some(media) = media {
         add_media_facts(&mut updated_input, &mut approval, media);
+    }
+    // Change join-files: this input replaces the one `create_job_row` wrote, so the group of the file is written again.
+    if let Some(member) = join::current() {
+        updated_input.insert("join".into(), member.value());
     }
     let provider = approval
         .get("provider")
