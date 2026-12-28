@@ -36,7 +36,7 @@ function fontOptions(kind,designed){const fonts=lookEdit.details.fonts[kind];ret
 
 async function openLookEditor(id){
   if(lookEdit.id===id&&lookEdit.values)return;
-  if(lookDirty()&&!confirm('Leave without saving your changes to this look?')){history.replaceState(null,'',`#settings/looks/${lookEdit.id}`);return;}
+  if(lookDirty()&&!confirm('Leave without saving your changes to this look?')){keepAddress(`#settings/looks/${lookEdit.id}`);return;}
   $('look-title').textContent='Loading the look…';$('look-lede').textContent='';
   try{
     const [details,library]=await Promise.all([json('/api/looks'),json('/api/library')]);
@@ -58,7 +58,7 @@ async function openLookEditor(id){
 // edited meanwhile. Unsaved changes ask first.
 function leaveLook(){
   if($('view-look').hidden||!lookEdit.values)return true;
-  if(lookDirty()&&!confirm('Leave without saving your changes to this look?')){history.replaceState(null,'',`#settings/looks/${lookEdit.id}`);return false;}
+  if(lookDirty()&&!confirm('Leave without saving your changes to this look?')){keepAddress(`#settings/looks/${lookEdit.id}`);return false;}
   lookEdit.id=null;lookEdit.values=null;$('look-fields').innerHTML='';$('look-checks').innerHTML='';$('look-frame').src='about:blank';document.title='Distill · Your learning workspace';
   return true;
 }

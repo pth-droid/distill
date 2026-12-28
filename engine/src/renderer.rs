@@ -39,6 +39,8 @@ const READER_KEYS_CSS: &str = include_str!("../assets/reader/reader-keys.css");
 const READER_PLACE_JS: &str = include_str!("../assets/reader/reader-place.js");
 const READER_ORIGINAL_JS: &str = include_str!("../assets/reader/reader-original.js");
 const READER_ORIGINAL_CSS: &str = include_str!("../assets/reader/reader-original.css");
+const READER_APP_JS: &str = include_str!("../assets/reader/reader-app.js");
+const READER_APP_CSS: &str = include_str!("../assets/reader/reader-app.css");
 /// The line of reader.js that draws the page. The code of a changed page goes in before it, inside the same function.
 pub(crate) const READER_BOOT: &str = "showLimitations();renderViews();placeFigures();chapterNotes();emptyDetail();renderSource();";
 const THEME_JS: &str = include_str!("../../ui/theme.js");
@@ -266,11 +268,23 @@ fn with_reading_keys(page: &str) -> String {
     }
 }
 
+/// What only the app's reader adds: a short top, a search that needs no accents and keeps its hits, and a drawing whose
+/// lines end on their boxes (change `reader-design-fixes`). Added when the page is shown, so the saved and exported file
+/// stay as they are and a page made before has it too.
+fn with_app_reading(page: &str) -> String {
+    match page.rfind("</body>") {
+        Some(at) if page.contains(r#"id="source-browser""#) => {
+            format!("{}<style>{READER_APP_CSS}</style><script>{READER_APP_JS}</script>{}", &page[..at], &page[at..])
+        }
+        _ => page.to_string(),
+    }
+}
+
 /// The page as the app's reader shows it. A piece made from a PDF also gets the script of "Open the original" (change
 /// `paper-profile`, T5); every other page is the same as before. In its data a quote inside a text is escaped, so only the
 /// record of the document itself reads like this.
 pub fn for_reading(page: &str) -> String {
-    let page = with_reading_place(&with_reading_keys(page));
+    let page = with_reading_place(&with_app_reading(&with_reading_keys(page)));
     match page.rfind("</body>") {
         Some(at) if page.contains(r#""document": {"kind": "PDF""#) => {
             format!("{}<style>{READER_ORIGINAL_CSS}</style><script>{READER_ORIGINAL_JS}</script>{}", &page[..at], &page[at..])
