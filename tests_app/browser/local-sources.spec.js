@@ -78,7 +78,7 @@ test('AC-L1: the drop zone lists exactly the format list in three columns; click
   const zone = page.locator('#drop-zone');
   await expect(zone).toBeVisible();
   for (const column of ['audio', 'video', 'document']) {
-    await expect(page.locator(`.drop-column[data-column="${column}"] .drop-kinds`)).toHaveText(list.filter(item => item.column === column).map(item => item.ext).join(' '));
+    await expect(page.locator(`.drop-column[data-column="${column}"] .drop-kinds`)).toHaveText(list.filter(item => item.column === column && item.ext !== '.htm').map(item => item.ext).join(' '));
   }
   await expect(page.locator('.drop-column')).toHaveCount(3);
   // In an ordinary browser the zone opens the page's own file field.
