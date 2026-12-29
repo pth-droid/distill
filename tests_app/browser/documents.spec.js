@@ -41,8 +41,8 @@ test('AC-D8: the third column and the file field show the document kinds of the 
   const accept = await page.locator('#source-file').getAttribute('accept');
   for (const ext of ['.pdf', '.docx', '.html', '.htm', '.md']) expect(accept.split(',')).toContain(ext);
   // The words at the foot of the zone name the limits of documents too.
-  await expect(page.locator('#drop-zone-limit')).toContainText('1 GB');
-  await expect(page.locator('#drop-zone-limit')).toContainText('20 MB');
+  await expect(page.locator('#drop-zone-kinds')).toContainText('1 GB');
+  await expect(page.locator('#drop-zone-kinds')).toContainText('20 MB');
 });
 
 test('AC-D8: a document is chosen in an ordinary browser, shown as a document, and uploaded to the transcript route', async ({page}) => {
@@ -65,7 +65,7 @@ test('AC-D8: a document is chosen in an ordinary browser, shown as a document, a
 
 test('AC-D8 (window): a click opens the engine picker; a chosen web page is read in place through its handle', async ({page}) => {
   await desktopPage(page);
-  await expect(page.locator('#drop-zone-limit')).toContainText('300 MB');
+  await expect(page.locator('#drop-zone-kinds')).toContainText('300 MB');
   await testRoute(page, '/api/_test/next-pick', {path: scratchFile('trang web.html', PAGE)});
   const sent = [];
   page.on('request', request => { if (request.method() === 'POST') sent.push(request.url()); });

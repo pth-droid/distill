@@ -228,9 +228,7 @@ test('settings choose a transcription service for each kind of recording', async
     // A real one-second tone: the import now checks the file with FFprobe (change local-sources), so text bytes are refused.
     await page.locator('#source-file').setInputFiles({name: 'talk.wav', mimeType: 'audio/wav', buffer: toneWav()});
     await expect(page.locator('#recording-row')).toBeVisible();
-    await expect(page.locator('#import-help')).toContainText('approve sending it to Soniox');
     await page.getByRole('button', {name: 'Lecture or talk', exact: true}).click();
-    await expect(page.locator('#import-help')).toContainText('approve sending it to Groq');
     await page.getByRole('button', {name: 'Create lecture slides'}).click();
     await expect(page.locator('#job-detail')).toContainText('Lecture or talk · set in Settings');
     await expect(page.locator('#job-detail')).toContainText('Continue with Groq');

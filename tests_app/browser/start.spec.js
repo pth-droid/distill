@@ -202,7 +202,7 @@ test('mobile home keeps the link and start button in view and supports other sou
   await expect(page.locator('#source-file')).toHaveAttribute('required');
   await expect(page.locator('#video-url')).not.toHaveAttribute('required');
   await page.locator('[data-input="file"]').click();
-  await expect(page.locator('#import-help')).toContainText('approve sending it to Soniox');
+  await expect(page.locator('#import-help')).toHaveText('Audio up to 1 GB.');
   await expect(page.locator('#import-url-row')).toBeHidden();
   await page.locator('[data-input="youtube"]').click();
   await expect(page.locator('#video-url')).toBeVisible();

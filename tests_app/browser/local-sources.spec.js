@@ -176,12 +176,12 @@ test('AC-L11 and Q-01: the drop zone is a keyboard button with a name for screen
       await page.goto('/');
       await expect(page.locator('#defaults-label')).not.toHaveText(/Loading/);
       await page.locator('[data-input="file"]').click();
-      const zone = page.getByRole('button', {name: 'Drop a file here, or choose one'});
+      const zone = page.getByRole('button', {name: 'Drop files here, or choose them'});
       await expect(zone).toBeVisible();
       await expect(zone).toHaveAttribute('id', 'drop-zone');
       await zone.focus();
       await expect(zone).toBeFocused();
-      words[language] = await page.evaluate(() => [...document.querySelectorAll('[data-local-text], .drop-column-name, #drop-zone-limit')].map(item => item.textContent.trim()));
+      words[language] = await page.evaluate(() => [...document.querySelectorAll('[data-local-text], .drop-column-name, .drop-column-limit, #drop-zone-limit')].map(item => item.textContent.trim()));
       expect(words[language].every(Boolean)).toBe(true);
     }
     expect(words.vi).toEqual(words.en);

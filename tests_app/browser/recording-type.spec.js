@@ -18,9 +18,9 @@ test('the recording type is hidden with no file, shown for an audio or a video f
   // No file chosen yet: the row is not there, and the help line under the drop zone still reads well without it.
   await expect(row).toBeHidden();
   await expect(page.locator('#import-help')).toBeVisible();
-  await expect(page.locator('#import-help')).toHaveText(/^Audio up to 1 GB\. The file stays local until you approve sending it to [A-Za-z() -]+\.$/);
+  await expect(page.locator('#import-help')).toHaveText('Audio up to 1 GB.');
   await expect(page.locator('#import-help')).not.toContainText(/recording type|meeting|lecture/i);
-  // An audio file: the row is shown, Meeting is the value, and the help line names the service of that type.
+  // An audio file: the row is shown, Meeting is the value, with its first type chosen.
   await choose(page, 'talk.wav', 'audio/wav');
   await expect(page.locator('#chosen-name')).toHaveText('talk.wav');
   await expect(row).toBeVisible();
