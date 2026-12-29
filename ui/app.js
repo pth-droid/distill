@@ -278,7 +278,7 @@ const PICTURE_TEXT={
   vi:{cardTitle:'Gửi ảnh chụp của video tới dịch vụ AI?',frames:'Số khung hình',provider:'Dịch vụ',cost:'Chi phí ước tính',costUnknown:'không ước tính được chi phí',
     costKnown:(amount)=>`Khoảng ${amount} USD (ước tính từ số token đo bằng Claude Haiku)`,leave:(label)=>`Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới ${label}.`,
     tick:'Không hỏi lại',changed:'Câu hỏi đã thay đổi từ lúc bạn xem. Hãy kiểm tra câu hỏi mới và trả lời lại.',yes:'Đồng ý gửi ảnh',no:'Không gửi',declineHint:'Nếu không gửi, công việc vẫn hoàn tất nhưng không có nội dung từ màn hình.',
-    settingsTitle:'Đọc ảnh chụp màn hình',settingsProvider:'Nhà cung cấp mô hình đọc ảnh',off:'Tắt (mặc định)',cannotRead:' · không đọc được ảnh',
+    settingsTitle:'Đọc ảnh chụp màn hình',settingsPurpose:'Dùng để app nhìn hình trong video (slide, bảng, biểu đồ, số liệu trên màn hình), không chỉ nghe lời nói. Cũng dùng để đọc trang PDF không lấy được chữ.',settingsEffort:'Đọc ảnh bằng gói đăng ký Claude luôn chạy ở mức suy luận Low, dù bạn chọn Effort nào ở trên.',settingsProvider:'Nhà cung cấp mô hình đọc ảnh',off:'Tắt (mặc định)',cannotRead:' · không đọc được ảnh',
     settingsHint:'Chỉ liệt kê nhà cung cấp đọc được ảnh. Khi tắt, ứng dụng không gửi ảnh nào.',settingsAsk:'Hỏi trước khi gửi ảnh cho mỗi công việc',
     settingsAskHint:'Bỏ chọn nghĩa là gửi ảnh mà không hỏi (vẫn trong giới hạn số khung hình).',
     usage:'Giới hạn sử dụng',usageText:(label)=>`Mỗi ảnh là một lần gọi. Các lần gọi tính vào giới hạn sử dụng của gói đăng ký ${label} của bạn.`,
@@ -286,7 +286,7 @@ const PICTURE_TEXT={
   en:{cardTitle:'Send pictures of the video to an AI service?',frames:'Frames',provider:'Provider',cost:'Estimated cost',costUnknown:'The cost cannot be estimated',
     costKnown:(amount)=>`About ${amount} USD (estimate; tokens per frame were measured with Claude Haiku)`,leave:(label)=>`Pictures of this video leave this computer and go to ${label}.`,
     tick:'Do not ask again',changed:'The question changed since you saw it. Check the new one and answer it again.',yes:'Send the pictures',no:'Do not send',declineHint:'If you do not send, the job still finishes, without screen content.',
-    settingsTitle:'Picture reading',settingsProvider:'Picture model provider',off:'Off (default)',cannotRead:' · cannot read pictures',
+    settingsTitle:'Picture reading',settingsPurpose:'Lets the app look at the pictures of a video (slides, tables, charts and figures on screen), not only listen to it. It also reads PDF pages that have no readable text.',settingsEffort:'Picture reading with the Claude subscription always uses Low reasoning effort, whatever effort you choose above.',settingsProvider:'Picture model provider',off:'Off (default)',cannotRead:' · cannot read pictures',
     settingsHint:'Only providers that can read pictures are listed. When off, the app sends no pictures.',settingsAsk:'Ask before pictures are sent for each job',
     settingsAskHint:'Unchecked means pictures are sent without asking (still within the frame limits).',
     usage:'Usage limits',usageText:(label)=>`Each picture is one call. The calls count against the usage limits of your ${label} subscription.`,
@@ -317,7 +317,7 @@ function pdfPagesCard(approval){
 // The card of a PDF job that cannot ask yet: no picture provider that reads pictures is chosen. It has nothing to answer.
 function pdfSetupCard(approval){
   const pages=Number(approval.pages)||0;const total=Number(approval.total_pages)||pages;
-  return`<section class="job-approval screen-approval pdf-approval" id="pdf-setup"><h3>${icon('lock')}${escapeHTML(approval.headline||'This PDF has no readable text.')}</h3><p id="pdf-setup-message">${escapeHTML(approval.message||'')}.</p><p class="hint">${pagesWord(pages)} of ${total} need to be read as pictures. Nothing is sent until you approve it.</p><div class="button-row"><button type="button" class="button primary" data-view="settings">Open Settings</button><button type="button" id="pdf-check-again" class="button secondary">Check again</button></div></section>`;
+  return`<section class="job-approval screen-approval pdf-approval" id="pdf-setup"><h3>${icon('lock')}${escapeHTML(approval.headline||'This PDF has no readable text.')}</h3><p id="pdf-setup-message">${escapeHTML(approval.message||'')}.</p><p class="hint">${pagesWord(pages)} of ${total} need to be read as pictures. Nothing is sent until you approve it.</p><div class="button-row"><button type="button" class="button primary" data-view="settings/ai">Open Settings</button><button type="button" id="pdf-check-again" class="button secondary">Check again</button></div></section>`;
 }
 // The Settings controls: the choice lists only the providers that can read pictures (and a saved choice that
 // no longer can, marked, so the page shows what is saved).

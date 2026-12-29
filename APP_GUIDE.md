@@ -184,6 +184,8 @@ Claude is the second subscription option. It uses the locally installed Claude C
 
 **Model and reasoning level.** Each subscription card in **Settings → AI Analyzer** has two lists: the model, and the reasoning effort (Low by default, Medium or High). Choose **Other model…** to type a name that the list does not offer; `CLI default` uses the tool's own default. A higher level is slower and uses more of your subscription limit. It applies to lessons and slides; reading and drawing pictures stay at Low. Press **Save preferences** afterwards; new work uses the change.
 
+**Picture reading.** At the end of **Settings → AI Analyzer**, choose a provider to let the app look at the pictures of a video (slides, tables, charts and figures on screen) and read PDF pages that have no readable text. It is off by default. With the Claude subscription it always uses Low reasoning effort.
+
 To use your own provider, open **Settings → AI Analyzer → Add connection**. Enter a connection name, endpoint, exact model ID, and API format. Add a key if needed. You can save several models from the same provider. Open a saved connection to edit it or select **Use as default**. Read [PROVIDER_CONNECTIONS.md](PROVIDER_CONNECTIONS.md) for connection options.
 
 Approve API use for each page, or enable the API default in Settings. Provider failures do not switch to other providers automatically. Existing DeepSeek access remains available when configured. Saved keys stay in the operating system credential store. Saving a connection sends no AI request.

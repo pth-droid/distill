@@ -128,7 +128,7 @@ test('AC-D10: with no picture provider the card says to choose one, and nothing 
   await expect(page.locator('#pdf-setup-message')).toHaveText('Choose a picture provider in Settings to read this PDF.');
   await expect(page.locator('#approve-pictures')).toHaveCount(0);
   await expect(page.getByRole('heading', {name: 'Approve audio transcription'})).toHaveCount(0);
-  await expect(page.locator('#pdf-setup button[data-view="settings"]')).toBeVisible();
+  await expect(page.locator('#pdf-setup button[data-view="settings/ai"]')).toBeVisible();
   // After a provider is chosen, "Check again" makes the job ask its question.
   await lab.choose(CLAUDE);
   await page.locator('#pdf-check-again').click();

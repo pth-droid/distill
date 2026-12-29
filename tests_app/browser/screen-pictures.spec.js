@@ -94,7 +94,7 @@ test('picture reading is off by default and the choice lists only providers that
   expect(can).toMatchObject({[CLAUDE]: true, [PLAIN]: false, claude_code: true});
   expect(can.codex).toBeUndefined();
 
-  await lab.open(page, '#settings/defaults');
+  await lab.open(page, '#settings/ai');
   const select = page.locator('#settings-picture-provider');
   // The list is filled when the settings arrive; wait for it before reading it.
   await expect(select).toContainText('Claude Vision · claude-haiku-5-5');
@@ -106,6 +106,10 @@ test('picture reading is off by default and the choice lists only providers that
   expect(texts.some(text => /Codex/.test(text))).toBe(false);
   expect(texts.some(text => /Plain Gateway/.test(text))).toBe(false);
   await expect(page.locator('#picture-reading')).toContainText('Picture model provider');
+  // The choice sits in the AI Analyzer section, and says what it is for and at which effort it runs.
+  await expect(page.locator('#settings-ai #picture-reading')).toBeVisible();
+  await expect(page.locator('#picture-reading')).toContainText('look at the pictures of a video');
+  await expect(page.locator('#picture-reading')).toContainText('always uses Low reasoning effort');
   await expect(page.locator('#settings-picture-ask')).toBeChecked();
   // The API refuses a provider that cannot read pictures, whatever the page offers.
   const refused = await lab.put({picture_provider: PLAIN});
@@ -125,9 +129,11 @@ test('picture reading is off by default and the choice lists only providers that
 
 test('the setting shows in Vietnamese when the language is Vietnamese', async ({page, lab}) => {
   await lab.prepare('vi');
-  await lab.open(page, '#settings/defaults');
+  await lab.open(page, '#settings/ai');
   await expect(page.locator('#picture-reading h3')).toHaveText('Đọc ảnh chụp màn hình');
   await expect(page.locator('#picture-reading label[for="settings-picture-provider"]')).toHaveText('Nhà cung cấp mô hình đọc ảnh');
+  await expect(page.locator('#picture-reading')).toContainText('Dùng để app nhìn hình trong video');
+  await expect(page.locator('#picture-reading')).toContainText('luôn chạy ở mức suy luận Low');
   await expect(page.locator('#settings-picture-provider option').first()).toHaveText('Tắt (mặc định)');
   await shot(page.locator('#picture-reading'), 'setting-vi.png');
 });
@@ -215,7 +221,7 @@ test('a yes with the tick sends the frames, the next job has no card, and the Se
   expect((await lab.job(long)).progress.message).toBe(`Read 40 of 100 frames. Sent 40 to ${CLAUDE} · claude-haiku-5-5.`);
 
   // The Settings switch turns the question on again.
-  await lab.open(page, '#settings/defaults');
+  await lab.open(page, '#settings/ai');
   const ask = page.locator('#settings-picture-ask');
   await expect(ask).not.toBeChecked();
   await shot(page.locator('#picture-reading'), 'setting-question-off.png');
@@ -255,7 +261,7 @@ for (const [language, words] of [
     await lab.prepare(language);
     // A tall page, so that the bar "Unsaved changes" does not cover the text in the screenshots.
     await page.setViewportSize({width: 1100, height: 1500});
-    await lab.open(page, '#settings/defaults');
+    await lab.open(page, '#settings/ai');
     const select = page.locator('#settings-picture-provider');
     await expect(select).toContainText('Claude · sonnet');
     const hint = page.locator('#settings-picture-subscription-hint');
@@ -277,7 +283,7 @@ for (const [language, words] of [
     await page.locator('#settings-form button[type="submit"]').click();
     await expect(page.locator('#notice')).toBeVisible();
     expect((await lab.get()).preferences.picture_provider).toBe('claude_code');
-    await lab.open(page, '#settings/defaults');
+    await lab.open(page, '#settings/ai');
     await expect(select).toHaveValue('claude_code');
     await expect(hint).toBeVisible();
 

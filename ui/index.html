@@ -297,12 +297,6 @@
                 <div><label for="settings-provider">AI provider</label><select id="settings-provider" form="settings-form"><option value="codex">Codex · existing subscription</option></select></div>
               </div>
               <label class="check"><input id="allow-paid" type="checkbox" form="settings-form">Allow API requests without approval for each page. Hosted providers may charge.</label>
-              <div id="picture-reading" class="picture-reading">
-                <h3 class="subhead" data-pt="settingsTitle">Picture reading</h3>
-                <div class="field-grid"><div><label for="settings-picture-provider" data-pt="settingsProvider">Picture model provider</label><select id="settings-picture-provider" form="settings-form"><option value="off">Off (default)</option></select><p class="hint" data-pt="settingsHint">Only providers that can read pictures are listed. When off, the app sends no pictures.</p><p class="hint" id="settings-picture-subscription-hint" hidden></p></div></div>
-                <label class="check"><input id="settings-picture-ask" type="checkbox" form="settings-form" checked><span data-pt="settingsAsk">Ask before pictures are sent for each job</span></label>
-                <p class="hint" data-pt="settingsAskHint">Unchecked means pictures are sent without asking (still within the frame limits).</p>
-              </div>
             </section>
 
             <section id="settings-looks" class="sheet settings-section" aria-labelledby="looks-heading">
@@ -331,6 +325,14 @@
               <details id="legacy-deepseek" class="disclosure" hidden><summary>DeepSeek</summary><div class="disclosure-body"><label for="deepseek-model">DeepSeek model</label><input id="deepseek-model" form="settings-form" maxlength="100" placeholder="Model ID from DeepSeek"><form class="credential-form" data-provider="deepseek"><label for="deepseek-key">API key <span id="deepseek-status" class="badge"></span></label><input id="deepseek-key" type="password" autocomplete="new-password" placeholder="Enter a key to save it"><div class="button-row"><button class="button secondary" type="submit">Save key</button><button class="button quiet" type="button" data-remove-key="deepseek">Remove saved key</button></div></form></div></details></div>
               <p class="hint">A new model or effort starts a new analysis. Higher effort is more careful but slower and uses more of your limit; pictures always use Low.</p>
               <p class="hint">Saving a connection sends no AI request. Choose it as the AI provider under Defaults, or for one page on the start page.</p>
+              <div id="picture-reading" class="picture-reading">
+                <h3 class="subhead" data-pt="settingsTitle">Picture reading</h3>
+                <p class="hint" data-pt="settingsPurpose">Lets the app look at the pictures of a video (slides, tables, charts and figures on screen), not only listen to it. It also reads PDF pages that have no readable text.</p>
+                <p class="hint" data-pt="settingsEffort">Picture reading with the Claude subscription always uses Low reasoning effort, whatever effort you choose above.</p>
+                <div class="field-grid"><div><label for="settings-picture-provider" data-pt="settingsProvider">Picture model provider</label><select id="settings-picture-provider" form="settings-form"><option value="off">Off (default)</option></select><p class="hint" data-pt="settingsHint">Only providers that can read pictures are listed. When off, the app sends no pictures.</p><p class="hint" id="settings-picture-subscription-hint" hidden></p></div></div>
+                <label class="check"><input id="settings-picture-ask" type="checkbox" form="settings-form" checked><span data-pt="settingsAsk">Ask before pictures are sent for each job</span></label>
+                <p class="hint" data-pt="settingsAskHint">Unchecked means pictures are sent without asking (still within the frame limits).</p>
+              </div>
             </section>
 
             <!-- Pictures that the AI draws for slides (change ai-illustrations). The words are English whatever the language of the Settings (app.js ILLUSTRATION_TEXT). The section stands right after AI Analyzer, in the menu and in the page. -->
