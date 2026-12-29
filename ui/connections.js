@@ -13,7 +13,7 @@ function providerName(id, connections=state.settings?.preferences.api_connection
 
 function providerOptions(selected='') {
   const connections=state.settings?.preferences.api_connections||{};
-  const options=[['codex','Codex · existing subscription'],['claude_code','Claude · existing subscription']];
+  const options=[['codex','Codex subscription'],['claude_code','Claude subscription']];
   if(selected==='deepseek'||state.settings?.preferences.provider==='deepseek'||state.settings?.credentials?.deepseek?.configured)options.push(['deepseek','DeepSeek · saved connection']);
   Object.entries(connections).forEach(([id,value])=>options.push([id,`${providerName(id,connections)} · ${value.model||'Set a model'}`]));
   if(selected&&!options.some(([id])=>id===selected))options.push([selected,`${providerName(selected)} · unavailable`]);

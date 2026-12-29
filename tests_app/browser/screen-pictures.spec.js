@@ -108,7 +108,7 @@ test('picture reading is off by default and the choice lists only providers that
   await expect(page.locator('#picture-reading')).toContainText('Read pictures with');
   // The choice sits in the AI Analyzer section, and says what it is for and at which effort it runs.
   await expect(page.locator('#settings-ai #picture-reading')).toBeVisible();
-  await expect(page.locator('#picture-reading')).toContainText('slides, tables and charts in a video');
+  await expect(page.locator('#picture-reading')).toContainText('Reads slides, charts and scanned PDFs');
   await expect(page.locator('#picture-reading')).toContainText('The effort above does not apply');
   await expect(page.locator('#settings-picture-ask')).toBeChecked();
   // The API refuses a provider that cannot read pictures, whatever the page offers.
@@ -132,7 +132,7 @@ test('the setting shows in Vietnamese when the language is Vietnamese', async ({
   await lab.open(page, '#settings/ai');
   await expect(page.locator('#picture-reading h3')).toHaveText('Đọc ảnh chụp màn hình');
   await expect(page.locator('#picture-reading label[for="settings-picture-provider"]')).toHaveText('Dịch vụ đọc ảnh');
-  await expect(page.locator('#picture-reading')).toContainText('Cho app xem slide, bảng, biểu đồ');
+  await expect(page.locator('#picture-reading')).toContainText('Đọc slide, biểu đồ trong video');
   await expect(page.locator('#picture-reading')).toContainText('Mức Effort ở trên không áp dụng');
   await expect(page.locator('#settings-picture-provider option').first()).toHaveText('Tắt (mặc định)');
   await shot(page.locator('#picture-reading'), 'setting-vi.png');

@@ -276,16 +276,16 @@ const NO_JOBS=`<div class="empty-state"><svg class="empty-route idle" viewBox="0
 // language of the Settings (vi or en), the same pairing the generated pages use.
 const PICTURE_TEXT={
   vi:{cardTitle:'Gửi ảnh chụp của video tới dịch vụ AI?',frames:'Số khung hình',provider:'Dịch vụ',cost:'Chi phí ước tính',costUnknown:'không ước tính được chi phí',
-    costKnown:(amount)=>`Khoảng ${amount} USD (ước tính từ số token đo bằng Claude Haiku)`,leave:(label)=>`Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới ${label}.`,
+    costKnown:(amount)=>`Khoảng ${amount} USD (ước tính sơ bộ)`,leave:(label)=>`Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới ${label}.`,
     tick:'Không hỏi lại',changed:'Câu hỏi đã thay đổi từ lúc bạn xem. Hãy kiểm tra câu hỏi mới và trả lời lại.',yes:'Đồng ý gửi ảnh',no:'Không gửi',declineHint:'Nếu không gửi, công việc vẫn hoàn tất nhưng không có nội dung từ màn hình.',
-    settingsTitle:'Đọc ảnh chụp màn hình',settingsPurpose:'Cho app xem slide, bảng, biểu đồ trong video và đọc trang PDF không lấy được chữ.',settingsProvider:'Dịch vụ đọc ảnh',off:'Tắt (mặc định)',cannotRead:' · không đọc được ảnh',
-    settingsHint:'Chỉ hiện dịch vụ đọc được ảnh. Mỗi ảnh là một lượt gọi tới dịch vụ đó. Mức Effort ở trên không áp dụng.',settingsAsk:'Hỏi trước khi gửi ảnh cho mỗi công việc',
+    settingsTitle:'Đọc ảnh chụp màn hình',settingsPurpose:'Đọc slide, biểu đồ trong video và trang PDF bản scan.',settingsProvider:'Dịch vụ đọc ảnh',off:'Tắt (mặc định)',cannotRead:' · không đọc được ảnh',
+    settingsHint:'Mỗi ảnh là một lượt gọi. Mức Effort ở trên không áp dụng.',settingsAsk:'Hỏi trước khi gửi ảnh',
     usage:'Giới hạn sử dụng',usageText:(label)=>`Mỗi ảnh là một lần gọi. Các lần gọi tính vào giới hạn sử dụng của gói đăng ký ${label} của bạn.`},
   en:{cardTitle:'Send pictures of the video to an AI service?',frames:'Frames',provider:'Provider',cost:'Estimated cost',costUnknown:'The cost cannot be estimated',
-    costKnown:(amount)=>`About ${amount} USD (estimate; tokens per frame were measured with Claude Haiku)`,leave:(label)=>`Pictures of this video leave this computer and go to ${label}.`,
+    costKnown:(amount)=>`About ${amount} USD (rough estimate)`,leave:(label)=>`Pictures of this video leave this computer and go to ${label}.`,
     tick:'Do not ask again',changed:'The question changed since you saw it. Check the new one and answer it again.',yes:'Send the pictures',no:'Do not send',declineHint:'If you do not send, the job still finishes, without screen content.',
-    settingsTitle:'Picture reading',settingsPurpose:'Lets the app see slides, tables and charts in a video, and read PDF pages that have no text.',settingsProvider:'Read pictures with',off:'Off (default)',cannotRead:' · cannot read pictures',
-    settingsHint:'Only services that can read pictures are listed. Each picture is one call to that service. The effort above does not apply.',settingsAsk:'Ask before pictures are sent for each job',
+    settingsTitle:'Picture reading',settingsPurpose:'Reads slides, charts and scanned PDFs.',settingsProvider:'Read pictures with',off:'Off (default)',cannotRead:' · cannot read pictures',
+    settingsHint:'Each picture is one call. The effort above does not apply.',settingsAsk:'Ask before sending pictures',
     usage:'Usage limits',usageText:(label)=>`Each picture is one call. The calls count against the usage limits of your ${label} subscription.`}
 };
 const pictureText=key=>(PICTURE_TEXT[state.settings?.preferences?.language]||PICTURE_TEXT.vi)[key];
