@@ -278,8 +278,6 @@ const PICTURE_TEXT={
   vi:{cardTitle:'Gửi ảnh chụp của video tới dịch vụ AI?',frames:'Số khung hình',provider:'Dịch vụ',cost:'Chi phí ước tính',costUnknown:'không ước tính được chi phí',
     costKnown:(amount)=>`Khoảng ${amount} USD (ước tính sơ bộ)`,leave:(label)=>`Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới ${label}.`,
     changed:'Câu hỏi đã thay đổi từ lúc bạn xem. Hãy kiểm tra câu hỏi mới và trả lời lại.',yes:'Đồng ý gửi ảnh',no:'Không gửi',declineHint:'Nếu không gửi, công việc vẫn hoàn tất nhưng không có nội dung từ màn hình.',
-    settingsTitle:'Đọc ảnh chụp màn hình',settingsPurpose:'Đọc slide, biểu đồ trong video và trang PDF bản scan.',settingsProvider:'Dịch vụ đọc ảnh',off:'Tắt (mặc định)',cannotRead:' · không đọc được ảnh',
-    settingsHint:'Mỗi ảnh là một lượt gọi. Mức Effort ở trên không áp dụng.',
     usage:'Giới hạn sử dụng',usageText:(label)=>`Mỗi ảnh là một lần gọi. Các lần gọi tính vào giới hạn sử dụng của gói đăng ký ${label} của bạn.`},
   en:{cardTitle:'Send pictures of the video to an AI service?',frames:'Frames',provider:'Provider',cost:'Estimated cost',costUnknown:'The cost cannot be estimated',
     costKnown:(amount)=>`About ${amount} USD (rough estimate)`,leave:(label)=>`Pictures of this video leave this computer and go to ${label}.`,
@@ -317,13 +315,15 @@ function pdfSetupCard(approval){
 }
 // The Settings controls: the choice lists only the providers that can read pictures (and a saved choice that
 // no longer can, marked, so the page shows what is saved).
+// The Settings block is English like the rest of Settings; the cards of a job still follow the language of the Settings.
+const settingsPictureText=key=>PICTURE_TEXT.en[key];
 function renderPictureSettings(result){
   const prefs=result.preferences;const chosen=prefs.picture_provider||'off';const options=result.picture_providers||[];
-  document.querySelectorAll('[data-pt]').forEach(element=>{element.textContent=pictureText(element.dataset.pt);});
+  document.querySelectorAll('[data-pt]').forEach(element=>{element.textContent=settingsPictureText(element.dataset.pt);});
   const readable=options.filter(option=>option.can_read);
   const saved=options.find(option=>option.id===chosen);
-  const rows=[`<option value="off">${escapeHTML(pictureText('off'))}</option>`,...readable.map(option=>`<option value="${escapeHTML(option.id)}">${escapeHTML(option.label)} · ${escapeHTML(option.model)}</option>`)];
-  if(chosen!=='off'&&!readable.some(option=>option.id===chosen))rows.push(`<option value="${escapeHTML(chosen)}">${escapeHTML(saved?.label||chosen)}${escapeHTML(pictureText('cannotRead'))}</option>`);
+  const rows=[`<option value="off">${escapeHTML(settingsPictureText('off'))}</option>`,...readable.map(option=>`<option value="${escapeHTML(option.id)}">${escapeHTML(option.label)} · ${escapeHTML(option.model)}</option>`)];
+  if(chosen!=='off'&&!readable.some(option=>option.id===chosen))rows.push(`<option value="${escapeHTML(chosen)}">${escapeHTML(saved?.label||chosen)}${escapeHTML(settingsPictureText('cannotRead'))}</option>`);
   $('settings-picture-provider').innerHTML=rows.join('');$('settings-picture-provider').value=chosen;
 }
 // Illustration Image (change ai-illustrations, I3; names and words by the owner, 2026-12-11 and 2026-12-12). The words of this

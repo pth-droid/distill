@@ -130,14 +130,12 @@ test('picture reading is off by default and the choice lists only providers that
   await shot(page.locator('#picture-reading'), 'setting-en.png');
 });
 
-test('the setting shows in Vietnamese when the language is Vietnamese', async ({page, lab}) => {
+test('the setting stays English when the language is Vietnamese', async ({page, lab}) => {
   await lab.prepare('vi');
   await lab.open(page, '#settings/ai');
-  await expect(page.locator('#picture-reading h3')).toHaveText('Đọc ảnh chụp màn hình');
-  await expect(page.locator('#picture-reading label[for="settings-picture-provider"]')).toHaveText('Dịch vụ đọc ảnh');
-  await expect(page.locator('#picture-reading')).toContainText('Đọc slide, biểu đồ trong video');
-  await expect(page.locator('#picture-reading')).toContainText('Mức Effort ở trên không áp dụng');
-  await expect(page.locator('#settings-picture-provider option').first()).toHaveText('Tắt (mặc định)');
+  await expect(page.locator('#picture-reading h3')).toHaveText('Picture reading');
+  await expect(page.locator('#picture-reading label[for="settings-picture-provider"]')).toHaveText('Read pictures with');
+  await expect(page.locator('#settings-picture-provider option').first()).toHaveText('Off (default)');
   await shot(page.locator('#picture-reading'), 'setting-vi.png');
 });
 
