@@ -371,8 +371,10 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .drop-zone-head svg{width:20px;height:20px;color:var(--muted)}
 .drop-zone-limit{color:var(--muted);font-size:.8125rem}
 .drop-columns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
-.drop-column{display:grid;gap:4px;padding:10px 12px;border-radius:12px;background:var(--sheet);border:1px solid var(--line)}
+.drop-column{display:grid;align-content:start;gap:4px;padding:10px 12px;border-radius:12px;background:var(--sheet);border:1px solid var(--line)}
 .drop-column-name{font-size:.75rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em}
+.drop-column-head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:0 8px}
+.drop-column-limit{font-size:.8125rem;color:var(--muted)}
 .drop-kinds{font-family:var(--mono);font-size:.8125rem;overflow-wrap:anywhere}
 .chosen-file{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 10px;padding:14px 18px;border-radius:var(--r-tile,20px);border:1px solid var(--line-strong);background:var(--sheet-2)}
 .chosen-file[hidden]{display:none}
@@ -549,7 +551,6 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .job-approval .track-choice select{max-width:100%}
 .job-approval .track-choice .hint{margin:0}
 .screen-approval .button-row{margin-top:12px}
-.picture-reading{margin-top:26px;padding-top:18px;border-top:1px solid rgba(127,127,127,.25)}
 #retry-form{margin-top:8px}
 #retry-form .button{margin-top:4px}
 .recovery form{padding-bottom:12px}

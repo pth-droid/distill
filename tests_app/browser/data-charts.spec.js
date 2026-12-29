@@ -191,7 +191,7 @@ test('the worker builds a Vietnamese chart and opens it in the app reader', asyn
   });
   await page.locator('#import-title').fill('Vietnamese chart fixture');
   await page.getByText('Options for this page', {exact: true}).click();
-  await page.locator('#new-language').selectOption('vi');
+  await page.locator('[data-pick="language"]').selectOption('vi');
   await page.getByRole('button', {name: 'Create interactive page'}).click();
   await expect(page.locator('#job-detail')).toContainText('Your learning page is ready.', {timeout: 20000});
   await page.locator('.nav-item[data-view="library"]').click();

@@ -112,7 +112,7 @@ async fn the_two_paths_that_must_stay_the_same() -> (Vec<String>, Vec<String>) {
     let other = library().await;
     let (status, _) = put_settings(&other, json!({"api_connections": {"my_claude": {"name": "My Claude", "endpoint": "https://api.anthropic.com/v1", "model": "claude-haiku-5-5", "protocol": "anthropic"}}})).await;
     assert_eq!(status, StatusCode::OK);
-    let (status, _) = put_settings(&other, json!({"picture_provider": "my_claude", "picture_ask_before_send": false})).await;
+    let (status, _) = put_settings(&other, json!({"picture_provider": "my_claude"})).await;
     assert_eq!(status, StatusCode::OK);
     let id = queued_job(&other, "import", json!(VIDEO), &captions()).await;
     assert!(worker::run_next_job(other.state.clone()).await);
@@ -203,9 +203,9 @@ impl Rig {
     }
 
     /// Slides on the screen, a provider that reads every frame, and the owner's choice made.
-    async fn chosen(ask: bool) -> Self {
+    async fn chosen() -> Self {
         let rig = Self::new(FakeTools::slides(4), Probe::good()).await;
-        rig.choose(ask).await;
+        rig.choose().await;
         rig
     }
 
@@ -218,13 +218,8 @@ impl Rig {
             .unwrap();
     }
 
-    async fn choose(&self, ask: bool) {
+    async fn choose(&self) {
         self.set("picture_provider", json!(self.provider_name)).await;
-        self.set("picture_ask_before_send", json!(ask)).await;
-        // The tick is given for the connection of the fixture, as the settings route records it.
-        let endpoint = if self.provider_name == "picture_fixture" { "https://picture-fixture.test/v1" } else { crate::providers::CLI_ENDPOINT };
-        let given_for = (!ask).then(|| json!({"provider": self.provider_name, "model": "pic-model", "endpoint": endpoint}));
-        self.set(screen_read::TICK_GIVEN_FOR, given_for.unwrap_or(Value::Null)).await;
     }
 
     fn seams(&self) -> ScreenSeams {
@@ -318,11 +313,14 @@ impl Rig {
             .unwrap();
     }
 
-    async fn answer_card(&self, id: &str, yes: bool) {
+    /// A card that a job held before the question was removed, and the owner's answer on it.
+    async fn answer_old_card(&self, id: &str, yes: bool) {
         let pool = self.library.state.pool().unwrap();
-        let approval = self.job(id).await["approval"].clone();
-        assert!(crate::screen_read::is_card(&approval), "the job holds a card: {approval}");
-        assert!(crate::screen_read::answer_card(&pool, id, &approval, yes, false).await.unwrap());
+        let endpoint = "https://picture-fixture.test/v1".to_string();
+        let target = crate::screen_read::Target { provider: self.provider_name.into(), label: "picture fixture".into(), model: "pic-model".into(), endpoint };
+        let card = crate::screen_read::card(id, &target, crate::screen_read::MAX_FRAMES_PER_JOB, None);
+        crate::screen_read::hold_for_card(&pool, id, None, &card).await;
+        assert!(crate::screen_read::answer_card(&pool, id, &card, yes).await.unwrap());
     }
 
     fn files_of_library(&self) -> Vec<PathBuf> {
@@ -495,20 +493,24 @@ async fn when_the_step_does_not_apply_no_tool_provider_or_record_is_touched() {
     }
 }
 
-/// The setting goes off after a plan was made: the job goes on as a job without the step, and says nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_setting_turned_off_after_a_plan_leaves_the_job_as_a_plain_job() {
-    let rig = Rig::chosen(true).await;
+    let rig = Rig::chosen().await;
     let id = rig.queue().await;
-    assert!(rig.run().await);
-    assert_eq!(rig.state(&id).await, "awaiting_approval");
-    let (looks, fetches) = (rig.tools.calls.looks.load(Ordering::SeqCst), rig.tools.calls.fetches.load(Ordering::SeqCst));
+    let mut plan = crate::screen_job::Record::plan(VIDEO, &crate::models::content_hash(captions()["snippets"].as_array().unwrap()), 365.0, 0.5, &[70.0, 160.0, 250.0]);
+    plan.job_id = id.clone();
+    sqlx::query("INSERT INTO checkpoints(job_id,name,value,updated_at) VALUES(?,?,?,?)")
+        .bind(&id)
+        .bind("screen_step")
+        .bind(plan.to_value().to_string())
+        .bind(utcnow())
+        .execute(&rig.library.state.pool().unwrap())
+        .await
+        .unwrap();
     rig.set("picture_provider", json!("off")).await;
-    rig.answer_card(&id, true).await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
-    assert_eq!((rig.tools.calls.looks.load(Ordering::SeqCst), rig.tools.calls.fetches.load(Ordering::SeqCst)), (looks, fetches));
-    assert_eq!(rig.probe.sent(), 0);
+    assert_eq!((rig.tools.calls.total(), rig.probe.sent()), (0, 0));
     let knowledge = rig.json_file(&id, "knowledge.json");
     assert!(screen_lines(&knowledge).is_empty());
     assert!(rig.json_file(&id, "source.json").get("screen_snippets").is_none());
@@ -517,12 +519,12 @@ async fn a_setting_turned_off_after_a_plan_leaves_the_job_as_a_plain_job() {
 
 // ---- The whole path ----
 
-/// The setting is on and the owner said not to ask: the storyboard is looked at, the moments chosen, the
+/// The setting is on: the storyboard is looked at, the moments chosen, the
 /// frames fetched and read, the readings stored in the source, and the pipeline's screen pass used them.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_youtube_job_with_the_setting_on_reads_the_screen_and_keeps_the_readings_in_its_source() {
     let plain = plain_piece().await;
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
@@ -573,7 +575,7 @@ async fn a_youtube_job_with_the_setting_on_reads_the_screen_and_keeps_the_readin
 #[tokio::test(flavor = "multi_thread")]
 async fn the_speech_of_the_piece_is_the_same_with_and_without_the_screen_step() {
     let plain = plain_piece().await;
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
@@ -597,7 +599,7 @@ async fn failing_cases() -> Vec<Failing> {
     let mut add = |name, rig: Rig, reason, sent| cases.push(Failing { name, rig, reason, sent });
     let rig = |tools: FakeTools, probe: Probe| async move {
         let rig = Rig::new(tools, probe).await;
-        rig.choose(false).await;
+        rig.choose().await;
         rig
     };
 
@@ -717,58 +719,13 @@ async fn every_failure_of_the_screen_step_ends_the_step_only() {
 
 // ---- Behaviour 4: the wait for the cost card ----
 
-/// The job asks before it fetches. It waits with the card, having fetched nothing; after the yes it runs again.
-/// The storyboard is looked at once for the job; the frames are fetched once, after the yes, and then sent; no
-/// frame is sent twice. The number on the card is the number fetched and sent.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_job_that_waits_for_the_card_looks_once_and_sends_each_frame_once() {
-    let rig = Rig::chosen(true).await;
-    let id = rig.queue().await;
-    assert!(rig.run().await);
-    assert_eq!(rig.state(&id).await, "awaiting_approval");
-    let waiting = rig.record(&id).await;
-    assert!(!waiting.done && waiting.reason.is_none(), "{waiting:?}");
-    let planned = waiting.frames.len();
-    assert!(planned >= 2);
-    // The card names the frames of the plan; nothing was sent; the picture files are gone while it waits.
-    let card = rig.job(&id).await["approval"].clone();
-    assert!(crate::screen_read::is_card(&card), "{card}");
-    assert_eq!(card["frames"].as_u64(), Some(planned as u64));
-    assert_eq!(rig.probe.sent(), 0);
-    assert_eq!(rig.probe.approved_builds.load(Ordering::SeqCst), 0, "no paid approval before the yes");
-    assert!(waiting.pending().len() == planned, "every frame is still to be sent");
-    rig.assert_no_picture_left("while waiting for the card");
-    // Nothing was fetched for a card that may be refused: only the storyboard was looked at.
-    assert_eq!((rig.tools.calls.looks.load(Ordering::SeqCst), rig.tools.calls.fetches.load(Ordering::SeqCst)), (1, 0));
-    assert!(rig.tools.calls.fetched_seconds.lock().unwrap().is_empty());
-    assert!(rig.json_file(&id, "generation.json").is_null(), "the pipeline has not started");
-
-    // The owner says yes: the job runs again from its record.
-    rig.answer_card(&id, true).await;
-    assert!(rig.run().await);
-    assert_eq!(rig.state(&id).await, "complete");
-    assert_eq!(rig.tools.calls.looks.load(Ordering::SeqCst), 1, "the storyboard is not looked at again");
-    assert_eq!(rig.tools.calls.fetches.load(Ordering::SeqCst), 1, "the frames are fetched once, after the yes");
-    let asked = rig.tools.calls.fetched_seconds.lock().unwrap().clone();
-    assert_eq!(asked.len(), 1);
-    assert_eq!(asked[0], waiting.frames.iter().map(|frame| frame.second).collect::<Vec<_>>(), "the moments of the plan");
-    assert_eq!(rig.probe.sent(), planned, "each frame is sent once");
-    rig.probe.assert_no_frame_sent_twice("wait and resume");
-    assert_eq!(rig.probe.sent() as u64, card["frames"].as_u64().unwrap(), "the card named the number that was sent");
-    let record = rig.record(&id).await;
-    assert!(record.done && record.reason.is_none());
-    assert_eq!(rig.json_file(&id, "source.json")["screen_snippets"].as_array().unwrap().len(), planned);
-    rig.assert_no_picture_left("after the yes");
-}
-
-/// A no on the card: the job goes on without screen content, once, and says so with one line.
+/// A no on a card that the job held before the question was removed: the job goes on without screen content, once, and says so with one line.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_declined_card_ends_the_screen_step_only() {
     let plain = plain_piece().await;
-    let rig = Rig::chosen(true).await;
+    let rig = Rig::chosen().await;
     let id = rig.queue().await;
-    assert!(rig.run().await);
-    rig.answer_card(&id, false).await;
+    rig.answer_old_card(&id, false).await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
     let record = rig.record(&id).await;
@@ -779,7 +736,7 @@ async fn a_declined_card_ends_the_screen_step_only() {
     let knowledge = rig.json_file(&id, "knowledge.json");
     assert_eq!(screen_lines(&knowledge), vec![crate::screen_job::limitation_line("declined")]);
     assert_eq!(speech_of(&knowledge), speech_of(&plain.knowledge));
-    assert_eq!(rig.tools.calls.looks.load(Ordering::SeqCst), 1);
+    assert!(rig.tools.calls.looks.load(Ordering::SeqCst) <= 1);
     rig.assert_no_picture_left("declined");
 }
 
@@ -787,7 +744,7 @@ async fn a_declined_card_ends_the_screen_step_only() {
 /// frames still to be sent are.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_frame_that_may_have_been_sent_before_a_stop_is_not_sent_again() {
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     let id = rig.queue().await;
     // A plan of three frames, the first two marked as on their way when the engine stopped.
     let plan = crate::screen_job::Record::plan(VIDEO, &crate::models::content_hash(captions()["snippets"].as_array().unwrap()), 365.0, 0.5, &[70.0, 160.0, 250.0]);
@@ -814,7 +771,7 @@ async fn a_frame_that_may_have_been_sent_before_a_stop_is_not_sent_again() {
     rig.assert_no_picture_left("after a stop");
 
     // Every frame on its way when the engine stopped: nothing is fetched or sent; the reason is "interrupted".
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     let id = rig.queue().await;
     let mut all = plan.clone();
     all.job_id = id.clone();
@@ -861,7 +818,7 @@ async fn a_cancel_during_the_storyboard_look_cancels_the_job() {
         press_cancel(&pool);
         wait_for(flag);
     });
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "cancelled");
@@ -878,7 +835,7 @@ async fn a_cancel_during_the_frame_download_cancels_the_job() {
         press_cancel(&pool);
         wait_for(flag);
     });
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "cancelled");
@@ -898,7 +855,7 @@ async fn a_cancel_during_the_reading_cancels_the_job_and_sends_nothing_more() {
         tokio::task::block_in_place(|| std::thread::sleep(std::time::Duration::from_millis(300)));
         PictureAnswer::Text(reading_text())
     });
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "cancelled");
@@ -916,7 +873,7 @@ async fn a_stop_of_the_app_during_the_screen_step_pauses_the_job() {
         stop.store(true, Ordering::SeqCst);
         wait_for(flag);
     });
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "queued", "paused for the next launch");
@@ -930,7 +887,7 @@ async fn a_stop_of_the_app_during_the_screen_step_pauses_the_job() {
 /// no frame is sent; the saved source has the same track; the screen pass reuses its stored answers.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_job_run_again_reuses_its_track_and_its_screen_stage() {
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     *rig.fail_on.lock().unwrap() = Some("PresentationPlan");
     let id = rig.queue().await;
     assert!(rig.run().await);
@@ -959,7 +916,7 @@ async fn a_job_run_again_reuses_its_track_and_its_screen_stage() {
 /// fingerprint covers the captions only), and the screen pass runs on the new track, not from a stored answer.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_piece_made_without_the_track_is_not_served_to_a_job_that_has_one() {
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     rig.set("picture_provider", json!("off")).await;
     *rig.fail_on.lock().unwrap() = Some("PresentationPlan");
     let id = rig.queue().await;
@@ -971,7 +928,7 @@ async fn a_piece_made_without_the_track_is_not_served_to_a_job_that_has_one() {
     assert!(before.is_null(), "no piece yet");
 
     // The owner turns the setting on; the same job runs again.
-    rig.choose(false).await;
+    rig.choose().await;
     *rig.fail_on.lock().unwrap() = None;
     rig.requeue(&id).await;
     assert!(rig.run().await);
@@ -992,7 +949,7 @@ async fn a_piece_made_without_the_track_is_not_served_to_a_job_that_has_one() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_piece_made_with_the_track_is_not_served_to_a_job_that_has_none() {
     let plain = plain_piece().await;
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     *rig.fail_on.lock().unwrap() = Some("PresentationPlan");
     let id = rig.queue().await;
     assert!(rig.run().await);
@@ -1024,7 +981,7 @@ async fn a_piece_made_with_the_track_is_not_served_to_a_job_that_has_none() {
 /// captions, so the record is not used and the step starts again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_record_made_for_other_captions_is_not_used() {
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     *rig.fail_on.lock().unwrap() = Some("PresentationPlan");
     let id = rig.queue().await;
     assert!(rig.run().await);
@@ -1045,28 +1002,20 @@ async fn a_record_made_for_other_captions_is_not_used() {
 
 // ---- Behaviour 7: the caps ----
 
-/// A long video with a slide on every 100 s: 40 an hour, 60 a video. The number on the card is the number that
-/// is fetched and sent.
+/// A long video with a slide on every 100 s: 40 an hour, 60 a video.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_frames_fetched_and_sent_never_exceed_the_caps_and_the_card_names_that_number() {
+async fn the_frames_fetched_and_sent_never_exceed_the_caps_() {
     // (slides, expected) for videos of about 47 minutes, 2 hours 30 minutes and 5 hours.
     for (slides, hours_seconds, expected) in [(31usize, 31.0f64 * 90.0 + 5.0, 31usize), (200, 200.0f64 * 90.0 + 5.0, 60)] {
         let rig = Rig::new(FakeTools::slides(slides), Probe::good()).await;
-        rig.choose(true).await;
+        rig.choose().await;
         let id = rig.queue().await;
         assert!(rig.run().await);
-        assert_eq!(rig.state(&id).await, "awaiting_approval", "{slides} slides");
-        let card = rig.job(&id).await["approval"].clone();
-        assert!(card["frames"].as_u64().unwrap() as usize <= 60);
-        assert!((card["frames"].as_u64().unwrap() as f64) <= (40.0 * hours_seconds / 3600.0).ceil().max(1.0));
-        assert_eq!(card["frames"].as_u64(), Some(expected as u64), "{slides} slides: the cards says how many");
-        assert_eq!(rig.tools.calls.fetches.load(Ordering::SeqCst), 0, "nothing is fetched before the yes");
-        rig.answer_card(&id, true).await;
-        assert!(rig.run().await);
+        assert!((expected as f64) <= (40.0 * hours_seconds / 3600.0).ceil().max(1.0));
         assert_eq!(rig.state(&id).await, "complete", "{slides} slides");
         let fetched: Vec<usize> = rig.tools.calls.fetched_seconds.lock().unwrap().iter().map(Vec::len).collect();
-        assert_eq!(fetched, vec![expected], "fetched once, as many as the card says");
-        assert_eq!(rig.probe.sent(), expected, "sent = the card");
+        assert_eq!(fetched, vec![expected], "fetched once, as many as the cap allows");
+        assert_eq!(rig.probe.sent(), expected, "sent = fetched");
         let track = rig.json_file(&id, "source.json")["screen_snippets"].as_array().unwrap().len();
         assert_eq!(track, expected);
         rig.assert_no_picture_left("caps");
@@ -1080,7 +1029,7 @@ async fn the_frames_fetched_and_sent_never_exceed_the_caps_and_the_card_names_th
 /// picture provider a second time. (A change of the source language clears everything, as it did before.)
 #[tokio::test(flavor = "multi_thread")]
 async fn a_retry_with_another_text_provider_does_not_send_the_frames_again() {
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     *rig.fail_on.lock().unwrap() = Some("PresentationPlan");
     let id = rig.queue().await;
     assert!(rig.run().await);
@@ -1114,7 +1063,7 @@ async fn a_stop_in_the_middle_of_a_reading_never_leads_to_a_frame_sent_twice() {
         tokio::task::block_in_place(|| std::thread::sleep(std::time::Duration::from_millis(300)));
         PictureAnswer::Text(reading_text())
     });
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "queued", "paused for the next launch");
@@ -1159,7 +1108,7 @@ async fn only_the_frame_in_flight_is_marked_sending_and_each_answer_is_saved_whe
         noted.lock().unwrap().push((index, stored.unwrap_or(Value::Null), outcome.unwrap_or(Value::Null)));
         PictureAnswer::WithUsage(reading_text(), json!({"prompt_tokens": 10, "completion_tokens": 20}))
     });
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
@@ -1188,7 +1137,7 @@ async fn a_job_cut_at_any_point_keeps_what_it_paid_for_and_sends_the_rest_once()
     let hash = crate::models::content_hash(captions()["snippets"].as_array().unwrap());
     // `cut` frames have an answer; then either one frame is on its way (`in_flight`) or none is.
     for (cut, in_flight) in [(0usize, true), (1, true), (2, true), (3, true), (4, false), (0, false), (2, false)] {
-        let rig = Rig::chosen(false).await;
+        let rig = Rig::chosen().await;
         let id = rig.queue().await;
         let mut record = crate::screen_job::Record::plan(VIDEO, &hash, 365.0, 0.5, &seconds);
         record.job_id = id.clone();
@@ -1270,7 +1219,7 @@ async fn the_owner_sees_short_progress_lines_while_the_step_runs() {
         }
         PictureAnswer::Text(reading_text())
     });
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
@@ -1307,7 +1256,7 @@ async fn copy_checkpoints(rig: &Rig, from: &str) -> String {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_job_for_the_same_video_reuses_readings_that_were_paid_for_and_ignores_a_refusal() {
     // The earlier job read the screen.
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     let first = rig.queue().await;
     assert!(rig.run().await);
     let sent = rig.probe.sent();
@@ -1320,26 +1269,26 @@ async fn a_new_job_for_the_same_video_reuses_readings_that_were_paid_for_and_ign
     assert_eq!(rig.json_file(&second, "source.json")["screen_snippets"], track);
     rig.probe.assert_no_frame_sent_twice("new job");
 
-    // The earlier job's owner declined the card: the new job asks again, it is not declined for them.
-    let rig = Rig::chosen(true).await;
+    // The earlier job's owner declined an older card: the new job is not declined for them.
+    let rig = Rig::chosen().await;
     let first = rig.queue().await;
-    assert!(rig.run().await);
-    rig.answer_card(&first, false).await;
+    rig.answer_old_card(&first, false).await;
     assert!(rig.run().await);
     assert_eq!(rig.record(&first).await.reason.as_deref(), Some("declined"));
     let second = copy_checkpoints(&rig, &first).await;
     sqlx::query("UPDATE jobs SET approval=NULL WHERE id=?").bind(&second).execute(&rig.library.state.pool().unwrap()).await.unwrap();
     assert!(rig.run().await);
-    assert_eq!(rig.state(&second).await, "awaiting_approval", "the card is asked again for the new job");
-    assert!(crate::screen_read::is_card(&rig.job(&second).await["approval"]));
+    assert_eq!(rig.state(&second).await, "complete");
+    assert!(rig.probe.sent() >= 2, "the new job reads the screen");
 }
 
-// ---- Asking before fetching ----
+// ---- The gate before fetching and before sending ----
 
-/// The remembered tick: no card, no wait; the frames are fetched once and sent in the same run.
+/// A library that saved the old option: no card, no wait; the frames are fetched once and sent in the same run.
 #[tokio::test(flavor = "multi_thread")]
-async fn with_the_tick_the_frames_are_fetched_and_sent_in_one_run_without_a_wait() {
-    let rig = Rig::chosen(false).await;
+async fn a_saved_ask_before_sending_does_not_make_the_job_wait() {
+    let rig = Rig::chosen().await;
+    rig.set("picture_ask_before_send", json!(true)).await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
@@ -1348,9 +1297,8 @@ async fn with_the_tick_the_frames_are_fetched_and_sent_in_one_run_without_a_wait
     assert!(rig.job(&id).await["approval"].is_null(), "no card was made");
 }
 
-/// The gate is also the last guard before a send: the owner turns the question on while the frames are being
-/// fetched (after the step was cleared). The send stops, the job waits with the card, nothing was sent; after
-/// the yes the frames are fetched once more (the situation changed) and each is sent once.
+/// The gate is also the last guard before a send: the owner turns picture reading off while the frames are being
+/// fetched (after the step was cleared). The send stops and nothing is sent.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_while_the_frames_are_fetched_still_stops_the_send() {
     let mut rig = Rig::new(FakeTools::slides(4), Probe::good()).await;
@@ -1361,7 +1309,7 @@ async fn a_change_while_the_frames_are_fetched_still_stops_the_send() {
         if !once.swap(true, Ordering::SeqCst) {
             tokio::task::block_in_place(|| {
                 tokio::runtime::Handle::current().block_on(async {
-                    sqlx::query("INSERT INTO settings(key,value) VALUES('picture_ask_before_send','true') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+                    sqlx::query("INSERT INTO settings(key,value) VALUES('picture_provider','\"off\"') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
                         .execute(&pool)
                         .await
                         .unwrap();
@@ -1369,37 +1317,26 @@ async fn a_change_while_the_frames_are_fetched_still_stops_the_send() {
             });
         }
     });
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
-    assert_eq!(rig.state(&id).await, "awaiting_approval");
-    assert_eq!(rig.probe.sent(), 0, "nothing was sent after the owner turned the question on");
-    assert_eq!(rig.tools.calls.fetches.load(Ordering::SeqCst), 1);
-    let record = rig.record(&id).await;
-    assert!(!record.done && record.pending().len() == record.frames.len(), "every frame is still to be sent: {record:?}");
-    rig.assert_no_picture_left("stopped at the last guard");
-    rig.answer_card(&id, true).await;
-    assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
-    assert_eq!(rig.tools.calls.fetches.load(Ordering::SeqCst), 2);
-    assert_eq!(rig.probe.sent(), record.frames.len());
-    rig.probe.assert_no_frame_sent_twice("last guard");
+    assert_eq!(rig.probe.sent(), 0, "nothing was sent after the owner turned picture reading off");
+    assert_eq!(rig.tools.calls.fetches.load(Ordering::SeqCst), 1);
+    rig.assert_no_picture_left("stopped at the last guard");
 }
 
-/// The gate runs before each send, so a question that comes up in the middle of a run (the owner turned it on
-/// while the pictures were being read) stops the run there: what was read is kept, the card names the frames
-/// still to be sent, and after the yes only those are fetched and sent, once.
+/// The gate runs before each send, so picture reading turned off in the middle of a run stops the run there.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_question_asked_in_the_middle_of_a_run_names_the_frames_still_to_be_sent() {
-    use crate::screen_job::FrameState::{Accepted, Pending};
+async fn picture_reading_turned_off_in_the_middle_of_a_run_stops_it_there() {
     let mut rig = Rig::new(FakeTools::slides(4), Probe::good()).await;
     let pool = rig.library.state.pool().unwrap();
     rig.probe.answer = Arc::new(move |index| {
         if index == 1 {
-            // The owner turns the question on while the second picture is being read.
+            // The owner turns picture reading off while the second picture is being read.
             tokio::task::block_in_place(|| {
                 tokio::runtime::Handle::current().block_on(async {
-                    sqlx::query("INSERT INTO settings(key,value) VALUES('picture_ask_before_send','true') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
+                    sqlx::query("INSERT INTO settings(key,value) VALUES('picture_provider','\"off\"') ON CONFLICT(key) DO UPDATE SET value=excluded.value")
                         .execute(&pool)
                         .await
                         .unwrap();
@@ -1408,30 +1345,12 @@ async fn a_question_asked_in_the_middle_of_a_run_names_the_frames_still_to_be_se
         }
         PictureAnswer::Text(reading_text())
     });
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
-    assert_eq!(rig.state(&id).await, "awaiting_approval");
-    let waiting = rig.record(&id).await;
-    let planned = waiting.frames.len();
-    assert!(planned >= 3, "{planned}");
-    assert_eq!(rig.probe.sent(), 2, "the two pictures read before the question came up");
-    let states: Vec<_> = waiting.frames.iter().map(|frame| frame.state).collect();
-    assert_eq!(states, (0..planned).map(|at| if at < 2 { Accepted } else { Pending }).collect::<Vec<_>>());
-    assert_eq!(waiting.snippets.len(), 2, "what was read is kept");
-    let card = rig.job(&id).await["approval"].clone();
-    assert_eq!(card["frames"].as_u64(), Some(planned as u64 - 2), "the card names the frames still to be sent");
-    rig.assert_no_picture_left("waiting in the middle of a run");
-
-    rig.answer_card(&id, true).await;
-    assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
-    let fetched: Vec<usize> = rig.tools.calls.fetched_seconds.lock().unwrap().iter().map(Vec::len).collect();
-    assert_eq!(fetched, vec![planned, planned - 2], "after the yes only the frames still to be sent are fetched");
-    assert_eq!(rig.probe.sent(), planned);
-    rig.probe.assert_no_frame_sent_twice("a question in the middle of a run");
-    assert_eq!(rig.json_file(&id, "source.json")["screen_snippets"].as_array().unwrap().len(), planned);
-    assert_eq!(rig.probe.sent() as u64 - 2, card["frames"].as_u64().unwrap(), "the card named the number sent after it");
+    assert_eq!(rig.probe.sent(), 2, "the two pictures read before it was turned off");
+    rig.assert_no_picture_left("turned off in the middle of a run");
 }
 
 /// An error that would fail every frame (a bad key, a spent quota) ends the reading at that frame: the frames
@@ -1444,7 +1363,7 @@ async fn an_error_that_would_fail_every_frame_ends_the_reading_where_it_happens(
         0 | 1 => PictureAnswer::Text(reading_text()),
         _ => PictureAnswer::Fail(ProviderError::new("quota", "PROVIDER-TEXT-LEAK quota")),
     });
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
@@ -1475,7 +1394,7 @@ async fn a_usage_limit_of_the_subscription_keeps_what_was_read_and_the_piece_say
             0 | 1 => PictureAnswer::Text(reading_text()),
             _ => PictureAnswer::Fail(ProviderError::new("quota", "PROVIDER-TEXT-LEAK quota")),
         });
-        rig.choose(false).await;
+        rig.choose().await;
         let id = rig.queue().await;
         assert!(rig.run().await);
         assert_eq!(rig.state(&id).await, "complete", "{name}");
@@ -1510,7 +1429,7 @@ async fn a_usage_limit_before_any_reading_gives_a_piece_without_screen_content_a
     let plain = plain_piece().await;
     let mut rig = Rig::new(FakeTools::slides(4), Probe::answering(|_| PictureAnswer::Fail(ProviderError::new("quota", "PROVIDER-TEXT-LEAK quota")))).await;
     rig.provider_name = "claude_code";
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
@@ -1542,7 +1461,7 @@ async fn three_failures_in_a_row_on_a_subscription_tool_end_the_reading_and_the_
     let mut rig = Rig::new(FakeTools::slides(8), Probe::good()).await;
     rig.provider_name = "claude_code";
     rig.probe.answer = Arc::new(failing);
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
@@ -1572,7 +1491,7 @@ async fn three_failures_in_a_row_on_a_subscription_tool_end_the_reading_and_the_
     let mut rig = Rig::new(FakeTools::slides(8), Probe::good()).await;
     rig.provider_name = "claude_code";
     rig.probe.answer = Arc::new(|index| if index % 3 == 2 { PictureAnswer::Text(reading_text()) } else { PictureAnswer::Fail(ProviderError::new("timeout", "x")) });
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     let record = rig.record(&id).await;
@@ -1582,7 +1501,7 @@ async fn three_failures_in_a_row_on_a_subscription_tool_end_the_reading_and_the_
     // A provider that bills is tried on every frame, whatever it answers.
     let mut rig = Rig::new(FakeTools::slides(8), Probe::good()).await;
     rig.probe.answer = Arc::new(|_| PictureAnswer::Fail(ProviderError::new("timeout", "x")));
-    rig.choose(false).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     let record = rig.record(&id).await;
@@ -1590,26 +1509,15 @@ async fn three_failures_in_a_row_on_a_subscription_tool_end_the_reading_and_the_
     assert_eq!(record.cut_short(), None);
 }
 
-/// A subscription provider goes through the same card: the job waits, the card has no money figure, and after the
-/// yes each frame is sent once.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_subscription_provider_asks_with_the_card_and_after_the_yes_sends_each_frame_once() {
+async fn a_subscription_provider_sends_each_frame_once_without_a_card() {
     let mut rig = Rig::new(FakeTools::slides(4), Probe::good()).await;
     rig.provider_name = "codex";
-    rig.choose(true).await;
+    rig.choose().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
-    assert_eq!(rig.state(&id).await, "awaiting_approval");
-    assert_eq!(rig.probe.sent(), 0);
-    let card = rig.job(&id).await["approval"].clone();
-    assert!(crate::screen_read::is_card(&card), "{card}");
-    assert_eq!(card["subscription"], true);
-    assert_eq!(card["provider"], "codex");
-    assert_eq!(card["endpoint"], crate::providers::CLI_ENDPOINT);
-    assert_eq!(card["estimate"], json!({"known": false}));
-    rig.answer_card(&id, true).await;
-    assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
+    assert!(rig.job(&id).await["approval"].is_null(), "no card was made");
     let planned = rig.record(&id).await.frames.len();
     assert_eq!(rig.probe.sent(), planned);
     rig.probe.assert_no_frame_sent_twice("a subscription provider");
@@ -1642,7 +1550,7 @@ async fn regenerate(rig: &Rig) -> String {
 /// look, no fetch, no send; the track is the earlier one.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_job_for_the_same_video_does_not_pay_again_for_readings_an_earlier_job_paid_for() {
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     let first = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&first).await, "complete");
@@ -1667,10 +1575,9 @@ async fn a_new_job_for_the_same_video_does_not_pay_again_for_readings_an_earlier
 /// A refusal or a failure of the earlier job is never handed on: the new job asks again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_job_for_the_same_video_does_not_inherit_a_refusal() {
-    let rig = Rig::chosen(true).await;
+    let rig = Rig::chosen().await;
     let first = rig.queue().await;
-    assert!(rig.run().await);
-    rig.answer_card(&first, false).await;
+    rig.answer_old_card(&first, false).await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&first).await, "complete");
     assert_eq!(rig.record(&first).await.reason.as_deref(), Some("declined"));
@@ -1678,9 +1585,9 @@ async fn a_new_job_for_the_same_video_does_not_inherit_a_refusal() {
     let second = regenerate(&rig).await;
     assert_eq!(checkpoint_names(&rig, &second).await, vec!["source".to_string()], "a record without readings is not handed on");
     assert!(rig.run().await);
-    assert_eq!(rig.state(&second).await, "awaiting_approval", "the card is asked again");
+    assert_eq!(rig.state(&second).await, "complete", "the refusal does not stand for the new job");
     assert_eq!(rig.tools.calls.looks.load(Ordering::SeqCst), 2);
-    assert_eq!(rig.tools.calls.fetches.load(Ordering::SeqCst), 0, "and nothing is fetched before the yes");
+    assert_eq!(rig.tools.calls.fetches.load(Ordering::SeqCst), 1, "the new job fetches its frames");
 }
 
 mod frames;

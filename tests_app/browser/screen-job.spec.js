@@ -11,6 +11,9 @@ const connections = {
   [CLAUDE]: {name: 'Claude Vision', endpoint: 'https://api.anthropic.com/v1', model: 'claude-haiku-5-5', protocol: 'anthropic'},
 };
 
+// The card that a job held before the question was removed (such a job can still be in a library).
+const OLD = {old_card: {provider: CLAUDE, label: 'Claude Vision', model: 'claude-haiku-5-5', endpoint: 'https://api.anthropic.com/v1', frames: 4}};
+
 const test = base.extend({
   lab: async ({page}, use) => {
     await page.goto('/');
@@ -32,8 +35,8 @@ const test = base.extend({
         expect((await put({language, api_connections: {...original.api_connections, ...connections}})).ok).toBeTruthy();
         expect((await put({picture_provider: CLAUDE})).ok).toBeTruthy();
       },
-      async newJob() {
-        const response = await api('POST', '/api/_test/screen-job', {});
+      async newJob(data = {}) {
+        const response = await api('POST', '/api/_test/screen-job', data);
         expect(response.ok).toBeTruthy();
         jobs.push(response.body.id);
         return response.body.id;
@@ -67,7 +70,7 @@ const test = base.extend({
         const job = await lab.job(id);
         if (!['complete', 'failed', 'cancelled'].includes(job.state)) await api('POST', `/api/jobs/${id}/cancel`, {});
       }
-      await put({picture_provider: 'off', picture_ask_before_send: true, picture_price: {}, language: original.language});
+      await put({picture_provider: 'off', picture_price: {}, language: original.language});
       const current = (await api('GET', '/api/settings')).body.preferences;
       for (const id of Object.keys(connections)) {
         if (current.api_connections[id]) await api('DELETE', `/api/connections/${id}`);
@@ -76,36 +79,39 @@ const test = base.extend({
   },
 });
 
-test('a YouTube job asks about the pictures of its plan, sends them after a yes, and finishes', async ({page, lab}) => {
+test('a YouTube job sends the pictures of its plan without a question, and finishes', async ({lab}) => {
   await lab.prepare('en');
   const id = await lab.newJob();
-  // The worker looks at the (drawn) storyboard, chooses the moments, fetches the frames, and stops at the card.
-  await lab.waitFor(id, 'awaiting_approval');
-  await lab.openJob(page, id);
-  const card = page.locator('#screen-approval');
-  await expect(card).toBeVisible();
-  // The number on the card is the number of frames of the plan: the drawn video shows four slides.
-  await expect(page.locator('#screen-frames')).toHaveText('4');
-  await expect(page.locator('#screen-provider')).toHaveText('Claude Vision · claude-haiku-5-5');
-  await expect(page.locator('#screen-leave')).toHaveText('Pictures of this video leave this computer and go to Claude Vision.');
-  expect((await lab.job(id)).approval).toMatchObject({kind: 'screen_pictures', approved: false, frames: 4});
-  // Nothing was sent and nothing ends the job while it waits.
-  await page.waitForTimeout(1500);
-  expect((await lab.job(id)).state).toBe('awaiting_approval');
-
-  await card.getByRole('button', {name: 'Send the pictures'}).click();
   await lab.waitFor(id, 'complete');
   const done = await lab.job(id);
   expect(done.error).toBeNull();
   expect(done.progress.stage).toBe('complete');
-  expect(done.approval).toMatchObject({approved: true, frames: 4});
+  expect(done.approval ?? {}).toEqual({});
   // The piece is ready and says nothing about a step that did not work.
   expect(await lab.piece(id)).not.toContain('Screen content was not used');
 });
 
-test('a no on the card finishes the job without screen content and the piece says why', async ({page, lab}) => {
+test('a yes on an older card sends the pictures, and the job finishes', async ({page, lab}) => {
   await lab.prepare('en');
-  const id = await lab.newJob();
+  const id = await lab.newJob(OLD);
+  await lab.openJob(page, id);
+  const card = page.locator('#screen-approval');
+  await expect(card).toBeVisible();
+  await expect(page.locator('#screen-frames')).toHaveText('4');
+  await expect(page.locator('#screen-provider')).toHaveText('Claude Vision · claude-haiku-5-5');
+  await expect(page.locator('#screen-leave')).toHaveText('Pictures of this video leave this computer and go to Claude Vision.');
+  // Nothing is sent and nothing ends the job while it waits.
+  await page.waitForTimeout(1500);
+  expect((await lab.job(id)).state).toBe('awaiting_approval');
+  await card.getByRole('button', {name: 'Send the pictures'}).click();
+  await lab.waitFor(id, 'complete');
+  expect((await lab.job(id)).approval).toMatchObject({approved: true, frames: 4});
+  expect(await lab.piece(id)).not.toContain('Screen content was not used');
+});
+
+test('a no on an older card finishes the job without screen content and the piece says why', async ({page, lab}) => {
+  await lab.prepare('en');
+  const id = await lab.newJob(OLD);
   await lab.waitFor(id, 'awaiting_approval');
   await lab.openJob(page, id);
   await page.getByRole('button', {name: 'Do not send'}).click();
@@ -130,7 +136,7 @@ test('with the setting off a YouTube job never asks about pictures', async ({lab
 
 test('an answer names the card the person saw, and a card that changed since is refused and shown again', async ({page, lab}) => {
   await lab.prepare('en');
-  const id = await lab.newJob();
+  const id = await lab.newJob(OLD);
   await lab.waitFor(id, 'awaiting_approval');
   await lab.openJob(page, id);
   await expect(page.locator('#screen-frames')).toHaveText('4');

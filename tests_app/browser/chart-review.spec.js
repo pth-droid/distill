@@ -131,7 +131,7 @@ test('the app slide editor gives a fixture-generated chart an initial thumbnail'
   await page.locator('#source-file').setInputFiles({name: 'chart-rail.srt', mimeType: 'text/plain', buffer: Buffer.from(text)});
   await page.locator('#import-title').fill('Chart editor fixture');
   await page.getByText('Options for this page', {exact: true}).click();
-  await page.locator('#new-language').selectOption('vi');
+  await page.locator('[data-pick="language"]').selectOption('vi');
   await page.getByRole('button', {name: 'Create lecture slides'}).click();
   await expect(page.locator('#job-detail')).toContainText('Your lecture slides are ready.', {timeout: 20000});
   await page.getByRole('button', {name: 'Present lecture slides'}).click();

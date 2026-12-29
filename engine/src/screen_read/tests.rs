@@ -79,17 +79,6 @@ impl Scratch {
         self.set("picture_provider", json!("picture_fixture")).await;
     }
 
-    /// The owner's tick "do not ask again", given for the fixture as `factory` builds it.
-    async fn remember_fixture(&self) {
-        self.remember(FIXTURE_MODEL, FIXTURE_ENDPOINT).await;
-    }
-
-    /// The tick, given for the fixture provider at this model and address.
-    async fn remember(&self, model: &str, endpoint: &str) {
-        self.set("picture_ask_before_send", json!(false)).await;
-        self.set(TICK_GIVEN_FOR, target("picture_fixture", "picture fixture", model, endpoint).given_for()).await;
-    }
-
     async fn row(&self, id: &str) -> Value {
         crate::job_row(&self.pool, id).await.unwrap().unwrap()
     }
@@ -275,8 +264,8 @@ fn target(provider: &str, label: &str, model: &str, endpoint: &str) -> Target {
 
 #[test]
 fn the_gate_sends_nothing_without_a_yes_for_this_job_provider_and_model() {
-    let gate = |approval: &Value, ask_before_send: bool, job: &str, provider: &str, model: &str, frames: usize| {
-        decide(ask_before_send, approval, job, &target(provider, "Label", model, "https://p.test/v1"), frames, None)
+    let gate = |approval: &Value, ask: bool, job: &str, provider: &str, model: &str, frames: usize| {
+        decide(ask, approval, job, &target(provider, "Label", model, "https://p.test/v1"), frames, None)
     };
     let named = |approved: bool, declined: bool| {
         json!({"kind": CARD_KIND, "job_id": "j1", "provider": "p", "model": "m", "endpoint": "https://p.test/v1", "frames": 3, "approved": approved, "declined": declined})
@@ -290,18 +279,20 @@ fn the_gate_sends_nothing_without_a_yes_for_this_job_provider_and_model() {
     assert!(matches!(gate(&named(true, false), true, "j2", "p", "m", 3), Decision::Ask(_)));
     assert!(matches!(gate(&named(true, false), true, "j1", "q", "m", 3), Decision::Ask(_)));
     assert!(matches!(gate(&named(true, false), true, "j1", "p", "n", 3), Decision::Ask(_)));
+    let elsewhere = decide(true, &named(true, false), "j1", &target("p", "Label", "m", "https://elsewhere.test/v1"), 3, None);
+    assert!(matches!(elsewhere, Decision::Ask(_)), "a yes does not stand for another address");
     // The yes of an audio card is not a yes for pictures.
     let audio = json!({"approved": true, "job_id": "j1", "source": "abc", "provider": "p", "model": "m", "frames": 3});
     assert!(matches!(gate(&audio, true, "j1", "p", "m", 3), Decision::Ask(_)));
-    // A refusal stands for the job, with or without the tick.
+    // A refusal stands for the job, whether or not the reading would ask.
     assert!(matches!(gate(&named(false, true), true, "j1", "p", "m", 3), Decision::Declined(_)));
     assert!(matches!(gate(&named(false, true), false, "j1", "p", "m", 3), Decision::Declined(_)));
-    // Only the owner's tick sends without a card.
-    assert_eq!(gate(&Value::Null, false, "j1", "p", "m", 3), Decision::Send { by: "remembered" });
+    // A reading that does not ask is sent without a card.
+    assert_eq!(gate(&Value::Null, false, "j1", "p", "m", 3), Decision::Send { by: "setting" });
 }
 
 #[test]
-fn the_frame_cap_is_forty_an_hour_and_sixty_a_video_and_the_settings_default_to_off_and_ask() {
+fn the_frame_cap_is_forty_an_hour_and_sixty_a_video_and_the_settings_default_to_off() {
     assert_eq!(frame_cap(Some(3600.0)), 40);
     assert_eq!(frame_cap(Some(1800.0)), 20);
     assert_eq!(frame_cap(Some(7200.0)), 60);
@@ -310,19 +301,18 @@ fn the_frame_cap_is_forty_an_hour_and_sixty_a_video_and_the_settings_default_to_
     assert_eq!(frame_cap(None), 60);
     assert_eq!(frame_cap(Some(f64::NAN)), 60);
     let none = picture_settings(&Map::new());
-    assert_eq!(none, PictureSettings { provider: None, ask_before_send: true, tick_given_for: None, price: None });
+    assert_eq!(none, PictureSettings { provider: None, price: None });
     let odd = json!({"picture_provider": "off", "picture_ask_before_send": "no", "picture_price": 5})
         .as_object()
         .cloned()
         .unwrap();
-    assert_eq!(picture_settings(&odd), PictureSettings { provider: None, ask_before_send: true, tick_given_for: None, price: None });
+    assert_eq!(picture_settings(&odd), PictureSettings { provider: None, price: None });
     let chosen = json!({"picture_provider": "deepseek", "picture_ask_before_send": false})
         .as_object()
         .cloned()
         .unwrap();
     let chosen = picture_settings(&chosen);
     assert_eq!(chosen.provider.as_deref(), Some("deepseek"));
-    assert!(!chosen.ask_before_send);
 }
 
 #[test]
@@ -602,80 +592,37 @@ async fn with_the_setting_off_nothing_happens() {
     assert_eq!(checkpoint_count(&s.pool, "job-a").await, 0);
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn no_call_is_made_before_a_yes_and_the_job_waits_with_the_card() {
-    let s = scratch().await;
-    s.choose_fixture().await;
-    s.job("job-a", "running").await;
-    let probe = Probe::default();
-    let frames = s.frames(3);
-    for _ in 0..2 {
-        let outcome = run(&s, "job-a", &frames, &probe, true).await;
-        assert!(matches!(outcome, JobReading::WaitingForApproval), "{outcome:?}");
-    }
-    assert_eq!(probe.calls(), 0);
-    assert_eq!(probe.approved_builds(), 0, "no provider that may pay was built before the yes");
-    let row = s.row("job-a").await;
-    assert_eq!(row["state"], "awaiting_approval");
-    assert_eq!(row["progress"]["stage"], "awaiting_approval");
-    let approval = &row["approval"];
-    assert!(is_card(approval));
-    assert_eq!(approval["frames"], 3);
-    assert_eq!(approval["provider"], "picture_fixture");
-    assert_eq!(approval["provider_label"], "picture fixture");
-    assert_eq!(approval["model"], "pic-model");
-    assert_eq!(approval["leaves_machine"], true);
-    assert_eq!(approval["estimate"], json!({"known": false}), "no configured price: no figure");
-    assert_eq!(approval["approved"], false);
-    assert!(approval["reason"].as_str().unwrap().contains("leave this computer"));
-    assert_eq!(load_outcome(&s.pool, "job-a").await, Value::Null, "nothing was recorded as sent");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_card_shows_a_cost_only_when_a_price_is_configured_for_this_provider_and_model() {
-    let s = scratch().await;
-    s.choose_fixture().await;
-    s.set(
-        "picture_price",
-        json!({"provider": "picture_fixture", "model": "pic-model", "input_per_million": 3.0, "output_per_million": 15.0}),
-    )
-    .await;
-    s.job("job-a", "running").await;
-    let probe = Probe::default();
-    assert!(matches!(run(&s, "job-a", &s.frames(10), &probe, true).await, JobReading::WaitingForApproval));
-    let estimate = s.row("job-a").await["approval"]["estimate"].clone();
+#[test]
+fn the_card_shows_a_cost_only_when_a_price_is_configured_for_this_provider_and_model() {
+    let to = target("picture_fixture", "picture fixture", "pic-model", "https://p.test/v1");
+    let price = json!({"provider": "picture_fixture", "model": "pic-model", "input_per_million": 3.0, "output_per_million": 15.0});
+    let shown = card("job-a", &to, 10, configured_price(Some(&price), "picture_fixture", "pic-model"));
+    assert!(is_card(&shown) && shown["leaves_machine"] == true && shown["approved"] == false, "{shown}");
+    assert!(shown["reason"].as_str().unwrap().contains("leave this computer"));
+    let estimate = &shown["estimate"];
     assert_eq!(estimate["known"], true);
     assert_eq!(estimate["input_tokens"], 14590);
     assert!((estimate["amount"].as_f64().unwrap() - 0.28542).abs() < 1e-9);
     // A price kept for another model does not apply.
-    s.set(
-        "picture_price",
-        json!({"provider": "picture_fixture", "model": "other-model", "input_per_million": 3.0, "output_per_million": 15.0}),
-    )
-    .await;
-    s.job("job-b", "running").await;
-    assert!(matches!(run(&s, "job-b", &s.frames(10), &probe, true).await, JobReading::WaitingForApproval));
-    assert_eq!(s.row("job-b").await["approval"]["estimate"], json!({"known": false}));
-    assert_eq!(probe.calls(), 0);
+    let other = json!({"provider": "picture_fixture", "model": "other-model", "input_per_million": 3.0, "output_per_million": 15.0});
+    let shown = card("job-b", &to, 10, configured_price(Some(&other), "picture_fixture", "pic-model"));
+    assert_eq!(shown["estimate"], json!({"known": false}));
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_yes_on_the_card_sends_the_frames_and_the_accounting_is_recorded() {
+async fn the_chosen_provider_reads_the_frames_without_a_card_and_the_accounting_is_recorded() {
     let s = scratch().await;
     s.choose_fixture().await;
+    // A library that saved the old option "ask before sending" is not asked either.
+    s.set("picture_ask_before_send", json!(true)).await;
     s.job("job-a", "running").await;
     let probe = Probe::default();
+    let before = s.row("job-a").await;
     let frames = s.frames(3);
-    assert!(matches!(run(&s, "job-a", &frames, &probe, true).await, JobReading::WaitingForApproval));
-    let card = s.row("job-a").await["approval"].clone();
-    assert!(answer_card(&s.pool, "job-a", &card, true, false).await.unwrap());
-    let row = s.row("job-a").await;
-    assert_eq!(row["state"], "queued");
-    assert_eq!(row["approval"]["approved"], true);
-    assert_eq!(probe.calls(), 0, "the answer itself sends nothing");
     let JobReading::Done(reading) = run(&s, "job-a", &frames, &probe, true).await else { panic!("expected Done") };
+    assert_eq!(s.row("job-a").await, before, "no card was put on the job");
     assert_eq!(probe.calls(), 3);
-    assert_eq!(probe.approved_builds(), 1, "the provider that may pay exists only after the yes");
+    assert_eq!(probe.approved_builds(), 1, "the provider that may pay exists only after the gate");
     assert_eq!(reading.snippets.len(), 3);
     let record = load_outcome(&s.pool, "job-a").await;
     assert_eq!(record["status"], "read");
@@ -686,27 +633,24 @@ async fn a_yes_on_the_card_sends_the_frames_and_the_accounting_is_recorded() {
     assert_eq!(record["frames_rejected"], 0);
     assert_eq!(record["input_tokens"], 3 * 1459);
     assert_eq!(record["output_tokens"], 3 * 1611);
-    assert_eq!(record["approval"], "card");
-    // The tick was not set: the question is still on.
-    assert!(s.picture_settings().await.ask_before_send);
+    assert_eq!(record["approval"], "setting");
     // A second reading of the same job adds to the record.
     let JobReading::Done(_) = run(&s, "job-a", &s.frames(1), &probe, true).await else { panic!("expected Done") };
     assert_eq!(load_outcome(&s.pool, "job-a").await["frames_sent"], 4);
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_refusal_finishes_the_job_without_screen_content_and_keeps_the_reason() {
+async fn a_refusal_on_an_older_card_finishes_the_job_without_screen_content_and_keeps_the_reason() {
     let s = scratch().await;
     s.choose_fixture().await;
     s.job("job-a", "running").await;
     let probe = Probe::default();
     let frames = s.frames(3);
-    assert!(matches!(run(&s, "job-a", &frames, &probe, true).await, JobReading::WaitingForApproval));
-    let card = s.row("job-a").await["approval"].clone();
-    // The tick on a refusal is ignored: a refusal never turns the question off.
-    assert!(answer_card(&s.pool, "job-a", &card, false, true).await.unwrap());
+    // A card that a job held before the question was removed, answered with no.
+    let old = card("job-a", &target("picture_fixture", "picture fixture", FIXTURE_MODEL, FIXTURE_ENDPOINT), 3, None);
+    hold_for_card(&s.pool, "job-a", None, &old).await;
+    assert!(answer_card(&s.pool, "job-a", &old, false).await.unwrap());
     assert_eq!(s.row("job-a").await["state"], "queued");
-    assert!(s.picture_settings().await.ask_before_send);
     for _ in 0..2 {
         let outcome = run(&s, "job-a", &frames, &probe, true).await;
         assert!(matches!(outcome, JobReading::Declined { ref reason } if !reason.is_empty()), "{outcome:?}");
@@ -721,37 +665,9 @@ async fn a_refusal_finishes_the_job_without_screen_content_and_keeps_the_reason(
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn the_tick_turns_the_question_off_for_later_jobs_and_the_setting_turns_it_on_again() {
+async fn the_frame_caps_hold_without_a_card() {
     let s = scratch().await;
     s.choose_fixture().await;
-    let probe = Probe::default();
-    let frames = s.frames(3);
-    s.job("job-a", "running").await;
-    assert!(matches!(run(&s, "job-a", &frames, &probe, true).await, JobReading::WaitingForApproval));
-    let card = s.row("job-a").await["approval"].clone();
-    assert!(answer_card(&s.pool, "job-a", &card, true, true).await.unwrap());
-    assert!(!s.picture_settings().await.ask_before_send, "the tick is stored with the other preferences");
-    // The next job sends without a card.
-    s.job("job-b", "running").await;
-    let before = s.row("job-b").await;
-    let JobReading::Done(reading) = run(&s, "job-b", &frames, &probe, true).await else { panic!("expected Done") };
-    assert_eq!(reading.snippets.len(), 3);
-    assert_eq!(probe.calls(), 3);
-    assert_eq!(s.row("job-b").await, before, "no card was put on the job");
-    assert_eq!(load_outcome(&s.pool, "job-b").await["approval"], "remembered");
-    // The switch in Settings turns the question on again.
-    s.set("picture_ask_before_send", json!(true)).await;
-    s.job("job-c", "running").await;
-    assert!(matches!(run(&s, "job-c", &frames, &probe, true).await, JobReading::WaitingForApproval));
-    assert_eq!(probe.calls(), 3, "nothing more was sent");
-    assert_eq!(s.row("job-c").await["state"], "awaiting_approval");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_frame_caps_hold_even_with_the_tick_set() {
-    let s = scratch().await;
-    s.choose_fixture().await;
-    s.remember_fixture().await;
     s.job("job-a", "running").await;
     let probe = Probe::default();
     let frames = s.frames(100);
@@ -812,9 +728,9 @@ async fn a_worker_that_lost_the_job_writes_nothing() {
         &log.sink(),
     )
     .await;
-    assert!(matches!(outcome, JobReading::WaitingForApproval));
-    assert_eq!(s.row("job-a").await["state"], "running", "the card was not written by a worker that lost the lease");
-    assert_eq!(probe.calls(), 0);
+    assert!(matches!(outcome, JobReading::Done(_)), "{outcome:?}");
+    assert_eq!(s.row("job-a").await["state"], "running", "a worker that lost the lease changes nothing on the job");
+    assert!(load_outcome(&s.pool, "job-a").await.is_null(), "no record was written");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -822,16 +738,14 @@ async fn a_card_answer_is_refused_once_the_job_no_longer_waits() {
     let s = scratch().await;
     s.job("job-a", "running").await;
     let card = card("job-a", &target("p", "P", "m", "https://p.test/v1"), 3, None);
-    assert!(!answer_card(&s.pool, "job-a", &card, true, true).await.unwrap());
+    assert!(!answer_card(&s.pool, "job-a", &card, true).await.unwrap());
     assert_eq!(s.row("job-a").await["state"], "running");
-    assert!(s.picture_settings().await.ask_before_send, "a refused answer does not store the tick");
 }
 
 #[tokio::test(flavor = "multi_thread")]
 async fn no_picture_bytes_and_no_key_reach_the_log_or_the_records() {
     let s = scratch().await;
     s.choose_fixture().await;
-    s.remember_fixture().await;
     s.job("job-a", "running").await;
     let frames = s.frames(3);
     let probe = Probe::default();
@@ -909,12 +823,7 @@ async fn gate_case(name: &str, probe: &Probe) -> (Scratch, ProviderFor) {
         }
         "over cap" => {
             s.choose_fixture().await;
-            s.remember_fixture().await;
             save_outcome(&s.pool, "job-a", None, &json!({"version": 1, "status": "read", "frames_sent": 40, "frames_accepted": 40, "frames_rejected": 0})).await;
-            (s, make(true))
-        }
-        "ask" => {
-            s.choose_fixture().await;
             (s, make(true))
         }
         "declined" | "yes" => {
@@ -923,9 +832,8 @@ async fn gate_case(name: &str, probe: &Probe) -> (Scratch, ProviderFor) {
             sqlx::query("UPDATE jobs SET approval=? WHERE id='job-a'").bind(approval.to_string()).execute(&s.pool).await.unwrap();
             (s, make(true))
         }
-        "remembered" => {
+        "chosen" => {
             s.choose_fixture().await;
-            s.remember_fixture().await;
             (s, make(true))
         }
         other => panic!("{other}"),
@@ -942,7 +850,7 @@ async fn snapshot(s: &Scratch) -> (Value, Value) {
 /// `read_frames_for_job` goes on to send, `clear_to_send` says how many frames may be sent and writes nothing.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_preview_stops_where_the_reading_stops_and_with_the_same_records() {
-    for name in ["off", "gone", "cannot read", "over cap", "ask", "declined", "yes", "remembered"] {
+    for name in ["off", "gone", "cannot read", "over cap", "declined", "yes", "chosen"] {
         let (probe_a, probe_b) = (Probe::default(), Probe::default());
         let (a, for_a) = gate_case(name, &probe_a).await;
         let (b, for_b) = gate_case(name, &probe_b).await;
@@ -970,29 +878,20 @@ async fn the_preview_stops_where_the_reading_stops_and_with_the_same_records() {
     }
 }
 
-/// The card names the frames that will be sent: the caller's count within the room the caps leave. A yes on
-/// that card clears exactly that many.
 #[tokio::test(flavor = "multi_thread")]
-async fn the_card_of_the_preview_names_the_number_that_will_be_sent() {
+async fn the_preview_clears_the_number_that_will_be_sent() {
     let s = scratch().await;
     s.choose_fixture().await;
     s.job("job-a", "running").await;
     let probe = Probe::default();
     let log = Log::default();
     // 100 frames asked for a one-hour video: the cap is 40.
-    let waiting = clear_to_send(&s.pool, "job-a", None, 100, Some(3600.0), factory(&probe, true, |_| good_with_usage()), &log.sink()).await;
-    assert!(matches!(waiting, Clearance::Stop(JobReading::WaitingForApproval)), "{waiting:?}");
-    let card = s.row("job-a").await["approval"].clone();
-    assert_eq!(card["frames"], 40);
-    assert!(answer_card(&s.pool, "job-a", &card, true, false).await.unwrap());
-    // The same call after the yes: clear for the 40 the card named; a count above them is not cleared.
     let cleared = clear_to_send(&s.pool, "job-a", None, 100, Some(3600.0), factory(&probe, true, |_| good_with_usage()), &log.sink()).await;
     assert!(matches!(cleared, Clearance::Send { frames: 40 }), "{cleared:?}");
-    assert_eq!(probe.calls(), 0);
-    // Frames that failed to fetch are fewer than the card named: still within the yes.
     let cleared = clear_to_send(&s.pool, "job-a", None, 38, Some(3600.0), factory(&probe, true, |_| good_with_usage()), &log.sink()).await;
     assert!(matches!(cleared, Clearance::Send { frames: 38 }), "{cleared:?}");
-    // No frame to send: nothing to ask and nothing to record.
+    assert_eq!(probe.calls(), 0);
+    // No frame to send: nothing to record.
     let (before_row, before_outcome) = snapshot(&s).await;
     let none = clear_to_send(&s.pool, "job-a", None, 0, Some(3600.0), factory(&probe, true, |_| good_with_usage()), &log.sink()).await;
     assert!(matches!(none, Clearance::Stop(JobReading::Done(ref reading)) if reading.snippets.is_empty()), "{none:?}");
@@ -1000,26 +899,13 @@ async fn the_card_of_the_preview_names_the_number_that_will_be_sent() {
 }
 
 /// `read_frames_for_job` keeps its own gate as the last guard before a send: a preview that said send does
-/// not let a send through when the setting or the approval changed in between.
+/// not let a send through when the setting was turned off in between.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_change_between_the_preview_and_the_send_still_stops_the_send() {
     let log = Log::default();
-    // The owner turned the question on after the preview said send.
-    let probe = Probe::default();
-    let (s, provider_for) = gate_case("remembered", &probe).await;
-    let for_preview = provider_for.clone();
-    let cleared = clear_to_send(&s.pool, "job-a", None, 3, Some(3600.0), move |settings: &Map<String, Value>| for_preview(settings), &log.sink()).await;
-    assert!(matches!(cleared, Clearance::Send { frames: 3 }), "{cleared:?}");
-    s.set("picture_ask_before_send", json!(true)).await;
-    let frames = s.frames(3);
-    let outcome = read_frames_for_job(&s.pool, "job-a", None, &frames, Some(3600.0), &limits(), move |settings: &Map<String, Value>| provider_for(settings), &log.sink()).await;
-    assert!(matches!(outcome, JobReading::WaitingForApproval), "{outcome:?}");
-    assert_eq!((probe.calls(), probe.approved_builds()), (0, 0));
-    assert_eq!(s.row("job-a").await["state"], "awaiting_approval");
-
     // The owner turned the picture setting off after the preview said send.
     let probe = Probe::default();
-    let (s, provider_for) = gate_case("remembered", &probe).await;
+    let (s, provider_for) = gate_case("chosen", &probe).await;
     let for_preview = provider_for.clone();
     let cleared = clear_to_send(&s.pool, "job-a", None, 3, Some(3600.0), move |settings: &Map<String, Value>| for_preview(settings), &log.sink()).await;
     assert!(matches!(cleared, Clearance::Send { .. }));
@@ -1028,179 +914,6 @@ async fn a_change_between_the_preview_and_the_send_still_stops_the_send() {
     let outcome = read_frames_for_job(&s.pool, "job-a", None, &frames, Some(3600.0), &limits(), move |settings: &Map<String, Value>| provider_for(settings), &log.sink()).await;
     assert!(matches!(outcome, JobReading::Off), "{outcome:?}");
     assert_eq!(probe.calls(), 0);
-}
-
-// ---- The tick stands for one provider, one model and one address (review finding S1) ----
-
-/// Runs one reading of `count` frames for `job` with a fixture that names this model and this address.
-async fn run_at(s: &Scratch, job: &str, model: &str, endpoint: &str, count: usize, probe: &Probe) -> JobReading {
-    let log = Log::default();
-    read_frames_for_job(
-        &s.pool,
-        job,
-        None,
-        &s.frames(count),
-        Some(3600.0),
-        &limits(),
-        factory_at(probe, model, endpoint, true, |_| good_with_usage()),
-        &log.sink(),
-    )
-    .await
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_tick_stands_only_for_the_provider_model_and_address_it_was_given_for() {
-    let other = "https://elsewhere.test/v1";
-    // (case, what the tick was given for: model, address; the connection now: model, address; sends)
-    for (case, given, now, sends) in [
-        ("the same connection", (FIXTURE_MODEL, FIXTURE_ENDPOINT), (FIXTURE_MODEL, FIXTURE_ENDPOINT), true),
-        ("the model changed", (FIXTURE_MODEL, FIXTURE_ENDPOINT), ("newer-model", FIXTURE_ENDPOINT), false),
-        ("the address changed", (FIXTURE_MODEL, FIXTURE_ENDPOINT), (FIXTURE_MODEL, other), false),
-        ("both changed", (FIXTURE_MODEL, FIXTURE_ENDPOINT), ("newer-model", other), false),
-        ("given for another model", ("other-model", FIXTURE_ENDPOINT), (FIXTURE_MODEL, FIXTURE_ENDPOINT), false),
-    ] {
-        let s = scratch().await;
-        s.choose_fixture().await;
-        s.remember(given.0, given.1).await;
-        s.job("job-a", "running").await;
-        let probe = Probe::default();
-        let outcome = run_at(&s, "job-a", now.0, now.1, 3, &probe).await;
-        if sends {
-            assert!(matches!(outcome, JobReading::Done(_)), "{case}: {outcome:?}");
-            assert_eq!(probe.calls(), 3, "{case}");
-            assert_eq!(load_outcome(&s.pool, "job-a").await["approval"], "remembered", "{case}");
-        } else {
-            assert!(matches!(outcome, JobReading::WaitingForApproval), "{case}: {outcome:?}");
-            assert_eq!(probe.calls(), 0, "{case}: a picture went out");
-            assert_eq!(probe.approved_builds(), 0, "{case}: a provider that may pay was built");
-            let row = s.row("job-a").await;
-            assert_eq!(row["state"], "awaiting_approval", "{case}");
-            assert_eq!((row["approval"]["model"].as_str(), row["approval"]["endpoint"].as_str()), (Some(now.0), Some(now.1)), "{case}: the card names the connection as it is now");
-        }
-    }
-}
-
-/// A library saved before the tick was bound (no record of what it was given for) turns nothing off. The
-/// preview of the step (`clear_to_send`) is the same gate and says the same.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_tick_that_does_not_say_what_it_was_given_for_turns_nothing_off() {
-    let s = scratch().await;
-    s.choose_fixture().await;
-    s.set("picture_ask_before_send", json!(false)).await;
-    s.job("job-a", "running").await;
-    let probe = Probe::default();
-    let log = Log::default();
-    let cleared = clear_to_send(&s.pool, "job-a", None, 3, Some(3600.0), factory(&probe, true, |_| good_with_usage()), &log.sink()).await;
-    assert!(matches!(cleared, Clearance::Stop(JobReading::WaitingForApproval)), "{cleared:?}");
-    assert_eq!(s.row("job-a").await["state"], "awaiting_approval");
-    // Given for the connection as it is, the preview clears it and the same job sends.
-    s.remember_fixture().await;
-    s.job("job-b", "running").await;
-    let cleared = clear_to_send(&s.pool, "job-b", None, 3, Some(3600.0), factory(&probe, true, |_| good_with_usage()), &log.sink()).await;
-    assert!(matches!(cleared, Clearance::Send { frames: 3 }), "{cleared:?}");
-    // A tick given for the model of a moment ago does not clear the new model.
-    s.remember("older-model", FIXTURE_ENDPOINT).await;
-    s.job("job-c", "running").await;
-    let cleared = clear_to_send(&s.pool, "job-c", None, 3, Some(3600.0), factory(&probe, true, |_| good_with_usage()), &log.sink()).await;
-    assert!(matches!(cleared, Clearance::Stop(JobReading::WaitingForApproval)), "{cleared:?}");
-    assert_eq!(probe.calls(), 0);
-}
-
-/// The tick given with a yes is stored with what the card named; a later job sends without a card only
-/// while the connection is that one.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_yes_with_the_tick_is_given_for_the_connection_of_the_card() {
-    let other = "https://elsewhere.test/v1";
-    let s = scratch().await;
-    s.choose_fixture().await;
-    s.job("job-a", "running").await;
-    let probe = Probe::default();
-    assert!(matches!(run_at(&s, "job-a", FIXTURE_MODEL, FIXTURE_ENDPOINT, 3, &probe).await, JobReading::WaitingForApproval));
-    let card = s.row("job-a").await["approval"].clone();
-    assert!(answer_card(&s.pool, "job-a", &card, true, true).await.unwrap());
-    let settings = crate::load_settings(Some(&s.pool)).await;
-    assert_eq!(settings[TICK_GIVEN_FOR], json!({"provider": "picture_fixture", "model": FIXTURE_MODEL, "endpoint": FIXTURE_ENDPOINT}));
-    assert!(!picture_settings(&settings).ask_before_send);
-    // The same job sends on its yes; the next job of the same connection sends without a card.
-    assert!(matches!(run_at(&s, "job-a", FIXTURE_MODEL, FIXTURE_ENDPOINT, 3, &probe).await, JobReading::Done(_)));
-    s.job("job-b", "running").await;
-    assert!(matches!(run_at(&s, "job-b", FIXTURE_MODEL, FIXTURE_ENDPOINT, 3, &probe).await, JobReading::Done(_)));
-    assert_eq!(probe.calls(), 6);
-    // The model changed, then the address: each asks again, and nothing goes out.
-    for (job, model, endpoint) in [("job-c", "newer-model", FIXTURE_ENDPOINT), ("job-d", FIXTURE_MODEL, other)] {
-        s.job(job, "running").await;
-        let outcome = run_at(&s, job, model, endpoint, 3, &probe).await;
-        assert!(matches!(outcome, JobReading::WaitingForApproval), "{job}: {outcome:?}");
-    }
-    assert_eq!(probe.calls(), 6);
-    // A yes without the tick leaves the stored tick as it was.
-    let card = s.row("job-d").await["approval"].clone();
-    assert!(answer_card(&s.pool, "job-d", &card, true, false).await.unwrap());
-    let kept = crate::load_settings(Some(&s.pool)).await;
-    assert_eq!(kept[TICK_GIVEN_FOR], settings[TICK_GIVEN_FOR]);
-}
-
-/// A yes on a card stands for the address that the card named: if the connection points elsewhere when the
-/// job runs again, the job asks again and nothing is sent to the new address.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_yes_on_a_card_does_not_stand_for_another_address() {
-    let other = "https://elsewhere.test/v1";
-    let s = scratch().await;
-    s.choose_fixture().await;
-    s.job("job-a", "running").await;
-    let probe = Probe::default();
-    assert!(matches!(run_at(&s, "job-a", FIXTURE_MODEL, FIXTURE_ENDPOINT, 3, &probe).await, JobReading::WaitingForApproval));
-    let card = s.row("job-a").await["approval"].clone();
-    assert_eq!(card["endpoint"], FIXTURE_ENDPOINT);
-    assert!(answer_card(&s.pool, "job-a", &card, true, false).await.unwrap());
-    let outcome = run_at(&s, "job-a", FIXTURE_MODEL, other, 3, &probe).await;
-    assert!(matches!(outcome, JobReading::WaitingForApproval), "{outcome:?}");
-    assert_eq!(probe.calls(), 0);
-    assert_eq!(s.row("job-a").await["approval"]["endpoint"], other);
-    // On the address it named, the old yes would have stood.
-    s.job("job-b", "running").await;
-    assert!(matches!(run_at(&s, "job-b", FIXTURE_MODEL, FIXTURE_ENDPOINT, 3, &probe).await, JobReading::WaitingForApproval));
-    let card = s.row("job-b").await["approval"].clone();
-    assert!(answer_card(&s.pool, "job-b", &card, true, false).await.unwrap());
-    assert!(matches!(run_at(&s, "job-b", FIXTURE_MODEL, FIXTURE_ENDPOINT, 3, &probe).await, JobReading::Done(_)));
-}
-
-/// A caller that sends the frames of one run one at a time (so that each answer can be saved) names the size of
-/// the run: the card counts the frames the person would agree to, and a yes covers the run and no more.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_frame_sent_as_part_of_a_run_is_asked_for_with_the_size_of_the_run() {
-    let s = scratch().await;
-    s.choose_fixture().await;
-    s.job("job-a", "running").await;
-    let probe = Probe::default();
-    let log = Log::default();
-    let one = |run_size: usize| {
-        let (s, probe, log) = (&s, &probe, &log);
-        async move {
-            read_frames_of_a_run(&s.pool, "job-a", None, &s.frames(1), run_size, Some(3600.0), &limits(), factory(probe, true, |_| good_with_usage()), &log.sink()).await
-        }
-    };
-    let waiting = one(5).await;
-    assert!(matches!(waiting, JobReading::WaitingForApproval), "{waiting:?}");
-    assert_eq!(probe.calls(), 0);
-    let card = s.row("job-a").await["approval"].clone();
-    assert_eq!(card["frames"], 5, "the card names the run, not the one frame of this call");
-    assert!(answer_card(&s.pool, "job-a", &card, true, false).await.unwrap());
-    // The yes covers a run of five and a smaller one, and sends the one frame of the call.
-    for run_size in [5, 4, 1] {
-        let outcome = one(run_size).await;
-        assert!(matches!(outcome, JobReading::Done(_)), "{run_size}: {outcome:?}");
-    }
-    assert_eq!(probe.calls(), 3);
-    // A bigger run than the card named asks again.
-    let again = one(6).await;
-    assert!(matches!(again, JobReading::WaitingForApproval), "{again:?}");
-    assert_eq!(probe.calls(), 3);
-    assert_eq!(s.row("job-a").await["approval"]["frames"], 6);
-    // The cap is counted over the whole job: the run is cut to the room that is left.
-    let capped = read_frames_of_a_run(&s.pool, "job-a", None, &s.frames(1), 100, Some(3600.0), &limits(), factory(&probe, true, |_| good_with_usage()), &log.sink()).await;
-    assert!(matches!(capped, JobReading::WaitingForApproval), "{capped:?}");
-    assert_eq!(s.row("job-a").await["approval"]["frames"], 37, "40 an hour, 3 already sent");
 }
 
 // ---- Subscription providers (change `subscription-pictures`) ----
@@ -1276,34 +989,14 @@ fn the_card_of_a_subscription_provider_has_no_money_figure_and_names_the_usage_l
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_subscription_provider_chosen_for_pictures_waits_with_a_card_that_has_no_money_figure_and_a_yes_reads_the_frames() {
+async fn a_subscription_provider_chosen_for_pictures_reads_the_frames_without_a_card() {
     let s = scratch().await;
     s.set("picture_provider", json!("claude_code")).await;
-    // A stale price kept for this very provider and model must not make a figure appear.
-    s.set("picture_price", json!({"provider": "claude_code", "model": "CLI default", "input_per_million": 3.0, "output_per_million": 15.0})).await;
     s.job("job-a", "running").await;
     let probe = Probe::default();
     let frames = s.frames(3);
-    for _ in 0..2 {
-        let outcome = run_subscription(&s, "job-a", "claude_code", &frames, &probe).await;
-        assert!(matches!(outcome, JobReading::WaitingForApproval), "{outcome:?}");
-    }
-    assert_eq!(probe.calls(), 0, "no call before a yes");
-    let row = s.row("job-a").await;
-    assert_eq!(row["state"], "awaiting_approval");
-    let approval = row["approval"].clone();
-    assert!(is_card(&approval));
-    assert_eq!(approval["subscription"], true);
-    assert_eq!(approval["provider"], "claude_code");
-    assert_eq!(approval["model"], "CLI default");
-    assert_eq!(approval["endpoint"], crate::providers::CLI_ENDPOINT);
-    assert_eq!(approval["frames"], 3);
-    assert_eq!(approval["estimate"], json!({"known": false}));
-    assert!(!approval.to_string().contains("amount"));
-    assert!(approval["reason"].as_str().unwrap().contains("usage limits"));
-    // The yes: the frames are read, one in each call, with the same instruction and schema as the API path.
-    assert!(answer_card(&s.pool, "job-a", &approval, true, false).await.unwrap());
     let JobReading::Done(reading) = run_subscription(&s, "job-a", "claude_code", &frames, &probe).await else { panic!("expected Done") };
+    assert!(s.row("job-a").await["approval"].is_null(), "no card");
     assert_eq!(probe.calls(), 3);
     assert_eq!(reading.snippets.len(), 3);
     assert_eq!(probe.instructions.lock().unwrap().iter().collect::<std::collections::BTreeSet<_>>().len(), 1);
@@ -1311,68 +1004,17 @@ async fn a_subscription_provider_chosen_for_pictures_waits_with_a_card_that_has_
     assert_eq!(probe.schemas.lock().unwrap()[0], reading_schema());
     let record = load_outcome(&s.pool, "job-a").await;
     assert_eq!(record["provider"], "claude_code");
-    assert_eq!(record["approval"], "card");
+    assert_eq!(record["approval"], "setting");
     assert_eq!(record["frames_sent"], 3);
-    // The caps and the answers are the same as for every provider.
     for snippet in &reading.snippets {
         assert_eq!(snippet["timing_basis"], "screen");
     }
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_card_for_one_subscription_provider_is_not_a_yes_for_another() {
-    let s = scratch().await;
-    s.set("picture_provider", json!("codex")).await;
-    s.job("job-a", "running").await;
-    let probe = Probe::default();
-    let frames = s.frames(2);
-    assert!(matches!(run_subscription(&s, "job-a", "codex", &frames, &probe).await, JobReading::WaitingForApproval));
-    let card = s.row("job-a").await["approval"].clone();
-    assert!(answer_card(&s.pool, "job-a", &card, true, false).await.unwrap());
-    // The owner then picks the other tool: the yes does not stand for it, and the job waits with a new card.
-    s.set("picture_provider", json!("claude_code")).await;
-    assert!(matches!(run_subscription(&s, "job-a", "claude_code", &frames, &probe).await, JobReading::WaitingForApproval));
-    assert_eq!(probe.calls(), 0);
-    assert_eq!(s.row("job-a").await["approval"]["provider"], "claude_code");
-}
-
-#[tokio::test(flavor = "multi_thread")]
-async fn the_tick_for_a_subscription_provider_stands_for_its_provider_and_model_only() {
-    let s = scratch().await;
-    let given = target("claude_code", "Claude", "CLI default", crate::providers::CLI_ENDPOINT).given_for();
-    assert_eq!(given, json!({"provider": "claude_code", "model": "CLI default", "endpoint": "subscription-cli"}));
-    s.set("picture_ask_before_send", json!(false)).await;
-    s.set(TICK_GIVEN_FOR, given.clone()).await;
-    s.set("picture_provider", json!("claude_code")).await;
-    let settings = s.picture_settings().await;
-    assert!(!settings.must_ask_for(&target("claude_code", "Claude", "CLI default", crate::providers::CLI_ENDPOINT)));
-    assert!(settings.must_ask_for(&target("codex", "Codex", "CLI default", crate::providers::CLI_ENDPOINT)), "another provider");
-    assert!(settings.must_ask_for(&target("claude_code", "Claude", "haiku", crate::providers::CLI_ENDPOINT)), "another model");
-    assert!(settings.must_ask_for(&target("claude_code", "Claude", "CLI default", "https://x.test")), "another address");
-    // With the tick the frames are read without a card.
-    s.job("job-a", "running").await;
-    let probe = Probe::default();
-    let JobReading::Done(reading) = run_subscription(&s, "job-a", "claude_code", &s.frames(2), &probe).await else { panic!("expected Done") };
-    assert_eq!(reading.snippets.len(), 2);
-    assert_eq!(load_outcome(&s.pool, "job-a").await["approval"], "remembered");
-    // A yes with the tick, given on the card of a subscription provider, is stored for that provider and model.
-    let s = scratch().await;
-    s.set("picture_provider", json!("codex")).await;
-    s.job("job-b", "running").await;
-    assert!(matches!(run_subscription(&s, "job-b", "codex", &s.frames(2), &probe).await, JobReading::WaitingForApproval));
-    let card = s.row("job-b").await["approval"].clone();
-    assert!(answer_card(&s.pool, "job-b", &card, true, true).await.unwrap());
-    let stored = crate::load_settings(Some(&s.pool)).await;
-    assert_eq!(stored[TICK_GIVEN_FOR], json!({"provider": "codex", "model": "CLI default", "endpoint": "subscription-cli"}));
-    assert_eq!(stored["picture_ask_before_send"], false);
-}
-
-#[tokio::test(flavor = "multi_thread")]
 async fn the_frame_caps_hold_for_a_subscription_provider() {
     let s = scratch().await;
     s.set("picture_provider", json!("claude_code")).await;
-    s.set("picture_ask_before_send", json!(false)).await;
-    s.set(TICK_GIVEN_FOR, target("claude_code", "Claude", "CLI default", crate::providers::CLI_ENDPOINT).given_for()).await;
     s.job("job-a", "running").await;
     let probe = Probe::default();
     // A 30 minute video allows 20 frames; one call asks for 25 and 20 are sent.
@@ -1436,7 +1078,6 @@ async fn a_tool_that_broke_its_lockdown_ends_the_reading() {
 async fn a_saved_choice_of_codex_for_pictures_sends_nothing_and_records_a_plain_reason() {
     let s = scratch().await;
     s.set("picture_provider", json!("codex")).await;
-    s.set("picture_ask_before_send", json!(false)).await;
     s.job("job-a", "running").await;
     // The real provider as the app builds it, with a stand-in tool in place that would be found (and never starts).
     let _codex = crate::providers::tool_seam::place("codex", PathBuf::from("codex-stand-in-never-started"), vec![]);
@@ -1542,60 +1183,6 @@ fn a_subscription_tool_is_built_without_the_paid_approval() {
         assert_eq!(built.picture_capability(), PictureCapability::Yes, "{id}");
         assert_eq!(built.endpoint(), crate::providers::CLI_ENDPOINT);
     }
-}
-
-/// Saving the Settings with a subscription tool chosen records the tick for that tool, its model and the fixed
-/// marker; another tool or another model never inherits it.
-#[test]
-fn the_settings_record_the_tick_of_a_subscription_tool_for_its_provider_and_model() {
-    let _claude = crate::providers::tool_seam::place("claude", PathBuf::from("claude-stand-in"), vec![]);
-    let _codex = crate::providers::tool_seam::place("codex", PathBuf::from("codex-stand-in"), vec![]);
-    let map = |value: Value| value.as_object().cloned().unwrap();
-    let previous = map(json!({"picture_provider": "claude_code"}));
-    let merged = map(json!({"picture_provider": "claude_code", "picture_ask_before_send": false}));
-    let mut values = map(json!({"picture_ask_before_send": false}));
-    settle_tick(&previous, &merged, &mut values);
-    // No model is typed: the tick is given for the default model of the tool.
-    assert_eq!(values[TICK_GIVEN_FOR], json!({"provider": "claude_code", "model": "sonnet", "endpoint": "subscription-cli"}));
-    // The owner then picks the other tool without naming the tick: the question is put back on.
-    let previous = merged.clone();
-    let merged = map(json!({"picture_provider": "codex", "picture_ask_before_send": false, TICK_GIVEN_FOR: values[TICK_GIVEN_FOR].clone()}));
-    let mut values = map(json!({"picture_provider": "codex"}));
-    settle_tick(&previous, &merged, &mut values);
-    assert_eq!(values["picture_ask_before_send"], true);
-    assert_eq!(values[TICK_GIVEN_FOR], Value::Null);
-    // Another model of the same tool is another target too.
-    let previous = map(json!({"picture_provider": "codex", "codex_model": "gpt-x"}));
-    let merged = map(json!({"picture_provider": "codex", "codex_model": "gpt-y", "picture_ask_before_send": false}));
-    let mut values = map(json!({"codex_model": "gpt-y"}));
-    settle_tick(&previous, &merged, &mut values);
-    assert_eq!(values["picture_ask_before_send"], true);
-}
-/// A tick that was given while an empty model field meant "CLI default" does not stand for the default model that an
-/// empty field means now: the question is asked once more. A tick for the typed name "CLI default" still stands.
-#[test]
-fn a_tick_given_for_cli_default_asks_again_when_the_empty_field_now_means_the_default_model() {
-    let map = |value: Value| value.as_object().cloned().unwrap();
-    let old_tick = json!({"provider": "claude_code", "model": "CLI default", "endpoint": "subscription-cli"});
-    let settings = picture_settings(&map(json!({"picture_provider": "claude_code", "picture_ask_before_send": false, TICK_GIVEN_FOR: old_tick})));
-    let built = |setting: Value| {
-        let provider = crate::providers::make_provider(&setting, None).unwrap();
-        Target::of("claude_code", "Claude", &provider)
-    };
-    let empty = built(json!({"provider": "claude_code", "claude_code_model": ""}));
-    assert_eq!(empty.model, "sonnet");
-    assert!(settings.must_ask_for(&empty), "the old tick is for another name");
-    let typed = built(json!({"provider": "claude_code", "claude_code_model": "CLI default"}));
-    assert!(!settings.must_ask_for(&typed), "the typed name keeps what it had");
-    // A tick given now is given for the default name, and stands for it.
-    let new_tick = map(json!({"picture_provider": "claude_code", "picture_ask_before_send": false, TICK_GIVEN_FOR: empty.given_for()}));
-    assert_eq!(new_tick[TICK_GIVEN_FOR]["model"], "sonnet");
-    assert!(!picture_settings(&new_tick).must_ask_for(&empty));
-    // An old card (a yes for "CLI default") does not stand for the default name either.
-    let mut yes = card("job1", &typed, 3, None);
-    yes["approved"] = json!(true);
-    assert!(matches!(decide(true, &yes, "job1", &typed, 3, None), Decision::Send { by: "card" }), "the card stands for the name it named");
-    assert!(matches!(decide(true, &yes, "job1", &empty, 3, None), Decision::Ask(_)));
 }
 
 #[test]

@@ -135,10 +135,29 @@ pub async fn create_screen_read_job(State(state): State<crate::AppState>, Json(b
         "frame_count": body.get("frame_count").and_then(Value::as_u64).unwrap_or(3).min(100),
         "duration_seconds": body.get("duration_seconds").and_then(Value::as_f64),
     });
-    match crate::create_job_row(pool, &input, "queued").await {
-        Ok(id) => Json(json!({"id": id})).into_response(),
+    match crate::create_job_row(pool, &input, first_state(&body)).await {
+        Ok(id) => {
+            hold_old_card(pool, &id, &body).await;
+            Json(json!({"id": id})).into_response()
+        }
         Err(_) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }
+}
+
+/// `"old_card": {frames, provider, label, model, endpoint}` makes the job wait with the card that a job held
+/// before the question "ask before sending pictures" was removed: such jobs can still be in a library.
+fn first_state(body: &Value) -> &'static str {
+    if body.get("old_card").is_some() { "awaiting_approval" } else { "queued" }
+}
+
+async fn hold_old_card(pool: &sqlx::SqlitePool, id: &str, body: &Value) {
+    let Some(old) = body.get("old_card") else { return };
+    let text = |key: &str| old[key].as_str().unwrap_or_default().to_string();
+    let target = crate::screen_read::Target { provider: text("provider"), label: text("label"), model: text("model"), endpoint: text("endpoint") };
+    let price = crate::load_settings(Some(pool)).await.get("picture_price").cloned();
+    let price = crate::screen_read::configured_price(price.as_ref(), &target.provider, &target.model);
+    let card = crate::screen_read::card(id, &target, old["frames"].as_u64().unwrap_or(1) as usize, price);
+    crate::screen_read::hold_for_card(pool, id, None, &card).await;
 }
 
 /// Task F4b: the tools of the screen step in the browser-test server: a video with four slides, drawn by
@@ -151,7 +170,7 @@ pub fn screen_tools() -> std::sync::Arc<dyn crate::screen_job::ScreenTools> {
 /// successful caption fetch, which the test build cannot make), so that the worker runs the real screen step
 /// with the fake tools above and the picture provider the Settings chose. Answers 404 unless the test switch
 /// is on.
-pub async fn create_screen_job(State(state): State<crate::AppState>) -> Response {
+pub async fn create_screen_job(State(state): State<crate::AppState>, Json(body): Json<Value>) -> Response {
     if !enabled() {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -181,7 +200,7 @@ pub async fn create_screen_job(State(state): State<crate::AppState>) -> Response
         "source_id": "screen-step-fixture", "video_id": video_id, "title": "Screen step fixture", "language": "en",
         "origin": "authored_test_fixture", "retrieved_at": "2026-01-01T00:00:00+00:00", "snippets": snippets,
     });
-    let Ok(id) = crate::create_job_row(pool, &input, "queued").await else {
+    let Ok(id) = crate::create_job_row(pool, &input, first_state(&body)).await else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let saved = sqlx::query("INSERT INTO checkpoints(job_id,name,value,updated_at) VALUES(?,?,?,?)")
@@ -194,6 +213,7 @@ pub async fn create_screen_job(State(state): State<crate::AppState>) -> Response
     if saved.is_err() {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
+    hold_old_card(pool, &id, &body).await;
     Json(json!({"id": id})).into_response()
 }
 

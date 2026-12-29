@@ -8,6 +8,10 @@ const connections = {
   [CLAUDE]: {name: 'Claude Vision', endpoint: 'https://api.anthropic.com/v1', model: 'claude-haiku-5-5', protocol: 'anthropic'},
 };
 
+// Only a PDF with more than 100 pages to read asks; up to 100 pages are read without a card.
+const pages = count => Array.from({length: count}, (_, index) => index);
+const MANY = {total: 101, failed: pages(101)};
+
 const test = base.extend({
   lab: async ({page}, use) => {
     await page.goto('/');
@@ -54,7 +58,7 @@ const test = base.extend({
         const job = await lab.job(id);
         if (!['complete', 'failed', 'cancelled'].includes(job.state)) await api('POST', `/api/jobs/${id}/cancel`, {});
       }
-      await api('PUT', '/api/settings', {picture_provider: 'off', picture_ask_before_send: true, picture_price: {}, language: original.language});
+      await api('PUT', '/api/settings', {picture_provider: 'off', picture_price: {}, language: original.language});
       const current = (await api('GET', '/api/settings')).body.preferences;
       for (const id of Object.keys(connections)) {
         if (current.api_connections[id]) await api('DELETE', `/api/connections/${id}`);
@@ -67,27 +71,27 @@ test('AC-D10: the card names the provider, the page count and the estimate, says
   // The words are English whatever the explanation language is (the new words of this change).
   await lab.prepare('vi');
   await lab.choose(CLAUDE);
-  const id = await lab.newJob({total: 6, failed: [0, 2, 4, 5], name: 'bản quét.pdf', faults: 'scan'});
+  const id = await lab.newJob({total: 103, failed: pages(101), name: 'bản quét.pdf', faults: 'scan'});
   await lab.waitFor(id, 'awaiting_approval');
   await lab.openJob(page, id);
   const card = page.locator('#screen-approval');
   await expect(card).toBeVisible();
-  await expect(page.locator('#pdf-card-title')).toHaveText('Read 4 pages as pictures with Claude Vision?');
+  await expect(page.locator('#pdf-card-title')).toHaveText('Read 101 pages as pictures with Claude Vision?');
   // Why: the failed pages are scans. And the first stop of the step line is the document, not captions.
   await expect(page.locator('#pdf-card-headline')).toHaveText('This PDF is a scan: its pages are pictures, not text.');
   await expect(page.locator('#job-detail .stop-name').first()).toHaveText('Document');
-  await expect(page.locator('#screen-leave')).toContainText('The pictures of 4 pages of bản quét.pdf leave this computer and go to Claude Vision.');
+  await expect(page.locator('#screen-leave')).toContainText('The pictures of 101 pages of bản quét.pdf leave this computer and go to Claude Vision.');
   await expect(page.locator('#screen-leave')).toContainText('The other 2 pages keep the text that was read from the file.');
-  await expect(page.locator('#screen-frames')).toHaveText('4 of 6');
+  await expect(page.locator('#screen-frames')).toHaveText('101 of 103');
   await expect(page.locator('#screen-provider')).toHaveText('Claude Vision · claude-haiku-5-5');
   await expect(page.locator('#screen-cost')).toHaveText('The cost cannot be estimated');
-  await expect(page.locator('#pdf-many-confirm')).toHaveCount(0);
-  await expect(page.locator('#approve-pictures')).toBeEnabled();
+  await expect(page.locator('#approve-pictures')).toBeDisabled();
+  await expect(card.getByLabel('Do not ask again')).toHaveCount(0);
   // The audio card and the transcript import are not shown for this job (the card of pictures is the only question).
   await expect(page.getByRole('heading', {name: 'Approve audio transcription'})).toHaveCount(0);
   await expect(page.locator('#recover-form')).toHaveCount(0);
   // Nothing was sent or drawn before the answer: the job holds the card and no picture folder exists.
-  expect((await lab.job(id)).approval).toMatchObject({kind: 'screen_pictures', source: 'pdf_pages', pages: 4, frames: 4, total_pages: 6, provider: CLAUDE});
+  expect((await lab.job(id)).approval).toMatchObject({kind: 'screen_pictures', source: 'pdf_pages', pages: 101, frames: 101, total_pages: 103, provider: CLAUDE});
   await page.locator('#decline-pictures').click();
   await lab.waitFor(id, 'cancelled');
   const ended = await lab.job(id);
@@ -122,17 +126,17 @@ test('AC-D10: more than 100 pages need the second tick before the yes can be giv
 test('AC-D10: with no picture provider the card says to choose one, and nothing can be sent', async ({page, lab}) => {
   await lab.prepare('en');
   await lab.choose('off');
-  const id = await lab.newJob({total: 3, failed: [0, 1, 2]});
+  const id = await lab.newJob(MANY);
   await lab.waitFor(id, 'awaiting_approval');
   await lab.openJob(page, id);
   await expect(page.locator('#pdf-setup-message')).toHaveText('Choose a picture provider in Settings to read this PDF.');
   await expect(page.locator('#approve-pictures')).toHaveCount(0);
   await expect(page.getByRole('heading', {name: 'Approve audio transcription'})).toHaveCount(0);
-  await expect(page.locator('#pdf-setup button[data-view="settings"]')).toBeVisible();
+  await expect(page.locator('#pdf-setup button[data-view="settings/ai"]')).toBeVisible();
   // After a provider is chosen, "Check again" makes the job ask its question.
   await lab.choose(CLAUDE);
   await page.locator('#pdf-check-again').click();
-  await expect(page.locator('#pdf-card-title')).toHaveText('Read 3 pages as pictures with Claude Vision?');
+  await expect(page.locator('#pdf-card-title')).toHaveText('Read 101 pages as pictures with Claude Vision?');
   expect((await lab.job(id)).approval).toMatchObject({kind: 'screen_pictures', approved: false});
   await page.locator('#decline-pictures').click();
   await lab.waitFor(id, 'cancelled');
@@ -148,7 +152,7 @@ test('the cards say why by the faults of the pages: scans, an unreadable font, b
     [undefined, 'This PDF has no readable text.'],
   ];
   for (const [faults, headline] of cases) {
-    const id = await lab.newJob({total: 4, failed: [0, 1, 2], name: 'a.pdf', faults});
+    const id = await lab.newJob({...MANY, name: 'a.pdf', faults});
     await lab.waitFor(id, 'awaiting_approval');
     await lab.openJob(page, id);
     await expect(page.locator('#pdf-card-headline'), String(faults)).toHaveText(headline);
@@ -158,12 +162,12 @@ test('the cards say why by the faults of the pages: scans, an unreadable font, b
   }
   // The card that says to choose a provider has the same headline, as its title.
   await lab.choose('off');
-  const id = await lab.newJob({total: 4, failed: [0, 1, 2], name: 'a.pdf', faults: 'font'});
+  const id = await lab.newJob({...MANY, name: 'a.pdf', faults: 'font'});
   await lab.waitFor(id, 'awaiting_approval');
   await lab.openJob(page, id);
   await expect(page.locator('#pdf-setup h3')).toHaveText('This PDF has text, but its font cannot be read (the font has no character map).');
   await expect(page.locator('#pdf-setup-message')).toHaveText('Choose a picture provider in Settings to read this PDF.');
-  await expect(page.locator('#pdf-setup .hint')).toContainText('Nothing is sent until you approve it.');
+  await expect(page.locator('#pdf-setup .hint')).toContainText('press Check again to send them.');
 });
 
 test('the first stop of a document job is "Document"; the job of a transcript keeps its own', async ({page, lab}) => {

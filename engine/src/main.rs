@@ -1112,8 +1112,8 @@ fn waits_on_picture_card(job: &Value) -> bool {
         && job.get("approval").map_or(false, screen_read::is_card)
 }
 
-/// The answer on the picture card: `{"approved": true|false, "dont_ask_again": true|false, "provider", "model",
-/// "frames"}`, where the last three are the card as the person saw it. The yes and the no travel through the
+/// The answer on the picture card: `{"approved": true|false, "provider", "model", "frames"}` (a
+/// `dont_ask_again` that an older page still sends is ignored), where the last three are the card as the person saw it. The yes and the no travel through the
 /// same route as the audio approval. Nothing else can be sent with it, so this route cannot be used to
 /// confirm audio, a free account or a price. An answer that does not name the card, or names another card
 /// than the one the job holds now (the question changed after it was shown), is refused with 409 and the
@@ -1127,11 +1127,6 @@ async fn answer_picture_card(pool: &SqlitePool, id: &str, job: &Value, yes: bool
             return invalid_body(&format!("body.{key}"));
         }
     }
-    let dont_ask_again = match body.get("dont_ask_again") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(value)) => *value,
-        _ => return invalid_body("body.dont_ask_again"),
-    };
     let text = |key: &str| body.get(key).and_then(Value::as_str).filter(|text| !text.is_empty());
     let (Some(seen_provider), Some(seen_model)) = (text("provider"), text("model")) else {
         return invalid_fields(&["provider", "model"].iter().filter(|key| text(key).is_none()).map(|key| format!("body.{key}")).collect::<Vec<_>>());
@@ -1157,7 +1152,7 @@ async fn answer_picture_card(pool: &SqlitePool, id: &str, job: &Value, yes: bool
             &format!("This PDF has more than {} pages. Tick the second box to confirm that you want to send them.", pdf_pages::MANY_PAGES),
         );
     }
-    match screen_read::answer_card(pool, id, &approval, yes, dont_ask_again).await {
+    match screen_read::answer_card(pool, id, &approval, yes).await {
         Ok(true) => match job_row(pool, id).await {
             Ok(Some(job)) => Json(job).into_response(),
             _ => missing(StatusCode::SERVICE_UNAVAILABLE),
@@ -1698,15 +1693,20 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
     let mut fields: Vec<String> = Vec::new();
     let mut preferences = Map::new();
     let mut reserved = false;
-    const PREF_KEYS: [&str; 28] = [
+    const PREF_KEYS: [&str; 27] = [
         "provider", "language", "output_language", "source_language", "knowledge_level",
         "learning_goal", "codex_model", "claude_code_model", "codex_reasoning", "claude_code_reasoning", "deepseek_model", "api_connections",
         "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
         "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
-        "picture_provider", "picture_ask_before_send", "picture_price",
+        "picture_provider", "picture_price",
         "illustration_style", "illustration_provider", "voice_service", "document_type",
     ];
     for (key, item) in object {
+        // The removed option "ask before sending pictures" and its record: an older library still returns them
+        // and an older page may still post them, so they are accepted and ignored.
+        if key == "picture_ask_before_send" || key == "picture_ask_given_for" {
+            continue;
+        }
         // Pydantic accepts null for every optional field; exclude_none then drops it.
         if item.is_null() && PREF_KEYS.contains(&key.as_str()) {
             continue;
@@ -1851,12 +1851,6 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
             "picture_provider" => match item {
                 Value::String(text) if text == "off" || provider_id(text) => {
                     preferences.insert(key.clone(), item.clone());
-                }
-                _ => fields.push(field),
-            },
-            "picture_ask_before_send" => match item {
-                Value::Bool(value) => {
-                    preferences.insert(key.clone(), Value::Bool(*value));
                 }
                 _ => fields.push(field),
             },
@@ -4394,37 +4388,13 @@ async fn settings_get(State(state): State<AppState>) -> impl IntoResponse {
     }))
 }
 
-/// Takes the tick record out of a settings body when it is `null`, and says that it was there. Any other
-/// value stays in the body, where `preference_fields` refuses it as an unknown field.
-fn take_the_null_tick(mut body: Value) -> (Value, bool) {
-    let null_tick = body
-        .as_object()
-        .and_then(|object| object.get(screen_read::TICK_GIVEN_FOR))
-        .map_or(false, Value::is_null);
-    if null_tick {
-        if let Some(object) = body.as_object_mut() {
-            object.remove(screen_read::TICK_GIVEN_FOR);
-        }
-    }
-    (body, null_tick)
-}
-
 async fn settings_put(State(state): State<AppState>, Json(body): Json<Value>) -> impl IntoResponse {
     // Python: `update_settings(value: Preferences)`, then `check_provider` on the settings as they would be.
     //
-    // The app's own `GET /api/settings` returns the record of the "do not ask again" tick under
-    // `picture_ask_given_for`, and `null` when it holds none. That `null` must be accepted when it comes back
-    // in a PUT, and it is the only value accepted: it means "clear the tick", so the app asks again. A
-    // client cannot write the record itself, so any other value stays refused by `preference_fields`.
-    let (body, clear_tick) = take_the_null_tick(body);
     let mut values = match preference_fields(&body, "body") {
         Ok(values) => values,
         Err(response) => return response,
     };
-    if clear_tick {
-        // Exactly what the reset path writes: the question on, and no record (`settle_tick` drops it).
-        values.insert("picture_ask_before_send".into(), Value::Bool(true));
-    }
     let pool_handle = state.pool();
     let Some(pool) = pool_handle.as_ref() else {
         return (StatusCode::SERVICE_UNAVAILABLE, "The library database is unavailable.").into_response();
@@ -4488,9 +4458,6 @@ async fn settings_put(State(state): State<AppState>, Json(body): Json<Value>) ->
             return detail_error(StatusCode::CONFLICT, detail);
         }
     }
-    // "Do not ask again" is given for one provider, one model and one address: a save that changes any of
-    // them puts the question back on, and a tick given now is recorded for the target it is given for.
-    screen_read::settle_tick(&previous, &merged, &mut values);
     if let Some(language) = values.get("language").cloned() {
         values.insert("output_language".into(), language);
     } else if let Some(language) = values.get("output_language").cloned() {
@@ -4884,11 +4851,6 @@ async fn save_connection(
     connections.insert(connection_id.to_string(), connection.clone());
     let mut values = Map::new();
     values.insert("api_connections".into(), Value::Object(connections));
-    // The tick "do not ask again" is given for one provider, model and address: a change of the chosen
-    // connection puts the question back on.
-    let mut merged = previous.clone();
-    merged.extend(values.clone());
-    screen_read::settle_tick(&previous, &merged, &mut values);
     for (key, value) in values {
         let result = sqlx::query(
             "INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
@@ -5007,11 +4969,9 @@ async fn delete_connection(
         values.insert("provider".into(), json!(default_provider));
     }
     // Task F3: a removed connection is no longer the picture model provider; pictures go nowhere until the
-    // owner chooses again, and the question is on again for the next choice.
+    // owner chooses again.
     if settings.get("picture_provider").and_then(Value::as_str) == Some(connection_id.as_str()) {
         values.insert("picture_provider".into(), json!("off"));
-        values.insert("picture_ask_before_send".into(), json!(true));
-        values.insert(screen_read::TICK_GIVEN_FOR.into(), Value::Null);
     }
     for (key, value) in values {
         let raw = value.to_string();

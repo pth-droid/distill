@@ -90,7 +90,7 @@ test('import source through the form, process it in the worker and save to the l
   await page.locator('#source-file').setInputFiles({name: 'source.srt', mimeType: 'text/plain', buffer: Buffer.from('1\n00:00:10,000 --> 00:00:15,000\nHeating affects reaction speed.\n\n2\n00:00:20,000 --> 00:00:25,000\nDevelopment time changes aroma.\n')});
   await page.locator('#import-title').fill('Browser import contract');
   await page.getByText('Options for this page', {exact: true}).click();
-  await page.locator('#new-language').selectOption('en');
+  await page.locator('[data-pick="language"]').selectOption('en');
   await page.getByRole('button', {name: 'Create interactive page'}).click();
   await expect(page.locator('#job-detail')).toContainText('Your learning page is ready.', {timeout: 20000});
   await page.getByText('Generation details', {exact: true}).click();

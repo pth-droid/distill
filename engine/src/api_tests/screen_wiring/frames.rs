@@ -82,7 +82,7 @@ impl Rig {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn the_frame_of_each_kept_addition_is_saved_in_the_piece_and_every_other_frame_is_deleted() {
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     rig.offer_details();
     let id = rig.queue().await;
     assert!(rig.run().await);
@@ -114,7 +114,7 @@ async fn the_frame_of_each_kept_addition_is_saved_in_the_piece_and_every_other_f
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_job_with_no_kept_addition_keeps_no_frame() {
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     let id = rig.queue().await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
@@ -124,7 +124,7 @@ async fn a_job_with_no_kept_addition_keeps_no_frame() {
     rig.assert_no_picture_left("zero additions");
 
     // Every addition dropped by the checks (the AI cites an idea that does not exist): the same.
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     *rig.ai_hook.lock().unwrap() = Some(Arc::new(|title, body| {
         (title == "ScreenAdditions").then(|| {
             let screen = &body["sections"][0]["screen"][0];
@@ -142,11 +142,10 @@ async fn a_job_with_no_kept_addition_keeps_no_frame() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_declined_card_and_a_failed_screen_pass_keep_no_frame() {
     // The owner declines the card: nothing is fetched at all.
-    let rig = Rig::chosen(true).await;
+    let rig = Rig::chosen().await;
     rig.offer_details();
     let id = rig.queue().await;
-    assert!(rig.run().await);
-    rig.answer_card(&id, false).await;
+    rig.answer_old_card(&id, false).await;
     assert!(rig.run().await);
     assert_eq!(rig.state(&id).await, "complete");
     assert_eq!(rig.tools.calls.fetches.load(Ordering::SeqCst), 0);
@@ -154,7 +153,7 @@ async fn a_declined_card_and_a_failed_screen_pass_keep_no_frame() {
     rig.assert_no_picture_left("declined");
 
     // The screen pass fails (its answers are broken three times): frames were read, no addition exists.
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     *rig.fail_on.lock().unwrap() = Some("ScreenAdditions");
     let id = rig.queue().await;
     assert!(rig.run().await);
@@ -167,7 +166,7 @@ async fn a_declined_card_and_a_failed_screen_pass_keep_no_frame() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_failure_after_the_screen_pass_leaves_no_frame_and_the_retry_cuts_only_the_kept_seconds_again() {
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     rig.offer_details();
     *rig.fail_on.lock().unwrap() = Some("PresentationPlan");
     let id = rig.queue().await;
@@ -202,7 +201,7 @@ async fn a_failure_after_the_screen_pass_leaves_no_frame_and_the_retry_cuts_only
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cancel_after_the_screen_pass_leaves_no_frame() {
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     rig.offer_details();
     let pool = rig.library.state.pool().unwrap();
     *rig.ai_hook.lock().unwrap() = Some(Arc::new(move |title, body| match title {
@@ -224,7 +223,7 @@ async fn a_cancel_after_the_screen_pass_leaves_no_frame() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_new_job_that_reuses_paid_readings_cuts_only_the_kept_seconds_and_sends_nothing() {
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     rig.offer_details();
     let first = rig.queue().await;
     assert!(rig.run().await);
@@ -254,7 +253,7 @@ async fn a_new_job_that_reuses_paid_readings_cuts_only_the_kept_seconds_and_send
 /// stop, the job ends as cancelled, and no frame and no temporary folder is left.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cancel_while_the_frames_are_cut_again_stops_the_cut() {
-    let mut rig = Rig::chosen(false).await;
+    let mut rig = Rig::chosen().await;
     rig.offer_details();
     let first = rig.queue().await;
     assert!(rig.run().await);
@@ -278,7 +277,7 @@ async fn a_cancel_while_the_frames_are_cut_again_stops_the_cut() {
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn when_the_frames_cannot_be_cut_again_the_piece_still_comes_out_with_its_additions() {
-    let mut rig = Rig::chosen(false).await;
+    let mut rig = Rig::chosen().await;
     rig.offer_details();
     let first = rig.queue().await;
     assert!(rig.run().await);
@@ -298,7 +297,7 @@ async fn when_the_frames_cannot_be_cut_again_the_piece_still_comes_out_with_its_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn deleting_a_piece_deletes_its_frames() {
-    let rig = Rig::chosen(false).await;
+    let rig = Rig::chosen().await;
     rig.offer_details();
     let id = rig.queue().await;
     assert!(rig.run().await);
