@@ -160,7 +160,7 @@ function settingsChanged(){keepEarlyChanges();$('settings-form').hidden=!state.s
 const earlyChanges=new Map();
 const changedPart=control=>['checkbox','radio'].includes(control.type)?'checked':'value';
 function noteEarlyChange(event){const control=event.target;if(state.savedSettings||!['settings-form','library-folder-form'].includes(control.form?.id))return;earlyChanges.delete(control);earlyChanges.set(control,control[changedPart(control)]);}
-function keepEarlyChanges(){if(!state.savedSettings||!earlyChanges.size)return;for(const[control,value]of earlyChanges)control[changedPart(control)]=value;earlyChanges.clear();renderModelPicks();paintIllustrationChoice();pictureHint();}
+function keepEarlyChanges(){if(!state.savedSettings||!earlyChanges.size)return;for(const[control,value]of earlyChanges)control[changedPart(control)]=value;earlyChanges.clear();renderModelPicks();paintIllustrationChoice();}
 // The section links follow the section in view; at the end of the page, the last section.
 const settingsSections=[...document.querySelectorAll('.settings-section')];
 // One card at a time; the save bar sits outside the cards, so a change in a hidden card can still be saved or discarded.
@@ -278,19 +278,15 @@ const PICTURE_TEXT={
   vi:{cardTitle:'Gửi ảnh chụp của video tới dịch vụ AI?',frames:'Số khung hình',provider:'Dịch vụ',cost:'Chi phí ước tính',costUnknown:'không ước tính được chi phí',
     costKnown:(amount)=>`Khoảng ${amount} USD (ước tính từ số token đo bằng Claude Haiku)`,leave:(label)=>`Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới ${label}.`,
     tick:'Không hỏi lại',changed:'Câu hỏi đã thay đổi từ lúc bạn xem. Hãy kiểm tra câu hỏi mới và trả lời lại.',yes:'Đồng ý gửi ảnh',no:'Không gửi',declineHint:'Nếu không gửi, công việc vẫn hoàn tất nhưng không có nội dung từ màn hình.',
-    settingsTitle:'Đọc ảnh chụp màn hình',settingsPurpose:'Dùng để app nhìn hình trong video (slide, bảng, biểu đồ, số liệu trên màn hình), không chỉ nghe lời nói. Cũng dùng để đọc trang PDF không lấy được chữ.',settingsEffort:'Đọc ảnh bằng gói đăng ký Claude luôn chạy ở mức suy luận Low, dù bạn chọn Effort nào ở trên.',settingsProvider:'Nhà cung cấp mô hình đọc ảnh',off:'Tắt (mặc định)',cannotRead:' · không đọc được ảnh',
-    settingsHint:'Chỉ liệt kê nhà cung cấp đọc được ảnh. Khi tắt, ứng dụng không gửi ảnh nào.',settingsAsk:'Hỏi trước khi gửi ảnh cho mỗi công việc',
-    settingsAskHint:'Bỏ chọn nghĩa là gửi ảnh mà không hỏi (vẫn trong giới hạn số khung hình).',
-    usage:'Giới hạn sử dụng',usageText:(label)=>`Mỗi ảnh là một lần gọi. Các lần gọi tính vào giới hạn sử dụng của gói đăng ký ${label} của bạn.`,
-    settingsClaude:'Ảnh chụp rời khỏi máy tính này và được gửi tới gói đăng ký Claude của bạn, qua công cụ Claude Code. Mỗi ảnh là một lần gọi và tính vào giới hạn sử dụng của gói. Claude Code được khởi chạy không có công cụ nào; ứng dụng dừng lượt gọi và bỏ câu trả lời nếu các sự kiện mà công cụ báo cáo cho thấy có công cụ hoặc điều bất thường.'},
+    settingsTitle:'Đọc ảnh chụp màn hình',settingsPurpose:'Cho app xem slide, bảng, biểu đồ trong video và đọc trang PDF không lấy được chữ.',settingsProvider:'Dịch vụ đọc ảnh',off:'Tắt (mặc định)',cannotRead:' · không đọc được ảnh',
+    settingsHint:'Chỉ hiện dịch vụ đọc được ảnh. Mỗi ảnh là một lượt gọi tới dịch vụ đó. Mức Effort ở trên không áp dụng.',settingsAsk:'Hỏi trước khi gửi ảnh cho mỗi công việc',
+    usage:'Giới hạn sử dụng',usageText:(label)=>`Mỗi ảnh là một lần gọi. Các lần gọi tính vào giới hạn sử dụng của gói đăng ký ${label} của bạn.`},
   en:{cardTitle:'Send pictures of the video to an AI service?',frames:'Frames',provider:'Provider',cost:'Estimated cost',costUnknown:'The cost cannot be estimated',
     costKnown:(amount)=>`About ${amount} USD (estimate; tokens per frame were measured with Claude Haiku)`,leave:(label)=>`Pictures of this video leave this computer and go to ${label}.`,
     tick:'Do not ask again',changed:'The question changed since you saw it. Check the new one and answer it again.',yes:'Send the pictures',no:'Do not send',declineHint:'If you do not send, the job still finishes, without screen content.',
-    settingsTitle:'Picture reading',settingsPurpose:'Lets the app look at the pictures of a video (slides, tables, charts and figures on screen), not only listen to it. It also reads PDF pages that have no readable text.',settingsEffort:'Picture reading with the Claude subscription always uses Low reasoning effort, whatever effort you choose above.',settingsProvider:'Picture model provider',off:'Off (default)',cannotRead:' · cannot read pictures',
-    settingsHint:'Only providers that can read pictures are listed. When off, the app sends no pictures.',settingsAsk:'Ask before pictures are sent for each job',
-    settingsAskHint:'Unchecked means pictures are sent without asking (still within the frame limits).',
-    usage:'Usage limits',usageText:(label)=>`Each picture is one call. The calls count against the usage limits of your ${label} subscription.`,
-    settingsClaude:'Pictures leave this computer and go to your Claude subscription, through the Claude Code tool. Each picture is one call and counts against the usage limits of the subscription. Claude Code is started with no tools, and the app stops the call and drops its answer if the events the tool reports show a tool or anything unexpected.'}
+    settingsTitle:'Picture reading',settingsPurpose:'Lets the app see slides, tables and charts in a video, and read PDF pages that have no text.',settingsProvider:'Read pictures with',off:'Off (default)',cannotRead:' · cannot read pictures',
+    settingsHint:'Only services that can read pictures are listed. Each picture is one call to that service. The effort above does not apply.',settingsAsk:'Ask before pictures are sent for each job',
+    usage:'Usage limits',usageText:(label)=>`Each picture is one call. The calls count against the usage limits of your ${label} subscription.`}
 };
 const pictureText=key=>(PICTURE_TEXT[state.settings?.preferences?.language]||PICTURE_TEXT.vi)[key];
 function pictureCard(approval){
@@ -330,7 +326,6 @@ function renderPictureSettings(result){
   if(chosen!=='off'&&!readable.some(option=>option.id===chosen))rows.push(`<option value="${escapeHTML(chosen)}">${escapeHTML(saved?.label||chosen)}${escapeHTML(pictureText('cannotRead'))}</option>`);
   $('settings-picture-provider').innerHTML=rows.join('');$('settings-picture-provider').value=chosen;
   $('settings-picture-ask').checked=prefs.picture_ask_before_send!==false;
-  pictureHint();
 }
 // Illustration Image (change ai-illustrations, I3; names and words by the owner, 2026-12-11 and 2026-12-12). The words of this
 // Settings section are English whatever the language of the Settings, like the other tabs of Settings (AI Analyzer and the rest);
@@ -394,7 +389,6 @@ function paintIllustrationChoice(){
   $('settings-illustration-bill').hidden=!(service&&service.billed);
 }
 // What leaves the computer and what counts against it, said once a subscription tool is the chosen picture reader.
-function pictureHint(){const hint=$('settings-picture-subscription-hint');const key={claude_code:'settingsClaude'}[$('settings-picture-provider').value];hint.hidden=!key;hint.textContent=key?pictureText(key):'';}
 function renderJob(){const job=state.jobs.find(item=>item.id===state.selectedJob);if(!job){const detail=$('job-detail');detail.dataset.jobId=state.jobs.length?'':'none';detail.innerHTML=state.jobs.length?'<p class="muted">Choose a job to see its progress.</p>':NO_JOBS;return;}const focused=document.activeElement;if(focused&&$('job-detail').contains(focused)&&['INPUT','SELECT','TEXTAREA'].includes(focused.tagName))return;if(isVideoJob(job)){showJob(job,videoJobMarkup(job));return;}const progress=job.progress||{};const preferences=job.input.preferences;const units=Number.isFinite(progress.total)&&progress.total>0?`<p class="progress-units">${Math.min(progress.completed||0,progress.total)} of ${progress.total} units completed in this stage</p>`:'';const source=isSlideAdd(job)?`Slides added to a saved deck from your content · ${escapeHTML(providerName(preferences.provider,preferences.api_connections))}`:isAsk(job)?`New words for a selected text, asked in the editor · ${escapeHTML(providerName(preferences.provider,preferences.api_connections))}`:null;let content=`<h2>${escapeHTML(jobTitle(job))}</h2><p class="job-source">${source??`${job.input.url?`<span class="job-url">${escapeHTML(job.input.url)}</span><br>`:''}${preferences.output_format==='lecture'?`Lecture slides · ${escapeHTML(lookName(preferences.slide_theme))} · `:''}${job.input.recording_type?escapeHTML(workflowNames[job.input.recording_type])+' · ':''}${preferences.language==='vi'?'Vietnamese':'English'} · ${escapeHTML(providerName(preferences.provider,preferences.api_connections))} · ${escapeHTML(preferences.knowledge_level)}${job.input.video?`<br><span lang="${videoLanguage()}">${escapeHTML(videoWords().withVideo(videoWords()[job.input.video.format]))}</span>`:''}${preferences.learning_goal?`<br>Goal: ${escapeHTML(preferences.learning_goal)}`:''}`}</p><div class="job-stage">${routeMarkup(job)}<strong>${escapeHTML(jobLabel(job))}</strong><p>${escapeHTML(progress.message||'Waiting for the worker.')}</p>${units}</div>`;
   if(job.state==='waiting_for_quota'){const when=new Date(job.next_run_at*1000).toLocaleTimeString();content+=`<p class="muted">Next attempt: ${escapeHTML(when)}. Finished sections are saved.</p>`;}
   if(job.error){if(!(job.state==='awaiting_approval'&&job.approval?.reason===job.error.message))content+=job.state==='failed'?`<div class="form-error">${escapeHTML(job.error.message)}</div>`:`<div class="callout"><p>${escapeHTML(job.error.message)}</p></div>`;if(job.error.diagnostics)content+=`<details class="advanced"><summary>Diagnostic details (no key or ${isDocumentJob(job)?'document':'transcript'} text)</summary><pre class="diagnostic-log">${escapeHTML(JSON.stringify(job.error.diagnostics,null,2))}</pre></details>`;}
@@ -471,7 +465,6 @@ $('settings-illustration-provider').addEventListener('change',paintIllustrationC
 $('view-settings').addEventListener('input',settingsChanged);
 $('view-settings').addEventListener('change',settingsChanged);
 $('view-settings').addEventListener('input',noteEarlyChange);
-$('settings-picture-provider').addEventListener('change',pictureHint);
 $('settings-discard').addEventListener('click',()=>loadSettings(false).catch(error=>notice(error.message,true)));
 // Presented slides: the sandboxed reader frame cannot take full screen itself, so the workspace puts the frame in full screen.
 // A deck takes keyboard focus when it opens, so arrows, N and F work at once.

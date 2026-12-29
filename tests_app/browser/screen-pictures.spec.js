@@ -105,11 +105,11 @@ test('picture reading is off by default and the choice lists only providers that
   expect(texts).toContain('Claude · sonnet');
   expect(texts.some(text => /Codex/.test(text))).toBe(false);
   expect(texts.some(text => /Plain Gateway/.test(text))).toBe(false);
-  await expect(page.locator('#picture-reading')).toContainText('Picture model provider');
+  await expect(page.locator('#picture-reading')).toContainText('Read pictures with');
   // The choice sits in the AI Analyzer section, and says what it is for and at which effort it runs.
   await expect(page.locator('#settings-ai #picture-reading')).toBeVisible();
-  await expect(page.locator('#picture-reading')).toContainText('look at the pictures of a video');
-  await expect(page.locator('#picture-reading')).toContainText('always uses Low reasoning effort');
+  await expect(page.locator('#picture-reading')).toContainText('slides, tables and charts in a video');
+  await expect(page.locator('#picture-reading')).toContainText('The effort above does not apply');
   await expect(page.locator('#settings-picture-ask')).toBeChecked();
   // The API refuses a provider that cannot read pictures, whatever the page offers.
   const refused = await lab.put({picture_provider: PLAIN});
@@ -131,9 +131,9 @@ test('the setting shows in Vietnamese when the language is Vietnamese', async ({
   await lab.prepare('vi');
   await lab.open(page, '#settings/ai');
   await expect(page.locator('#picture-reading h3')).toHaveText('Đọc ảnh chụp màn hình');
-  await expect(page.locator('#picture-reading label[for="settings-picture-provider"]')).toHaveText('Nhà cung cấp mô hình đọc ảnh');
-  await expect(page.locator('#picture-reading')).toContainText('Dùng để app nhìn hình trong video');
-  await expect(page.locator('#picture-reading')).toContainText('luôn chạy ở mức suy luận Low');
+  await expect(page.locator('#picture-reading label[for="settings-picture-provider"]')).toHaveText('Dịch vụ đọc ảnh');
+  await expect(page.locator('#picture-reading')).toContainText('Cho app xem slide, bảng, biểu đồ');
+  await expect(page.locator('#picture-reading')).toContainText('Mức Effort ở trên không áp dụng');
   await expect(page.locator('#settings-picture-provider option').first()).toHaveText('Tắt (mặc định)');
   await shot(page.locator('#picture-reading'), 'setting-vi.png');
 });
@@ -254,8 +254,8 @@ test('changing the choice asks again, and removing the chosen connection turns p
 // Change subscription-pictures: Claude Code as the picture provider (Codex is not offered in this release). The picture calls here are answered
 // by the test engine; no subscription tool is started.
 for (const [language, words] of [
-  ['en', {title: 'Send pictures of the video to an AI service?', usage: 'Usage limits', leave: 'Pictures of this video leave this computer and go to Claude.', limits: 'usage limits', codex: 'Codex', claudeNone: 'started with no tools'}],
-  ['vi', {title: 'Gửi ảnh chụp của video tới dịch vụ AI?', usage: 'Giới hạn sử dụng', leave: 'Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới Claude.', limits: 'giới hạn sử dụng', codex: 'Codex', claudeNone: 'không có công cụ nào'}],
+  ['en', {title: 'Send pictures of the video to an AI service?', usage: 'Usage limits', leave: 'Pictures of this video leave this computer and go to Claude.', limits: 'usage limits', codex: 'Codex'}],
+  ['vi', {title: 'Gửi ảnh chụp của video tới dịch vụ AI?', usage: 'Giới hạn sử dụng', leave: 'Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới Claude.', limits: 'giới hạn sử dụng', codex: 'Codex'}],
 ]) {
   test(`a subscription provider is listed for pictures, and Settings and the card say what it means (${language})`, async ({page, lab}) => {
     await lab.prepare(language);
@@ -264,20 +264,11 @@ for (const [language, words] of [
     await lab.open(page, '#settings/ai');
     const select = page.locator('#settings-picture-provider');
     await expect(select).toContainText('Claude · sonnet');
-    const hint = page.locator('#settings-picture-subscription-hint');
-    await expect(hint).toBeHidden();
-    // Claude Code: pictures leave, calls count against the usage limits, and the tool is started with no tools (the app checks what it reports).
     await select.selectOption('claude_code');
-    await expect(hint).toBeVisible();
-    await expect(hint).toContainText(words.limits);
-    await expect(hint).toContainText(words.claudeNone);
-    await expect(hint).not.toContainText(words.codex);
     await shot(page.locator('#picture-reading'), `setting-claude-${language}.png`);
     // Codex is not offered: no choice for it, no text about it anywhere in the picture settings.
     await expect(select.locator('option[value="codex"]')).toHaveCount(0);
     await expect(page.locator('#picture-reading')).not.toContainText(words.codex);
-    await select.selectOption('off');
-    await expect(hint).toBeHidden();
     // The choice saves, and the API accepts it.
     await select.selectOption('claude_code');
     await page.locator('#settings-form button[type="submit"]').click();
