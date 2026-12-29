@@ -15,7 +15,7 @@ The app needs your signed-in Codex CLI to create new pages with your subscriptio
 3. Select **Create interactive page** (or **Create lecture slides**), or press Enter in the link field. The app uses your saved settings. The Processing view shows progress.
 4. Open the saved page from your Library.
 
-Your language, knowledge level, and AI provider appear below the link. Select **Edit defaults** to change these settings; **Save preferences** appears at the bottom of Settings once a default changes. Open **Options for this page** to change them for one page or add a learning goal. Select **Use saved defaults** to reset those choices. API providers still need approval unless you enabled API use in Settings.
+Your language, knowledge level, and AI provider appear below the link. Select **Edit defaults** to change these settings; **Save preferences** appears at the bottom of Settings once a default changes. To change one of them for this page only, pick it from those small lists. Open **Options for this page** to add a learning goal or name the caption language. Select **Use saved defaults** to reset those choices. API providers still need approval unless you enabled API use in Settings.
 
 Select an idea to see its meaning, conditions, relationships, and original evidence. Open **Dig deeper** for saved child ideas. Use the source timestamp to open the video at that point. Plain text has no verified timestamps. AI claims can still be wrong; original passages and visible uncertainty help you inspect them.
 

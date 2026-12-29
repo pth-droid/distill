@@ -66,7 +66,7 @@ test('choices made on Create before the saved settings arrive stay, and are the 
   await page.locator('#video-url').fill(videoUrl);
   await page.locator(`[data-output="${output}"]`).click();
   await page.getByText('Options for this page', {exact: true}).click();
-  await page.locator('#new-language').selectOption(language);
+  await page.locator('[data-pick="language"]').selectOption(language);
   await page.locator('#learning-goal').fill('An early goal.');
   await page.locator('#source-language').fill('ko');
   await expect(page.locator('#create-button')).toBeDisabled();
@@ -100,7 +100,7 @@ test('Use saved defaults, pressed before the saved settings arrive, drops the ea
   const answer = await holdSettings(page);
   await page.goto('/');
   await page.getByText('Options for this page', {exact: true}).click();
-  await page.locator('#new-language').selectOption(saved.language === 'en' ? 'vi' : 'en');
+  await page.locator('[data-pick="language"]').selectOption(saved.language === 'en' ? 'vi' : 'en');
   await page.getByRole('button', {name: 'Use saved defaults', exact: true}).click();
   answer();
   await expect(page.locator('#create-button')).toBeEnabled();
@@ -114,7 +114,7 @@ test('options affect one page and can return to saved defaults', async ({page, r
   const saved = (await (await request.get('/api/settings')).json()).preferences;
   await page.getByText('Options for this page', {exact: true}).click();
   const language = saved.language === 'en' ? 'vi' : 'en';
-  await page.locator('#new-language').selectOption(language);
+  await page.locator('[data-pick="language"]').selectOption(language);
   await page.locator('#learning-goal').fill('Understand the main connections.');
   await expect(page.locator('#defaults-label')).toHaveText('Using options for this page');
   await expect(page.locator('#defaults-summary')).toContainText('Learning goal set');
