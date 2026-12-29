@@ -5,10 +5,10 @@
 //! 1. It takes the missing pages from the record that the import kept (`pdf_pages::Record`): the failed pages that no
 //!    picture has been read for. A retry therefore reads only the pages that are still missing.
 //! 2. The gate: no picture provider that can read pictures is chosen: the job waits with a card that says to choose
-//!    one. Otherwise `screen_read::decide` (the gate of the frames of a video: the card, the yes, the owner's tick)
-//!    decides; more than 100 pages always need the card and its second tick. Until a yes, nothing is drawn and no
-//!    provider is built with the paid approval.
-//! 3. After a yes, the failed pages are drawn a few at a time by the child process (`pdf_text::draw_pages`), each
+//!    one. Otherwise the chosen provider is the permission, up to 100 pages; more than 100 pages need the card
+//!    and its second tick (`screen_read::decide`). Until then nothing is drawn and no provider is built with the
+//!    paid approval.
+//! 3. After that, the failed pages are drawn a few at a time by the child process (`pdf_text::draw_pages`), each
 //!    picture is sent alone, its file is removed at once, and each answer is saved in the record before the next
 //!    page is asked. The original is read only, and checked against the record of the choice before every drawing.
 //! 4. The first provider error stops the reading with the provider's message; what was read is kept.
@@ -101,7 +101,7 @@ impl Worker {
         self.pages_source(pool, job_id, input, work_dir, &record).await.map(PagesStep::Source)
     }
 
-    /// The gate (see the module): `Send` with a provider built with the paid approval only after a yes.
+    /// The gate (see the module): more than 100 pages give `Send` only after a yes.
     async fn pages_gate(&self, pool: &SqlitePool, job_id: &str, record: &Record, pages: usize) -> Gate {
         let settings = crate::load_settings(Some(pool)).await;
         let picture = screen_read::picture_settings(&settings);
@@ -125,8 +125,8 @@ impl Worker {
         let target = Target::of(&provider_id, &label, &provider);
         let price = screen_read::configured_price(picture.price.as_ref(), &provider_id, &target.model);
         let approval = screen_read::job_approval(pool, job_id).await;
-        // More than 100 pages are always asked about, whatever the owner's tick says for fewer.
-        let ask = pages > pdf_pages::MANY_PAGES || picture.must_ask_for(&target);
+        // Only more than 100 pages are asked about: a guard for size.
+        let ask = pages > pdf_pages::MANY_PAGES;
         match screen_read::decide(ask, &approval, job_id, &target, pages, price) {
             Decision::Ask(_) => {
                 let card = pdf_pages::card(job_id, &target, pages, record.total, &record.name, record.headline(), price);

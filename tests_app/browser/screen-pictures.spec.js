@@ -20,6 +20,9 @@ const connections = {
 };
 
 // API calls go through the page's own fetch, as the other specs do (see connection-kinds.spec.js).
+// The card that a job held before the question was removed (such a job can still be in a library).
+const OLD = {provider: CLAUDE, label: 'Claude Vision', model: 'claude-haiku-5-5', endpoint: 'https://api.anthropic.com/v1'};
+
 const test = base.extend({
   lab: async ({page}, use) => {
     await page.goto('/');
@@ -74,7 +77,7 @@ const test = base.extend({
         const job = await lab.job(id);
         if (!['complete', 'failed', 'cancelled'].includes(job.state)) await api('POST', `/api/jobs/${id}/cancel`, {});
       }
-      await put({picture_provider: 'off', picture_ask_before_send: true, picture_price: {}, language: original.language});
+      await put({picture_provider: 'off', picture_price: {}, language: original.language});
       const current = (await get()).preferences;
       for (const id of Object.keys(connections)) {
         if (current.api_connections[id]) await api('DELETE', `/api/connections/${id}`);
@@ -87,7 +90,6 @@ test('picture reading is off by default and the choice lists only providers that
   await lab.prepare('en');
   const settings = await lab.get();
   expect(settings.preferences.picture_provider ?? 'off').toBe('off');
-  expect(settings.preferences.picture_ask_before_send ?? true).toBe(true);
   const can = Object.fromEntries(settings.picture_providers.map(option => [option.id, option.can_read]));
   // Claude Code is offered once its tool is found (the test engine finds a stand-in at least). Codex is not offered
   // for pictures in this release: it is not in the list, and the API refuses it.
@@ -110,7 +112,8 @@ test('picture reading is off by default and the choice lists only providers that
   await expect(page.locator('#settings-ai #picture-reading')).toBeVisible();
   await expect(page.locator('#picture-reading')).toContainText('Reads slides, charts and scanned PDFs');
   await expect(page.locator('#picture-reading')).toContainText('The effort above does not apply');
-  await expect(page.locator('#settings-picture-ask')).toBeChecked();
+  // There is no "ask before sending" option.
+  await expect(page.locator('#settings-picture-ask')).toHaveCount(0);
   // The API refuses a provider that cannot read pictures, whatever the page offers.
   const refused = await lab.put({picture_provider: PLAIN});
   expect(refused.status).toBe(409);
@@ -138,10 +141,10 @@ test('the setting shows in Vietnamese when the language is Vietnamese', async ({
   await shot(page.locator('#picture-reading'), 'setting-vi.png');
 });
 
-test('the card shows the frames, the provider and the sentence that pictures leave this machine, and nothing is sent before a yes', async ({page, lab}) => {
+test('an older card shows the frames, the provider and the sentence that pictures leave this machine, and nothing is sent before a yes', async ({page, lab}) => {
   await lab.prepare('vi');
   await lab.choose(CLAUDE);
-  const id = await lab.newJob({frame_count: 12});
+  const id = await lab.newJob({frame_count: 12, old_card: {...OLD, frames: 12}});
   await lab.waitFor(id, 'awaiting_approval');
   await lab.openJob(page, id);
   const card = page.locator('#screen-approval');
@@ -152,7 +155,7 @@ test('the card shows the frames, the provider and the sentence that pictures lea
   await expect(page.locator('#screen-leave')).toHaveText('Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới Claude Vision.');
   // No price is configured: no figure, and no invented one.
   await expect(page.locator('#screen-cost')).toHaveText('không ước tính được chi phí');
-  await expect(card.getByLabel('Không hỏi lại')).not.toBeChecked();
+  await expect(card.getByLabel('Không hỏi lại')).toHaveCount(0);
   await expect(card.getByRole('button', {name: 'Đồng ý gửi ảnh'})).toBeVisible();
   await expect(card.getByRole('button', {name: 'Không gửi'})).toBeVisible();
   // The audio card and the transcript import are not shown for this job.
@@ -168,50 +171,38 @@ test('the card shows the frames, the provider and the sentence that pictures lea
 
   // English card, with a price the owner configured for this provider and model.
   expect((await lab.put({language: 'en', picture_price: {provider: CLAUDE, model: 'claude-haiku-5-5', input_per_million: 3, output_per_million: 15}})).ok).toBeTruthy();
-  const priced = await lab.newJob({frame_count: 12});
+  const priced = await lab.newJob({frame_count: 12, old_card: {...OLD, frames: 12}});
   await lab.waitFor(priced, 'awaiting_approval');
   await lab.openJob(page, priced);
   await expect(page.locator('#screen-leave')).toHaveText('Pictures of this video leave this computer and go to Claude Vision.');
   // 12 frames x 1,459 in and 1,611 out at 3 and 15 dollars per million tokens.
   await expect(page.locator('#screen-cost')).toContainText('About 0.343 USD');
-  await expect(page.getByLabel('Do not ask again')).toBeVisible();
+  await expect(page.getByLabel('Do not ask again')).toHaveCount(0);
   await shot(page.locator('#screen-approval'), 'card-en-with-price.png');
 });
 
-test('a refusal finishes the job without screen content and keeps the reason', async ({page, lab}) => {
+test('a no on an older card finishes the job without screen content and keeps the reason', async ({page, lab}) => {
   await lab.prepare('en');
   await lab.choose(CLAUDE);
-  const id = await lab.newJob({frame_count: 3});
-  await lab.waitFor(id, 'awaiting_approval');
+  const id = await lab.newJob({frame_count: 3, old_card: {...OLD, frames: 3}});
   await lab.openJob(page, id);
-  await page.getByLabel('Do not ask again').check();
   await page.getByRole('button', {name: 'Do not send'}).click();
   await lab.waitFor(id, 'complete');
   const job = await lab.job(id);
   expect(job.approval).toMatchObject({declined: true, approved: false});
   expect(job.progress.message).toContain('declined');
   expect(job.progress.message).not.toContain('Sent');
-  // A refusal never turns the question off, even with the tick.
-  expect((await lab.get()).preferences.picture_ask_before_send).toBe(true);
 });
 
-test('a yes with the tick sends the frames, the next job has no card, and the Settings switch brings the card back', async ({page, lab}) => {
+test('the chosen provider gets the pictures without a card, inside the caps, also with the old option saved', async ({lab}) => {
   await lab.prepare('en');
   await lab.choose(CLAUDE);
-  const first = await lab.newJob({frame_count: 3});
-  await lab.waitFor(first, 'awaiting_approval');
-  await lab.openJob(page, first);
-  await page.getByLabel('Do not ask again').check();
-  await page.getByRole('button', {name: 'Send the pictures'}).click();
+  // A page that still posts the removed option gets no error, and nothing is asked.
+  expect((await lab.put({picture_ask_before_send: true})).ok).toBeTruthy();
+  const first = await lab.newJob({frame_count: 4});
   await lab.waitFor(first, 'complete');
+  const sent = await lab.job(first);
   // The accounting of the job: frames sent, to which provider and which model.
-  expect((await lab.job(first)).progress.message).toBe(`Read 3 of 3 frames. Sent 3 to ${CLAUDE} · claude-haiku-5-5.`);
-  expect((await lab.get()).preferences.picture_ask_before_send).toBe(false);
-
-  // The next job sends without a card.
-  const second = await lab.newJob({frame_count: 4});
-  await lab.waitFor(second, 'complete');
-  const sent = await lab.job(second);
   expect(sent.progress.message).toBe(`Read 4 of 4 frames. Sent 4 to ${CLAUDE} · claude-haiku-5-5.`);
   expect(sent.approval ?? {}).toEqual({});
 
@@ -219,36 +210,14 @@ test('a yes with the tick sends the frames, the next job has no card, and the Se
   const long = await lab.newJob({frame_count: 100, duration_seconds: 3600});
   await lab.waitFor(long, 'complete');
   expect((await lab.job(long)).progress.message).toBe(`Read 40 of 100 frames. Sent 40 to ${CLAUDE} · claude-haiku-5-5.`);
-
-  // The Settings switch turns the question on again.
-  await lab.open(page, '#settings/ai');
-  const ask = page.locator('#settings-picture-ask');
-  await expect(ask).not.toBeChecked();
-  await shot(page.locator('#picture-reading'), 'setting-question-off.png');
-  await ask.check();
-  await page.locator('#settings-form button[type="submit"]').click();
-  await expect(page.locator('#notice')).toContainText('Preferences saved');
-  expect((await lab.get()).preferences.picture_ask_before_send).toBe(true);
-  const third = await lab.newJob({frame_count: 3});
-  await lab.waitFor(third, 'awaiting_approval');
-  expect((await lab.job(third)).approval).toMatchObject({kind: 'screen_pictures', approved: false});
 });
 
-test('changing the choice asks again, and removing the chosen connection turns picture reading off', async ({lab}) => {
+test('removing the chosen connection turns picture reading off', async ({lab}) => {
   await lab.prepare('en');
   await lab.choose(CLAUDE);
-  expect((await lab.put({picture_ask_before_send: false})).ok).toBeTruthy();
-  expect((await lab.get()).preferences.picture_ask_before_send).toBe(false);
-  // A new choice never inherits "do not ask again".
-  await lab.choose('off');
-  expect((await lab.get()).preferences.picture_ask_before_send).toBe(true);
-  await lab.choose(CLAUDE);
-  expect((await lab.put({picture_ask_before_send: false})).ok).toBeTruthy();
   const removed = await lab.api('DELETE', `/api/connections/${CLAUDE}`);
   expect(removed.ok).toBeTruthy();
-  const preferences = (await lab.get()).preferences;
-  expect(preferences.picture_provider).toBe('off');
-  expect(preferences.picture_ask_before_send).toBe(true);
+  expect((await lab.get()).preferences.picture_provider).toBe('off');
 });
 
 // Change subscription-pictures: Claude Code as the picture provider (Codex is not offered in this release). The picture calls here are answered
@@ -280,7 +249,8 @@ for (const [language, words] of [
     // The card: pictures leave this computer, the calls count against the usage limits, and there is no money figure,
     // even when a price was saved for this very provider and model.
     expect((await lab.put({picture_price: {provider: 'claude_code', model: 'sonnet', input_per_million: 3, output_per_million: 15}})).ok).toBeTruthy();
-    const id = await lab.newJob({frame_count: 8});
+    const old_card = {provider: 'claude_code', label: 'Claude', model: 'sonnet', endpoint: 'subscription-cli', frames: 8};
+    const id = await lab.newJob({frame_count: 8, old_card});
     await lab.waitFor(id, 'awaiting_approval');
     await lab.openJob(page, id);
     const card = page.locator('#screen-approval');
@@ -298,37 +268,31 @@ for (const [language, words] of [
     expect(waiting.approval).toMatchObject({kind: 'screen_pictures', provider: 'claude_code', model: 'sonnet', endpoint: 'subscription-cli', subscription: true, frames: 8, leaves_machine: true});
     expect(waiting.approval.estimate).toEqual({known: false});
 
-    // The yes, with the tick: the frames are read and the next job has no card.
-    await card.getByLabel(language === 'en' ? 'Do not ask again' : 'Không hỏi lại').check();
+    // The yes: the frames are read. The next job has no card, for this provider or another one.
     await card.getByRole('button', {name: language === 'en' ? 'Send the pictures' : 'Đồng ý gửi ảnh'}).click();
     await lab.waitFor(id, 'complete');
     expect((await lab.job(id)).progress.message).toBe('Read 8 of 8 frames. Sent 8 to claude_code · sonnet.');
     const next = await lab.newJob({frame_count: 3});
     await lab.waitFor(next, 'complete');
     expect((await lab.job(next)).progress.message).toBe('Read 3 of 3 frames. Sent 3 to claude_code · sonnet.');
-    // The tick stands for this tool and this model only: another provider asks again, with its own card.
     await lab.choose(CLAUDE);
     const other = await lab.newJob({frame_count: 3});
-    await lab.waitFor(other, 'awaiting_approval');
-    const otherCard = (await lab.job(other)).approval;
-    expect(otherCard).toMatchObject({provider: CLAUDE});
-    expect(otherCard.subscription).toBeUndefined();
+    await lab.waitFor(other, 'complete');
+    expect((await lab.job(other)).approval ?? {}).toEqual({});
   });
 }
 
 // Task A of change local-sources-r2: an empty model field is the default model of the tool (the cases above show it).
-// The typed name "CLI default" is still the name of the tool's own model: the card names it as typed.
-test('a typed CLI default stays CLI default on the card (the tool runs its own model)', async ({page, lab}) => {
+// The typed name "CLI default" is still the name of the tool's own model: the job names it as typed.
+test('a typed CLI default stays CLI default in the account of the job (the tool runs its own model)', async ({lab}) => {
   await lab.prepare('en');
   const before = (await lab.get()).preferences.claude_code_model || '';
   try {
     expect((await lab.put({claude_code_model: 'CLI default'})).ok).toBeTruthy();
     await lab.choose('claude_code');
     const id = await lab.newJob({frame_count: 2});
-    await lab.waitFor(id, 'awaiting_approval');
-    expect((await lab.job(id)).approval).toMatchObject({provider: 'claude_code', model: 'CLI default'});
-    await lab.openJob(page, id);
-    await expect(page.locator('#screen-provider')).toHaveText('Claude · CLI default');
+    await lab.waitFor(id, 'complete');
+    expect((await lab.job(id)).progress.message).toBe('Read 2 of 2 frames. Sent 2 to claude_code · CLI default.');
   } finally {
     expect((await lab.put({claude_code_model: before})).ok).toBeTruthy();
   }

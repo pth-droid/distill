@@ -6,7 +6,7 @@
 //!    and keep the plan (the moments) in the job's record;
 //! 2. ask: run the gate of `screen_read` for the number of frames of the plan, with no frame file
 //!    (`screen_read::clear_to_send`): setting off, provider gone or unable, a refusal, or the cost card;
-//! 3. only after a yes (or the remembered tick) fetch the frames of the plan (`screen_fetch::fetch_frames`);
+//! 3. only after a yes (or with no card at all) fetch the frames of the plan (`screen_fetch::fetch_frames`);
 //! 4. have them read (`screen_read::read_frames_for_job`, whose own gate is the last guard before a send);
 //! 5. keep the accepted readings as the screen track of the source, which the pipeline's screen pass uses.
 //!
@@ -344,7 +344,7 @@ impl Run {
             return Err(Stopped);
         }
 
-        // Fetch the frames that are still to be read: once, after the yes (or at once with the remembered tick).
+        // Fetch the frames that are still to be read: once, after the yes (or at once without a card).
         self.progress("selecting_visuals", &format!("Getting {} of the video.", pictures(wanted.len()))).await;
         let tools = match self.tools(&mut held) {
             Ok(tools) => tools,

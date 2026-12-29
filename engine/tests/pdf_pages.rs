@@ -49,7 +49,7 @@ fn jpegs_under(folder: &std::path::Path) -> Vec<std::path::PathBuf> {
     found
 }
 
-/// AC-D2, AC-D10: a scanned PDF waits on a card; after the yes the failed pages are drawn by PDFium as JPEG pictures
+/// AC-D2, AC-D10: the failed pages of a short scanned PDF are read without a card: they are drawn by PDFium as JPEG pictures
 /// 1240 pixels wide, each is sent alone, the text that comes back is put in page order around the page that had a text
 /// layer (with its accents), and the pictures and the copy of the PDF are gone when the job ends.
 #[tokio::test]
@@ -74,18 +74,10 @@ async fn a_scanned_pdf_is_drawn_by_pdfium_read_back_and_becomes_a_source() {
     let (status, answer) = engine.upload("bản quét.pdf", bytes.clone(), &[]).await;
     assert_eq!(status, 201, "{answer}");
     let id = answer["job"]["id"].as_str().unwrap().to_string();
-    let waiting = waits_for(&engine, &id, "awaiting_approval").await;
-    let card = &waiting["approval"];
-    assert_eq!((card["kind"].as_str(), card["pages"].as_u64(), card["total_pages"].as_u64(), card["provider"].as_str()), (Some("screen_pictures"), Some(3), Some(4), Some("pic_claude")), "{card}");
     let folder = engine.library.join("jobs").join(&id);
-    assert!(jpegs_under(&engine.library).is_empty(), "no picture before the yes");
-    assert!(folder.join("source.pdf").is_file());
-
-    let body = json!({"approved": true, "provider": card["provider"], "model": card["model"], "frames": card["frames"]});
-    let (status, answer) = engine.post_json(&format!("/api/jobs/{id}/approve"), body).await;
-    assert_eq!(status, 200, "{answer}");
     let done = waits_for(&engine, &id, "complete").await;
     assert_eq!(done["error"], Value::Null);
+    assert_eq!(done["approval"], Value::Null, "up to 100 pages are read without a card");
     let source: Value = serde_json::from_str(&std::fs::read_to_string(folder.join("source.json")).unwrap()).unwrap();
     let texts: Vec<String> = source["snippets"].as_array().unwrap().iter().map(|snippet| snippet["text"].as_str().unwrap().to_string()).collect();
     // Page order: 0 (picture: two paragraphs), 1 (text layer: two paragraphs), 2 and 3 (pictures).

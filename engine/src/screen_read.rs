@@ -9,8 +9,9 @@
 //! - One frame goes in each call, and the answer is bound to the frame id and second that the CALLER
 //!   holds (`screen::accept_reading`): nothing in an answer can name another frame.
 //! - A picture is sent only to the provider chosen in Settings ("picture model provider"), only when that
-//!   provider can read pictures, and only after a yes on the cost card unless the owner ticked "Không hỏi
-//!   lại" (the Settings switch turns the question on again). With the setting off nothing happens.
+//!   provider can read pictures. Choosing the provider is the permission: the frames of a video are sent
+//!   without a question (the pages of a PDF ask above `pdf_pages::MANY_PAGES`). With the setting off nothing
+//!   happens.
 //! - A failed, malformed, oversized or slow answer is an error of that frame only.
 //! - Nothing here logs or stores picture bytes or a key.
 
@@ -30,9 +31,6 @@ use crate::providers::{PictureCapability, PictureLimits, Provider, ProviderError
 pub const CARD_KIND: &str = "screen_pictures";
 /// The checkpoint that holds what a job did with pictures: the outcome and the accounting.
 pub const OUTCOME_CHECKPOINT: &str = "screen_reading";
-/// The setting that holds what the tick "do not ask again" (`picture_ask_before_send` false) was given for. The
-/// server writes it; the settings route does not accept it from a client.
-pub const TICK_GIVEN_FOR: &str = "picture_ask_given_for";
 /// The most frames one job may send, whatever the length of the video (spec rev 4, F3: 60 per video).
 pub const MAX_FRAMES_PER_JOB: usize = 60;
 /// The most frames per hour of video (spec rev 4, F3: 40 per hour).
@@ -307,25 +305,12 @@ pub async fn read_frames(
 
 // ---- Settings, price and the cost card ----
 
-/// The picture settings of the library. Missing or odd values mean the safe side: off, and ask.
+/// The picture settings of the library. Missing or odd values mean the safe side: off.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PictureSettings {
     /// The id of the picture model provider; `None` when the setting is off.
     pub provider: Option<String>,
-    /// Whether a card must be answered before the first paid picture call of each job.
-    pub ask_before_send: bool,
-    /// What the tick "do not ask again" was given for (`Target::given_for`), stored next to it.
-    pub tick_given_for: Option<Value>,
     pub price: Option<Value>,
-}
-
-impl PictureSettings {
-    /// Whether the question stands for this target. The tick turns it off for one provider, one model and
-    /// one address only: a tick without a record of what it was given for, or given for another target,
-    /// turns nothing off.
-    pub fn must_ask_for(&self, target: &Target) -> bool {
-        self.ask_before_send || self.tick_given_for.as_ref() != Some(&target.given_for())
-    }
 }
 
 pub fn picture_settings(settings: &Map<String, Value>) -> PictureSettings {
@@ -336,8 +321,6 @@ pub fn picture_settings(settings: &Map<String, Value>) -> PictureSettings {
         .map(str::to_string);
     PictureSettings {
         provider,
-        ask_before_send: settings.get("picture_ask_before_send").and_then(Value::as_bool) != Some(false),
-        tick_given_for: settings.get(TICK_GIVEN_FOR).filter(|given| given.is_object()).cloned(),
         price: settings.get("picture_price").filter(|price| price.is_object()).cloned(),
     }
 }
@@ -406,7 +389,7 @@ pub fn card(job_id: &str, target: &Target, frames: usize, price: Option<(f64, f6
 }
 
 /// Where pictures would go: the provider, the model and the address that the chosen connection names. A yes on
-/// a card and the owner's "do not ask again" each stand for one target and for no other.
+/// a card stands for one target and for no other.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Target {
     pub provider: String,
@@ -419,18 +402,13 @@ impl Target {
     pub(crate) fn of(provider_id: &str, label: &str, provider: &Provider) -> Self {
         Self { provider: provider_id.into(), label: label.into(), model: provider.model.clone(), endpoint: provider.endpoint() }
     }
-
-    /// What is stored next to the tick: the target without its display label.
-    pub fn given_for(&self) -> Value {
-        json!({"provider": self.provider, "model": self.model, "endpoint": self.endpoint})
-    }
 }
 
 /// What to do before the first paid picture call of a job.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Decision {
-    /// Send. `by` says how the consent was given: `card` (a yes on the card of this job) or `remembered`
-    /// (the owner ticked "Không hỏi lại").
+    /// Send. `by` says how the consent was given: `card` (a yes on the card of this job) or `setting`
+    /// (the provider chosen in Settings; nothing was asked).
     Send { by: &'static str },
     /// Wait: the job shows this card.
     Ask(Value),
@@ -440,10 +418,9 @@ pub enum Decision {
 
 /// The gate. A card answer counts only for the job, provider, model and address it named and for at most the
 /// number of frames it named. A refusal on the card stands for the job. Without a card answer a picture is
-/// sent only when the question is off for this target (`PictureSettings::must_ask_for`: `ask_before_send`
-/// here is that answer, not the raw tick).
+/// sent unless the caller says that this reading must be asked about (`ask`).
 pub fn decide(
-    ask_before_send: bool,
+    ask: bool,
     approval: &Value,
     job_id: &str,
     target: &Target,
@@ -462,8 +439,8 @@ pub fn decide(
     if named && approval.get("approved").and_then(Value::as_bool) == Some(true) && approved_frames >= frames {
         return Decision::Send { by: "card" };
     }
-    if !ask_before_send {
-        return Decision::Send { by: "remembered" };
+    if !ask {
+        return Decision::Send { by: "setting" };
     }
     Decision::Ask(card(job_id, target, frames, price))
 }
@@ -670,7 +647,7 @@ where
     let sendable = frame_count.min(room);
     let price = configured_price(picture.price.as_ref(), &provider_id, &model);
     let approval = job_approval(pool, job_id).await;
-    let by = match decide(picture.must_ask_for(&target), &approval, job_id, &target, sendable, price) {
+    let by = match decide(false, &approval, job_id, &target, sendable, price) {
         Decision::Ask(card) => {
             log(&format!("job waits for the card: {sendable} frame(s) to {provider_id}"));
             hold_for_card(pool, job_id, owner, &card).await;
@@ -785,21 +762,18 @@ where
 
 /// The owner's answer on the card of a job (the approve route calls this). A yes marks the card approved;
 /// a no marks it declined. Either way the job goes back to the queue: with a yes it sends the frames, with
-/// a no it carries on without screen content. With a yes and the tick "Không hỏi lại" the question is
-/// turned off for later jobs (`picture_ask_before_send` becomes false); a no never changes that setting.
+/// a no it carries on without screen content.
 /// Returns `Ok(false)` when the job is no longer waiting on this card.
 pub async fn answer_card(
     pool: &SqlitePool,
     job_id: &str,
     approval: &Value,
     yes: bool,
-    dont_ask_again: bool,
 ) -> Result<bool, sqlx::Error> {
     let mut answered = approval.clone();
     answered["approved"] = json!(yes);
     answered["declined"] = json!(!yes);
     answered["answered_at"] = json!(crate::utcnow());
-    answered["dont_ask_again"] = json!(yes && dont_ask_again);
     let message = if yes {
         "Pictures approved. Waiting for the worker."
     } else {
@@ -818,21 +792,6 @@ pub async fn answer_card(
     .rows_affected();
     if updated == 0 {
         return Ok(false);
-    }
-    if yes && dont_ask_again {
-        // The tick is given for what the card named, and for nothing else.
-        let given_for = json!({
-            "provider": approval.get("provider").and_then(Value::as_str).unwrap_or_default(),
-            "model": approval.get("model").and_then(Value::as_str).unwrap_or_default(),
-            "endpoint": approval.get("endpoint").and_then(Value::as_str).unwrap_or_default(),
-        });
-        for (key, value) in [("picture_ask_before_send", json!(false)), (TICK_GIVEN_FOR, given_for)] {
-            sqlx::query("INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value")
-                .bind(key)
-                .bind(value.to_string())
-                .execute(pool)
-                .await?;
-        }
     }
     Ok(true)
 }
@@ -895,38 +854,6 @@ pub fn picture_options(settings: &Map<String, Value>, deepseek_set_up: bool) -> 
 /// passes this to `read_frames_for_job`.
 pub fn app_provider(settings: &Map<String, Value>) -> Result<Provider, ProviderError> {
     crate::providers::make_provider(&Value::Object(settings.clone()), None)
-}
-
-/// The target the picture settings point at, as stored next to the tick (`Target::given_for`); `None` when the
-/// setting is off or the provider cannot be built.
-fn chosen_target(settings: &Map<String, Value>) -> Option<Value> {
-    let id = picture_settings(settings).provider?;
-    let provider = crate::providers::make_provider(&Value::Object(provider_settings(settings, &id, false)), None).ok()?;
-    Some(Target::of(&id, "", &provider).given_for())
-}
-
-/// What the tick and its record become when the settings are saved. `previous` are the settings as they were,
-/// `merged` as they will be, `values` what is about to be written. The tick stands for one target:
-/// - the save turns the tick on (asks again): the record is dropped;
-/// - the save turns the tick off: it is given for the target the settings point at after the save;
-/// - the save does not name the tick but changes the target (another provider, model or address): the tick
-///   is put back on and the record dropped, so a new target never inherits it;
-/// - any other save leaves both as they were.
-pub fn settle_tick(previous: &Map<String, Value>, merged: &Map<String, Value>, values: &mut Map<String, Value>) {
-    let after = chosen_target(merged);
-    match values.get("picture_ask_before_send").and_then(Value::as_bool) {
-        Some(false) => {
-            values.insert(TICK_GIVEN_FOR.into(), after.unwrap_or(Value::Null));
-        }
-        Some(true) => {
-            values.insert(TICK_GIVEN_FOR.into(), Value::Null);
-        }
-        None if chosen_target(previous) != after => {
-            values.insert("picture_ask_before_send".into(), Value::Bool(true));
-            values.insert(TICK_GIVEN_FOR.into(), Value::Null);
-        }
-        None => {}
-    }
 }
 
 /// Whether the provider can be chosen as the picture model provider.
