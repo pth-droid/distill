@@ -269,6 +269,13 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .disclosure-body{padding:0 0 6px}
 .disclosure-body>.hint:first-child{margin-top:0}
 .advanced>summary,.recovery>summary{color:var(--muted)}
+.stage-usage{width:100%;margin-top:12px;border-collapse:collapse;font-size:.8125rem;line-height:1.4;font-variant-numeric:tabular-nums}
+.stage-usage th,.stage-usage td{padding:7px 0 7px 12px;border-bottom:1px solid var(--line);text-align:right;vertical-align:top}
+.stage-usage thead th{font-size:.75rem;font-weight:500;color:var(--muted);vertical-align:bottom}
+.stage-usage th:first-child{padding-left:0;text-align:left}
+.stage-usage tbody th{font-weight:400}
+.reused-work h4{margin:18px 0 0;font-size:.875rem;font-weight:500}
+.reused-work ul{margin:8px 0 0;padding-left:18px;font-size:.8125rem;line-height:1.6}
 
 /* Badges, callouts and errors. A badge's dot carries state; its word says it. */
 .badge{display:inline-flex;align-items:center;gap:6px;max-width:100%;padding:4px 10px;border-radius:999px;border:1px solid var(--line);background:var(--sheet-2);color:var(--muted);font-size:.75rem;font-weight:500;line-height:1.35;white-space:nowrap;vertical-align:middle}
