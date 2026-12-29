@@ -38,7 +38,7 @@ Overview first, evidence always within reach: every idea keeps the source passag
 - Saved pages and decks render in a sandboxed iframe and are portable documents with their own styles; `theme.js` is embedded in them, so its storage key and message types must not change.
 - Vietnamese and English content; Vietnamese diacritics must render well.
 - Playwright tests address controls by id, role and accessible name.
-- Paid or uploading actions always need the user's explicit approval in the UI.
+- Paid or uploading actions always need the user's explicit approval in the UI. One exception, by the owner's decision: choosing a picture reading service in Settings is that approval, and pictures are then sent without a question (a PDF with more than 100 pages still asks).
 
 ## Brand Commitments
 
@@ -54,7 +54,7 @@ Overview first, evidence always within reach: every idea keeps the source passag
 ## Product Principles
 
 1. The source stays visible: evidence, timestamps and uncertainty are never hidden for the sake of polish.
-2. Nothing paid or uploaded happens without a clear yes.
+2. Nothing paid or uploaded happens without a clear yes; for picture reading, choosing the service in Settings is that yes.
 3. Local first: the library, keys and preferences stay on this computer.
 4. Start fast: a link and one action are enough; options wait until asked for.
 5. Work is never lost: progress is saved as it goes and can resume.
