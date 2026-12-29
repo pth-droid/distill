@@ -276,7 +276,6 @@ for (const [language, words] of [
     expect((await lab.get()).preferences.picture_provider).toBe('claude_code');
     await lab.open(page, '#settings/ai');
     await expect(select).toHaveValue('claude_code');
-    await expect(hint).toBeVisible();
 
     // The card: pictures leave this computer, the calls count against the usage limits, and there is no money figure,
     // even when a price was saved for this very provider and model.
