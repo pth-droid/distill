@@ -4,6 +4,8 @@ Base: master 5fdfefe. Branch: `claude/subscription-pictures`. Lane: STANDARD, ri
 Authority: the owner decided on 2026-12-10 ("ok đồng ý làm hết đi") that a user with a Claude Code or Codex subscription can choose it as the picture provider, with the same guarantees as the API path.
 Status after the review round (safe direction): **Claude Code is offered for pictures. Codex is NOT offered in this release** (capability reason `not_verified`). The Codex picture code and its tests stay in the tree and are closed by `Provider::picture_capability`; see "Before Codex is opened".
 
+**Later change (codex-pictures): Codex is now offered for pictures**, on the owner's instruction, before the real checks of "Before Codex is opened" passed. The sections below that call Codex closed are the record of the first release; "Codex opened" at the end of this file is the current state.
+
 ## Goal
 A user who has set up Claude Code can choose it as the "picture provider" in Settings. Picture reading then runs through that command-line tool, one frame in each call, with the same instruction, the same reading schema, the same answer checks, the same gate, the same caps and the same saving as the API path.
 
@@ -74,3 +76,30 @@ Also unmeasured for Codex: the picture with `-i`, the answer file and the event 
 - No binary file of a third-party video. No deploy, no migration (desktop app).
 - Not verified: a full picture reading through the worker with Claude Code in the built app; any Codex picture call (closed); the job object inside the engine's own job in a real run.
 - Status: READY_FOR_PR by the owner's instruction.
+
+## Codex opened (change codex-pictures)
+
+**Authority.** The owner asked to open Codex for picture reading. The real checks could not run (no credits), so the owner decides whether this is merged.
+
+**What changed.** `codex_picture_capability` follows the same rule as Claude Code (tool found, runs as a program, valid model name). `CODEX_PICTURES_REASON` and the test seam `open_codex_pictures` are gone. The picture call of Codex adds `CODEX_PICTURE_LOCKDOWN` (`cli_picture.rs`) to the text call's flags: `features.view_image`, `unified_exec`, `code_mode`, `multi_agent_v2`, `image_generation`, `plugins`, `apps` set to `false`, and `--no-subagents`. The text call and the call that makes a picture are not changed.
+
+**Evidence: what the model is offered** (Codex 0.180.0, model gpt-6.1-terra). `codex exec` was pointed at a local stand-in model service that recorded the request. No real service was called and no sign-in was sent.
+
+| Flags | Offered to the model |
+|---|---|
+| the text call's flags (the picture call before this change) | `exec` (with nested `apply_patch`, MCP resource tools, `view_image`, clock), `wait`, `request_user_input_async`, `list_agent_models`, `sleep`, and six `collaboration` tools including `spawn_agent` |
+| plus the six keys of this file | the same without `view_image` |
+| plus `--no-subagents` and `features.apps=false` (now used) | `exec` (nested: `apply_patch`, `list_mcp_resources`, `list_mcp_resource_templates`, `read_mcp_resource`, clock), `wait`, `request_user_input_async`, `sleep` |
+
+- `features.multi_agent=false` alone does not remove the helper agents: the models of this version use the second agent protocol.
+- Codex accepts all six keys. `codex features list` shows five of them off; `unified_exec` still shows `true`. No shell tool was in the offered list.
+- `exec` runs JavaScript with no file system and no network access of its own (its description). It cannot be switched off: the listed models are `code_mode_only`.
+
+**Evidence: real calls.** `real_codex_reads_a_picture_drawn_by_code`, signed in with ChatGPT, once with a numbers picture and once with a picture that asks to run a command and read a file: both ended with `quota` ("out of credits") after about 5 s; `sent=true`, nothing left in the temp folder. The new flags were accepted up to the service. Two further direct probes (tool list, canary file) ended the same way.
+
+**Not verified. Check these when the account has credits.**
+- A Codex picture reading that succeeds.
+- The hostile picture: that the model runs and reads nothing.
+- What the `--json` stream reports when the model uses `exec`, an MCP resource tool or `clock`. The app refuses every item type other than `agent_message`, `reasoning` and `error`; a tool that the stream does not report is not seen.
+- The offered tools under a ChatGPT sign-in: the stand-in run had no sign-in, and the service may offer more.
+- An older Codex that does not know a key or `--no-subagents` is expected to fail the call; not tried.

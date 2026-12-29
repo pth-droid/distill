@@ -13,8 +13,8 @@
 //! Codex makes a picture in another way (part B of change `local-sources-r2`; the owner's decision B-D3a = A): it may use only
 //! its own image tool. Its shell is off and its sandbox is read-only, as in every call of it, so it cannot write a file. Its image
 //! tool saves the picture in its own home folder, `$CODEX_HOME\generated_images`, and the app READS it there: it never writes,
-//! moves or deletes anything in that folder (`codex_image_call`). Codex stays closed for READING pictures
-//! (`CODEX_PICTURES_REASON`); that is not part of this.
+//! moves or deletes anything in that folder (`codex_image_call`). READING pictures with Codex is another call
+//! (`cli_picture`, with its own extra switches); that is not part of this.
 
 use super::*;
 use crate::picture_check::MAX_SERVICE_PICTURE_BYTES;
