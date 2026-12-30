@@ -44,6 +44,22 @@ fn stopped() -> VideoError {
     VideoError::new("drawing_stopped", "The drawing stopped before the video was complete. Try again.")
 }
 
+/// The same with what is known about the stop, for the technical details of the job. `signs` says how often the page
+/// had shown that it goes on: with none, the browser never got to draw.
+fn stopped_at(reason: &str, signs: u64, pictures: u64) -> VideoError {
+    VideoError { details: Some(json!({"reason": reason, "signs": signs, "pictures": pictures})), ..stopped() }
+}
+
+/// A browser that could not start, or ended before its page said anything. Nothing is drawn yet, so it costs only a
+/// moment to start it once more.
+fn never_began(error: &VideoError) -> bool {
+    error.details.as_ref().is_some_and(|details| {
+        details["signs"] == 0 && (details["reason"] == "browser_ended" || details["reason"] == "browser_start")
+    })
+}
+
+const PAUSE_BEFORE_A_NEW_START: Duration = Duration::from_secs(1);
+
 fn wrong_length() -> VideoError {
     VideoError::new("drawing_wrong_length", "The drawing has the wrong number of pictures, so no video was saved. Try again.")
 }
@@ -148,6 +164,17 @@ async fn draw_with(
     let part = Part::new(out)?;
     let first = bitrate(seconds);
     let mut drawn = draw_once(setup, show, browser, &part.0, first, seconds, cancelled, progress).await;
+    if drawn.as_ref().is_err_and(never_began) {
+        log("the browser gave no sign before it was gone; one more start");
+        tokio::time::sleep(PAUSE_BEFORE_A_NEW_START).await;
+        check_cancelled(cancelled)?;
+        drawn = draw_once(setup, show, browser, &part.0, first, seconds, cancelled, progress).await;
+        if let Err(error) = &mut drawn {
+            if let Some(details) = &mut error.details {
+                details["starts"] = json!(2);
+            }
+        }
+    }
     if drawn.as_ref().is_err_and(|error| error.code == "too_large") {
         // The encoder went far over its target. The person can do nothing about that, so it gets one more try.
         log("the stream is over the limit; one more try at half the bit rate");
@@ -179,10 +206,28 @@ async fn draw_once(
         browser::sweep(&temp);
         Running::start(&program, |profile| browser::arguments(profile, &address, width, height), &temp)
     });
-    let mut running = running.await.ok().and_then(Result::ok).ok_or_else(|| {
-        VideoError::new("drawing_stopped", "The browser for the drawing could not be started. Try again.")
-    })?;
-    let ended = watch(&opened, setup.limits, cancelled, progress, || running.has_ended()).await;
+    let mut running = match running.await {
+        Ok(Ok(running)) => running,
+        failed => {
+            // The number that Windows gives says why; its words can hold a path, so they are left out.
+            let system_code = failed.ok().and_then(Result::err).and_then(|error| error.raw_os_error());
+            log(&format!("the browser could not be started, system code {system_code:?}"));
+            opened.close().await;
+            return Err(VideoError {
+                message: "The browser for the drawing could not be started. Try again.".into(),
+                details: Some(json!({"reason": "browser_start", "signs": 0, "system_code": system_code, "browser": browser.version})),
+                ..stopped()
+            });
+        }
+    };
+    let mut ended = watch(&opened, setup.limits, cancelled, progress, || running.has_ended()).await;
+    if let Some(details) = ended.as_mut().err().and_then(|error| error.details.as_mut()) {
+        details["browser"] = json!(browser.version);
+        if details["reason"] == "browser_ended" {
+            details["exit_code"] = json!(running.exit_code());
+            log(&format!("exit code of the browser {}", details["exit_code"]));
+        }
+    }
     // The browser goes first: a part that it still sends breaks off, and the file can be closed.
     let _ = tokio::task::spawn_blocking(move || drop(running)).await;
     opened.close().await;
@@ -213,11 +258,11 @@ pub(crate) async fn watch(
         }
         if quiet > if signs == 0 { limits.start } else { limits.quiet } {
             log(&format!("no sign of the page for {} s after {frames} pictures", quiet.as_secs()));
-            return Err(stopped());
+            return Err(stopped_at("no_sign", signs, frames));
         }
         if was_gone {
             log(&format!("the browser ended by itself after {frames} pictures"));
-            return Err(stopped());
+            return Err(stopped_at("browser_ended", signs, frames));
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
@@ -260,6 +305,29 @@ mod live;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A browser that is gone before it says anything is started once more, and the job keeps why it stopped. The
+    // program here is no browser: it ends at once on Windows and cannot be held in a job elsewhere.
+    #[tokio::test]
+    async fn a_browser_that_never_begins_is_started_twice_and_says_why() {
+        let program = if cfg!(windows) {
+            PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join(r"System32\cmd.exe")
+        } else {
+            PathBuf::from("/bin/true")
+        };
+        let folder = std::env::temp_dir().join(format!("distill begin {}", crate::random_hex(6)));
+        std::fs::create_dir_all(&folder).unwrap();
+        let setup = Setup { port: 9, kit: kit_of_the_app(), temp: folder.clone(), limits: Limits::default() };
+        let browser = Browser { path: program, version: "159.0.0.0".into() };
+        let show = json!({"frames": 30, "fps": 30, "width": 1080, "height": 1920, "scenes": []});
+        let error = draw_with(&setup, &show, &browser, &folder.join("pictures.h264"), None, &|_| {}).await.unwrap_err();
+        assert_eq!(error.code, "drawing_stopped");
+        let details = error.details.unwrap();
+        assert_eq!((&details["signs"], &details["starts"], &details["browser"]), (&json!(0), &json!(2), &json!("159.0.0.0")), "{details}");
+        assert!(details["reason"] == "browser_ended" || details["reason"] == "browser_start", "{details}");
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0, "a file or a profile stayed");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
 
     // The page of the app has one template for each kind of the map, and the page can get every file that it names. The font
     // is named by `stage.css`, which stands in the same folder.
