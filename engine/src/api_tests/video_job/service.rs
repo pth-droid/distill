@@ -211,7 +211,7 @@ async fn an_unknown_service_is_refused_for_a_finished_piece() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_key_of_one_service_does_not_open_the_other() {
     let mut studio = Studio::new().await;
-    for (with_key, without, place) in [("gemini", "soniox", "Settings, under Transcription"), ("soniox", "gemini", "Settings, under Voice")] {
+    for (with_key, without, place) in [("gemini", "soniox", "Settings, under Services API Key"), ("soniox", "gemini", "Settings, under Services API Key")] {
         studio.library.state.video = StepSet::of(VideoStandIn::with_key_of(with_key, &studio.voice.address, KEY));
         let (status, value) = studio.post(spoken_by("wide", without)).await;
         assert_eq!((status, value["code"].as_str()), (StatusCode::CONFLICT, Some("voice_not_set_up")), "{value}");

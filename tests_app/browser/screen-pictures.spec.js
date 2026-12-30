@@ -15,7 +15,7 @@ async function shot(target, name) {
 const CLAUDE = 'pic_claude';
 const PLAIN = 'pic_plain';
 const connections = {
-  [CLAUDE]: {name: 'Claude Vision', endpoint: 'https://api.anthropic.com/v1', model: 'claude-haiku-5-5', protocol: 'anthropic'},
+  [CLAUDE]: {name: 'Claude Vision', endpoint: 'https://api.anthropic.com/v1', model: 'claude-haiku-5-5', protocol: 'anthropic', requires_key: false},
   [PLAIN]: {name: 'Plain Gateway', endpoint: 'http://127.0.0.1:1234/v1', model: 'anything-v2', protocol: 'openai'},
 };
 
@@ -94,7 +94,7 @@ test('picture reading is off by default and the choice lists only providers that
   // Both subscription tools are offered once found (the test engine finds a stand-in at least).
   expect(can).toMatchObject({[CLAUDE]: true, [PLAIN]: false, claude_code: true, codex: true});
 
-  await lab.open(page, '#settings/ai');
+  await lab.open(page, '#settings/defaults');
   const select = page.locator('#settings-picture-provider');
   // The list is filled when the settings arrive; wait for it before reading it.
   await expect(select).toContainText('Claude Vision · claude-haiku-5-5');
@@ -106,10 +106,9 @@ test('picture reading is off by default and the choice lists only providers that
   expect(texts.some(text => /Codex/.test(text))).toBe(true);
   expect(texts.some(text => /Plain Gateway/.test(text))).toBe(false);
   await expect(page.locator('#picture-reading')).toContainText('Read pictures with');
-  // The choice sits in the AI Analyzer section, and says what it is for and at which effort it runs.
-  await expect(page.locator('#settings-ai #picture-reading')).toBeVisible();
+  // The choice is a feature of its own under Defaults, and says what it is for.
+  await expect(page.locator('#settings-defaults #picture-reading')).toBeVisible();
   await expect(page.locator('#picture-reading')).toContainText('Reads slides, charts and scanned PDFs');
-  await expect(page.locator('#picture-reading')).toContainText('The effort above does not apply');
   // There is no "ask before sending" option.
   await expect(page.locator('#settings-picture-ask')).toHaveCount(0);
   // The API refuses a provider that cannot read pictures, whatever the page offers.
@@ -129,7 +128,7 @@ test('picture reading is off by default and the choice lists only providers that
 
 test('the setting stays English when the language is Vietnamese', async ({page, lab}) => {
   await lab.prepare('vi');
-  await lab.open(page, '#settings/ai');
+  await lab.open(page, '#settings/defaults');
   await expect(page.locator('#picture-reading h3')).toHaveText('Picture reading');
   await expect(page.locator('#picture-reading label[for="settings-picture-provider"]')).toHaveText('Read pictures with');
   await expect(page.locator('#settings-picture-provider option').first()).toHaveText('Off (default)');
@@ -225,7 +224,7 @@ for (const [language, words] of [
     await lab.prepare(language);
     // A tall page, so that the bar "Unsaved changes" does not cover the text in the screenshots.
     await page.setViewportSize({width: 1100, height: 1500});
-    await lab.open(page, '#settings/ai');
+    await lab.open(page, '#settings/defaults');
     const select = page.locator('#settings-picture-provider');
     await expect(select).toContainText('Claude · sonnet');
     await select.selectOption('claude_code');
@@ -236,7 +235,7 @@ for (const [language, words] of [
     await page.locator('#settings-form button[type="submit"]').click();
     await expect(page.locator('#notice')).toBeVisible();
     expect((await lab.get()).preferences.picture_provider).toBe('claude_code');
-    await lab.open(page, '#settings/ai');
+    await lab.open(page, '#settings/defaults');
     await expect(select).toHaveValue('claude_code');
 
     // The card: pictures leave this computer, the calls count against the usage limits, and there is no money figure,

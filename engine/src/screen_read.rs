@@ -477,7 +477,7 @@ pub(crate) fn provider_settings(settings: &Map<String, Value>, provider_id: &str
     let mut chosen = settings.clone();
     chosen.insert("provider".into(), json!(provider_id));
     chosen.insert("paid_usage_approved".into(), json!(paid_usage_approved));
-    chosen
+    crate::providers::feature_settings(&chosen, "picture")
 }
 
 pub(crate) async fn job_approval(pool: &SqlitePool, job_id: &str) -> Value {

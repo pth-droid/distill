@@ -496,7 +496,7 @@ impl Provider {
         args.extend(["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose"].map(String::from));
         args.extend(["--json-schema".into(), serde_json::to_string(&strict_schema(schema)).unwrap_or_default()]);
         args.extend(CLAUDE_LOCKDOWN.iter().map(|flag| flag.to_string()));
-        args.extend(["--effort".into(), PICTURE_REASONING.into()]);
+        args.extend(["--effort".into(), self.picture_effort.clone()]);
         args.extend(["--system-prompt".into(), system_prompt.into()]);
         if self.model != CLI_DEFAULT_MODEL {
             args.push("--model".into());
@@ -569,7 +569,7 @@ impl Provider {
             args.push(self.model.clone());
         }
         args.push("-c".into());
-        args.push(format!("model_reasoning_effort=\"{PICTURE_REASONING}\""));
+        args.push(format!("model_reasoning_effort=\"{}\"", self.picture_effort));
         args.push("-i".into());
         args.push(image_path.display().to_string());
         args.push("--".into());

@@ -1693,13 +1693,14 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
     let mut fields: Vec<String> = Vec::new();
     let mut preferences = Map::new();
     let mut reserved = false;
-    const PREF_KEYS: [&str; 27] = [
+    const PREF_KEYS: [&str; 31] = [
         "provider", "language", "output_language", "source_language", "knowledge_level",
         "learning_goal", "codex_model", "claude_code_model", "codex_reasoning", "claude_code_reasoning", "deepseek_model", "api_connections",
         "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
         "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
         "picture_provider", "picture_price",
         "illustration_style", "illustration_provider", "voice_service", "document_type",
+        "picture_model", "picture_effort", "illustration_model", "illustration_effort",
     ];
     for (key, item) in object {
         // The removed option "ask before sending pictures" and its record: an older library still returns them
@@ -1745,13 +1746,13 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
                 }
                 _ => fields.push(field),
             },
-            "codex_model" | "claude_code_model" | "deepseek_model" => match item {
+            "codex_model" | "claude_code_model" | "deepseek_model" | "picture_model" | "illustration_model" => match item {
                 Value::String(text) if text.chars().count() <= 100 => {
                     preferences.insert(key.clone(), item.clone());
                 }
                 _ => fields.push(field),
             },
-            "codex_reasoning" | "claude_code_reasoning" => match item {
+            "codex_reasoning" | "claude_code_reasoning" | "picture_effort" | "illustration_effort" => match item {
                 Value::String(text) if text.is_empty() || providers::REASONING_LEVELS.contains(&text.as_str()) => {
                     preferences.insert(key.clone(), item.clone());
                 }

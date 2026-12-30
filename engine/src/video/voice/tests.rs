@@ -204,7 +204,7 @@ async fn a_yes_for_one_service_never_pays_for_the_other() {
 /// A refused key: the message names the place where the key of this service is saved.
 #[tokio::test]
 async fn a_refused_key_names_the_place_of_that_key() {
-    for (which, place) in [(Service::Gemini, "Settings, under Voice,"), (Service::Soniox, "Settings, under Transcription,")] {
+    for (which, place) in [(Service::Gemini, "Settings, under Services API Key,"), (Service::Soniox, "Settings, under Services API Key,")] {
         let (service, piece) = (VoiceStandIn::start(), Piece::of(which));
         service.answer_next([Answer::Status(401)]);
         let error = run(&service, &piece, &script_of(&[ONE])).await.unwrap_err();

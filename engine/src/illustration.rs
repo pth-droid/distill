@@ -174,7 +174,10 @@ pub fn provider_options(map: &Map<String, Value>, has_key: &dyn Fn(&str) -> bool
     let mut options = Vec::new();
     let styles = |kind: ServiceKind| kind.styles().into_iter().map(|style| json!(style.name())).collect::<Vec<_>>();
     for (id, kind, model_key) in [(PROVIDER_ID, ServiceKind::ClaudeCode, "claude_code_model"), (CODEX_ID, ServiceKind::Codex, "codex_model")] {
-        let model = crate::providers::make_provider(&json!({"provider": id, model_key: map.get(model_key)}), None)
+        // The model of this feature, when it has one, else the model of the subscription tool.
+        let chosen_here = map.get("illustration_provider").and_then(Value::as_str) == Some(id);
+        let own = map.get("illustration_model").filter(|_| chosen_here).filter(|value| value.as_str().is_some_and(|text| !text.is_empty()));
+        let model = crate::providers::make_provider(&json!({"provider": id, model_key: own.or_else(|| map.get(model_key))}), None)
             .map(|provider| provider.model)
             .unwrap_or_default();
         let found = crate::providers::cli_tool_found(id);
@@ -977,6 +980,7 @@ pub fn prepare(context: &Context<'_>, request: &Request) -> Prepared {
         .and_then(|(_, id)| {
             let mut own = context.settings.clone();
             own.insert("provider".into(), json!(id));
+            let own = crate::providers::feature_settings(&own, "illustration");
             crate::providers::make_provider(&Value::Object(own), context.cancelled.clone()).ok()
         });
     let price = chosen.provider.as_deref().and_then(|id| price_per_picture(context.settings, id));

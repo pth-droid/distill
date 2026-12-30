@@ -103,7 +103,7 @@ test('AC-V35: a service that is chosen before the saved settings arrive stays, a
   await page.goto('/#settings/voice');
   await service(page, 'Soniox').check({force: true});
   answer();
-  await expect(page.locator('#voice-soniox-status')).not.toBeEmpty();
+  await expect(page.locator('#soniox-status')).not.toBeEmpty();
   await expect(service(page, 'Soniox')).toBeChecked();
   await expect(page.locator('#voice-charge')).toContainText('Soniox');
   await expect(page.locator('#voice-sent')).toContainText('Soniox');
@@ -111,17 +111,22 @@ test('AC-V35: a service that is chosen before the saved settings arrive stays, a
   await page.unroute('**/api/settings');
 });
 
-test('AC-V35: each service shows its key, Soniox has no field of its own, and the lines name the chosen service', async ({page}) => {
+test('AC-V35: a service can be chosen once its key is saved in Services API Key, and the lines name the chosen service', async ({page}) => {
   await page.goto('/#library');
   await setKey(page);
   // A change of the hash alone does not load the page again.
   await page.goto('about:blank');
   await page.goto('/#settings/voice');
-  const gemini = section(page).locator('#gemini_voice-status'), soniox = section(page).locator('#voice-soniox-status');
-  await expect(gemini).toHaveText('Key available');
-  await expect(soniox).toHaveText('No key');
-  await expect(section(page)).toContainText('The voice uses the Soniox key that transcription uses. There is no second key to enter.');
-  await expect(section(page).locator('input[type="password"]')).toHaveCount(1);
+  await expect(section(page).locator('input[type="password"]')).toHaveCount(0);
+  await expect(service(page, 'Soniox')).toBeDisabled();
+  await expect(section(page)).toContainText('No key yet. Add it in Services API Key.');
+  // The key is added in its one place, and the service can then be chosen.
+  await section(page).getByRole('link', {name: 'Services API Key'}).click();
+  await page.locator('#soniox-key').fill(KEY);
+  await page.locator('#soniox-key').press('Enter');
+  await expect(page.locator('#notice')).toHaveText('API key saved in the operating system credential store.');
+  await page.locator('.settings-nav a[data-section="voice"]').click();
+  await expect(service(page, 'Soniox')).toBeEnabled();
   const sent = section(page).locator('#voice-sent'), charge = section(page).locator('#voice-charge');
   await expect(sent).toHaveText('Only the words to say and the name of the voice go to Gemini. The source and the page are not sent.');
   await expect(charge).toHaveText(/^Gemini can charge your account/);
@@ -134,18 +139,6 @@ test('AC-V35: each service shows its key, Soniox has no field of its own, and th
   expect(await section(page).innerText()).not.toMatch(/Soniox[^.]*(keeps|stores|deletes|retains)/i);
   await page.getByRole('button', {name: 'Discard', exact: true}).click();
   await expect(sent).toHaveText(/go to Gemini/);
-  // The link leads to the one field of the key, and a key that is saved there shows here.
-  const link = section(page).getByRole('link', {name: 'Open the Soniox key under Transcription'});
-  await expect(link).toHaveAttribute('href', '#settings/audio');
-  await link.press('Enter');
-  await expect(page).toHaveURL(/#settings\/audio$/);
-  await expect(page.locator('#soniox-key')).toBeFocused();
-  await page.keyboard.type(KEY);
-  await page.keyboard.press('Enter');
-  await expect(page.locator('#notice')).toHaveText('API key saved in the operating system credential store.');
-  await page.locator('.settings-nav a[data-section="voice"]').click();
-  await expect(soniox).toHaveText('Key available');
-  await expect(gemini).toHaveText('Key available');
 });
 
 test('AC-V35: the start row names the chosen service in its yes and sends that service, for a link and for a file', async ({page}) => {
@@ -342,13 +335,13 @@ test('AC-V35: with no key for the chosen service, the start row and the dialog l
   await expect(row(page)).toContainText('No voice service is set up, so the video has no sound.');
   await expect(page.getByRole('group', {name: 'Voice', exact: true}).getByRole('button', {name: 'On', exact: true})).toBeDisabled();
   const start = row(page).getByRole('link', {name: 'Add the Soniox key in Settings'});
-  await expect(start).toHaveAttribute('href', '#settings/audio');
+  await expect(start).toHaveAttribute('href', '#settings/ai');
   await start.click();
   await expect(page.locator('#soniox-key')).toBeFocused();
   await openPiece(page, name);
   await button(page, 'Make summary video').click();
   const inDialog = dialog(page).getByRole('link', {name: 'Add the Soniox key in Settings'});
-  await expect(inDialog).toHaveAttribute('href', '#settings/audio');
+  await expect(inDialog).toHaveAttribute('href', '#settings/ai');
   await inDialog.click();
   await expect(dialog(page)).toBeHidden();
   await expect(page.locator('#soniox-key')).toBeFocused();
@@ -363,7 +356,7 @@ test('AC-V35: with no key for the chosen service, the start row and the dialog l
   await call(page, '/api/credentials/gemini_voice', 'DELETE');
   await chooseService(page, 'Gemini');
   await nav(page, 'new');
-  await expect(row(page).getByRole('link', {name: 'Set up the voice in Settings'})).toHaveAttribute('href', '#settings/voice');
+  await expect(row(page).getByRole('link', {name: 'Set up the voice in Settings'})).toHaveAttribute('href', '#settings/ai');
 });
 
 test('AC-V35: a failed Soniox job says where its key is and leads there, in the panel and in Processing', async ({page}) => {
@@ -373,12 +366,12 @@ test('AC-V35: a failed Soniox job says where its key is and leads there, in the 
   await answers(page, [401]);
   await voiceJob(page, id, 'soniox');
   await openPiece(page, name);
-  await expect(panel(page)).toContainText('Soniox did not accept the key. Replace the key in Settings, under Transcription, then try again.');
-  await expect(panel(page).getByRole('link', {name: 'Open the transcription settings'})).toHaveAttribute('href', '#settings/audio');
+  await expect(panel(page)).toContainText('Soniox did not accept the key. Replace the key in Settings, under Services API Key, then try again.');
+  await expect(panel(page).getByRole('link', {name: 'Open Services API Key'})).toHaveAttribute('href', '#settings/ai');
   await openJob(page, name);
   const detail = page.locator('#job-detail');
-  await expect(detail).toContainText('Replace the key in Settings, under Transcription, then try again.');
-  await detail.getByRole('link', {name: 'Open the transcription settings'}).click();
+  await expect(detail).toContainText('Replace the key in Settings, under Services API Key, then try again.');
+  await detail.getByRole('link', {name: 'Open Services API Key'}).click();
   await expect(page.locator('#soniox-key')).toBeFocused();
   // The key goes away between the request and the reading.
   await steer(page, {ffmpeg: 'wait'});
@@ -387,8 +380,8 @@ test('AC-V35: a failed Soniox job says where its key is and leads there, in the 
   await steer(page, {ffmpeg: 'ok'});
   await waitFor(page, id, 'failed');
   await openPiece(page, name);
-  await expect(panel(page)).toContainText('No Soniox key is saved. Add it in Settings, under Transcription, or make the video without voice.');
-  await expect(panel(page).getByRole('link', {name: 'Open the transcription settings'})).toHaveAttribute('href', '#settings/audio');
+  await expect(panel(page)).toContainText('No Soniox key is saved. Add it in Settings, under Services API Key, or make the video without voice.');
+  await expect(panel(page).getByRole('link', {name: 'Open Services API Key'})).toHaveAttribute('href', '#settings/ai');
 });
 
 // The one dead end of "Try again": it keeps the service of the job, whose key is gone, while the other service has one.
@@ -468,16 +461,18 @@ async function keyInVariable(page, variable, beforeSaved = false) {
     await route.fulfill({response: answer, json: body});
   });
 }
-const geminiField = page => section(page).getByLabel(/Gemini API key/);
-const keySource = page => section(page).locator('#voice-key-source');
-const geminiCard = page => section(page).locator('form[data-provider="gemini_voice"]');
+// The key and what is said of it stand in Services API Key.
+const keys = page => page.locator('#settings-ai');
+const geminiField = page => keys(page).getByLabel(/Gemini API key/);
+const keySource = page => keys(page).locator('#voice-key-source');
+const geminiCard = page => keys(page).locator('form[data-provider="gemini_voice"]');
 
 test('AC-V36: a key from GEMINI_API_KEY is named, can be replaced by a saved one, and comes back after its removal', async ({page}) => {
   await keyInVariable(page, 'GEMINI_API_KEY');
-  await page.goto('/#settings/voice');
+  await page.goto('/#settings/ai');
   const remove = geminiCard(page).getByRole('button', {name: 'Remove saved key'});
   const fromVariable = 'The key comes from this computer: the variable GEMINI_API_KEY. A key that you save here is used instead.';
-  await expect(section(page).locator('#gemini_voice-status')).toHaveText('Key available');
+  await expect(keys(page).locator('#gemini_voice-status')).toHaveText('Key available');
   await expect(keySource(page)).toHaveText(fromVariable);
   await expect(remove).toBeHidden();
   // There is no saved key to replace: the field takes one.
@@ -491,7 +486,7 @@ test('AC-V36: a key from GEMINI_API_KEY is named, can be replaced by a saved one
   await remove.click();
   await expect(page.locator('#notice')).toHaveText('The key for the voice is removed.');
   await expect(keySource(page)).toHaveText(fromVariable);
-  await expect(section(page).locator('#gemini_voice-status')).toHaveText('Key available');
+  await expect(keys(page).locator('#gemini_voice-status')).toHaveText('Key available');
   await expect(remove).toBeHidden();
 });
 
@@ -500,9 +495,9 @@ test('AC-V36: GEMINI_VOICE_API_KEY goes before a saved key, and the screen does 
   await setKey(page);
   await keyInVariable(page, 'GEMINI_VOICE_API_KEY', true);
   await page.goto('about:blank');
-  await page.goto('/#settings/voice');
+  await page.goto('/#settings/ai');
   await expect(keySource(page)).toHaveText('The key comes from this computer: the variable GEMINI_VOICE_API_KEY. While this variable is set, it is used, not a key that you save here.');
-  await expect(section(page)).not.toContainText('is used instead');
+  await expect(keys(page)).not.toContainText('is used instead');
   await expect(geminiCard(page).getByRole('button', {name: 'Remove saved key'})).toBeHidden();
   await expect(geminiCard(page).getByRole('button', {name: 'Replace key'})).toBeHidden();
   await expect(geminiField(page)).toHaveAttribute('placeholder', 'Enter a key to save it');

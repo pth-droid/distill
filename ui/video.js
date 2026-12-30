@@ -31,7 +31,7 @@ const VIDEO_TEXT={
     closePanel:'Close the summary video',player:(title,shape)=>`Summary video: ${title}, ${shape}`,shapes:'Shape of the video',save:'Save video',another:'Make another video',addVoice:'Add voice',
     facts:(time,voice,size,service)=>`${time} · ${voice?`with voice${service?` (${service})`:''}`:'no voice'} · ${size}`,readBy:s=>`Voice: ${s}`,minutes:(m,s)=>m?`${m} min ${s} s`:`${s} s`,
     waiting:'Waiting for the work before it',waitingAi:'The AI asked to wait. The video goes on by itself.',stop:'Cancel video',stopping:'Stopping…',
-    count:(done,all)=>`Picture ${done} of ${all}`,closeNote:'You can close this piece. The video goes on.',failed:'Video failed',again:'Try again',silent:'Make without voice',useService:s=>`Use ${s} instead`,voiceSettings:'Open the voice settings',transcriptionSettings:'Open the transcription settings',
+    count:(done,all)=>`Picture ${done} of ${all}`,closeNote:'You can close this piece. The video goes on.',failed:'Video failed',again:'Try again',silent:'Make without voice',useService:s=>`Use ${s} instead`,voiceSettings:'Open Services API Key',transcriptionSettings:'Open Services API Key',
     ready:'The summary video is ready.',cancelled:'The video was cancelled.',lost:'The video could not be loaded. Open the piece again.',
     steps:{prepare:'Getting ready',ffmpeg:'Installing FFmpeg',script:'Writing and checking the script',voice:'Reading aloud',draw:'Drawing',save:'Saving'},
     // The job in Processing.
@@ -40,11 +40,10 @@ const VIDEO_TEXT={
     jobKind:(shape,voice,service)=>`Summary video · ${shape} · ${voice?`with voice (${service})`:'no voice'}`,withVideo:shape=>`with a summary video, ${shape}`,open:'Open the piece with its video',pieceSafe:'The piece itself is complete and did not change.',details:'Technical details',
     // Settings.
     settingsLede:'A summary video can be read aloud. Set up the voice service here. You turn the voice on or off for each video.',
-    serviceLegend:'Voice service',geminiHint:'Has a key of its own, entered below.',sonioxHint:'Uses the Soniox key of the transcription.',
+    serviceLegend:'Voice service',geminiHint:'Has a key of its own.',sonioxHint:'Uses the Soniox key of the transcription.',needsKey:'No key yet. Add it in Services API Key.',
     keyLabel:s=>`${s} API key`,keySet:'Key available',keyNone:'No key',keyPlaceholder:'Enter a key to save it',keyReplacePlaceholder:'Enter a new key to replace the saved one',saveKey:'Save key',replaceKey:'Replace key',removeKey:'Remove saved key',
     keyHint:'The key stays in the credential store of this computer. It is never shown again.',
     keyFromVariable:v=>`The key comes from this computer: the variable ${v}.`,savedGoesFirst:'A key that you save here is used instead.',variableGoesFirst:'While this variable is set, it is used, not a key that you save here.',
-    sonioxKeyHint:'The voice uses the Soniox key that transcription uses. There is no second key to enter.',sonioxKeyOpen:'Open the Soniox key under Transcription',
     sent:s=>`Only the words to say${s==='Soniox'?', their language':''} and the name of the voice go to ${s}. The source and the page are not sent.`,
     charge:s=>`${s} can charge your account for each video that it reads. Distill asks you before each one.`,
     chargeStanding:s=>`${s} can charge your account for each video that it reads. API requests without approval are allowed under Defaults, so Distill does not ask first.`,
@@ -52,8 +51,8 @@ const VIDEO_TEXT={
     scene:n=>` (Scene ${n})`,
     errors:{cancelled:()=>'The video was cancelled.',too_few_ideas:()=>'This piece has too few ideas for a summary video. A video needs at least four.',
       script_refused:()=>'The script did not match this piece, so no video was made. Try again.',
-      voice_not_set_up:s=>s==='Soniox'?'No Soniox key is saved. Add it in Settings, under Transcription, or make the video without voice.':'No key for the voice service is saved. Set up the voice in Settings, or make the video without voice.',
-      voice_key_refused:s=>`${s} did not accept the key. Replace the key in Settings${s==='Soniox'?', under Transcription':''}, then try again.`,
+      voice_not_set_up:s=>s==='Soniox'?'No Soniox key is saved. Add it in Settings, under Services API Key, or make the video without voice.':'No key for the voice service is saved. Save the key in Settings, under Services API Key, or make the video without voice.',
+      voice_key_refused:s=>`${s} did not accept the key. Replace the key in Settings, under Services API Key, then try again.`,
       voice_limit:s=>`${s} says that a limit of your account is reached. Wait or check your account, then try again.`,
       voice_limit_short:s=>`${s} says that it got too many requests in a short time. Wait a minute, then try again.`,
       voice_limit_day:s=>`${s} says that the limit of your account for today is used up. Try again tomorrow, or change to a paid or higher plan at ${s}.`,
@@ -95,18 +94,17 @@ const VIDEO_TEXT={
     closePanel:'Đóng video tóm tắt',player:(title,shape)=>`Video tóm tắt: ${title}, ${shape}`,shapes:'Khung hình của video',save:'Lưu video',another:'Tạo video khác',addVoice:'Thêm giọng đọc',
     facts:(time,voice,size,service)=>`${time} · ${voice?`có giọng đọc${service?` (${service})`:''}`:'không có giọng đọc'} · ${size}`,readBy:s=>`Giọng đọc: ${s}`,minutes:(m,s)=>m?`${m} phút ${s} giây`:`${s} giây`,
     waiting:'Đang chờ việc trước xong',waitingAi:'Dịch vụ AI yêu cầu chờ. Video sẽ tự chạy tiếp.',stop:'Hủy video',stopping:'Đang dừng…',
-    count:(done,all)=>`Hình ${done} / ${all}`,closeNote:'Bạn có thể đóng bài này. Video vẫn được làm tiếp.',failed:'Chưa làm được video',again:'Thử lại',silent:'Tạo video không giọng đọc',useService:s=>`Dùng ${s} thay thế`,voiceSettings:'Mở cài đặt giọng đọc',transcriptionSettings:'Mở cài đặt chép lời',
+    count:(done,all)=>`Hình ${done} / ${all}`,closeNote:'Bạn có thể đóng bài này. Video vẫn được làm tiếp.',failed:'Chưa làm được video',again:'Thử lại',silent:'Tạo video không giọng đọc',useService:s=>`Dùng ${s} thay thế`,voiceSettings:'Mở Services API Key',transcriptionSettings:'Mở Services API Key',
     ready:'Video tóm tắt đã xong.',cancelled:'Đã hủy video.',lost:'Không tải được video. Hãy mở lại bài.',
     steps:{prepare:'Đang chuẩn bị',ffmpeg:'Đang cài FFmpeg',script:'Đang viết và kiểm tra kịch bản',voice:'Đang đọc lời',draw:'Đang vẽ hình',save:'Đang lưu'},
     states:{queued:'Đang chờ',waiting_for_quota:'Chờ để thử lại',complete:'Đã có video',failed:'Chưa làm được video',cancelled:'Đã hủy'},
     stops:{script:'Kịch bản',voice:'Giọng đọc',draw:'Vẽ hình',save:'Lưu',ready:'Xong'},left:n=>`Còn ${n} chặng`,pill:{queued:'Sắp bắt đầu',complete:'Đã xong · có thể xem',failed:'Đã dừng',cancelled:'Đã hủy',waiting_for_quota:'Tạm dừng · sẽ chạy tiếp'},
     jobKind:(shape,voice,service)=>`Video tóm tắt · ${shape} · ${voice?`có giọng đọc (${service})`:'không có giọng đọc'}`,withVideo:shape=>`kèm video tóm tắt, ${shape}`,open:'Mở bài có video',pieceSafe:'Bài của bạn đã hoàn tất và không thay đổi.',details:'Chi tiết kỹ thuật',
     settingsLede:'Video tóm tắt có thể có giọng đọc. Hãy cài dịch vụ giọng đọc ở đây. Bạn bật hoặc tắt giọng đọc cho từng video.',
-    serviceLegend:'Dịch vụ giọng đọc',geminiHint:'Có khóa riêng, nhập ở bên dưới.',sonioxHint:'Dùng khóa Soniox của phần chép lời.',
+    serviceLegend:'Dịch vụ giọng đọc',geminiHint:'Có khóa riêng.',sonioxHint:'Dùng khóa Soniox của phần chép lời.',needsKey:'Chưa có khóa. Hãy thêm ở mục Services API Key.',
     keyLabel:s=>`Khóa API của ${s}`,keySet:'Đã có khóa',keyNone:'Chưa có khóa',keyPlaceholder:'Nhập khóa để lưu',keyReplacePlaceholder:'Nhập khóa mới để thay khóa đã lưu',saveKey:'Lưu khóa',replaceKey:'Thay khóa',removeKey:'Xóa khóa đã lưu',
     keyHint:'Khóa nằm trong kho mật khẩu của máy tính này và không bao giờ được hiện lại.',
     keyFromVariable:v=>`Khóa lấy từ máy tính này: biến ${v}.`,savedGoesFirst:'Khóa bạn lưu ở đây sẽ được dùng thay cho khóa đó.',variableGoesFirst:'Khi biến này còn được đặt, khóa trong biến được dùng, không phải khóa bạn lưu ở đây.',
-    sonioxKeyHint:'Giọng đọc dùng chính khóa Soniox của phần chép lời. Không cần nhập khóa thứ hai.',sonioxKeyOpen:'Mở khóa Soniox ở mục Transcription',
     sent:s=>`Chỉ lời cần đọc${s==='Soniox'?', ngôn ngữ của lời':''} và tên giọng đọc được gửi tới ${s}. Nguồn và bài của bạn không được gửi đi.`,
     charge:s=>`${s} có thể tính phí vào tài khoản của bạn cho mỗi video có giọng đọc. Distill hỏi bạn trước mỗi lần.`,
     chargeStanding:s=>`${s} có thể tính phí vào tài khoản của bạn cho mỗi video có giọng đọc. Bạn đã cho phép gửi yêu cầu có phí mà không cần hỏi (mục Defaults), nên Distill không hỏi trước.`,
@@ -114,8 +112,8 @@ const VIDEO_TEXT={
     scene:n=>` (Cảnh ${n})`,
     errors:{cancelled:()=>'Đã hủy video.',too_few_ideas:()=>'Bài này có quá ít ý để làm video tóm tắt. Video cần ít nhất bốn ý.',
       script_refused:()=>'Kịch bản không khớp với bài này nên chưa có video. Hãy thử lại.',
-      voice_not_set_up:s=>s==='Soniox'?'Chưa lưu khóa Soniox. Hãy nhập khóa trong Cài đặt, mục Transcription, hoặc tạo video không giọng đọc.':'Chưa lưu khóa của dịch vụ giọng đọc. Hãy cài giọng đọc trong Cài đặt, hoặc tạo video không giọng đọc.',
-      voice_key_refused:s=>`${s} không nhận khóa này. Hãy thay khóa trong Cài đặt${s==='Soniox'?', mục Transcription':''} rồi thử lại.`,
+      voice_not_set_up:s=>s==='Soniox'?'Chưa lưu khóa Soniox. Hãy nhập khóa trong Cài đặt, mục Services API Key, hoặc tạo video không giọng đọc.':'Chưa lưu khóa của dịch vụ giọng đọc. Hãy nhập khóa trong Cài đặt, mục Services API Key, hoặc tạo video không giọng đọc.',
+      voice_key_refused:s=>`${s} không nhận khóa này. Hãy thay khóa trong Cài đặt, mục Services API Key, rồi thử lại.`,
       voice_limit:s=>`${s} báo tài khoản của bạn đã tới giới hạn. Hãy chờ hoặc kiểm tra tài khoản rồi thử lại.`,
       voice_limit_short:s=>`${s} báo đã nhận quá nhiều yêu cầu trong thời gian ngắn. Hãy chờ một phút rồi thử lại.`,
       voice_limit_day:s=>`${s} báo tài khoản của bạn đã dùng hết giới hạn của hôm nay. Hãy thử lại vào ngày mai, hoặc chuyển sang gói trả phí hay gói cao hơn của ${s}.`,
@@ -139,11 +137,11 @@ const VIDEO_TEXT={
 const VOICE_KEY='gemini_voice';
 // The voice services, by their id in the settings and in a job: the name on the screen, the id of their key, the section of
 // Settings where the key is entered, and the words of the links to it.
-const SERVICES={gemini:{name:'Gemini',key:VOICE_KEY,place:'#settings/voice',setUp:'setUpVoice',open:'voiceSettings'},
-  soniox:{name:'Soniox',key:'soniox',place:'#settings/audio',setUp:'setUpSoniox',open:'transcriptionSettings'}};
-// The key of Soniox is a field of another section, so its link also goes to that field (`data-key-place`, bindVideo).
+const SERVICES={gemini:{name:'Gemini',key:VOICE_KEY,place:'#settings/ai',setUp:'setUpVoice',open:'voiceSettings'},
+  soniox:{name:'Soniox',key:'soniox',place:'#settings/ai',setUp:'setUpSoniox',open:'transcriptionSettings'}};
+// Each key is a field of Services API Key, so the link also goes to that field (`data-key-place`, bindVideo).
 function keyLink(link,id,kind){const service=SERVICES[id];link.setAttribute('href',service.place);link.textContent=videoWords()[service[kind]];
-  if(id==='soniox')link.dataset.keyPlace=service.key;else delete link.dataset.keyPlace;}
+  link.dataset.keyPlace=service.key;}
 const hasKey=id=>Boolean(state.settings?.credentials?.[SERVICES[id].key]?.configured);
 // The yes for a page without a video: the English line that the start page has always had.
 const PAGE_YES='I approve API requests for this page. Hosted providers may charge.';
@@ -358,7 +356,7 @@ function videoJobMarkup(job){const words=videoWords(),input=job.input,piece=job.
   let content=`<h2>${escapeHTML(jobTitle(job))}</h2><div lang="${videoLanguage()}"><p class="job-source">${escapeHTML(words.jobKind(words[input.format],input.voice,service))}</p><div class="job-stage">${videoRoute(job)}<strong>${escapeHTML(videoLabel(job))}</strong>${note?`<p>${escapeHTML(note)}</p>`:''}${job.state==='complete'?`<p>${escapeHTML(words.ready)}</p>`:''}${meter?`<progress class="video-meter" max="${meter.max}" value="${meter.value}" aria-label="${escapeHTML(videoLabel(job))}"></progress><p class="progress-units">${escapeHTML(meter.text)}</p>`:''}</div>`;
   if(job.state==='failed')content+=`<div class="form-error">${escapeHTML(videoError(job.error?.code,job.error?.message,service))}</div><p class="hint">${escapeHTML(words.pieceSafe)}</p>`;
   if(job.state==='cancelled')content+=`<div class="callout"><p>${escapeHTML(words.cancelled)}</p></div>`;
-  if(ended)content+=`${asks.text||asks.voice?`<label class="check"><input id="video-job-paid" type="checkbox"><span>${escapeHTML(pieceYes(asks,service))}</span></label>`:'<input id="video-job-paid" type="checkbox" hidden>'}<p id="video-job-error" class="form-error" role="alert" hidden></p><div class="button-row section-gap"><button type="button" class="button primary" data-video-again>${icon('refresh')}${escapeHTML(words.again)}</button>${canGoSilent(view)?`<button type="button" class="button secondary" data-video-silent>${escapeHTML(words.silent)}</button>`:''}${other?`<button type="button" class="button secondary" data-video-other aria-haspopup="dialog">${escapeHTML(words.useService(SERVICES[other].name))}</button>`:''}${needsVoiceSettings(view)?`<a class="button quiet" href="${SERVICES[knownService(input.voice_service)].place}"${knownService(input.voice_service)==='soniox'?' data-key-place="soniox"':''}>${escapeHTML(words[SERVICES[knownService(input.voice_service)].open])}</a>`:''}</div>`;
+  if(ended)content+=`${asks.text||asks.voice?`<label class="check"><input id="video-job-paid" type="checkbox"><span>${escapeHTML(pieceYes(asks,service))}</span></label>`:'<input id="video-job-paid" type="checkbox" hidden>'}<p id="video-job-error" class="form-error" role="alert" hidden></p><div class="button-row section-gap"><button type="button" class="button primary" data-video-again>${icon('refresh')}${escapeHTML(words.again)}</button>${canGoSilent(view)?`<button type="button" class="button secondary" data-video-silent>${escapeHTML(words.silent)}</button>`:''}${other?`<button type="button" class="button secondary" data-video-other aria-haspopup="dialog">${escapeHTML(words.useService(SERVICES[other].name))}</button>`:''}${needsVoiceSettings(view)?`<a class="button quiet" href="${SERVICES[knownService(input.voice_service)].place}" data-key-place="${SERVICES[knownService(input.voice_service)].key}">${escapeHTML(words[SERVICES[knownService(input.voice_service)].open])}</a>`:''}</div>`;
   if(job.state==='complete')content+=`<div class="button-row">${openPiece('primary')}</div>`;
   if(runs(job))content+=`<div class="button-row section-gap"><button type="button" class="button quiet" data-cancel="${job.id}">${icon('close')}${escapeHTML(words.stop)}</button></div>`;
   if(job.error?.diagnostics)content+=`<details class="advanced"><summary>${escapeHTML(words.details)}</summary><pre class="diagnostic-log">${escapeHTML(JSON.stringify(job.error.diagnostics,null,2))}</pre></details>`;
@@ -370,7 +368,9 @@ function videoJobMarkup(job){const words=videoWords(),input=job.input,piece=job.
 function keyStatus(badge,set){const words=videoWords();$(badge).textContent=set?words.keySet:words.keyNone;$(badge).classList.toggle('ok',set);}
 function renderVoiceSettings(){if(!state.settings)return;const words=videoWords(),service=SERVICES[radioValue('settings-voice-service')||'gemini'].name,key=state.settings.credentials?.[VOICE_KEY]||{},set=hasKey('gemini');
   $('voice-key-label').textContent=words.keyLabel(SERVICES.gemini.name);keyStatus(`${VOICE_KEY}-status`,set);
-  $('voice-soniox-label').textContent=words.keyLabel(SERVICES.soniox.name);keyStatus('voice-soniox-status',hasKey('soniox'));
+  // A service is chosen only once its key is saved; the one chosen now stays, so that the list shows what is saved.
+  for(const radio of document.querySelectorAll('input[name="settings-voice-service"]')){const has=hasKey(radio.value);radio.disabled=!has&&!radio.checked;
+    radio.parentElement.querySelector('small').textContent=has?words[`${radio.value}Hint`]:words.needsKey;}
   // A key from a variable of this computer is named, never shown. GEMINI_API_KEY stands behind a saved key; every other
   // variable goes before it (AC-V36). With such a key in use there is no saved key to replace or to remove.
   const variable=set&&key.source==='environment'?key.variable||'GEMINI_VOICE_API_KEY':'',replaces=set&&!variable;

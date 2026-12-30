@@ -25,10 +25,10 @@ test('settings en: the menu and the sections are named AI Analyzer and Illustrat
   await put(page, {language: 'en'});
   try {
     await open(page, 'defaults');
-    await expect(page.locator('.settings-nav a')).toHaveText([/Defaults$/, /Slide looks$/, /AI Analyzer$/, /Illustration Image$/, /Transcription$/, /Voice$/, /Keyboard$/, /Library and tools$/]);
+    await expect(page.locator('.settings-nav a')).toHaveText([/Defaults$/, /Slide looks$/, /Services API Key$/, /Illustration Image$/, /Transcription$/, /Voice$/, /Keyboard$/, /Library and tools$/]);
     await page.locator('.settings-nav a[data-section="ai"]').click();
     await expect(page.locator('#settings-ai')).toBeVisible();
-    await expect(page.getByRole('heading', {name: 'AI Analyzer', exact: true, level: 2})).toBeVisible();
+    await expect(page.getByRole('heading', {name: 'AI Analyzer', exact: true, level: 3})).toBeVisible();
     await page.locator('.settings-nav a[data-section="illustrations"]').click();
     await expect(page.locator('#settings-illustrations')).toBeVisible();
     await expect(page.getByRole('heading', {name: 'Illustration Image', exact: true, level: 2})).toBeVisible();
@@ -65,7 +65,7 @@ test('settings: an empty model field shows the default model of its tool and one
   const before = await saved(page);
   await put(page, {codex_model: '', claude_code_model: ''});
   try {
-    await open(page, 'ai');
+    await open(page, 'defaults');
     const fields = [
       {input: '#codex-model', pick: '#codex-model-pick', hint: '#codex-model-hint', name: 'gpt-6.1-terra', key: 'codex_model'},
       {input: '#claude-code-model', pick: '#claude-model-pick', hint: '#claude-code-model-hint', name: 'sonnet', key: 'claude_code_model'},
