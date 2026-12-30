@@ -416,15 +416,10 @@ async fn a_make_with_codex_asks_first_makes_one_picture_in_either_style_and_keep
 }
 
 #[tokio::test]
-async fn codex_stays_closed_for_reading_pictures_and_has_no_other_call_here() {
+async fn codex_reads_pictures_and_has_no_other_call_here() {
     let setup = Setup::new(&makes_and_says_where(), Some(png(300, 300, 1)));
     let provider = &setup.provider;
-    // Reading: closed, as before (`CODEX_PICTURES_REASON` is unchanged).
-    assert_eq!(provider.picture_capability(), PictureCapability::No(CODEX_PICTURES_REASON));
-    assert_eq!(CODEX_PICTURES_REASON, "not_verified");
-    let result = provider.read_picture("INSTRUCTION", &schema(), FRAME, &limits()).await;
-    assert_eq!(result.result.err().unwrap().code, "cannot_read_pictures");
-    assert!(!result.sent);
+    assert_eq!(provider.picture_capability(), PictureCapability::Yes);
     // The drawing call of Claude Code is not a call of Codex.
     let drawing = provider.cli_illustration_call(illustration::SYSTEM_PROMPT, "hello", &illustration::answer_schema(), &limits()).await;
     assert!(drawing.is_err() && drawing.err().unwrap().code == "cannot_make_illustrations");

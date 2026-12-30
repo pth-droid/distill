@@ -91,10 +91,8 @@ test('picture reading is off by default and the choice lists only providers that
   const settings = await lab.get();
   expect(settings.preferences.picture_provider ?? 'off').toBe('off');
   const can = Object.fromEntries(settings.picture_providers.map(option => [option.id, option.can_read]));
-  // Claude Code is offered once its tool is found (the test engine finds a stand-in at least). Codex is not offered
-  // for pictures in this release: it is not in the list, and the API refuses it.
-  expect(can).toMatchObject({[CLAUDE]: true, [PLAIN]: false, claude_code: true});
-  expect(can.codex).toBeUndefined();
+  // Both subscription tools are offered once found (the test engine finds a stand-in at least).
+  expect(can).toMatchObject({[CLAUDE]: true, [PLAIN]: false, claude_code: true, codex: true});
 
   await lab.open(page, '#settings/ai');
   const select = page.locator('#settings-picture-provider');
@@ -105,7 +103,7 @@ test('picture reading is off by default and the choice lists only providers that
   expect(texts[0]).toBe('Off (default)');
   expect(texts).toContain('Claude Vision · claude-haiku-5-5');
   expect(texts).toContain('Claude · sonnet');
-  expect(texts.some(text => /Codex/.test(text))).toBe(false);
+  expect(texts.some(text => /Codex/.test(text))).toBe(true);
   expect(texts.some(text => /Plain Gateway/.test(text))).toBe(false);
   await expect(page.locator('#picture-reading')).toContainText('Read pictures with');
   // The choice sits in the AI Analyzer section, and says what it is for and at which effort it runs.
@@ -117,7 +115,6 @@ test('picture reading is off by default and the choice lists only providers that
   // The API refuses a provider that cannot read pictures, whatever the page offers.
   const refused = await lab.put({picture_provider: PLAIN});
   expect(refused.status).toBe(409);
-  expect((await lab.put({picture_provider: 'codex'})).status).toBe(409);
   expect((await lab.get()).preferences.picture_provider ?? 'off').toBe('off');
 
   await select.selectOption(CLAUDE);
@@ -218,11 +215,11 @@ test('removing the chosen connection turns picture reading off', async ({lab}) =
   expect((await lab.get()).preferences.picture_provider).toBe('off');
 });
 
-// Change subscription-pictures: Claude Code as the picture provider (Codex is not offered in this release). The picture calls here are answered
+// Change subscription-pictures: Claude Code as the picture provider (Codex is offered in the same way). The picture calls here are answered
 // by the test engine; no subscription tool is started.
 for (const [language, words] of [
-  ['en', {title: 'Send pictures of the video to an AI service?', usage: 'Usage limits', leave: 'Pictures of this video leave this computer and go to Claude.', limits: 'usage limits', codex: 'Codex'}],
-  ['vi', {title: 'Gửi ảnh chụp của video tới dịch vụ AI?', usage: 'Giới hạn sử dụng', leave: 'Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới Claude.', limits: 'giới hạn sử dụng', codex: 'Codex'}],
+  ['en', {title: 'Send pictures of the video to an AI service?', usage: 'Usage limits', leave: 'Pictures of this video leave this computer and go to Claude.', limits: 'usage limits'}],
+  ['vi', {title: 'Gửi ảnh chụp của video tới dịch vụ AI?', usage: 'Giới hạn sử dụng', leave: 'Ảnh chụp của video này sẽ rời khỏi máy tính và được gửi tới Claude.', limits: 'giới hạn sử dụng'}],
 ]) {
   test(`a subscription provider is listed for pictures, and Settings and the card say what it means (${language})`, async ({page, lab}) => {
     await lab.prepare(language);
@@ -233,9 +230,7 @@ for (const [language, words] of [
     await expect(select).toContainText('Claude · sonnet');
     await select.selectOption('claude_code');
     await shot(page.locator('#picture-reading'), `setting-claude-${language}.png`);
-    // Codex is not offered: no choice for it, no text about it anywhere in the picture settings.
-    await expect(select.locator('option[value="codex"]')).toHaveCount(0);
-    await expect(page.locator('#picture-reading')).not.toContainText(words.codex);
+    await expect(select.locator('option[value="codex"]')).toHaveCount(1);
     // The choice saves, and the API accepts it.
     await select.selectOption('claude_code');
     await page.locator('#settings-form button[type="submit"]').click();

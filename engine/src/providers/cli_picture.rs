@@ -442,12 +442,6 @@ impl Provider {
         sent: &AtomicBool,
     ) -> Result<ProviderResult, ProviderError> {
         self.check_cancelled()?;
-        // `read_picture` has checked the capability already; a second check here keeps a provider that is closed
-        // for pictures (Codex, in this release) from ever starting a process, whoever calls this function.
-        if matches!(self.kind, Kind::Codex) && codex_picture_capability() == PictureCapability::No(CODEX_PICTURES_REASON) {
-            return Err(ProviderError::new("cannot_read_pictures", "This provider or model cannot read pictures.")
-                .with_diagnostics(json!({"reason": CODEX_PICTURES_REASON, "provider": self.name, "model": self.model})));
-        }
         if !cli_model_is_valid(&self.model) {
             // The name is not echoed: it is a setting that a person typed, and it never goes on a command line.
             return Err(ProviderError::new("configuration", "The model name chosen for this tool is not a valid model name."));
@@ -554,7 +548,8 @@ impl Provider {
 
     // ---- Codex ----
 
-    /// The command line of a Codex picture call: the text call's lock-down flags (`codex_exec_args`), the model,
+    /// The command line of a Codex picture call: the text call's lock-down flags (`codex_exec_args`), the switches
+    /// that only the picture reading adds (`CODEX_PICTURE_LOCKDOWN`), the model,
     /// the effort, `-i` with the one picture, and the prompt after `--` (so that the picture is not taken for
     /// the prompt).
     pub(crate) fn codex_picture_args(
@@ -568,6 +563,7 @@ impl Provider {
     ) -> Vec<String> {
         let mut args: Vec<String> = prefix.to_vec();
         args.extend(codex_exec_args(call_dir, schema_path, output_path));
+        args.extend(CODEX_PICTURE_LOCKDOWN.iter().map(|flag| flag.to_string()));
         if self.model != CLI_DEFAULT_MODEL {
             args.push("--model".into());
             args.push(self.model.clone());
@@ -623,6 +619,28 @@ impl Provider {
         answer
     }
 }
+
+/// What the picture reading switches off on top of the text call's flags: a picture is untrusted and the reading
+/// needs no tool at all. Not used for the call that makes a picture (`illustration.rs`), which needs the image
+/// tool. What Codex 0.180.0 still gives the model with these switches is in `docs/changes/subscription-pictures.md`:
+/// the tool is watched (`CodexStream`), not proven closed.
+pub(crate) const CODEX_PICTURE_LOCKDOWN: [&str; 15] = [
+    "-c",
+    "features.view_image=false",
+    "-c",
+    "features.unified_exec=false",
+    "-c",
+    "features.code_mode=false",
+    "-c",
+    "features.multi_agent_v2=false",
+    "-c",
+    "features.image_generation=false",
+    "-c",
+    "features.plugins=false",
+    "-c",
+    "features.apps=false",
+    "--no-subagents",
+];
 
 /// Writes a file that must not exist yet: nothing else can have put it there.
 fn write_new(path: &Path, bytes: &[u8]) -> Result<(), ProviderError> {
