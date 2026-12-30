@@ -233,7 +233,7 @@ fn the_command_lines_hold_every_lockdown_flag_of_the_text_call_and_the_text_call
 }
 
 #[test]
-fn the_codex_command_lines_hold_every_lockdown_flag_of_the_text_call_and_the_text_call_is_unchanged() {
+fn the_codex_command_lines_hold_every_shared_lockdown_flag_and_the_text_call_switches_off_more() {
     let provider = make_provider(&json!({"provider": "codex", "codex_model": "gpt-x"}), None).unwrap();
     let (dir, schema_path, output) = (PathBuf::from("D"), PathBuf::from("S"), PathBuf::from("O"));
     let text = provider.codex_text_args(&["prefix".into()], &dir, &schema_path, &output);
@@ -241,15 +241,21 @@ fn the_codex_command_lines_hold_every_lockdown_flag_of_the_text_call_and_the_tex
         "prefix", "exec", "--ignore-user-config", "--ignore-rules", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only",
         "--json", "--color", "never", "--cd", "D", "--output-schema", "S", "--output-last-message", "O", "-c", "approval_policy=\"never\"",
         "-c", "forced_login_method=\"chatgpt\"", "-c", "web_search=\"disabled\"", "-c", "features.shell_tool=false", "-c",
-        "features.apply_patch_freeform=false", "-c", "features.multi_agent=false", "--model", "gpt-x", "-c",
+        "features.apply_patch_freeform=false", "-c", "features.multi_agent=false", "-c", "features.view_image=false", "-c",
+        "features.unified_exec=false", "-c", "features.code_mode=false", "-c", "features.multi_agent_v2=false", "-c",
+        "features.image_generation=false", "-c", "features.plugins=false", "-c", "features.apps=false", "--no-subagents",
+        "--model", "gpt-x", "-c",
         "model_reasoning_effort=\"low\"", "-",
     ]
     .map(String::from)
     .to_vec();
     assert_eq!(text, before);
     let picture = provider.codex_picture_args(&["prefix".into()], &dir, &schema_path, &output, &PathBuf::from("I"), "PROMPT");
-    // The same flags, then the model, the effort, the one picture, and the prompt after `--`.
-    let mut expected = before[..before.len() - 1].to_vec();
+    // The shared flags, then the model, the effort, the one picture, and the prompt after `--`. The switches that
+    // only the text call adds are not in it.
+    let added = before.iter().position(|arg| arg == "features.view_image=false").unwrap() - 1;
+    let model = before.iter().position(|arg| arg == "--model").unwrap();
+    let mut expected = [&before[..added], &before[model..before.len() - 1]].concat();
     expected.extend(["-i", "I", "--", "PROMPT"].map(String::from));
     assert_eq!(picture, expected);
     assert_eq!(picture.iter().filter(|arg| *arg == "-i").count(), 1, "one picture");
