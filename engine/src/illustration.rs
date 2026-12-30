@@ -161,18 +161,19 @@ pub fn price_per_picture(map: &Map<String, Value>, id: &str) -> Option<f64> {
     let connection = map.get("api_connections")?.as_object()?.get(id)?;
     let own = connection.get("price_per_picture").and_then(Value::as_f64).filter(|price| price.is_finite() && *price >= 0.0);
     let Some(model) = gemini_picture_model(map, id) else { return own };
-    let list = GEMINI_IMAGE_MODELS.iter().find(|(name, ..)| *name == model).map(|(.., price)| *price);
+    let list = GEMINI_IMAGE_MODELS.iter().find(|(name, ..)| *name == model).map(|(_, _, price, ..)| *price);
     // The price that the person typed is the one of the model that the connection names, not of another.
     if connection.get("model").and_then(Value::as_str).map(str::trim) == Some(model.as_str()) { own.or(list) } else { list }
 }
 
 /// The Gemini models that make pictures at Google's own address, the recommended one first: id, name, and Google's list
 /// price in USD for one picture of the size that the app asks for (1K). Read from Google's pages on 2026-12-30; a change
-/// by Google does not change this list.
-pub const GEMINI_IMAGE_MODELS: [(&str, &str, f64); 3] = [
-    ("gemini-nano-banana-2.1", "Nano Banana 2.1", 0.0336),
-    ("gemini-3.1-flash-lite-image", "Nano Banana 2 Lite", 0.0336),
-    ("gemini-3-pro-image", "Nano Banana Pro", 0.134),
+/// by Google does not change this list. Then the effort levels that the model lets a request choose, in the words of the
+/// app, and the one that Google uses when none is sent: Google's `minimal` is the app's `low`; Pro has no choice.
+pub const GEMINI_IMAGE_MODELS: [(&str, &str, f64, &[&str], &str); 3] = [
+    ("gemini-nano-banana-2.1", "Nano Banana 2.1", 0.0336, &["low", "medium", "high"], "medium"),
+    ("gemini-3.1-flash-lite-image", "Nano Banana 2 Lite", 0.0336, &["low", "high"], "low"),
+    ("gemini-3-pro-image", "Nano Banana Pro", 0.134, &[], ""),
 ];
 
 /// A Gemini connection at Google's own base address, where the model can be chosen for this feature. A gateway, or an
@@ -199,6 +200,16 @@ pub fn gemini_picture_model(map: &Map<String, Value>, id: &str) -> Option<String
     Some(listed.map(str::to_string).unwrap_or_else(|| default_picture_model(connection)))
 }
 
+/// The thinking level that a picture request names: the chosen effort of this service, where the model offers it and it
+/// is not the one that Google uses anyway.
+fn gemini_thinking(map: &Map<String, Value>, id: &str) -> Option<&'static str> {
+    let model = gemini_picture_model(map, id)?;
+    let (.., levels, standard) = GEMINI_IMAGE_MODELS.iter().find(|(name, ..)| *name == model)?;
+    let chosen = map.get("illustration_effort").and_then(Value::as_str).filter(|_| settings(map).provider.as_deref() == Some(id))?;
+    let level = levels.iter().find(|level| **level == chosen && *level != standard)?;
+    Some(if *level == "low" { "minimal" } else { level })
+}
+
 /// The settings that a picture of this service is made with: its own model and effort, where the service has them.
 fn picture_settings(map: &Map<String, Value>, id: &str) -> Map<String, Value> {
     let mut own = map.clone();
@@ -207,6 +218,9 @@ fn picture_settings(map: &Map<String, Value>, id: &str) -> Map<String, Value> {
     if let Some(model) = gemini_picture_model(map, id) {
         if let Some(connection) = own.get_mut("api_connections").and_then(|all| all.get_mut(id)).and_then(Value::as_object_mut) {
             connection.insert("model".into(), json!(model));
+            if let Some(level) = gemini_thinking(map, id) {
+                connection.insert("picture_thinking".into(), json!(level));
+            }
         }
     }
     own
@@ -265,7 +279,10 @@ pub fn provider_options(map: &Map<String, Value>, has_key: &dyn Fn(&str) -> bool
             "price_per_picture": price_per_picture(map, id),
         });
         if let Some(connection) = google {
-            option["image_models"] = GEMINI_IMAGE_MODELS.iter().map(|(name, title, price)| json!({"id": name, "name": title, "price": price})).collect();
+            option["image_models"] = GEMINI_IMAGE_MODELS
+                .iter()
+                .map(|(name, title, price, levels, standard)| json!({"id": name, "name": title, "price": price, "efforts": levels, "default_effort": standard}))
+                .collect();
             option["default_model"] = json!(default_picture_model(connection));
         }
         options.push(option);
