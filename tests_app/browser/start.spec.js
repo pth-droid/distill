@@ -174,18 +174,15 @@ test('API approval stays visible outside the collapsed options', async ({page}) 
   await expect(page.locator('#defaults-summary')).toContainText('DeepSeek');
 });
 
-test('saved API approval allows a quick start without another checkbox', async ({page}) => {
-  await page.route('**/api/settings', async route => {
-    const response = await route.fetch();
-    const settings = await response.json();
-    settings.preferences.provider = 'deepseek';
-    settings.preferences.allow_paid_llm = true;
-    await route.fulfill({json: settings});
-  });
+test('a saved "without approval" choice is turned off, and the start page asks again', async ({page, request}) => {
   await page.goto('/');
+  const token = await page.evaluate(() => document.querySelector('meta[name="distill-token"]').content);
+  expect((await request.put('/api/settings', {headers: {'x-distill': token}, data: {allow_paid_llm: true}})).ok()).toBeTruthy();
+  await page.reload();
   await expect(page.locator('#create-button')).toBeEnabled();
-  await expect(page.locator('#new-paid')).toBeHidden();
-  await expect(page.locator('#defaults-summary')).toContainText('DeepSeek');
+  await expect.poll(async () => (await (await request.get('/api/settings')).json()).preferences.allow_paid_llm).toBe(false);
+  await page.goto('/#settings/defaults');
+  await expect(page.locator('#allow-paid')).toHaveCount(0);
 });
 
 test('mobile home keeps the link and start button in view and supports other sources', async ({page}) => {

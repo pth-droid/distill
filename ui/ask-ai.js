@@ -20,7 +20,7 @@ function askRefused(){
 }
 // One request may charge: the person approves each one here, never in the frame.
 function approveAsk(page){
-  if(SUBSCRIPTION_PROVIDERS.includes(page?.provider)||state.settings?.preferences.allow_paid_llm)return Promise.resolve('free');
+  if(SUBSCRIPTION_PROVIDERS.includes(page?.provider))return Promise.resolve('free');
   $('ask-paid-text').textContent=`${page?.metadata?.provider_name||(page?providerName(page.provider):'The provider of this piece')} wrote this piece and will write the new text. The selected text and its source passages go to it, in at most three requests. Hosted providers may charge.`;
   $('ask-paid-dialog').returnValue='';$('ask-paid-dialog').showModal();
   return new Promise(resolve=>{asking.paid=resolve;});

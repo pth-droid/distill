@@ -205,16 +205,6 @@ test('AC-V29: a yes for the voice does not stay behind when the video is turned 
   await expect(yes(page)).not.toBeChecked();
 });
 
-test('AC-V29: with the standing setting nothing is asked, and the row still says that the voice can charge', async ({page}) => {
-  await page.goto('/#library');
-  await setKey(page);
-  await prefer(page, {allow_paid_llm: true});
-  await openStart(page);
-  await format(page, 'Wide 16:9').click();
-  await expect(page.locator('#new-paid-row')).toBeHidden();
-  await expect(page.locator('#video-row')).toContainText('Gemini reads the words aloud and can charge for it.');
-});
-
 test('the estimate line says that a video is included', async ({page}) => {
   await page.route('**/api/estimate', route => route.fulfill({json: {seconds: 1500, source_seconds: 600, basis: 'default'}}));
   await openStart(page);

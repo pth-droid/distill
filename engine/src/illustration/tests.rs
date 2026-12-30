@@ -98,7 +98,10 @@ fn the_service_list_has_claude_codex_and_each_gemini_and_openai_connection_and_m
     assert_eq!(
         options[2],
         json!({"id": "api_gem", "kind": "gemini", "label": "My Gemini", "model": "gemini-2.5-flash-image", "can_make": true, "reason": null,
-               "styles": ["illustration", "realistic"], "billed": true, "price_per_picture": 0.04})
+               "styles": ["illustration", "realistic"], "billed": true, "price_per_picture": 0.04, "default_model": "gemini-2.5-flash-image",
+               "image_models": [{"id": "gemini-nano-banana-2.1", "name": "Nano Banana 2.1", "price": 0.0336},
+                                {"id": "gemini-3.1-flash-lite-image", "name": "Nano Banana 2 Lite", "price": 0.0336},
+                                {"id": "gemini-3-pro-image", "name": "Nano Banana Pro", "price": 0.134}]})
     );
     assert_eq!(
         options[3],

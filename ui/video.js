@@ -46,7 +46,6 @@ const VIDEO_TEXT={
     keyFromVariable:v=>`The key comes from this computer: the variable ${v}.`,savedGoesFirst:'A key that you save here is used instead.',variableGoesFirst:'While this variable is set, it is used, not a key that you save here.',
     sent:s=>`Only the words to say${s==='Soniox'?', their language':''} and the name of the voice go to ${s}. The source and the page are not sent.`,
     charge:s=>`${s} can charge your account for each video that it reads. Distill asks you before each one.`,
-    chargeStanding:s=>`${s} can charge your account for each video that it reads. API requests without approval are allowed under Defaults, so Distill does not ask first.`,
     keySaved:'The key for the voice is saved.',keyRemoved:'The key for the voice is removed.',keyEmpty:'Enter a key first.',keyFailed:'The key could not be saved. Try again.',
     scene:n=>` (Scene ${n})`,
     errors:{cancelled:()=>'The video was cancelled.',too_few_ideas:()=>'This piece has too few ideas for a summary video. A video needs at least four.',
@@ -107,7 +106,6 @@ const VIDEO_TEXT={
     keyFromVariable:v=>`Khóa lấy từ máy tính này: biến ${v}.`,savedGoesFirst:'Khóa bạn lưu ở đây sẽ được dùng thay cho khóa đó.',variableGoesFirst:'Khi biến này còn được đặt, khóa trong biến được dùng, không phải khóa bạn lưu ở đây.',
     sent:s=>`Chỉ lời cần đọc${s==='Soniox'?', ngôn ngữ của lời':''} và tên giọng đọc được gửi tới ${s}. Nguồn và bài của bạn không được gửi đi.`,
     charge:s=>`${s} có thể tính phí vào tài khoản của bạn cho mỗi video có giọng đọc. Distill hỏi bạn trước mỗi lần.`,
-    chargeStanding:s=>`${s} có thể tính phí vào tài khoản của bạn cho mỗi video có giọng đọc. Bạn đã cho phép gửi yêu cầu có phí mà không cần hỏi (mục Defaults), nên Distill không hỏi trước.`,
     keySaved:'Đã lưu khóa giọng đọc.',keyRemoved:'Đã xóa khóa giọng đọc.',keyEmpty:'Hãy nhập khóa trước.',keyFailed:'Không lưu được khóa. Hãy thử lại.',
     scene:n=>` (Cảnh ${n})`,
     errors:{cancelled:()=>'Đã hủy video.',too_few_ideas:()=>'Bài này có quá ít ý để làm video tóm tắt. Video cần ít nhất bốn ý.',
@@ -171,9 +169,9 @@ function videoError(code,message='',service=serviceName(video.info)){
   return words.errors[key](service)+(scene?words.scene(scene[1]):'');}
 const isVideoCode=code=>Boolean(code)&&Object.hasOwn(VIDEO_TEXT.en.errors,code);
 
-// Money. The text AI needs a yes when it is not a subscription tool; the voice needs one whatever the text AI is. The
-// standing setting answers both. A yes counts only for what its words named: when more is asked, the tick goes.
-function videoAsks(provider,voice){const standing=Boolean(state.settings?.preferences?.allow_paid_llm);return{text:!standing&&!SUBSCRIPTION_PROVIDERS.includes(provider),voice:!standing&&voice};}
+// Money. The text AI needs a yes when it is not a subscription tool; the voice needs one whatever the text AI is.
+// A yes counts only for what its words named: when more is asked, the tick goes.
+function videoAsks(provider,voice){return{text:!SUBSCRIPTION_PROVIDERS.includes(provider),voice};}
 const asksKey=(asks,provider,service,more='')=>JSON.stringify([asks.text&&provider,asks.voice&&service,more]);
 const pieceYes=(asks,service=serviceName(video.info))=>{const words=videoWords();return asks.voice?(asks.text?words.yesBoth:words.yesVoice)(service):words.yesText;};
 
@@ -376,7 +374,7 @@ function renderVoiceSettings(){if(!state.settings)return;const words=videoWords(
   const variable=set&&key.source==='environment'?key.variable||'GEMINI_VOICE_API_KEY':'',replaces=set&&!variable;
   $('voice-key-source').hidden=!variable;$('voice-key-source').textContent=variable?`${words.keyFromVariable(variable)} ${variable==='GEMINI_API_KEY'?words.savedGoesFirst:words.variableGoesFirst}`:'';
   $(`${VOICE_KEY}-key`).placeholder=replaces?words.keyReplacePlaceholder:words.keyPlaceholder;$('voice-key-save').textContent=replaces?words.replaceKey:words.saveKey;$('voice-key-remove').hidden=!replaces;
-  $('voice-sent').textContent=words.sent(service);$('voice-charge').textContent=(state.settings.preferences.allow_paid_llm?words.chargeStanding:words.charge)(service);}
+  $('voice-sent').textContent=words.sent(service);$('voice-charge').textContent=words.charge(service);}
 
 function bindVideo(){
   $('settings-voice').addEventListener('change',renderVoiceSettings);

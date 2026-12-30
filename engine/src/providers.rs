@@ -3378,6 +3378,32 @@ mod tests {
         assert!(gemini_url(base, "").is_err());
     }
     #[test]
+    fn a_gemini_connection_at_google_draws_with_a_picture_model() {
+        use crate::illustration::{gemini_picture_model, price_per_picture, provider_options};
+        let connection = |endpoint: &str, model: &str| json!({"name": "G", "protocol": "gemini", "endpoint": endpoint, "model": model, "price_per_picture": 9.0});
+        let google = "https://generativelanguage.googleapis.com/v1beta";
+        let settings = json!({"illustration_provider": "text", "illustration_model": "gemini-3-pro-image", "api_connections": {
+            "text": connection(google, "gemini-3.5-flash-lite"), "image": connection(google, "gemini-2.5-flash-image"),
+            "gateway": connection("https://gateway.example/v1beta", "my-model")}});
+        let settings = settings.as_object().unwrap();
+        // The model chosen for the feature, for the chosen connection only, at Google's list price.
+        assert_eq!(gemini_picture_model(settings, "text").as_deref(), Some("gemini-3-pro-image"));
+        assert_eq!(price_per_picture(settings, "text"), Some(0.134));
+        // A picture model of the connection stays, with the price that the person typed for it.
+        assert_eq!(gemini_picture_model(settings, "image").as_deref(), Some("gemini-2.5-flash-image"));
+        assert_eq!(price_per_picture(settings, "image"), Some(9.0));
+        assert_eq!(gemini_picture_model(settings, "gateway"), None);
+        // Nothing chosen: a connection made for text draws with the recommended picture model.
+        let mut plain = settings.clone();
+        plain.remove("illustration_model");
+        assert_eq!(gemini_picture_model(&plain, "text").as_deref(), Some("gemini-nano-banana-2.1"));
+        let listed = provider_options(&plain, &|_| true);
+        let text = listed.iter().find(|option| option["id"] == "text").unwrap();
+        assert_eq!(text["model"], "gemini-nano-banana-2.1");
+        assert_eq!(text["image_models"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
     fn a_feature_has_its_own_model_and_effort_and_else_keeps_those_of_the_tool() {
         let settings = json!({"provider": "claude_code", "claude_code_model": "opus", "claude_code_reasoning": "high",
             "picture_model": "haiku", "picture_effort": "medium", "illustration_model": ""});

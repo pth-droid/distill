@@ -95,17 +95,17 @@ test('services: with Claude only "Illustration" can be chosen and "Realistic pic
     };
     // No service chosen: the picture style needs one.
     await expect(realistic).toBeDisabled();
-    await expect(reason).toHaveText('Needs an image service; none is set up.');
+    await expect(reason).toHaveText('A lifelike, photo-like picture. Needs Codex, Gemini or an OpenAI-compatible service.');
     // Claude: the drawing only, with the reason in words.
     await service.selectOption('claude_code');
     await expect(realistic).toBeDisabled();
     await expect(illustration).toBeChecked();
-    await expect(reason).toHaveText('Claude makes drawings (SVG) only.');
+    await expect(reason).toHaveText('A lifelike, photo-like picture. Claude cannot make one; choose Codex, Gemini or an OpenAI-compatible service.');
     // The three that make pictures: both styles can be chosen, and the choice is saved with the service.
     for (const id of ['codex', ids.gemini, ids.images]) {
       await service.selectOption(id);
       await expect(realistic, id).toBeEnabled();
-      await expect(reason, id).not.toHaveText('Claude makes drawings (SVG) only.');
+      await expect(reason, id).not.toHaveText('A lifelike, photo-like picture. Claude cannot make one; choose Codex, Gemini or an OpenAI-compatible service.');
     }
     await service.selectOption(ids.gemini);
     await realistic.check();
