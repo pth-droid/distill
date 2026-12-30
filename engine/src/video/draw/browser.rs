@@ -221,6 +221,11 @@ impl Running {
         !matches!(self.child.try_wait(), Ok(None))
     }
 
+    /// What the browser ended with; none while it runs.
+    pub(super) fn exit_code(&mut self) -> Option<i32> {
+        self.child.try_wait().ok().flatten().and_then(|status| status.code())
+    }
+
 }
 
 impl Drop for Running {

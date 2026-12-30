@@ -291,7 +291,15 @@ async fn failed(RoutePath(key): RoutePath<String>, body: Body) -> Result<StatusC
             "browser_lacks_feature",
             "This browser cannot draw a video. Update Microsoft Edge or Google Chrome, then try again.",
         ),
-        _ => super::stopped(),
+        // A page that gave up has begun: it is not started again.
+        _ => super::stopped_at("page", 1, live.seen.lock().unwrap().frames),
+    };
+    let error = match error.details {
+        Some(mut details) => {
+            details["step"] = step.as_str().into();
+            VideoError { details: Some(details), ..error }
+        }
+        None => error,
     };
     super::log(&format!("the page gave up: {}, scene {}, {step}", error.code, scene.unwrap_or(0)));
     live.end(Err(error));
