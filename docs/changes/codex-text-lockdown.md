@@ -13,7 +13,10 @@ Codex 0.180.0, model gpt-6.1-terra. `codex exec` was pointed at a local stand-in
 | before | `exec`, `wait`, `request_user_input_async`, `list_agent_models`, `sleep`, and six `collaboration` tools including `spawn_agent`; inside `exec`: `apply_patch`, three MCP resource tools, `view_image`, clock |
 | after | `exec`, `wait`, `request_user_input_async`, `sleep`; inside `exec`: `apply_patch`, three MCP resource tools, clock |
 
+## Real call
+On 2026-12-30 one real text call with these flags (Codex, gpt-6.1-terra, a made-up source) returned valid JSON with the right total in 4.5 s. It was made through the app's writing function in a test build, not the packaged app.
+
 ## Not verified
-- A real Codex text call with these flags. An older Codex that does not know a key or `--no-subagents` is expected to fail the call; not tried.
+- An older Codex that does not know a key or `--no-subagents` is expected to fail the call; not tried.
 - The text call does not check the events that the tool reports. This change does not add that check.
 - `exec` cannot be switched off for these models.
