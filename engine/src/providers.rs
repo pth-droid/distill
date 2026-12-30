@@ -139,6 +139,8 @@ pub struct Provider {
     pub name: String,
     pub model: String,
     pub reasoning_effort: String,
+    /// The level of the calls that read or draw a picture, which the text calls' level does not change.
+    pub picture_effort: String,
     pub max_input_chars: usize,
     kind: Kind,
     cancelled: Option<Cancelled>,
@@ -165,6 +167,7 @@ impl Provider {
             name: "test".into(),
             model: "contract-fixture".into(),
             reasoning_effort: "provider default".into(),
+            picture_effort: PICTURE_REASONING.into(),
             max_input_chars: 36000,
             kind: Kind::Fixture(Arc::new(handler)),
             cancelled: None,
@@ -330,6 +333,7 @@ impl Provider {
             name: name.into(),
             model: model.into(),
             reasoning_effort: "provider default".into(),
+            picture_effort: PICTURE_REASONING.into(),
             max_input_chars: 36000,
             kind: Kind::PictureFixture {
                 can_read,
@@ -2539,8 +2543,36 @@ fn claude_failure(
 
 /// The reasoning levels that Settings offers for the two subscription tools. Every model that both tools list takes these.
 pub(crate) const REASONING_LEVELS: [&str; 3] = ["low", "medium", "high"];
-/// The level of the calls that read or draw a picture: they have short time limits, so the chosen level is not for them.
+/// The level of the calls that read or draw a picture when the feature has none of its own: they have short time limits.
 const PICTURE_REASONING: &str = "low";
+/// The settings key that `feature_settings` writes: the level of this feature's picture calls.
+const PICTURE_EFFORT_KEY: &str = "picture_call_effort";
+
+fn picture_effort(settings: &Map<String, Value>) -> String {
+    let chosen = settings.get(PICTURE_EFFORT_KEY).and_then(Value::as_str).unwrap_or_default();
+    if REASONING_LEVELS.contains(&chosen) { chosen.into() } else { PICTURE_REASONING.into() }
+}
+
+/// The settings as one feature (`picture` reading, `illustration`) uses them: its own model (`{feature}_model`) in
+/// place of the model of the subscription tool, and its own effort (`{feature}_effort`). Empty keeps the tool's
+/// model and the low level. A saved connection has its model in the connection, so neither changes it.
+pub(crate) fn feature_settings(settings: &Map<String, Value>, feature: &str) -> Map<String, Value> {
+    let mut own = settings.clone();
+    let text = |key: String| settings.get(&key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let model = text(format!("{feature}_model"));
+    if !model.is_empty() {
+        let key = match settings.get("provider").and_then(Value::as_str) {
+            Some("codex") => Some("codex_model"),
+            Some("claude_code") => Some("claude_code_model"),
+            _ => None,
+        };
+        if let Some(key) = key {
+            own.insert(key.into(), json!(model));
+        }
+    }
+    own.insert(PICTURE_EFFORT_KEY.into(), json!(text(format!("{feature}_effort"))));
+    own
+}
 
 pub fn make_provider(
     settings: &Value,
@@ -2581,6 +2613,7 @@ pub fn make_provider(
                     model
                 },
                 reasoning_effort: reasoning_setting("codex_reasoning"),
+                picture_effort: picture_effort(&settings_object),
                 max_input_chars: 60000,
                 kind: Kind::Codex,
                 cancelled,
@@ -2603,6 +2636,7 @@ pub fn make_provider(
                     model
                 },
                 reasoning_effort: reasoning_setting("claude_code_reasoning"),
+                picture_effort: picture_effort(&settings_object),
                 max_input_chars: 60000,
                 kind: Kind::ClaudeCode,
                 cancelled,
@@ -2625,6 +2659,7 @@ pub fn make_provider(
                 name: "deepseek".into(),
                 model,
                 reasoning_effort: "none".into(),
+                picture_effort: PICTURE_REASONING.into(),
                 max_input_chars: 60000,
                 kind: Kind::DeepSeek {
                     api_key: None,
@@ -2653,6 +2688,7 @@ pub fn make_provider(
                 name,
                 model,
                 reasoning_effort: "provider default".into(),
+                picture_effort: PICTURE_REASONING.into(),
                 max_input_chars: 60000,
                 kind: Kind::Api {
                     connection,
@@ -3341,4 +3377,46 @@ mod tests {
         assert_eq!(gemini_url(&full, "anything").unwrap(), full);
         assert!(gemini_url(base, "").is_err());
     }
+    #[test]
+    fn a_gemini_connection_at_google_draws_with_a_picture_model() {
+        use crate::illustration::{gemini_picture_model, price_per_picture, provider_options};
+        let connection = |endpoint: &str, model: &str| json!({"name": "G", "protocol": "gemini", "endpoint": endpoint, "model": model, "price_per_picture": 9.0});
+        let google = "https://generativelanguage.googleapis.com/v1beta";
+        let settings = json!({"illustration_provider": "text", "illustration_model": "gemini-3-pro-image", "api_connections": {
+            "text": connection(google, "gemini-3.5-flash-lite"), "image": connection(google, "gemini-2.5-flash-image"),
+            "gateway": connection("https://gateway.example/v1beta", "my-model")}});
+        let settings = settings.as_object().unwrap();
+        // The model chosen for the feature, for the chosen connection only, at Google's list price.
+        assert_eq!(gemini_picture_model(settings, "text").as_deref(), Some("gemini-3-pro-image"));
+        assert_eq!(price_per_picture(settings, "text"), Some(0.134));
+        // A picture model of the connection stays, with the price that the person typed for it.
+        assert_eq!(gemini_picture_model(settings, "image").as_deref(), Some("gemini-2.5-flash-image"));
+        assert_eq!(price_per_picture(settings, "image"), Some(9.0));
+        assert_eq!(gemini_picture_model(settings, "gateway"), None);
+        // Nothing chosen: a connection made for text draws with the recommended picture model.
+        let mut plain = settings.clone();
+        plain.remove("illustration_model");
+        assert_eq!(gemini_picture_model(&plain, "text").as_deref(), Some("gemini-nano-banana-2.1"));
+        let listed = provider_options(&plain, &|_| true);
+        let text = listed.iter().find(|option| option["id"] == "text").unwrap();
+        assert_eq!(text["model"], "gemini-nano-banana-2.1");
+        assert_eq!(text["image_models"].as_array().unwrap().len(), 3);
+    }
+
+    #[test]
+    fn a_feature_has_its_own_model_and_effort_and_else_keeps_those_of_the_tool() {
+        let settings = json!({"provider": "claude_code", "claude_code_model": "opus", "claude_code_reasoning": "high",
+            "picture_model": "haiku", "picture_effort": "medium", "illustration_model": ""});
+        let settings = settings.as_object().unwrap();
+        let built = |feature: &str| make_provider(&Value::Object(feature_settings(settings, feature)), None).unwrap();
+        let picture = built("picture");
+        assert_eq!((picture.model.as_str(), picture.picture_effort.as_str()), ("haiku", "medium"));
+        // Empty keeps the model of the tool, and the low level of picture calls, whatever the text calls run at.
+        let illustration = built("illustration");
+        assert_eq!((illustration.model.as_str(), illustration.picture_effort.as_str()), ("opus", "low"));
+        assert!(picture.claude_picture_args(&[], &json!({"type": "object"})).windows(2).any(|pair| pair == ["--effort", "medium"]));
+        // The text calls are not changed by a feature.
+        assert_eq!(make_provider(&Value::Object(settings.clone()), None).unwrap().model, "opus");
+    }
+
 }

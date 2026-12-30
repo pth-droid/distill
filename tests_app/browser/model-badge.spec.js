@@ -44,7 +44,7 @@ test('the engine lists the Claude classes and a Codex list', async ({request}) =
 
 test('each subscription card shows its model and switches to another class', async ({page, request}) => {
   await page.route('**/api/models', route => route.fulfill({json: catalog}));
-  await page.goto('/#settings/ai');
+  await page.goto('/#settings/defaults');
   const codex = page.locator('#codex-model-pick');
   const claude = page.locator('#claude-model-pick');
   await expect(claude).toHaveValue('sonnet');
@@ -71,7 +71,7 @@ test('each subscription card shows its model and switches to another class', asy
 
 test('Other model shows a name field, and the typed name is the one chosen', async ({page}) => {
   await page.route('**/api/models', route => route.fulfill({json: catalog}));
-  await page.goto('/#settings/ai');
+  await page.goto('/#settings/defaults');
   await expect(page.locator('#claude-status')).not.toHaveText('Checking');
   await expect(page.locator('#claude-code-model')).toBeHidden();
   await page.locator('#claude-model-pick').selectOption({label: 'Other model…'});
@@ -80,23 +80,22 @@ test('Other model shows a name field, and the typed name is the one chosen', asy
   await expect(page.locator('#settings-form')).toBeVisible();
   await page.locator('#claude-model-pick').selectOption('opus');
   await expect(page.locator('#claude-code-model')).toBeHidden();
-  await page.goto('/#settings/defaults');
-  await expect(page.locator('#settings-defaults input[type="text"], #settings-defaults input:not([type])')).toHaveCount(0);
 });
 
 test('each subscription card keeps its reasoning level', async ({page, request}) => {
   await page.route('**/api/models', route => route.fulfill({json: catalog}));
-  await page.goto('/#settings/ai');
+  await page.goto('/#settings/defaults');
   await expect(page.locator('#claude-status')).not.toHaveText('Checking');
   const codex = page.locator('#codex-effort-pick');
   const claude = page.locator('#claude-effort-pick');
   await expect(codex).toHaveValue('');
   await expect(claude.locator('option:checked')).toHaveText('Effort: Low · default');
-  // The model and the effort of a card stand on one row, on the same line in both cards. All four are read at once,
+  // The model and the effort of a tool stand on one row. All four are read at once,
   // so that the section's entrance does not move the page between two readings.
   const tops = await page.evaluate(() => ['codex-model', 'codex-effort', 'claude-model', 'claude-effort']
     .map(name => document.getElementById(`${name}-pick`).getBoundingClientRect().top));
-  expect(Math.max(...tops) - Math.min(...tops)).toBeLessThan(2);
+  expect(Math.abs(tops[0] - tops[1])).toBeLessThan(2);
+  expect(Math.abs(tops[2] - tops[3])).toBeLessThan(2);
   await codex.selectOption('high');
   await claude.selectOption('medium');
   await page.getByRole('button', {name: 'Save preferences', exact: true}).click();
@@ -119,11 +118,9 @@ test('a change made before the saved settings arrive stays, and can be saved', a
   const held = new Promise(resolve => { answer = resolve; });
   await page.route('**/api/models', route => route.fulfill({json: catalog}));
   await page.route('**/api/settings', async route => { if (route.request().method() === 'GET') await held; await route.continue(); });
-  await page.goto('/#settings/ai');
-  await page.locator('#claude-model-pick').selectOption('opus');
   await page.goto('/#settings/defaults');
+  await page.locator('#claude-model-pick').selectOption('opus');
   await page.locator('#settings-language').selectOption(language);
-  await page.locator('#allow-paid').setChecked(!before.allow_paid_llm);
   await expect(page.locator('#claude-status')).toHaveText('Checking');
   answer();
 
@@ -132,11 +129,10 @@ test('a change made before the saved settings arrive stays, and can be saved', a
   await expect(page.locator('#claude-code-model')).toHaveValue('opus');
   await expect(page.locator('#claude-model-pick')).toHaveValue('opus');
   await expect(page.locator('#settings-language')).toHaveValue(language);
-  await expect(page.locator('#allow-paid')).toBeChecked({checked: !before.allow_paid_llm});
   await expect(page.locator('#settings-level')).toHaveValue(before.knowledge_level);
   await expect(page.locator('#settings-form')).toBeVisible();
   await page.getByRole('button', {name: 'Save preferences', exact: true}).click();
   await expect(page.locator('#notice')).toContainText('Preferences saved');
   const saved = (await (await request.get('/api/settings')).json()).preferences;
-  expect(saved).toMatchObject({claude_code_model: 'opus', language, allow_paid_llm: !before.allow_paid_llm, knowledge_level: before.knowledge_level});
+  expect(saved).toMatchObject({claude_code_model: 'opus', language, knowledge_level: before.knowledge_level});
 });

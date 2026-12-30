@@ -69,8 +69,8 @@ impl Service {
     /// Where a person saves the key, for the messages.
     pub fn key_place(self) -> &'static str {
         match self {
-            Self::Gemini => "Settings, under Voice",
-            Self::Soniox => "Settings, under Transcription",
+            Self::Gemini => "Settings, under Services API Key",
+            Self::Soniox => "Settings, under Services API Key",
         }
     }
 

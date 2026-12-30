@@ -121,7 +121,7 @@ test('AC-V26: with no voice service the voice is Off, cannot be changed, and the
   await expect(yes(page)).toBeHidden();
   await page.locator('#video-row').getByRole('link', {name: 'Set up the voice in Settings'}).click();
   await expect(page.getByRole('heading', {name: 'Voice', exact: true})).toBeVisible();
-  await expect(page).toHaveURL(/#settings\/voice$/);
+  await expect(page).toHaveURL(/#settings\/ai$/);
 });
 
 test('AC-V26, AC-V29: with a service the voice starts On, the row names it, and the yes is asked beside a subscription tool', async ({page}) => {
@@ -205,16 +205,6 @@ test('AC-V29: a yes for the voice does not stay behind when the video is turned 
   await expect(yes(page)).not.toBeChecked();
 });
 
-test('AC-V29: with the standing setting nothing is asked, and the row still says that the voice can charge', async ({page}) => {
-  await page.goto('/#library');
-  await setKey(page);
-  await prefer(page, {allow_paid_llm: true});
-  await openStart(page);
-  await format(page, 'Wide 16:9').click();
-  await expect(page.locator('#new-paid-row')).toBeHidden();
-  await expect(page.locator('#video-row')).toContainText('Gemini reads the words aloud and can charge for it.');
-});
-
 test('the estimate line says that a video is included', async ({page}) => {
   await page.route('**/api/estimate', route => route.fulfill({json: {seconds: 1500, source_seconds: 600, basis: 'default'}}));
   await openStart(page);
@@ -257,13 +247,15 @@ test('a source that is already saved: the box offers a video of the saved piece 
 });
 
 test('AC-V30: Settings has the Voice section: set, replace and remove the key, which is never shown again', async ({page}) => {
-  await page.goto('/#settings/voice');
-  const section = page.locator('#settings-voice');
+  await page.goto('/#settings/ai');
+  const section = page.locator('#settings-ai');
+  const card = section.locator('form[data-provider="gemini_voice"]');
   const field = section.getByLabel(/Gemini API key/);
   await expect(section.locator('#gemini_voice-status')).toHaveText('No key');
-  await expect(section).toContainText('Only the words to say and the name of the voice go to Gemini.');
-  await expect(section).toContainText('Gemini can charge your account');
-  await expect(section.getByRole('button', {name: 'Remove saved key'})).toBeHidden();
+  const voiceTab = page.locator('#settings-voice');
+  await expect(voiceTab).toContainText('Only the words to say and the name of the voice go to Gemini.');
+  await expect(voiceTab).toContainText('Gemini can charge your account');
+  await expect(card.getByRole('button', {name: 'Remove saved key'})).toBeHidden();
   await field.fill(KEY);
   await field.press('Enter');
   await expect(page.locator('#notice')).toHaveText('The key for the voice is saved.');
@@ -273,15 +265,15 @@ test('AC-V30: Settings has the Voice section: set, replace and remove the key, w
   expect(await page.content()).not.toContain(KEY);
   await field.fill(`${KEY}-2`);
   const put = page.waitForRequest(request => request.method() === 'PUT' && request.url().endsWith('/api/credentials/gemini_voice'));
-  await section.getByRole('button', {name: 'Replace key'}).click();
+  await card.getByRole('button', {name: 'Replace key'}).click();
   expect((await put).postDataJSON()).toEqual({key: `${KEY}-2`});
   await expect(field).toHaveValue('');
   // The row knows the key without a reload.
   await page.locator('.nav-item[data-view="new"]').click();
   await format(page, 'Upright 9:16').click();
   await expect(voice(page, 'On')).toHaveAttribute('aria-pressed', 'true');
-  await page.goto('/#settings/voice');
-  await section.getByRole('button', {name: 'Remove saved key'}).click();
+  await page.goto('/#settings/ai');
+  await card.getByRole('button', {name: 'Remove saved key'}).click();
   await expect(page.locator('#notice')).toHaveText('The key for the voice is removed.');
   await expect(section.locator('#gemini_voice-status')).toHaveText('No key');
   await page.locator('.nav-item[data-view="new"]').click();
@@ -313,10 +305,11 @@ test('AC-V18: the row works with the keyboard, and it is in English also when th
   await page.goto('/#settings/voice');
   const section = page.locator('#settings-voice');
   await expect(section.getByRole('heading', {name: 'Voice', exact: true})).toBeVisible();
-  await expect(section.locator('#gemini_voice-status')).toHaveText('Key available');
   await expect(section).toHaveAttribute('lang', 'en');
   expect(await section.innerText()).not.toMatch(VIETNAMESE);
-  await section.getByRole('button', {name: 'Remove saved key'}).click();
+  await page.goto('/#settings/ai');
+  await expect(page.locator('#gemini_voice-status')).toHaveText('Key available');
+  await page.locator('form[data-provider="gemini_voice"]').getByRole('button', {name: 'Remove saved key'}).click();
   await expect(page.locator('#notice')).toHaveText('The key for the voice is removed.');
 });
 

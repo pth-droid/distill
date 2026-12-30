@@ -221,8 +221,8 @@ test('AC-V29: "Make without voice" gives a silent video with no further voice re
   await waitFor(page, id, 'failed');
   const asked = await voiceRequests(page);
   await openPiece(page, name);
-  await expect(panel(page)).toContainText('Gemini did not accept the key. Replace the key in Settings, then try again.');
-  await expect(panel(page).getByRole('link', {name: 'Open the voice settings'})).toHaveAttribute('href', '#settings/voice');
+  await expect(panel(page)).toContainText('Gemini did not accept the key. Replace the key in Settings, under Services API Key, then try again.');
+  await expect(panel(page).getByRole('link', {name: 'Open Services API Key'})).toHaveAttribute('href', '#settings/ai');
   const sent = watch(page);
   await button(page, 'Make without voice').click();
   await expect(player(page)).toBeVisible({timeout: 15000});

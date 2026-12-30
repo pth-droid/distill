@@ -4,12 +4,16 @@ const srt = '1\n00:00:10,000 --> 00:00:15,000\nHeating affects reaction speed.\n
 const crumbs = page => page.getByRole('navigation', {name: 'Breadcrumb'});
 const hex = (page, name) => page.getByRole('textbox', {name: `${name} hex code`, exact: true});
 
+const {transcriptionKey} = require('./transcription-key');
+
 test('settings: linked sections, a save bar for unsaved defaults, and look cards that open the look editor', async ({page}) => {
   await page.goto('/#settings');
   await expect(page.locator('#storage-details')).not.toBeEmpty();
+  // A transcription service can be chosen only with its key.
+  await transcriptionKey(page, 'groq');
   // Seven sections, linked beside them; a link shows its section alone and the address names it. The section of the AI
   // illustrations (change ai-illustrations) is named in the language of the Settings.
-  await expect(page.locator('.settings-nav a')).toHaveText([/Defaults$/, /Slide looks$/, /AI Analyzer$/, /Illustration Image$/, /Transcription$/, /Voice$/, /Keyboard$/, /Library and tools$/]);
+  await expect(page.locator('.settings-nav a')).toHaveText([/Defaults$/, /Slide looks$/, /Services API Key$/, /Illustration Image$/, /Transcription$/, /Voice$/, /Keyboard$/, /Library and tools$/]);
   await page.locator('.settings-nav a[data-section="audio"]').click();
   await expect(page).toHaveURL(/#settings\/audio$/);
   await expect(page.locator('#settings-audio')).toBeVisible();

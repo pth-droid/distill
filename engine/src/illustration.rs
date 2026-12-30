@@ -158,12 +158,72 @@ pub fn can_be_chosen(map: &Map<String, Value>, provider_id: &str) -> bool {
 
 /// The price per picture that a saved connection names, in US dollars. `None` when the connection holds none.
 pub fn price_per_picture(map: &Map<String, Value>, id: &str) -> Option<f64> {
-    map.get("api_connections")?
-        .as_object()?
-        .get(id)?
-        .get("price_per_picture")?
-        .as_f64()
-        .filter(|price| price.is_finite() && *price >= 0.0)
+    let connection = map.get("api_connections")?.as_object()?.get(id)?;
+    let own = connection.get("price_per_picture").and_then(Value::as_f64).filter(|price| price.is_finite() && *price >= 0.0);
+    let Some(model) = gemini_picture_model(map, id) else { return own };
+    let list = GEMINI_IMAGE_MODELS.iter().find(|(name, ..)| *name == model).map(|(_, _, price, ..)| *price);
+    // The price that the person typed is the one of the model that the connection names, not of another.
+    if connection.get("model").and_then(Value::as_str).map(str::trim) == Some(model.as_str()) { own.or(list) } else { list }
+}
+
+/// The Gemini models that make pictures at Google's own address, the recommended one first: id, name, and Google's list
+/// price in USD for one picture of the size that the app asks for (1K). Read from Google's pages on 2026-12-30; a change
+/// by Google does not change this list. Then the effort levels that the model lets a request choose, in the words of the
+/// app, and the one that Google uses when none is sent: Google's `minimal` is the app's `low`; Pro has no choice.
+pub const GEMINI_IMAGE_MODELS: [(&str, &str, f64, &[&str], &str); 3] = [
+    ("gemini-nano-banana-2.1", "Nano Banana 2.1", 0.0336, &["low", "medium", "high"], "medium"),
+    ("gemini-3.1-flash-lite-image", "Nano Banana 2 Lite", 0.0336, &["low", "high"], "low"),
+    ("gemini-3-pro-image", "Nano Banana Pro", 0.134, &[], ""),
+];
+
+/// A Gemini connection at Google's own base address, where the model can be chosen for this feature. A gateway, or an
+/// address that is already a full request, keeps the model of its connection.
+fn google_connection<'a>(map: &'a Map<String, Value>, id: &str) -> Option<&'a Value> {
+    let connection = map.get("api_connections")?.as_object()?.get(id)?;
+    let endpoint = connection.get("endpoint").and_then(Value::as_str).unwrap_or_default().trim();
+    let google = endpoint.starts_with("https://generativelanguage.googleapis.com/") && !endpoint.ends_with(":generateContent");
+    (google && service_kind(map, id) == Some(ServiceKind::Gemini)).then_some(connection)
+}
+
+/// The model of a picture when `illustration_model` is empty: the connection's own when it is a picture model, else the
+/// recommended one (a connection made to analyse text names a model that cannot draw).
+fn default_picture_model(connection: &Value) -> String {
+    let own = connection.get("model").and_then(Value::as_str).unwrap_or_default().trim();
+    if own.contains("image") || own.contains("banana") { own.into() } else { GEMINI_IMAGE_MODELS[0].0.into() }
+}
+
+/// The model that a Gemini connection at Google draws with; `None` for every other service.
+pub fn gemini_picture_model(map: &Map<String, Value>, id: &str) -> Option<String> {
+    let connection = google_connection(map, id)?;
+    let chosen = map.get("illustration_model").and_then(Value::as_str).filter(|_| settings(map).provider.as_deref() == Some(id));
+    let listed = chosen.filter(|model| GEMINI_IMAGE_MODELS.iter().any(|(name, ..)| name == model));
+    Some(listed.map(str::to_string).unwrap_or_else(|| default_picture_model(connection)))
+}
+
+/// The thinking level that a picture request names: the chosen effort of this service, where the model offers it and it
+/// is not the one that Google uses anyway.
+fn gemini_thinking(map: &Map<String, Value>, id: &str) -> Option<&'static str> {
+    let model = gemini_picture_model(map, id)?;
+    let (.., levels, standard) = GEMINI_IMAGE_MODELS.iter().find(|(name, ..)| *name == model)?;
+    let chosen = map.get("illustration_effort").and_then(Value::as_str).filter(|_| settings(map).provider.as_deref() == Some(id))?;
+    let level = levels.iter().find(|level| **level == chosen && *level != standard)?;
+    Some(if *level == "low" { "minimal" } else { level })
+}
+
+/// The settings that a picture of this service is made with: its own model and effort, where the service has them.
+fn picture_settings(map: &Map<String, Value>, id: &str) -> Map<String, Value> {
+    let mut own = map.clone();
+    own.insert("provider".into(), json!(id));
+    let mut own = crate::providers::feature_settings(&own, "illustration");
+    if let Some(model) = gemini_picture_model(map, id) {
+        if let Some(connection) = own.get_mut("api_connections").and_then(|all| all.get_mut(id)).and_then(Value::as_object_mut) {
+            connection.insert("model".into(), json!(model));
+            if let Some(level) = gemini_thinking(map, id) {
+                connection.insert("picture_thinking".into(), json!(level));
+            }
+        }
+    }
+    own
 }
 
 /// The services that Settings offers for illustrations: Claude Code (SVG only), Codex, and each saved Gemini and
@@ -174,7 +234,10 @@ pub fn provider_options(map: &Map<String, Value>, has_key: &dyn Fn(&str) -> bool
     let mut options = Vec::new();
     let styles = |kind: ServiceKind| kind.styles().into_iter().map(|style| json!(style.name())).collect::<Vec<_>>();
     for (id, kind, model_key) in [(PROVIDER_ID, ServiceKind::ClaudeCode, "claude_code_model"), (CODEX_ID, ServiceKind::Codex, "codex_model")] {
-        let model = crate::providers::make_provider(&json!({"provider": id, model_key: map.get(model_key)}), None)
+        // The model of this feature, when it has one, else the model of the subscription tool.
+        let chosen_here = map.get("illustration_provider").and_then(Value::as_str) == Some(id);
+        let own = map.get("illustration_model").filter(|_| chosen_here).filter(|value| value.as_str().is_some_and(|text| !text.is_empty()));
+        let model = crate::providers::make_provider(&json!({"provider": id, model_key: own.or_else(|| map.get(model_key))}), None)
             .map(|provider| provider.model)
             .unwrap_or_default();
         let found = crate::providers::cli_tool_found(id);
@@ -203,17 +266,26 @@ pub fn provider_options(map: &Map<String, Value>, has_key: &dyn Fn(&str) -> bool
         } else {
             None
         };
-        options.push(json!({
+        let google = google_connection(map, id);
+        let mut option = json!({
             "id": id,
             "kind": kind.name(),
             "label": crate::provider_config::provider_label(&value, id),
-            "model": text("model"),
+            "model": gemini_picture_model(map, id).unwrap_or_else(|| text("model").to_string()),
             "can_make": reason.is_none(),
             "reason": reason,
             "styles": styles(kind),
             "billed": true,
             "price_per_picture": price_per_picture(map, id),
-        }));
+        });
+        if let Some(connection) = google {
+            option["image_models"] = GEMINI_IMAGE_MODELS
+                .iter()
+                .map(|(name, title, price, levels, standard)| json!({"id": name, "name": title, "price": price, "efforts": levels, "default_effort": standard}))
+                .collect();
+            option["default_model"] = json!(default_picture_model(connection));
+        }
+        options.push(option);
     }
     options
 }
@@ -975,8 +1047,7 @@ pub fn prepare(context: &Context<'_>, request: &Request) -> Prepared {
     let provider = service
         .zip(chosen.provider.as_deref())
         .and_then(|(_, id)| {
-            let mut own = context.settings.clone();
-            own.insert("provider".into(), json!(id));
+            let own = picture_settings(context.settings, id);
             crate::providers::make_provider(&Value::Object(own), context.cancelled.clone()).ok()
         });
     let price = chosen.provider.as_deref().and_then(|id| price_per_picture(context.settings, id));

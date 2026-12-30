@@ -196,11 +196,15 @@ test('slide look: choose maroon and beige on the start view, and keep a default 
   }
 });
 
+const {transcriptionKey} = require('./transcription-key');
+
 test('settings choose a transcription service for each kind of recording', async ({page}) => {
   await page.goto('/#settings');
   // Wait for saved settings; they replace the form's initial values when they arrive.
   await expect(page.locator('#storage-details')).not.toBeEmpty();
   try {
+    await expect(page.locator('#transcribe-lecture option[value="groq"]')).toHaveText('Groq Whisper – add a key in Services API Key');
+    await transcriptionKey(page, 'groq');
     await expect(page.locator('#transcribe-meeting')).toHaveValue('soniox');
     await expect(page.locator('#transcribe-lecture')).toHaveValue('soniox');
     await expect(page.locator('#transcribe-video')).toHaveValue('soniox');

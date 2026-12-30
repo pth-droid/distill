@@ -11,13 +11,21 @@ function providerName(id, connections=state.settings?.preferences.api_connection
   return connections[id]?.name||(id.startsWith('api_')?'Saved API connection':id.replaceAll('_',' '));
 }
 
+const NEEDS_KEY=' – add a key in Services API Key';
+// A saved connection (or DeepSeek) that asks for a key and has none. It is listed, marked, and cannot be newly chosen.
+function lacksKey(id, preferences=state.settings?.preferences, credentials=state.settings?.credentials) {
+  const connection=preferences?.api_connections?.[id];
+  if(!connection&&id!=='deepseek')return false;
+  return (connection?.requires_key??id!=='selfhost')&&!credentials?.[id]?.configured;
+}
+
 function providerOptions(selected='') {
   const connections=state.settings?.preferences.api_connections||{};
   const options=[['codex','Codex subscription'],['claude_code','Claude subscription']];
   if(selected==='deepseek'||state.settings?.preferences.provider==='deepseek'||state.settings?.credentials?.deepseek?.configured)options.push(['deepseek','DeepSeek · saved connection']);
   Object.entries(connections).forEach(([id,value])=>options.push([id,`${providerName(id,connections)} · ${value.model||'Set a model'}`]));
   if(selected&&!options.some(([id])=>id===selected))options.push([selected,`${providerName(selected)} · unavailable`]);
-  return options.map(([id,label])=>`<option value="${escapeHTML(id)}" ${id===selected?'selected':''}>${escapeHTML(label)}</option>`).join('');
+  return options.map(([id,label])=>{const lacks=lacksKey(id);return`<option value="${escapeHTML(id)}" ${id===selected?'selected':lacks?'disabled':''}>${escapeHTML(label)}${lacks?NEEDS_KEY:''}</option>`;}).join('');
 }
 
 function renderConnections(preferences, credentials) {

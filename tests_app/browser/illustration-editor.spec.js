@@ -18,14 +18,14 @@ const WORDS = {
   vi: {
     title: 'Picture slides fixture (vi)', make: 'Thêm ảnh minh họa', again: 'Tạo lại ảnh', remove: 'Xóa ảnh', submit: 'Tạo ảnh', yes: 'Đồng ý, tạo ảnh', no: 'Không', stop: 'Dừng',
     wishLabel: 'Bạn muốn ảnh vẽ gì? (không bắt buộc)', count0: '0 / 300 ký tự', placeholder: /cái cây có nhiều nhánh/,
-    cost: /giới hạn sử dụng của gói thuê bao Claude Code/, tick: /Không hỏi lại trong lần chỉnh sửa này/, done: /Ảnh đã được đặt vào slide/, stopped: /Đã dừng\. Không có ảnh nào được tạo/,
+    cost: /giới hạn sử dụng của gói thuê bao Claude/, tick: /Không hỏi lại trong lần chỉnh sửa này/, done: /Ảnh đã được đặt vào slide/, stopped: /Đã dừng\. Không có ảnh nào được tạo/,
     limit: /Gói thuê bao đã hết lượt dùng/, refused: /AI đã vẽ hai lần/, login: /Claude Code chưa đăng nhập/, missing: /Không tìm thấy Claude Code trên máy này/,
     tooMany: /Slide này có hơn 4 ý/, capText: /Bài này đã có 20 ảnh, đã tới mức 20/, running: /Đang vẽ ảnh/, retry: 'Thử lại',
   },
   en: {
     title: 'Picture slides fixture (en)', make: 'Add illustration', again: 'Make the picture again', remove: 'Remove picture', submit: 'Make the picture', yes: 'Yes, make it', no: 'No', stop: 'Stop',
     wishLabel: 'What should the picture show? (optional)', count0: '0 of 300 characters', placeholder: /a tree with branches/,
-    cost: /usage limits of your Claude Code subscription/, tick: /Do not ask again in this editing session/, done: /The picture is on the slide/, stopped: /Stopped\. No picture was made/,
+    cost: /usage limits of your Claude subscription/, tick: /Do not ask again in this editing session/, done: /The picture is on the slide/, stopped: /Stopped\. No picture was made/,
     limit: /The usage limit of your subscription was reached/, refused: /The AI drew twice/, login: /Claude Code is not signed in/, missing: /Claude Code was not found on this computer/,
     tooMany: /more than 4 points/, capText: /already has 20 pictures, and the cap is 20/, running: /Drawing the picture/, retry: 'Try again',
   },
@@ -156,7 +156,7 @@ for (const language of ['vi', 'en']) {
     const card = dialog(page).locator('#picture-card');
     await expect(card).toBeVisible();
     await expect(card).toBeFocused();
-    await expect(card).toContainText('Claude Code');
+    await expect(card).toContainText('Claude');
     await expect(card).toContainText(words.cost);
     await expect(card).toContainText(language === 'vi' ? '0 / 20' : '0 of 20');
     expect(await card.innerText()).not.toMatch(MONEY);

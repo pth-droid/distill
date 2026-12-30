@@ -149,7 +149,7 @@ function applyDefaults(saved){const preferences={...saved,...earlyPage};earlyPag
 // each class to switch to. Choosing one fills the model field of Defaults and shows the save bar; the default is saved as empty.
 const OTHER_MODEL='__other__';
 const MODEL_TOOLS=[['codex-model','codex','codex-model-pick'],['claude-code-model','claude_code','claude-model-pick']];
-async function loadModels(){try{state.models=await json('/api/models');}catch{state.models=null;}renderModelPicks();}
+async function loadModels(){try{state.models=await json('/api/models');}catch{state.models=null;}renderModelPicks();paintFeatureModels();}
 // Both cards name a model by its class alone ("Sonnet", "Terra"): Claude's names have no version, so Codex's show none.
 // A second version of a class that the list already has is told apart by its number.
 function modelName(value,options){const listed=options.find(option=>option.id.toLowerCase()===value.toLowerCase());if(listed)return listed.class||listed.name;const gpt=/^gpt-([\d.]+)-([a-z]+)$/i.exec(value);const word=gpt?gpt[2]:/^[a-z]+$/.test(value)?value:'';if(!word)return value;const name=word[0].toUpperCase()+word.slice(1);return gpt&&options.some(option=>option.class===name)?`${name} ${gpt[1]}`:name;}
@@ -157,11 +157,51 @@ function renderModelPicks(){for(const[field,tool,id]of MODEL_TOOLS){const info=s
 // "Other model…" shows the name field of that card, for a model that the list does not offer.
 for(const[field,tool,id]of MODEL_TOOLS){$(id).addEventListener('change',event=>{event.stopPropagation();const custom=$(field).closest('.model-custom');const value=$(id).value;custom.hidden=value!==OTHER_MODEL;if(value===OTHER_MODEL){renderModelPicks();$(field).focus();return;}const info=state.models?.[tool];$(field).value=info&&value.toLowerCase()===String(info.default).toLowerCase()?'':value;$(field).dispatchEvent(new Event('input',{bubbles:true}));renderModelPicks();});$(field).addEventListener('input',renderModelPicks);}
 function renderModelDefaults(){renderModelPicks();const names=state.settings?.default_models||{};for(const[field,tool]of[['codex-model','codex'],['claude-code-model','claude_code']]){const name=names[tool]||'';$(field).placeholder=name;$(`${field}-hint`).textContent=name?`Empty uses ${name}. Type CLI default to use the tool's own default.`:''}}
-async function loadSettings(apply=true){const result=await json('/api/settings');state.settings=result;applyLocalText();const prefs=result.preferences;renderLooks(result.looks);renderConnections(prefs,result.credentials);if(apply)applyDefaults(prefs);$('settings-language').value=prefs.language;$('settings-level').value=prefs.knowledge_level;$('settings-provider').value=prefs.provider;$('codex-model').value=prefs.codex_model||'';$('claude-code-model').value=prefs.claude_code_model||'';$('codex-effort-pick').value=prefs.codex_reasoning||'';$('claude-effort-pick').value=prefs.claude_code_reasoning||'';renderModelDefaults();$('deepseek-model').value=prefs.deepseek_model||'';checkRadio('settings-output',prefs.output_format||'page');checkRadio('settings-look',prefs.slide_theme||'forest');checkRadio('settings-voice-service',prefs.voice_service||'gemini');document.querySelectorAll('[data-workflow]').forEach(select=>select.value=prefs.transcription_providers?.[select.dataset.workflow]||'soniox');$('groq-model').value=prefs.groq_model;$('local-whisper-model').value=prefs.local_whisper_model||'large-v3-turbo';$('local-whisper-status').textContent=state.settings.tools['local-whisper']?'The local model (Qwen3-ASR) is on this computer.':'The local model (Qwen3-ASR, about 2.2 GB) downloads once, the first time you transcribe on this computer.';$('groq-free').checked=prefs.groq_free_only;importHelp();$('allow-paid').checked=prefs.allow_paid_llm;$('retain-audio').checked=prefs.retain_audio;['codex','claude'].forEach(tool=>{$(tool+'-status').textContent=result.tools[tool]?'CLI available':'CLI not found';$(tool+'-status').classList.toggle('ok',Boolean(result.tools[tool]));});['deepseek','groq','soniox'].forEach(provider=>{const value=result.credentials?.[provider];const configured=typeof value==='boolean'?value:Boolean(value?.configured);$(provider+'-status').textContent=configured?'Key available':'No key';$(provider+'-status').classList.toggle('ok',configured);});const storage=result.storage;$('library-folder').value=storage.path;$('storage-details').textContent=`${storage.path} · ${(storage.size_bytes/1024/1024).toFixed(1)} MB`;renderPictureSettings(result);renderIllustrationSettings(result);paintVideo();loadVideoInfo();state.savedSettings=JSON.stringify(settingsPreferences());settingsChanged();return result;}
+// Settings had a choice that let paid API requests run without a yes for each page. It is gone: a library that still has
+// it on is turned off once, here, so that every paid request is asked for.
+async function dropStandingApproval(preferences){if(!preferences.allow_paid_llm)return;await json('/api/settings',{method:'PUT',body:JSON.stringify({allow_paid_llm:false})});preferences.allow_paid_llm=false;}
+async function loadSettings(apply=true){const result=await json('/api/settings');state.settings=result;await dropStandingApproval(result.preferences);applyLocalText();const prefs=result.preferences;renderLooks(result.looks);renderConnections(prefs,result.credentials);if(apply)applyDefaults(prefs);$('settings-language').value=prefs.language;$('settings-level').value=prefs.knowledge_level;$('settings-provider').value=prefs.provider;$('codex-model').value=prefs.codex_model||'';$('claude-code-model').value=prefs.claude_code_model||'';$('codex-effort-pick').value=prefs.codex_reasoning||'';$('claude-effort-pick').value=prefs.claude_code_reasoning||'';renderModelDefaults();$('deepseek-model').value=prefs.deepseek_model||'';checkRadio('settings-output',prefs.output_format||'page');checkRadio('settings-look',prefs.slide_theme||'forest');checkRadio('settings-voice-service',prefs.voice_service||'gemini');document.querySelectorAll('[data-workflow]').forEach(select=>select.value=prefs.transcription_providers?.[select.dataset.workflow]||'soniox');$('groq-model').value=prefs.groq_model;$('local-whisper-model').value=prefs.local_whisper_model||'large-v3-turbo';$('local-whisper-status').textContent=state.settings.tools['local-whisper']?'The local model (Qwen3-ASR) is on this computer.':'The local model (Qwen3-ASR, about 2.2 GB) downloads once, the first time you transcribe on this computer.';$('groq-free').checked=prefs.groq_free_only;importHelp();$('retain-audio').checked=prefs.retain_audio;['codex','claude'].forEach(tool=>{$(tool+'-status').textContent=result.tools[tool]?'CLI available':'CLI not found';$(tool+'-status').classList.toggle('ok',Boolean(result.tools[tool]));});['deepseek','groq','soniox'].forEach(provider=>{const value=result.credentials?.[provider];const configured=typeof value==='boolean'?value:Boolean(value?.configured);$(provider+'-status').textContent=configured?'Key available':'No key';$(provider+'-status').classList.toggle('ok',configured);});const storage=result.storage;$('library-folder').value=storage.path;$('storage-details').textContent=`${storage.path} · ${(storage.size_bytes/1024/1024).toFixed(1)} MB`;renderPictureSettings(result);paintTranscriptionChoices();renderIllustrationSettings(result);for(const feature of FEATURES){paintFeatureModels(feature,prefs[`${feature}_model`]||'',prefs[`${feature}_effort`]||'');}paintVideo();loadVideoInfo();state.savedSettings=JSON.stringify(settingsPreferences());settingsChanged();return result;}
 // Preferences on the Settings page. The save bar shows while they differ from what is saved.
-function settingsPreferences(){return{language:$('settings-language').value,knowledge_level:$('settings-level').value,provider:$('settings-provider').value,codex_model:$('codex-model').value.trim(),claude_code_model:$('claude-code-model').value.trim(),codex_reasoning:$('codex-effort-pick').value,claude_code_reasoning:$('claude-effort-pick').value,deepseek_model:$('deepseek-model').value.trim(),output_format:radioValue('settings-output')||'page',slide_theme:radioValue('settings-look')||'forest',voice_service:radioValue('settings-voice-service')||'gemini',transcription_providers:Object.fromEntries([...document.querySelectorAll('[data-workflow]')].map(select=>[select.dataset.workflow,select.value])),groq_model:$('groq-model').value,local_whisper_model:$('local-whisper-model').value,groq_free_only:$('groq-free').checked,allow_paid_llm:$('allow-paid').checked,retain_audio:$('retain-audio').checked,picture_provider:$('settings-picture-provider').value,illustration_provider:$('settings-illustration-provider').value,illustration_style:radioValue('settings-illustration-style')||'illustration'};}
+// Each feature that draws on a subscription tool has its own model and effort, kept in `{feature}_model` and
+// `{feature}_effort`. An empty model is the model of the analysis. A saved connection has its model in the connection.
+const FEATURES=['picture','illustration'];
+// The levels of the chosen service, the default one first and saved as empty.
+const EFFORT_NAMES={low:'Low',medium:'Medium',high:'High'};
+function paintEffort(feature,value,levels,standard,thinking){
+  const effort=$(`settings-${feature}-effort`);$(`${feature}-effort-row`).hidden=!levels.length;
+  if(!levels.length){effort.value='';return;}
+  effort.innerHTML=`<option value="">${EFFORT_NAMES[standard]} · default</option>`+levels.filter(level=>level!==standard).map(level=>`<option value="${level}">${EFFORT_NAMES[level]}</option>`).join('');
+  effort.value=value!==standard&&levels.includes(value)?value:'';
+  if(feature==='illustration')$('illustration-effort-hint').textContent=thinking?'How long Gemini thinks before it draws. A higher level is slower and can cost a little more.':'For the picture service above, whatever the picture style.';
+}
+function paintFeatureModels(only,value,effortValue){for(const feature of only?[only]:FEATURES){
+  const tool=$(`settings-${feature}-provider`).value,field=MODEL_TOOLS.find(entry=>entry[1]===tool),select=$(`settings-${feature}-model`);
+  // A Gemini connection at Google has picture models to choose from, and some of them have effort levels.
+  const images=feature==='illustration'&&(state.illustrationServices||[]).find(option=>option.id===tool)||{};
+  const effort=$(`settings-${feature}-effort`),level=effortValue??effort.value;
+  $(`${feature}-model-row`).hidden=!field&&!images.image_models;if(feature==='picture')$('picture-effort-hint').hidden=!field;
+  const current=value??select.value;
+  if(images.image_models){
+    const priced=model=>`${model.name} · about USD ${model.price} a picture`,standard=images.image_models.find(model=>model.id===images.default_model);
+    select.innerHTML=`<option value="">Default · ${escapeHTML(standard?`${standard.name} · USD ${standard.price}`:images.default_model)}</option>`+images.image_models.map(model=>`<option value="${escapeHTML(model.id)}">${escapeHTML(priced(model))}</option>`).join('');
+    select.value=images.image_models.some(model=>model.id===current)?current:'';
+    const model=images.image_models.find(entry=>entry.id===(select.value||images.default_model));
+    paintEffort(feature,level,model?.efforts||[],model?.default_effort,true);continue;
+  }
+  paintEffort(feature,level,field?['low','medium','high']:[],'low',false);
+  const options=field&&state.models?.[tool]?.options||[],fallback=field?$(field[0]).value.trim()||state.settings?.default_models?.[tool]||'':'';
+  const rows=options.map(option=>[option.id,modelName(option.id,options)]);
+  if(current&&!rows.some(([id])=>id===current))rows.push([current,modelName(current,options)]);
+  select.innerHTML=`<option value="">Same as analysis${fallback?` (${escapeHTML(modelName(fallback,options))})`:''}</option>`+rows.map(([id,label])=>`<option value="${escapeHTML(id)}">${escapeHTML(label)}</option>`).join('');
+  select.value=current;
+}}
+// Another service has other models: the choice goes back to "Same as analysis".
+for(const feature of FEATURES)$(`settings-${feature}-provider`).addEventListener('change',()=>{paintFeatureModels(feature,'','');settingsChanged();});
+$('settings-illustration-model').addEventListener('change',()=>paintFeatureModels('illustration'));
+for(const[field]of MODEL_TOOLS)$(field).addEventListener('input',()=>paintFeatureModels());
+function settingsPreferences(){return{picture_model:$('settings-picture-model').value,picture_effort:$('settings-picture-effort').value,illustration_model:$('settings-illustration-model').value,illustration_effort:$('settings-illustration-effort').value,language:$('settings-language').value,knowledge_level:$('settings-level').value,provider:$('settings-provider').value,codex_model:$('codex-model').value.trim(),claude_code_model:$('claude-code-model').value.trim(),codex_reasoning:$('codex-effort-pick').value,claude_code_reasoning:$('claude-effort-pick').value,deepseek_model:$('deepseek-model').value.trim(),output_format:radioValue('settings-output')||'page',slide_theme:radioValue('settings-look')||'forest',voice_service:radioValue('settings-voice-service')||'gemini',transcription_providers:Object.fromEntries([...document.querySelectorAll('[data-workflow]')].map(select=>[select.dataset.workflow,select.value])),groq_model:$('groq-model').value,local_whisper_model:$('local-whisper-model').value,groq_free_only:$('groq-free').checked,retain_audio:$('retain-audio').checked,picture_provider:$('settings-picture-provider').value,illustration_provider:$('settings-illustration-provider').value,illustration_style:radioValue('settings-illustration-style')||'illustration'};}
 // The picture choice, its question and the voice service are sent only when they changed, so a library that never used them stores nothing new.
-function savedPreferences(){const body=settingsPreferences();const saved=state.settings.preferences;for(const key of['codex_reasoning','claude_code_reasoning'])if(body[key]===(saved[key]||''))delete body[key];if(body.picture_provider===(saved.picture_provider||'off'))delete body.picture_provider;if(body.voice_service===(saved.voice_service||'gemini'))delete body.voice_service;if(body.illustration_provider===(saved.illustration_provider||'off'))delete body.illustration_provider;if(body.illustration_style===(saved.illustration_style||'illustration'))delete body.illustration_style;return body;}
+function savedPreferences(){const body=settingsPreferences();const saved=state.settings.preferences;for(const key of['codex_reasoning','claude_code_reasoning','picture_model','picture_effort','illustration_model','illustration_effort'])if(body[key]===(saved[key]||''))delete body[key];if(body.picture_provider===(saved.picture_provider||'off'))delete body.picture_provider;if(body.voice_service===(saved.voice_service||'gemini'))delete body.voice_service;if(body.illustration_provider===(saved.illustration_provider||'off'))delete body.illustration_provider;if(body.illustration_style===(saved.illustration_style||'illustration'))delete body.illustration_style;return body;}
 function settingsChanged(){keepEarlyChanges();$('settings-form').hidden=!state.savedSettings||JSON.stringify(settingsPreferences())===state.savedSettings;}
 // The first settings answer fills every control (loadSettings). A change made before it arrives is noted, and put back over
 // that answer, so the save bar shows it. Only the controls that wait for a button: the others act at once.
@@ -172,7 +212,7 @@ function keepEarlyChanges(){if(!state.savedSettings||!earlyChanges.size)return;f
 // The section links follow the section in view; at the end of the page, the last section.
 const settingsSections=[...document.querySelectorAll('.settings-section')];
 // One card at a time; the save bar sits outside the cards, so a change in a hidden card can still be saved or discarded.
-function showSection(part){const current=settingsSections.find(section=>section.id==='settings-'+part)||settingsSections[0];settingsSections.forEach(section=>section.hidden=section!==current);if(current.id==='settings-ai')loadModels();if(current.id==='settings-library'){speechStatus();modelStatus();}document.querySelectorAll('.settings-nav a').forEach(link=>{const on='settings-'+link.dataset.section===current.id;link.classList.toggle('active',on);if(!on)return link.removeAttribute('aria-current');link.setAttribute('aria-current','page');link.scrollIntoView({block:'nearest',inline:'nearest'});});}
+function showSection(part){const current=settingsSections.find(section=>section.id==='settings-'+part)||settingsSections[0];settingsSections.forEach(section=>section.hidden=section!==current);if(['settings-defaults','settings-illustrations'].includes(current.id))loadModels();if(current.id==='settings-library'){speechStatus();modelStatus();}document.querySelectorAll('.settings-nav a').forEach(link=>{const on='settings-'+link.dataset.section===current.id;link.classList.toggle('active',on);if(!on)return link.removeAttribute('aria-current');link.setAttribute('aria-current','page');link.scrollIntoView({block:'nearest',inline:'nearest'});});}
 const isDeck=page=>page.metadata?.output_format==='lecture';
 function pageCard(page){const deck=isDeck(page);return`<article class="page-card" data-card="${page.id}" data-deck="${deck}"><div class="${coverTint(page.id)}" data-seed="${escapeHTML(page.id)}"><span class="cover-pin">${icon(deck?'slides':'page')}</span><span class="cover-tags"><span class="tag">${deck?'Slides':'Page'}</span><span class="tag">${page.language==='vi'?'Vietnamese':'English'}</span>${reviewedTag(page)}</span></div><div class="card-body"><h2>${escapeHTML(page.title)}</h2><p>${escapeHTML(page.summary)}</p></div><div class="card-footer"><small class="card-meta"><span>${date(page.created_at)}</span><span>${escapeHTML(page.metadata?.provider_name||providerName(page.provider))}</span></small><div class="card-buttons">${reviewButton(page)}<button type="button" class="card-delete" data-delete="${page.id}" aria-label="Delete ${escapeHTML(page.title)}" title="Delete">${icon('trash')}</button><button type="button" class="button secondary" data-open="${page.id}" data-deck="${deck}">${deck?'Present':'Explore'}${icon('arrow-right')}</button></div></div></article>`;}
 // The start view's trail: the three newest pages, from the whole library whatever the library view is filtered by.
@@ -291,7 +331,7 @@ const PICTURE_TEXT={
     costKnown:(amount)=>`About ${amount} USD (rough estimate)`,leave:(label)=>`Pictures of this video leave this computer and go to ${label}.`,
     changed:'The question changed since you saw it. Check the new one and answer it again.',yes:'Send the pictures',no:'Do not send',declineHint:'If you do not send, the job still finishes, without screen content.',
     settingsTitle:'Picture reading',settingsPurpose:'Reads slides, charts and scanned PDFs.',settingsProvider:'Read pictures with',off:'Off (default)',cannotRead:' · cannot read pictures',
-    settingsHint:'Each picture is one call. The effort above does not apply.',
+    settingsHint:'Each picture is one call.',
     usage:'Usage limits',usageText:(label)=>`Each picture is one call. The calls count against the usage limits of your ${label} subscription.`}
 };
 const pictureText=key=>(PICTURE_TEXT[state.settings?.preferences?.language]||PICTURE_TEXT.vi)[key];
@@ -319,7 +359,7 @@ function pdfPagesCard(approval){
 // The card of a PDF job that cannot ask yet: no picture provider that reads pictures is chosen. It has nothing to answer.
 function pdfSetupCard(approval){
   const pages=Number(approval.pages)||0;const total=Number(approval.total_pages)||pages;
-  return`<section class="job-approval screen-approval pdf-approval" id="pdf-setup"><h3>${icon('lock')}${escapeHTML(approval.headline||'This PDF has no readable text.')}</h3><p id="pdf-setup-message">${escapeHTML(approval.message||'')}.</p><p class="hint">${pagesWord(pages)} of ${total} need to be read as pictures. Choose a service in Settings, then press Check again to send them.</p><div class="button-row"><button type="button" class="button primary" data-view="settings/ai">Open Settings</button><button type="button" id="pdf-check-again" class="button secondary">Check again</button></div></section>`;
+  return`<section class="job-approval screen-approval pdf-approval" id="pdf-setup"><h3>${icon('lock')}${escapeHTML(approval.headline||'This PDF has no readable text.')}</h3><p id="pdf-setup-message">${escapeHTML(approval.message||'')}.</p><p class="hint">${pagesWord(pages)} of ${total} need to be read as pictures. Choose a service in Settings, then press Check again to send them.</p><div class="button-row"><button type="button" class="button primary" data-view="settings/defaults">Open Settings</button><button type="button" id="pdf-check-again" class="button secondary">Check again</button></div></section>`;
 }
 // The Settings controls: the choice lists only the providers that can read pictures (and a saved choice that
 // no longer can, marked, so the page shows what is saved).
@@ -330,34 +370,36 @@ function renderPictureSettings(result){
   document.querySelectorAll('[data-pt]').forEach(element=>{element.textContent=settingsPictureText(element.dataset.pt);});
   const readable=options.filter(option=>option.can_read);
   const saved=options.find(option=>option.id===chosen);
-  const rows=[`<option value="off">${escapeHTML(settingsPictureText('off'))}</option>`,...readable.map(option=>`<option value="${escapeHTML(option.id)}">${escapeHTML(option.label)} · ${escapeHTML(option.model)}</option>`)];
+  const rows=[`<option value="off">${escapeHTML(settingsPictureText('off'))}</option>`,...readable.map(option=>{const lacks=lacksKey(option.id,prefs,result.credentials);return`<option value="${escapeHTML(option.id)}"${lacks&&option.id!==chosen?' disabled':''}>${escapeHTML(option.label)} · ${escapeHTML(option.model)}${lacks?NEEDS_KEY:''}</option>`;})];
   if(chosen!=='off'&&!readable.some(option=>option.id===chosen))rows.push(`<option value="${escapeHTML(chosen)}">${escapeHTML(saved?.label||chosen)}${escapeHTML(settingsPictureText('cannotRead'))}</option>`);
   $('settings-picture-provider').innerHTML=rows.join('');$('settings-picture-provider').value=chosen;
 }
 // Illustration Image (change ai-illustrations, I3; names and words by the owner, 2026-12-11 and 2026-12-12). The words of this
-// Settings section are English whatever the language of the Settings, like the other tabs of Settings (AI Analyzer and the rest);
+// Settings section are English whatever the language of the Settings, like the other tabs of Settings (Services API Key and the rest);
 // the words of the slide editor follow the language of the deck (see ILLUSTRATION_EDITOR).
 const ILLUSTRATION_TEXT={nav:'Illustration Image',title:'Illustration Image',lede:'A slide can have an illustration that the AI draws. Choose the style and the service here; you make a picture from the slide editor.',
-  styleLegend:'Picture style',styleIllustration:'Illustration',styleIllustrationHint:'Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.',
-  styleRealistic:'Realistic picture',styleRealisticReason:'Needs an image service; none is set up.',
-  styleRealisticSvgOnly:'Claude makes drawings (SVG) only.',styleRealisticHint:'A lifelike picture from the service you chose.',
+  styleLegend:'Picture style',styleIllustration:'Illustration',styleIllustrationHint:'Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.',styleIllustrationBilledHint:'Flat shapes in the colours of the lesson.',
+  styleRealistic:'Realistic picture',styleRealisticReason:'A lifelike, photo-like picture. Needs Codex, Gemini or an OpenAI-compatible service.',
+  styleRealisticSvgOnly:'A lifelike, photo-like picture. Claude cannot make one; choose Codex, Gemini or an OpenAI-compatible service.',styleRealisticHint:'A lifelike picture from the service you chose.',
   providerLabel:'Picture service',off:'Off (default)',
   providerHint:'When off, the app makes no pictures.',
-  hintClaude:'Claude Code draws the picture as an SVG drawing. It uses your Claude subscription.',
+  hintClaude:'Claude draws the picture as an SVG drawing. It uses your Claude subscription.',
   hintCodex:'Codex makes the picture with its image tool. It uses your Codex subscription.',
   hintPaid:'The picture is made through the API of this connection, with the key saved in it.',
   hintMissing:'This service cannot make pictures now. Fix what its name in the list marks, then choose it again.',
-  noService:'No picture service is ready. Install Claude Code or Codex and sign in, or add a Gemini or OpenAI-compatible connection in AI Analyzer.',
+  noService:'No picture service is ready. Install Claude Code or Codex and sign in, or add a Gemini or OpenAI-compatible connection in Services API Key.',
   leaves:'The text of a slide goes to the service you choose here, to draw its picture, and each picture counts against the usage limits of the subscription.',
+  billedGoogle:'Each picture is billed to your Google account; these models have no free tier. You are asked first, with the price.',
+  leavesBilled:'The text of a slide goes to the service you choose here, to draw its picture.',
   billed:'Each picture is billed to your account at the service you chose. Set a price per picture in its connection to see it before a picture is made.',
-  addGemini:'Gemini – add a connection in AI Analyzer',addOpenAi:'OpenAI compatible – add a connection in AI Analyzer',
+  addGemini:'Gemini – add a connection in Services API Key',addOpenAi:'OpenAI compatible – add a connection in Services API Key',
   toolMissing:' · tool not found',svgOnly:' (SVG only)',keyMissing:' · key missing',modelMissing:' · model missing',addressMissing:' · address missing'};
 const illustrationText=key=>ILLUSTRATION_TEXT[key];
 // The name of the service that draws, as the person knows it: the tool, then its model when one is named.
 const illustrationService=option=>{const model=option.model&&option.model!=='CLI default'?` · ${option.model}`:'';
-  if(option.id==='claude_code')return`Claude Code${model}${illustrationText('svgOnly')}`;
+  if(option.id==='claude_code')return`Claude${model}${illustrationText('svgOnly')}`;
   if(option.id==='codex')return`Codex${model}`;
-  return`${option.kind==='openai'?'OpenAI compatible':'Gemini'} · ${option.label}${model}`;};
+  return`${option.kind==='openai'?'OpenAI compatible':'Gemini'} · ${option.label}${option.image_models?'':model}`;};
 // Why a service in the list cannot make a picture yet, as a suffix of its line.
 const ILLUSTRATION_MISSING={tool_missing:'toolMissing',key_missing:'keyMissing',model_missing:'modelMissing',address_missing:'addressMissing'};
 // The service choice lists every service in this order: Off, Claude Code, Codex, the Gemini connections, the OpenAI-compatible
@@ -394,8 +436,25 @@ function paintIllustrationChoice(){
   $('settings-realistic-reason').textContent=illustrationText(can?'styleRealisticHint':service?'styleRealisticSvgOnly':'styleRealisticReason');
   if(!can&&realistic.checked)checkRadio('settings-illustration-style','illustration');
   $('settings-illustration-bill').hidden=!(service&&service.billed);
+  $('settings-illustration-bill').textContent=illustrationText(service?.image_models?'billedGoogle':'billed');
+  // What a subscription costs nothing extra for is billed by a paid service.
+  const billed=Boolean(service&&service.billed);
+  $('settings-illustration-hint').textContent=illustrationText(billed?'styleIllustrationBilledHint':'styleIllustrationHint');
+  $('settings-illustration-leave').textContent=illustrationText(billed?'leavesBilled':'leaves');
 }
 // What leaves the computer and what counts against it, said once a subscription tool is the chosen picture reader.
+// A transcription service is chosen only once its key is saved (Local needs none). The saved choice stays, marked, so that the
+// list shows what is saved.
+const TRANSCRIPTION_KEYED=['soniox','groq'];
+function paintTranscriptionChoices(){
+  document.querySelectorAll('[data-workflow] option').forEach(option=>{
+    if(!TRANSCRIPTION_KEYED.includes(option.value))return;
+    option.dataset.label??=option.textContent;
+    const lacks=!state.settings?.credentials?.[option.value]?.configured;
+    option.textContent=option.dataset.label.split(' · ')[0]+(lacks?NEEDS_KEY:option.dataset.label.slice(option.dataset.label.indexOf(' · ')));
+    option.disabled=lacks&&option.value!==option.parentElement.value;
+  });
+}
 function renderJob(){const job=state.jobs.find(item=>item.id===state.selectedJob);if(!job){const detail=$('job-detail');detail.dataset.jobId=state.jobs.length?'':'none';detail.innerHTML=state.jobs.length?'<p class="muted">Choose a job to see its progress.</p>':NO_JOBS;return;}const focused=document.activeElement;if(focused&&$('job-detail').contains(focused)&&['INPUT','SELECT','TEXTAREA'].includes(focused.tagName))return;if(isVideoJob(job)){showJob(job,videoJobMarkup(job));return;}const progress=job.progress||{};const preferences=job.input.preferences;const units=Number.isFinite(progress.total)&&progress.total>0?`<p class="progress-units">${Math.min(progress.completed||0,progress.total)} of ${progress.total} units completed in this stage</p>`:'';const source=isSlideAdd(job)?`Slides added to a saved deck from your content · ${escapeHTML(providerName(preferences.provider,preferences.api_connections))}`:isAsk(job)?`New words for a selected text, asked in the editor · ${escapeHTML(providerName(preferences.provider,preferences.api_connections))}`:null;let content=`<h2>${escapeHTML(jobTitle(job))}</h2><p class="job-source">${source??`${job.input.url?`<span class="job-url">${escapeHTML(job.input.url)}</span><br>`:''}${preferences.output_format==='lecture'?`Lecture slides · ${escapeHTML(lookName(preferences.slide_theme))} · `:''}${job.input.recording_type?escapeHTML(workflowNames[job.input.recording_type])+' · ':''}${preferences.language==='vi'?'Vietnamese':'English'} · ${escapeHTML(providerName(preferences.provider,preferences.api_connections))} · ${escapeHTML(preferences.knowledge_level)}${job.input.video?`<br><span lang="${videoLanguage()}">${escapeHTML(videoWords().withVideo(videoWords()[job.input.video.format]))}</span>`:''}${preferences.learning_goal?`<br>Goal: ${escapeHTML(preferences.learning_goal)}`:''}`}</p><div class="job-stage">${routeMarkup(job)}<strong>${escapeHTML(jobLabel(job))}</strong><p>${escapeHTML(progress.message||'Waiting for the worker.')}</p>${units}</div>`;
   if(job.state==='waiting_for_quota'){const when=new Date(job.next_run_at*1000).toLocaleTimeString();content+=`<p class="muted">Next attempt: ${escapeHTML(when)}. Finished sections are saved.</p>`;}
   if(job.error){if(!(job.state==='awaiting_approval'&&job.approval?.reason===job.error.message))content+=job.state==='failed'?`<div class="form-error">${escapeHTML(job.error.message)}</div>`:`<div class="callout"><p>${escapeHTML(job.error.message)}</p></div>`;if(job.error.diagnostics)content+=`<details class="advanced"><summary>Diagnostic details (no key or ${isDocumentJob(job)?'document':'transcript'} text)</summary><pre class="diagnostic-log">${escapeHTML(JSON.stringify(job.error.diagnostics,null,2))}</pre></details>`;}
@@ -619,7 +678,7 @@ function openInsert(data){if(state.adding){notice('Slides are already being adde
 function insertBlank(layout){const at=state.addAt;$('insert-dialog').close();structureOp({type:'add',layout,part:at.part,index:at.at});}
 function deckPage(){return[...state.library,...(state.recent||[])].find(item=>item.id===state.readerId);}
 function openAddSlides(){const data=state.addAt,page=deckPage();$('insert-dialog').close();
-  const paid=!SUBSCRIPTION_PROVIDERS.includes(page?.provider)&&!state.settings?.preferences.allow_paid_llm;
+  const paid=!SUBSCRIPTION_PROVIDERS.includes(page?.provider);
   $('add-slides-where').textContent=`They go ${insertWhere(data)}`;$('add-slides-provider').textContent=`Written by ${page?.metadata?.provider_name||(page?providerName(page.provider):'the provider that wrote these slides')}, which wrote these slides.`;
   $('add-slides-paid-row').hidden=!paid;$('add-slides-paid').checked=false;$('add-slides-error').hidden=true;addCount();$('add-slides-dialog').showModal();$('add-slides-content').focus();}
 function addCount(){$('add-slides-count').textContent=`${$('add-slides-content').value.length} of 4000 characters. Numbers you give are kept exactly; none are made up.`;}
@@ -739,7 +798,7 @@ const ILLUSTRATION_EDITOR={
 };
 const pic={slide:[0,0],number:1,again:false,vi:false,phase:'idle',card:null,runId:'',error:'',retry:true,note:'',reload:false,stopping:false,sending:false,failures:0,timer:0,wish:'',ticked:false};
 const pictureWords=()=>ILLUSTRATION_EDITOR[pic.vi?'vi':'en'];
-const pictureTool=card=>card.provider==='claude_code'?'Claude Code':card.provider_label;
+const pictureTool=card=>card.provider==='claude_code'?'Claude':card.provider_label;
 const heldTick=()=>state.illustrationTick&&state.illustrationTick.piece===state.readerId?state.illustrationTick:null;
 const pictureAt=()=>`/api/generations/${state.readerId}/slides/picture`;
 async function pictureCall(path,options={}){

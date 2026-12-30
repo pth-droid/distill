@@ -781,10 +781,10 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .provider-access .provider-title{grid-area:1/2;align-self:center}
 .provider-access .provider-head>p{grid-column:1/-1;margin-top:10px}
 /* The two lists take equal halves, one under the other in a narrow card; the whole pill opens its list. */
-.provider-access .provider-badges{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-top:12px}
-.provider-access .model-pick{padding:0}
-.provider-access .model-pick select{flex:1;min-width:0;width:100%;padding:6px 30px 6px 12px;border-radius:999px}
-.provider-access .model-pick svg{position:absolute;right:12px;pointer-events:none}
+.provider-access .provider-badges,.tool-model .provider-badges{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));margin-top:12px}
+.provider-access .model-pick,.tool-model .model-pick{padding:0}
+.provider-access .model-pick select,.tool-model .model-pick select{flex:1;min-width:0;width:100%;padding:6px 30px 6px 12px;border-radius:999px}
+.provider-access .model-pick svg,.tool-model .model-pick svg{position:absolute;right:12px;pointer-events:none}
 .model-custom{grid-column:1/-1;margin-top:14px}
 .model-custom input{margin-bottom:0}
 .connection-editor{margin:22px 0;padding:22px;border:1px solid var(--line);border-radius:24px;background:var(--sheet-2)}
@@ -1055,3 +1055,12 @@ input[type=color]::-moz-color-swatch{border:0;border-radius:50%}
   #view-reader .frame-wrap{height:calc(100dvh - 68px);min-height:240px;border-radius:14px}
   body:has(#edit-bar:not([hidden])) #view-reader .frame-wrap{height:calc(100dvh - 120px)}
 }
+/* Model and effort of the analysis, one row for each subscription tool. */
+.tool-models{display:grid;gap:12px;margin-top:12px}
+.tool-model{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.tool-model .field-title{min-width:11rem;margin:0}
+.tool-model .provider-badges{flex:1 1 250px;min-width:0;margin-top:0}
+.tool-model .model-custom{flex-basis:100%}
+.service-group>.hint,.hub-header.service-group{margin-top:8px}
+.hub-header.service-group{padding-top:20px;border-top:1px solid var(--line)}
+.hub-header h3{margin:0 0 6px;font-size:1rem}

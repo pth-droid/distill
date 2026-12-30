@@ -98,7 +98,10 @@ fn the_service_list_has_claude_codex_and_each_gemini_and_openai_connection_and_m
     assert_eq!(
         options[2],
         json!({"id": "api_gem", "kind": "gemini", "label": "My Gemini", "model": "gemini-2.5-flash-image", "can_make": true, "reason": null,
-               "styles": ["illustration", "realistic"], "billed": true, "price_per_picture": 0.04})
+               "styles": ["illustration", "realistic"], "billed": true, "price_per_picture": 0.04, "default_model": "gemini-2.5-flash-image",
+               "image_models": [{"id": "gemini-nano-banana-2.1", "name": "Nano Banana 2.1", "price": 0.0336, "efforts": ["low", "medium", "high"], "default_effort": "medium"},
+                                {"id": "gemini-3.1-flash-lite-image", "name": "Nano Banana 2 Lite", "price": 0.0336, "efforts": ["low", "high"], "default_effort": "low"},
+                                {"id": "gemini-3-pro-image", "name": "Nano Banana Pro", "price": 0.134, "efforts": [], "default_effort": ""}]})
     );
     assert_eq!(
         options[3],
@@ -131,6 +134,24 @@ fn the_illustration_option_of_each_tool_names_the_default_model_when_none_is_typ
         let options = chosen(model.clone());
         assert_eq!((options[0]["model"].clone(), options[1]["model"].clone()), (json!(claude), json!(codex)), "{model}");
     }
+}
+
+#[test]
+fn a_gemini_picture_names_a_thinking_level_only_when_the_model_offers_it_and_it_is_not_googles_own() {
+    let level = |model: &str, effort: &str, chosen: &str| {
+        let saved = map(json!({"illustration_provider": chosen, "illustration_model": model, "illustration_effort": effort, "api_connections": {
+            "api_gem": {"name": "G", "protocol": "gemini", "endpoint": "https://generativelanguage.googleapis.com/v1beta", "model": "gemini-3.5-flash-lite"}}}));
+        picture_settings(&saved, "api_gem")["api_connections"]["api_gem"]["picture_thinking"].as_str().map(str::to_string)
+    };
+    for (model, effort, sent) in [
+        ("", "", None), ("", "low", Some("minimal")), ("", "medium", None), ("", "high", Some("high")),
+        ("gemini-3.1-flash-lite-image", "low", None), ("gemini-3.1-flash-lite-image", "medium", None), ("gemini-3.1-flash-lite-image", "high", Some("high")),
+        ("gemini-3-pro-image", "high", None),
+    ] {
+        assert_eq!(level(model, effort, "api_gem").as_deref(), sent, "{model} {effort}");
+    }
+    // The effort belongs to the chosen service: another connection keeps Google's own level.
+    assert_eq!(level("", "high", "codex"), None);
 }
 
 // ---- The colours of a look ----

@@ -61,7 +61,7 @@ test('services: Claude (SVG only), Codex and each saved Gemini and OpenAI-compat
     const by = value => options.find(option => option.value === value);
     expect(options[0]).toMatchObject({value: 'off', text: 'Off (default)', disabled: false});
     // The two tools: found in the test build, so they can be chosen.
-    expect(by('claude_code').text).toMatch(/^Claude Code.*\(SVG only\)$/);
+    expect(by('claude_code').text).toMatch(/^Claude ·.*\(SVG only\)$/);
     expect(by('codex').text).toMatch(/^Codex/);
     expect(by('claude_code').disabled || by('codex').disabled).toBe(false);
     // The saved connections that make pictures: a Gemini one by its name, an OpenAI-compatible one as such; a key that is
@@ -95,17 +95,17 @@ test('services: with Claude only "Illustration" can be chosen and "Realistic pic
     };
     // No service chosen: the picture style needs one.
     await expect(realistic).toBeDisabled();
-    await expect(reason).toHaveText('Needs an image service; none is set up.');
+    await expect(reason).toHaveText('A lifelike, photo-like picture. Needs Codex, Gemini or an OpenAI-compatible service.');
     // Claude: the drawing only, with the reason in words.
     await service.selectOption('claude_code');
     await expect(realistic).toBeDisabled();
     await expect(illustration).toBeChecked();
-    await expect(reason).toHaveText('Claude makes drawings (SVG) only.');
+    await expect(reason).toHaveText('A lifelike, photo-like picture. Claude cannot make one; choose Codex, Gemini or an OpenAI-compatible service.');
     // The three that make pictures: both styles can be chosen, and the choice is saved with the service.
     for (const id of ['codex', ids.gemini, ids.images]) {
       await service.selectOption(id);
       await expect(realistic, id).toBeEnabled();
-      await expect(reason, id).not.toHaveText('Claude makes drawings (SVG) only.');
+      await expect(reason, id).not.toHaveText('A lifelike, photo-like picture. Claude cannot make one; choose Codex, Gemini or an OpenAI-compatible service.');
     }
     await service.selectOption(ids.gemini);
     await realistic.check();
@@ -171,7 +171,7 @@ test('connection editor: the price per picture is an optional field of a Gemini 
 // before anything is saved, in the English words of the section whatever the language of the Settings.
 const HINTS = {
   off: 'When off, the app makes no pictures.',
-  claude_code: 'Claude Code draws the picture as an SVG drawing. It uses your Claude subscription.',
+  claude_code: 'Claude draws the picture as an SVG drawing. It uses your Claude subscription.',
   codex: 'Codex makes the picture with its image tool. It uses your Codex subscription.',
   paid: 'The picture is made through the API of this connection, with the key saved in it.',
 };
@@ -202,8 +202,8 @@ for (const language of ['vi', 'en']) {
 // there is one hint row for it, disabled, that says where to add one; with one or more, the hint row is gone and the real
 // connections are listed. The order is Off, Claude Code, Codex, the Gemini rows, the OpenAI-compatible rows. The words are English
 // whatever the language of the Settings.
-const GEMINI_HINT = 'Gemini – add a connection in AI Analyzer';
-const OPENAI_HINT = 'OpenAI compatible – add a connection in AI Analyzer';
+const GEMINI_HINT = 'Gemini – add a connection in Services API Key';
+const OPENAI_HINT = 'OpenAI compatible – add a connection in Services API Key';
 
 // A library with only these connections (in this order), and the Settings in this language.
 async function withSaved(page, language, definitions, use) {
@@ -231,7 +231,7 @@ for (const language of ['vi', 'en']) {
       await open(page);
       const options = await optionsOf(page);
       expect(options.map(option => option.text)).toEqual([
-        'Off (default)', expect.stringMatching(/^Claude Code/), expect.stringMatching(/^Codex/), GEMINI_HINT, OPENAI_HINT,
+        'Off (default)', expect.stringMatching(/^Claude/), expect.stringMatching(/^Codex/), GEMINI_HINT, OPENAI_HINT,
       ]);
       expect(options.map(option => option.disabled)).toEqual([false, false, false, true, true]);
       const [gemini, openai] = options.slice(3);
@@ -260,13 +260,13 @@ test('services: a saved connection of a protocol takes the place of its hint row
   await withSaved(page, 'en', [['images', connection('Images Test', 'openai', {api_key: 'k1'})], ['gemini', connection('Gemini Test', 'gemini', {api_key: 'k2'})]], async ids => {
     await open(page);
     expect((await optionsOf(page)).map(option => option.value)).toEqual(['off', 'claude_code', 'codex', ids.gemini, ids.images]);
-    expect((await optionsOf(page)).map(option => option.text).join('|')).not.toContain('add a connection in AI Analyzer');
+    expect((await optionsOf(page)).map(option => option.text).join('|')).not.toContain('add a connection in Services API Key');
   });
   // Only a Gemini connection: the OpenAI hint row stays, after it.
   await withSaved(page, 'en', [['gemini', connection('Gemini Test', 'gemini', {api_key: 'k2'})]], async ids => {
     await open(page);
     const options = await optionsOf(page);
-    expect(options.map(option => option.text.replace(/ · .*/, ''))).toEqual(['Off (default)', 'Claude Code', 'Codex', 'Gemini', OPENAI_HINT]);
+    expect(options.map(option => option.text.replace(/ · .*/, ''))).toEqual(['Off (default)', 'Claude', 'Codex', 'Gemini', OPENAI_HINT]);
     expect(options[3]).toMatchObject({value: ids.gemini, disabled: false});
     expect(options[4].disabled).toBe(true);
   });
@@ -274,7 +274,7 @@ test('services: a saved connection of a protocol takes the place of its hint row
   await withSaved(page, 'en', [['claude', connection('Anthropic Test', 'anthropic', {api_key: 'k3'})], ['one', connection('One', 'openai', {api_key: 'k4'})], ['two', connection('Two', 'openai', {api_key: 'k5'})]], async ids => {
     await open(page);
     const options = await optionsOf(page);
-    expect(options.map(option => option.text.replace(/ · .*/, ''))).toEqual(['Off (default)', 'Claude Code', 'Codex', GEMINI_HINT, 'OpenAI compatible', 'OpenAI compatible']);
+    expect(options.map(option => option.text.replace(/ · .*/, ''))).toEqual(['Off (default)', 'Claude', 'Codex', GEMINI_HINT, 'OpenAI compatible', 'OpenAI compatible']);
     expect(options.map(option => option.value).slice(4)).toEqual([ids.one, ids.two]);
     expect(options[3].disabled).toBe(true);
   });

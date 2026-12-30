@@ -56,6 +56,15 @@ async fn a_gemini_call_sends_the_prompt_with_the_key_in_a_header_and_returns_the
 }
 
 #[tokio::test]
+async fn a_gemini_call_names_the_thinking_level_of_the_connection_when_it_has_one() {
+    let service = Service::always(Reply::json(gemini_picture(&png(300, 300, 1), "image/png"))).await;
+    let mut connection = connection("gemini", &service.endpoint, "gemini-img");
+    connection["picture_thinking"] = json!("high");
+    call(&connection, Some("k")).await.0.unwrap();
+    assert_eq!(service.seen()[0].json()["generationConfig"], json!({"responseModalities": ["TEXT", "IMAGE"], "thinkingConfig": {"thinkingLevel": "high"}}));
+}
+
+#[tokio::test]
 async fn a_gemini_picture_in_a_jpeg_or_in_the_older_field_names_is_read_too() {
     let jpeg = crate::test_pictures::slide_jpeg(320, 256, 2, &[], b"");
     // A draft of a thinking model comes first and is passed over.

@@ -19,12 +19,12 @@ const VIETNAMESE = /[ạảãàáâậầấẩẫăặằắẳẵẹẻẽèé
 const WORDS = {
   vi: {
     title: 'Illustration Image', style: 'Illustration', hint: 'Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.',
-    realistic: 'Realistic picture', reason: 'Needs an image service; none is set up.', off: 'Off (default)',
+    realistic: 'Realistic picture', reason: 'A lifelike, photo-like picture. Needs Codex, Gemini or an OpenAI-compatible service.', off: 'Off (default)',
     leaves: /The text of a slide goes to the service you choose here/,
   },
   en: {
     title: 'Illustration Image', style: 'Illustration', hint: 'Flat shapes in the colours of the lesson. Uses your subscription at no extra cost.',
-    realistic: 'Realistic picture', reason: 'Needs an image service; none is set up.', off: 'Off (default)',
+    realistic: 'Realistic picture', reason: 'A lifelike, photo-like picture. Needs Codex, Gemini or an OpenAI-compatible service.', off: 'Off (default)',
     leaves: /The text of a slide goes to the service you choose here/,
   },
 };
@@ -73,14 +73,14 @@ for (const language of ['vi', 'en']) {
       expect(options[0]).toBe(words.off);
       // No connection is saved: after the two tools come the hint rows of Gemini and OpenAI compatible (owner, 2026-12-12).
       expect(options.length).toBe(5);
-      expect(options[1]).toMatch(/^Claude Code/);
+      expect(options[1]).toMatch(/^Claude/);
       expect(options[2]).toMatch(/^Codex/);
-      expect(options.slice(3)).toEqual(['Gemini – add a connection in AI Analyzer', 'OpenAI compatible – add a connection in AI Analyzer']);
+      expect(options.slice(3)).toEqual(['Gemini – add a connection in Services API Key', 'OpenAI compatible – add a connection in Services API Key']);
       await expect(service).toHaveValue('off');
       await expect(page.locator('#settings-illustration-leave')).toHaveText(words.leaves);
-      // No file-format word anywhere in the section, except the two phrases that the owner approved for Claude (part B of
-      // local-sources-r2): "(SVG only)" in the list and "Claude makes drawings (SVG) only." as the reason of the style.
-      const allowed = (await section.innerText()).replace(/\(SVG only\)/g, '').replace(/Claude makes drawings \(SVG\) only\./g, '');
+      // No file-format word anywhere in the section, except the phrase that the owner approved for Claude (part B of
+      // local-sources-r2): "(SVG only)" in the list.
+      const allowed = (await section.innerText()).replace(/\(SVG only\)/g, '');
       expect(allowed).not.toMatch(/svg|vector|raster/i);
       await shoot(page, `settings-section-${language}`);
 

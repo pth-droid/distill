@@ -84,7 +84,12 @@ impl Provider {
             if let Some(key) = &key {
                 request = request.header("x-goog-api-key", key);
             }
-            (request, json!({"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]}, "store": false}))
+            let mut payload = json!({"contents": [{"role": "user", "parts": [{"text": prompt}]}], "generationConfig": {"responseModalities": ["TEXT", "IMAGE"]}, "store": false});
+            // Written by the illustration feature for a model that lets a request choose how long it thinks.
+            if let Some(level) = connection.get("picture_thinking").and_then(Value::as_str) {
+                payload["generationConfig"]["thinkingConfig"] = json!({"thinkingLevel": level});
+            }
+            (request, payload)
         } else {
             let base = endpoint.trim_end_matches("/chat/completions").trim_end_matches("/images/generations");
             let mut request = picture_client().post(format!("{base}/images/generations"));
