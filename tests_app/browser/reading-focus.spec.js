@@ -89,24 +89,22 @@ test('the quote button says what it opens', async ({page}) => {
   await expect(idea(page, 'u_colour').locator('.quotes-button')).toHaveText(/^Xem câu gốc/);
 });
 
-test('pinned notes stay in view, and the app keeps the choice', async ({page}) => {
+test('notes show on pointing only: there is no setting, and an old choice of "always" counts no more', async ({page}) => {
   await page.setViewportSize({width: 1440, height: 900});
   const id = await digestPiece(page);
+  await page.goto('/');
+  await page.evaluate(() => localStorage.setItem('distill-notes', 'pinned'));
   await page.goto(`/#reader/${id}`);
   const frame = page.frameLocator('#reader-frame'), where = frame.locator('.note-idea[data-idea="u_colour"] .digest-meta .source-link');
   await expect(where).toBeAttached();
-  await frame.getByRole('radio', {name: 'Luôn hiện'}).check({force: true});
-  await page.mouse.move(2, 2);
-  await expect.poll(() => opacity(where)).toBe(1);
-  await page.reload();
-  await expect(frame.getByRole('radio', {name: 'Luôn hiện'})).toBeChecked();
-  await expect.poll(() => opacity(where)).toBe(1);
-  await frame.getByRole('radio', {name: 'Khi rê chuột'}).check({force: true});
+  await expect(frame.getByRole('radio', {name: /Luôn hiện|Khi rê chuột/})).toHaveCount(0);
   await page.mouse.move(2, 2);
   await expect.poll(() => opacity(where)).toBe(0);
+  await frame.locator('.note-idea[data-idea="u_colour"] .note-summary').hover();
+  await expect.poll(() => opacity(where)).toBe(1);
 });
 
-test('the choice of the notes stands at the right, above the notes, and stays while reading', async ({page}) => {
+test('the line about the original words stands at the right, above the notes, and stays while reading', async ({page}) => {
   await page.setViewportSize({width: 1440, height: 900});
   await page.goto(reading(await digestPiece(page)));
   const choice = page.locator('.focus-notes'), summary = idea(page, 'u_colour').locator('.note-summary');
@@ -119,14 +117,14 @@ test('the choice of the notes stands at the right, above the notes, and stays wh
   expect(title.x + title.width).toBeLessThanOrEqual(at.x);
   await page.evaluate(() => window.scrollTo({top: document.body.scrollHeight / 2, behavior: 'instant'}));
   await expect(choice).toBeInViewport({ratio: 1});
-  // The other views are two columns wide and keep their width: the choice steps aside for them.
+  // The other views are two columns wide and keep their width: the line steps aside for them.
   const views = page.locator('.learning-layout');
   expect((await views.boundingBox()).width).toBeGreaterThan(700);
   await views.evaluate(node => node.scrollIntoView({block: 'start', behavior: 'instant'}));
   await expect(choice).toBeHidden();
   await page.evaluate(() => window.scrollTo({top: 0, behavior: 'instant'}));
   await expect(choice).toBeVisible();
-  // A narrow window has no right column: the choice goes back under the reading level.
+  // A narrow window has no right column: the line goes back under the reading level.
   await page.setViewportSize({width: 700, height: 900});
   await expect.poll(() => choice.evaluate(node => Boolean(node.closest('.focus-side-holder')))).toBe(false);
 });

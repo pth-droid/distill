@@ -17,17 +17,17 @@
 
 @media screen{
   /* The notes wait until the person points at the text, or reaches it with the keyboard. */
-  .focus-reading:not(.notes-pinned) .digest-meta>:not(.claim-mark,.card-none,.status-badge){opacity:0;transition:opacity .15s ease-out}
-  .focus-reading:not(.notes-pinned) .inline-citations{opacity:0;transition:opacity .15s ease-out}
-  .focus-reading:not(.notes-pinned) :is(.note-idea,.stop-reply,.paper-card dl>div):is(:hover,:focus-within) .digest-meta>*,
-  .focus-reading:not(.notes-pinned) .digest-proof:has(>.note-quotes:not([hidden])) .digest-meta>*,
-  .focus-reading:not(.notes-pinned) :is(.idea-card,.orientation,.detail-panel,.argument-card,li,td,p):is(:hover,:focus-within) .inline-citations{opacity:1}
+  .focus-reading .digest-meta>:not(.claim-mark,.card-none,.status-badge){opacity:0;transition:opacity .15s ease-out}
+  .focus-reading .inline-citations{opacity:0;transition:opacity .15s ease-out}
+  .focus-reading :is(.note-idea,.stop-reply,.paper-card dl>div):is(:hover,:focus-within) .digest-meta>*,
+  .focus-reading .digest-proof:has(>.note-quotes:not([hidden])) .digest-meta>*,
+  .focus-reading :is(.idea-card,.orientation,.detail-panel,.argument-card,li,td,p):is(:hover,:focus-within) .inline-citations{opacity:1}
   .focus-reading .digest-meta{font-size:.78rem}
   .focus-reading .notes-where{color:var(--muted)}
 }
 /* A screen touched by a finger has no pointing: everything is shown. */
 @media screen and (hover:none){
-  .focus-reading:not(.notes-pinned) .digest-meta>*,.focus-reading:not(.notes-pinned) .inline-citations{opacity:1}
+  .focus-reading .digest-meta>*,.focus-reading .inline-citations{opacity:1}
 }
 /* Wide enough (main.focus-side, set by reader-focus.js from 760 px): the notes stand in the margin, beside the text they belong to. The page's own rules name #chapter-notes, so
    these name it too. */
@@ -51,15 +51,13 @@
    before still carries the button, so it is hidden here. */
 .section-tools:not(.mode-toggle)>button{display:none}
 
-/* The right column: the choice on top, the notes beside their texts. */
+/* The right column: what the looks of the words mean on top, the notes beside their texts. */
 .focus-side-holder{display:none}
 @media screen{
   .focus-side .focus-side-holder{display:block;position:sticky;top:12px;height:0;z-index:6}
-  /* The page keeps the column free, so the choice never lies on a text. */
+  /* The page keeps the column free, so that line never lies on a text. */
   .focus-reading main.focus-side .route-column>:not(#chapter-notes,.focus-side-holder,.learning-layout){max-width:min(660px,calc(100% - 232px))}
   .focus-side .focus-side-holder .focus-notes{position:absolute;top:0;left:min(674px,calc(100% - 208px));width:208px;margin:0;padding:8px 0 12px;background:var(--paper);border-bottom:1px solid var(--line)}
-  .focus-side .focus-side-holder .focus-notes legend{float:left;width:100%}
-  .focus-side .focus-side-holder .focus-notes-set{clear:both}
 }
 @media screen and (max-width:1100px){.focus-side .focus-side-holder{top:64px}}
 .focus-side .focus-side-holder.away{visibility:hidden}
@@ -94,21 +92,12 @@
 @media(prefers-reduced-motion:reduce){.focus-side .in-side{animation:none!important}}
 @keyframes side-quotes{from{opacity:0}}
 
-/* The choice of the notes: in the right column, or under the switch of the reading level */
-.focus-notes{border:0;margin:14px 0 0;padding:0;min-width:0}
-.focus-notes legend{padding:0;margin-bottom:6px;font-size:.82rem;color:var(--muted)}
-.focus-notes-set{display:flex;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--surface)}
-.focus-notes label{position:relative;flex:1;display:grid;place-items:center;min-height:36px;padding:2px 6px;border-radius:7px;cursor:pointer;font-size:.82rem;text-align:center}
-.focus-notes label:hover{background:var(--tint)}
-.focus-notes input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
-.focus-notes label:has(:checked){background:var(--accent);color:var(--surface);font-weight:650}
-.focus-notes label:has(:focus-visible){outline:3px solid var(--accent);outline-offset:2px}
-.focus-legend{margin:10px 0 0;font-size:.78rem;line-height:1.5;color:var(--muted)}
+/* What the two looks of the words mean: in the right column, or under the switch of the reading level */
+.focus-notes{margin:14px 0 0;min-width:0}
+.focus-legend{margin:0;font-size:.78rem;line-height:1.5;color:var(--muted)}
 .focus-legend .focus-original{display:inline-block;margin-right:6px;padding:0 7px;border-radius:4px;font-family:Cambria,"Noto Serif","Times New Roman",serif;color:var(--original-ink);background:var(--original-bg)}
 @media(hover:none){.focus-notes{display:none}}
-@media print{.focus-notes-set,.focus-notes legend{display:none}}
-/* The two switches beside the text have room around their words: a cell is as wide as its words and shares what is left
+/* The switch of the reading level has room around its words: a cell is as wide as its words and shares what is left
    (change calm-trail). Here, after the digest's own rules, so that a page saved before has it too. */
-.depth-set,.focus-notes-set{gap:3px}
+.depth-set{gap:3px}
 .depth label{flex:1 1 auto;min-height:52px;padding:7px 5px;line-height:1.35}
-.focus-notes label{flex:1 1 auto;min-height:40px;padding:4px 7px;white-space:nowrap}
