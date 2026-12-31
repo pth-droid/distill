@@ -156,11 +156,11 @@ test('AC-V35: the start row names the chosen service in its yes and sends that s
   await create(page).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(JSON.parse(sent[0])).toMatchObject({paid_usage_approved: true});
-  expect(JSON.parse(sent[0]).video).toEqual({format: 'upright', voice: true, voice_service: 'soniox', music: 'carefree'});
+  expect(JSON.parse(sent[0]).video).toEqual({format: 'upright', voice: true, voice_service: 'soniox', music: 'auto'});
   await chooseFile(page, 'Soniox file');
   await create(page).click();
   await expect.poll(() => sent.length).toBe(2);
-  expect(sent[1]).toContain('{"format":"upright","voice":true,"voice_service":"soniox","music":"carefree"}');
+  expect(sent[1]).toContain('{"format":"upright","voice":true,"voice_service":"soniox","music":"auto"}');
 });
 
 test('AC-V35: a tick for one service does not count after the choice of another', async ({page}) => {
@@ -218,7 +218,7 @@ test('AC-V35: the dialog sends the service of its yes; a second shape asks for n
   await yes.check();
   await button(page, 'Create video').click();
   await waitFor(page, id, 'complete');
-  expect(sent[0]).toEqual({format: 'upright', voice: true, voice_service: 'soniox', music: 'carefree', paid_usage_approved: true, rewrite: false});
+  expect(sent[0]).toEqual({format: 'upright', voice: true, voice_service: 'soniox', music: 'auto', paid_usage_approved: true, rewrite: false});
   const first = await servicesSince(page, before);
   expect(first.length).toBeGreaterThan(0);
   expect(new Set(first)).toEqual(new Set(['soniox']));

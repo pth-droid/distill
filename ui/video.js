@@ -8,10 +8,10 @@
 const VIDEO_TEXT={
   en:{name:'Summary video',off:'Off',upright:'Upright 9:16',wide:'Wide 16:9',voice:'Voice',on:'On',voiceOff:'Off',
     // The background music.
-    music:'Background music',noMusic:'No music',ownMusic:name=>`My file: ${name}`,pickMusic:'Use my own file…',
+    music:'Background music',noMusic:'No music',autoMusic:'Automatic, to match the content',ownMusic:name=>`My file: ${name}`,pickMusic:'Use my own file…',
     rowMusic:'The video has only music. You can add the voice later.',rowNoVoiceMusic:'No voice service is set up, so the video has only music.',
     uploadBad:'Choose an MP3, M4A, WAV, OGG or FLAC file.',uploadLarge:'This music file is larger than 20 MB. Choose a smaller one.',
-    musicFact:name=>`music: ${name}`,creditLede:'This music needs its author named. Paste this into the description when you post the video:',copy:'Copy',copied:'Copied.',
+    musicFact:(name,auto)=>`music: ${name}${auto?' (automatic)':''}`,creditLede:'This music needs its author named. Paste this into the description when you post the video:',copy:'Copy',copied:'Copied.',
     // The start row.
     rowOff:slides=>`A short video of the main ideas, made after the ${slides?'slides':'page'}.`,
     rowVoice:s=>`${s} reads the words aloud and can charge for it. Only the words to say are sent.`,rowSilent:'The video has no sound. You can add the voice later.',
@@ -78,10 +78,10 @@ const VIDEO_TEXT={
       ai_sign_in:()=>'The AI that writes the script did not accept the sign-in or the key. Check it in Settings, then try again.',ai_missing:()=>'The AI that writes the script is not ready on this computer. Check it in Settings, then try again.',
       ai_answer:()=>'The AI gave an answer that the app cannot use. Try again.',ai_problem:()=>'The AI that writes the script had a problem. Try again later.',ai_unavailable:()=>'The AI that wrote this piece cannot be used now. Check it in Settings.',other:()=>'The video could not be made. Try again.'}},
   vi:{name:'Video tóm tắt',off:'Tắt',upright:'Dọc 9:16',wide:'Ngang 16:9',voice:'Giọng đọc',on:'Bật',voiceOff:'Tắt',
-    music:'Nhạc nền',noMusic:'Không dùng nhạc',ownMusic:name=>`Tệp của bạn: ${name}`,pickMusic:'Chọn tệp của bạn…',
+    music:'Nhạc nền',noMusic:'Không dùng nhạc',autoMusic:'Tự chọn theo nội dung',ownMusic:name=>`Tệp của bạn: ${name}`,pickMusic:'Chọn tệp của bạn…',
     rowMusic:'Video chỉ có nhạc nền. Bạn có thể thêm giọng đọc sau.',rowNoVoiceMusic:'Chưa cài dịch vụ giọng đọc nên video chỉ có nhạc nền.',
     uploadBad:'Hãy chọn tệp MP3, M4A, WAV, OGG hoặc FLAC.',uploadLarge:'Tệp nhạc này lớn hơn 20 MB. Hãy chọn tệp nhỏ hơn.',
-    musicFact:name=>`nhạc: ${name}`,creditLede:'Bản nhạc này bắt buộc ghi tên tác giả. Khi đăng video, hãy dán đoạn sau vào phần mô tả:',copy:'Sao chép',copied:'Đã sao chép.',
+    musicFact:(name,auto)=>`nhạc: ${name}${auto?' (tự chọn)':''}`,creditLede:'Bản nhạc này bắt buộc ghi tên tác giả. Khi đăng video, hãy dán đoạn sau vào phần mô tả:',copy:'Sao chép',copied:'Đã sao chép.',
     rowOff:slides=>`Video ngắn về các ý chính, được làm sau khi tạo xong ${slides?'slide':'bài'}.`,
     rowVoice:s=>`${s} đọc lời trong video và có thể tính phí. Chỉ lời cần đọc được gửi đi.`,rowSilent:'Video không có tiếng. Bạn có thể thêm giọng đọc sau.',
     rowNoVoice:'Chưa cài dịch vụ giọng đọc nên video không có tiếng.',setUpVoice:'Cài giọng đọc trong Cài đặt',setUpSoniox:'Nhập khóa Soniox trong Cài đặt',
@@ -158,7 +158,7 @@ const videoLanguage=()=>INTERFACE_LANGUAGE;
 const videoWords=()=>VIDEO_TEXT[videoLanguage()];
 // `info` is what this computer can do (GET /api/video): undefined before the answer, null when it could not be asked. `voice`
 // is null until the person chooses: then the voice is on when a service is ready. `music` is null until the person chooses:
-// then it is the first track of the app; '' is no music.
+// then the app picks a track by the content ('auto'); '' is no music.
 const video={info:undefined,format:'off',voice:null,music:null,tracks:[],own:null,rowKey:'',dialog:null,piece:null,status:null,token:0,seen:'',shown:null,open:new Map(),providers:{},provider:'',failedKey:'',stopping:'',lost:false};
 const serviceName=info=>info?.voice?.service||'Gemini';
 // Every id that is not Soniox is Gemini: a job from before there was a choice has none.
@@ -197,9 +197,9 @@ async function loadVideoInfo(){let info,list;try{info=await json('/api/video');}
 // The music: the tracks of the app and the person's own file. Without the list a video has no music.
 function takeMusic(list){const before=JSON.stringify([video.tracks,video.own]);video.tracks=list?.tracks||[];video.own=list?.own||null;
   return JSON.stringify([video.tracks,video.own])!==before;}
-function musicId(choice){const known=choice===''||choice==='own'&&Boolean(video.own)||video.tracks.some(track=>track.id===choice);return known?choice:video.tracks[0]?.id||'';}
+function musicId(choice){const auto=video.tracks.length?'auto':'';const known=choice===''||choice==='own'&&Boolean(video.own)||video.tracks.some(track=>track.id===choice);return known?choice:auto;}
 const musicFields=id=>id?{music:id}:{};
-function paintMusic(select,choice){const words=videoWords(),options=[...video.tracks.map(track=>[track.id,track.name]),...(video.own?[['own',words.ownMusic(video.own.name)]]:[]),['',words.noMusic]];
+function paintMusic(select,choice){const words=videoWords(),options=[...(video.tracks.length?[['auto',words.autoMusic]]:[]),...video.tracks.map(track=>[track.id,track.name]),...(video.own?[['own',words.ownMusic(video.own.name)]]:[]),['',words.noMusic]];
   const key=JSON.stringify(options);if(select.dataset.key!==key){select.replaceChildren(...options.map(([value,label])=>new Option(label,value)));select.dataset.key=key;}
   select.value=choice;}
 // A file of the person takes the place of the one before, and is the choice of the place where it was picked.
@@ -257,7 +257,8 @@ async function openVideoDialog({piece,format='',voice=null,rewrite=false,from='r
   if(runs(status.job)){notice(words.errors.running(),true);return;}
   const missing=['upright','wide'].find(name=>!status.videos[name]);
   const earlier=status.videos[format||missing||'upright']||Object.values(status.videos)[0];
-  video.dialog={piece,from,provider,service,music:music??earlier?.music?.id??null,saved:status.videos,outdated:status.script_outdated,rewrite:rewrite||status.script_outdated,key:'',sending:false};
+  const before=earlier?.music?.auto?'auto':earlier?.music?.id;
+  video.dialog={piece,from,provider,service,music:music??before??null,saved:status.videos,outdated:status.script_outdated,rewrite:rewrite||status.script_outdated,key:'',sending:false};
   checkRadio('video-format',format||missing||'upright');checkRadio('video-voice',dialogVoice().ready&&voice!==false?'on':'off');
   $('video-dialog-paid').checked=false;$('video-dialog-error').hidden=true;paintVideoDialog();$('video-dialog').showModal();document.querySelector('input[name="video-format"]:checked').focus();}
 // The voice service that the dialog speaks of, and whether it has its key.
@@ -352,7 +353,7 @@ function paintVideoPanel(){const words=videoWords(),status=video.status,id=state
   if(shown){const item=status.videos[shown],shape=words[shown];video.shown=shown;if(player.getAttribute('src')!==item.url)player.src=item.url;
     player.className=shown;player.setAttribute('aria-label',words.player($('reader-title').textContent,shape));
     $('video-shapes').hidden=made.length<2;$('video-shapes').setAttribute('aria-label',words.shapes);document.querySelectorAll('[data-video-show]').forEach(tab=>tab.setAttribute('aria-pressed',String(tab.dataset.videoShow===shown)));
-    const seconds=Math.round(item.seconds);$('video-facts').textContent=`${made.length<2?`${shape} · `:''}${words.facts(words.minutes(Math.floor(seconds/60),seconds%60),item.voice,videoSize(item.bytes),job?.state==='complete'&&job.format===shown?reads:'',item.music?words.musicFact(item.music.name):'')}`;
+    const seconds=Math.round(item.seconds);$('video-facts').textContent=`${made.length<2?`${shape} · `:''}${words.facts(words.minutes(Math.floor(seconds/60),seconds%60),item.voice,videoSize(item.bytes),job?.state==='complete'&&job.format===shown?reads:'',item.music?words.musicFact(item.music.name,item.music.auto):'')}`;
     $('video-credit').hidden=!item.music?.credit;setText('video-credit-text',item.music?.credit||'');
     $('video-save').href=`${item.url}${item.url.includes('?')?'&':'?'}download=1`;}
   else clearPlayer();

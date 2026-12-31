@@ -280,8 +280,17 @@ Process checks: T2 starts a new kind of child process, so `verify-lifecycle` (`t
 
 Asked by the owner: a video without a voice had no sound at all. The owner chose tracks by ear and allowed their licence, which asks for the author to be named.
 
-1. The start row and the dialog have **Background music**: the tracks of the app, one file of the person, or **No music**. The first track is chosen at first. The API takes `music` (a track id or `own`); without it there is no music, as before.
-2. Tracks: five by Kevin MacLeod (CC BY 4.0), 90 seconds each, in `engine/assets/music` with their sources and changes. A track of a licence that needs no author can be added with no credit.
+1. The start row and the dialog have **Background music**: the tracks of the app, one file of the person, or **No music**. **Automatic, to match the content** is chosen at first (point 6). The API takes `music` (a track id, `own` or `auto`); without it there is no music, as before.
+2. Tracks: seven by Kevin MacLeod (CC BY 4.0), 67 to 90 seconds each, in `engine/assets/music` with their sources and changes. A track of a licence that needs no author can be added with no credit.
 3. A person's file (MP3, M4A, WAV, OGG or FLAC by its first bytes, at most 20 MB) is kept in the app's config folder, not in the library, and takes the place of the one before. The app cannot know its licence.
 4. Sound: the file repeats to the end of the video, fades in and out, and the track keeps the loudness of point 20. With a voice the music stands 9 dB under it in the pauses and 20 dB under it while it speaks (`sound.rs`).
 5. A track that asks for its author puts "Kevin MacLeod (CC BY 4.0)" on the end card, and the panel shows the full words to paste into the description of the post.
+6. Automatic choice (added 2027-01-01, asked by the owner): the text AI that writes the script also names the mood of the subject (`mood`, rules in `skills/summary-video/SKILL.md`), and the app maps it to a track (`music.rs`). A mood with two tracks takes one by the piece, so another video of the same piece keeps it. A script without a mood (written before this) gets the calm track; **Rewrite the script** gives it a mood. The video says which track was picked.
+
+| Mood | Subject | Track |
+| --- | --- | --- |
+| `serious` | illness, death, accidents, disasters, crime, money loss, legal trouble | Easy Lemon |
+| `explain` | how something works, research, technology, history; also when none fits | Wallpaper, Local Forecast |
+| `curious` | a puzzle, mystery, investigation or surprising fact | Sneaky Snitch |
+| `upbeat` | tips, how-to, daily life, reviews, good news | Carefree |
+| `funny` | comedy or playful source | Monkeys Spinning Monkeys, Fluffing a Duck |

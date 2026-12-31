@@ -39,6 +39,29 @@ fn the_kind_of_a_file_is_told_by_its_first_bytes() {
 }
 
 #[test]
+fn every_track_has_one_mood_and_a_mood_picks_one_of_its_tracks() {
+    let mut of_moods: Vec<&str> = MOODS.iter().flat_map(|(_, tracks)| tracks.iter().copied()).collect();
+    let mut all: Vec<&str> = TRACKS.iter().map(|track| track.id).collect();
+    of_moods.sort_unstable();
+    all.sort_unstable();
+    assert_eq!(of_moods, all);
+
+    for (mood, tracks) in MOODS {
+        for piece in ["", "0a", "0b", "f3c9"] {
+            let chosen = auto(mood, piece).unwrap();
+            assert!(tracks.contains(&chosen.id), "{mood} {piece} {}", chosen.id);
+            assert_eq!(chosen.saved()["auto"], true);
+            assert_eq!(auto(mood, piece).unwrap().id, chosen.id);
+        }
+    }
+    // Two tracks of a mood both get pieces.
+    assert_ne!(auto("explain", "a").unwrap().id, auto("explain", "b").unwrap().id);
+    // A script of before, or a word that is not a mood, gets the calm track.
+    assert_eq!(auto("", "0a").unwrap().id, "easy-lemon");
+    assert_eq!(auto("happy", "0a").unwrap().id, "easy-lemon");
+}
+
+#[test]
 fn a_persons_file_takes_the_place_of_the_one_before() {
     let folder = Folder::new();
     assert_eq!(list_in(&folder.0)["own"], Value::Null);

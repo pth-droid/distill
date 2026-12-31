@@ -33,6 +33,26 @@ async fn a_chosen_track_goes_into_the_sound_of_the_video() {
     assert_eq!((made["voice"].as_bool(), made["music"]["id"].as_str()), (Some(true), Some("wallpaper")));
 }
 
+/// `auto` takes the track by the mood that the writer of the script named; a script without one gets the calm track.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_app_picks_the_track_by_the_mood_of_the_script() {
+    let studio = Studio::new().await;
+    let job = studio.made(json!({"format": "upright", "voice": false, "music": "auto"})).await;
+    assert_eq!(job["state"], "complete", "{job}");
+    let status = studio.status().await;
+    let music = &status["videos"]["upright"]["music"];
+    assert_eq!((music["id"].as_str(), music["auto"].as_bool()), (Some("easy-lemon"), Some(true)), "{status}");
+    assert_eq!(status["job"]["music"], "auto");
+    assert!(music["credit"].as_str().unwrap().starts_with("\"Easy Lemon\" Kevin MacLeod"), "{status}");
+
+    let mut script: Value = serde_json::from_str(&studio.text("script.json")).unwrap();
+    script["mood"] = json!("curious");
+    std::fs::write(studio.video("script.json"), script.to_string()).unwrap();
+    let job = studio.made(json!({"format": "wide", "voice": false, "music": "auto"})).await;
+    assert_eq!(job["state"], "complete", "{job}");
+    assert_eq!(studio.status().await["videos"]["wide"]["music"]["id"], "sneaky-snitch");
+}
+
 /// Music that is not there is refused before there is a job. A person's file is kept by a form of its own, which takes more
 /// than the usual size of a request.
 #[tokio::test(flavor = "multi_thread")]

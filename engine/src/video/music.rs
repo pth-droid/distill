@@ -7,6 +7,17 @@ use serde_json::{json, Value};
 
 use super::VideoError;
 
+/// The id that asks the app to pick the track by the mood of the script.
+pub(crate) const AUTO: &str = "auto";
+/// The moods that the writer of a script can name, and the tracks of each. What each mood is for stands in the
+/// summary-video skill. The first one is taken when a script names no mood, so it is the calm one.
+pub(crate) const MOODS: [(&str, &[&str]); 5] = [
+    ("serious", &["easy-lemon"]),
+    ("explain", &["wallpaper", "local-forecast"]),
+    ("curious", &["sneaky-snitch"]),
+    ("upbeat", &["carefree"]),
+    ("funny", &["monkeys-spinning-monkeys", "fluffing-a-duck"]),
+];
 /// The id of the file that the person chose.
 pub(crate) const OWN: &str = "own";
 /// The largest file of a person. The guard of the engine takes no larger request (`local_check`).
@@ -53,6 +64,8 @@ const TRACKS: &[Track] = &[
     track!("wallpaper", "Wallpaper"),
     track!("sneaky-snitch", "Sneaky Snitch"),
     track!("monkeys-spinning-monkeys", "Monkeys Spinning Monkeys"),
+    track!("fluffing-a-duck", "Fluffing a Duck"),
+    track!("easy-lemon", "Easy Lemon"),
 ];
 
 /// The kinds of file that a person can choose: the ending of the stored file and the reader of FFmpeg for it.
@@ -63,6 +76,8 @@ pub(crate) struct Chosen {
     pub id: &'static str,
     pub name: String,
     pub credit: Option<Credit>,
+    /// The app picked it, by the mood of the script.
+    auto: bool,
     source: Source,
 }
 
@@ -86,12 +101,26 @@ impl Chosen {
 
     /// What is saved of the music with the video.
     pub(crate) fn saved(&self) -> Value {
-        json!({"id": self.id, "name": self.name, "credit": self.credit.map(|credit| credit.full)})
+        let mut saved = json!({"id": self.id, "name": self.name, "credit": self.credit.map(|credit| credit.full)});
+        if self.auto {
+            saved["auto"] = json!(true);
+        }
+        saved
     }
 }
 
 /// The name of a track of the app where a job writes it. The job removes it (`job::files::clear`).
 pub(crate) const WRITTEN: &str = "music.part";
+
+/// The track that fits a video of this mood; an unknown or missing mood gets the calm one. The tracks of one mood take
+/// turns by piece, so another video of the same piece keeps its track.
+pub(crate) fn auto(mood: &str, piece: &str) -> Result<Chosen, VideoError> {
+    let tracks = MOODS.iter().find(|(name, _)| *name == mood).unwrap_or(&MOODS[0]).1;
+    let turn = piece.bytes().fold(0usize, |sum, byte| sum + byte as usize);
+    let mut chosen = chosen(tracks[turn % tracks.len()])?;
+    chosen.auto = true;
+    Ok(chosen)
+}
 
 /// The music with this id. `music_missing`: there is none, for example the person's file is gone.
 pub(crate) fn chosen(id: &str) -> Result<Chosen, VideoError> {
@@ -102,15 +131,15 @@ fn chosen_in(folder: &Path, id: &str) -> Result<Chosen, VideoError> {
     let missing = || VideoError::new("music_missing", "The chosen music is not there any more. Choose the music again.");
     if id == OWN {
         let (name, path, reader) = own_in(folder).ok_or_else(missing)?;
-        return Ok(Chosen { id: OWN, name, credit: None, source: Source::File(path, reader) });
+        return Ok(Chosen { id: OWN, name, credit: None, auto: false, source: Source::File(path, reader) });
     }
     let track = TRACKS.iter().find(|track| track.id == id).ok_or_else(missing)?;
-    Ok(Chosen { id: track.id, name: track.name.to_string(), credit: track.credit, source: Source::Track(track.bytes) })
+    Ok(Chosen { id: track.id, name: track.name.to_string(), credit: track.credit, auto: false, source: Source::Track(track.bytes) })
 }
 
 /// Whether a request can name this id.
 pub(crate) fn known(id: &str) -> bool {
-    id == OWN || TRACKS.iter().any(|track| track.id == id)
+    id == AUTO || id == OWN || TRACKS.iter().any(|track| track.id == id)
 }
 
 /// The tracks and the person's file, for the screen.

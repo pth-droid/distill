@@ -85,14 +85,22 @@ impl<E: From<VideoError> + From<ProviderError>> Job<'_, E> {
         let format = self.input["format"].as_str().filter(|format| FORMATS.contains(format)).ok_or_else(|| lost("This video job cannot be read."))?;
         (self.say)("script", "Getting ready", Value::Null);
         let (source, knowledge) = records(folder)?;
-        // The music first: a file that is gone is found before anything costs.
-        let music = self.input["music"].as_str().map(music::chosen).transpose()?;
+        // The music first: a file that is gone is found before anything costs. What `auto` means is known only when
+        // there is a script.
+        let asked = self.input["music"].as_str();
+        let named = asked.filter(|id| *id != music::AUTO).map(music::chosen).transpose()?;
         let settings = crate::load_settings(Some(self.pool)).await;
         let browser = self.steps.browser()?;
         self.steps.ffmpeg(&|words| (self.say)("script", &words, Value::Null), self.cancelled).await?;
 
         let mut script = self.script(folder, generation, &source, &knowledge, &settings).await?;
         script::name_piece(map::catalogue(), &mut script, &source, generation["title"].as_str().unwrap_or_default());
+        let music = if asked == Some(music::AUTO) {
+            let mood = script["mood"].as_str().unwrap_or_default();
+            Some(music::auto(mood, generation["id"].as_str().unwrap_or_default())?)
+        } else {
+            named
+        };
         if let Some(credit) = music.as_ref().and_then(|music| music.credit) {
             script::credit_music(&mut script, credit.short);
         }

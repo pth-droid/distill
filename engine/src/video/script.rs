@@ -152,7 +152,7 @@ fn saved(map: &Value, reply: &ProviderResult, knowledge: &Value, source: &Value,
         .collect();
     json!({
         "version": 1, "language": knowledge["language"], "provider": reply.provider, "model": reply.model,
-        "made_at": crate::utcnow(), "scenes": scenes,
+        "made_at": crate::utcnow(), "mood": reply.data["mood"], "scenes": scenes,
     })
 }
 
@@ -274,7 +274,9 @@ pub fn schema(map: &Value) -> Value {
         .collect();
     let count = &map["script"]["scenes"];
     let scenes = json!({"type": "array", "items": {"anyOf": variants}, "minItems": count[0], "maxItems": count[1]});
-    let mut shape = object(Map::from_iter([("scenes".to_string(), scenes)]));
+    let moods: Vec<&str> = super::music::MOODS.iter().map(|(mood, _)| *mood).collect();
+    let mood = json!({"type": "string", "enum": moods});
+    let mut shape = object(Map::from_iter([("mood".to_string(), mood), ("scenes".to_string(), scenes)]));
     shape["title"] = json!("VideoScript");
     shape
 }
@@ -990,6 +992,8 @@ mod tests {
     fn the_schema_holds_the_kinds_slots_and_limits_of_the_map() {
         let shape = schema(map::catalogue());
         assert_eq!(shape["title"], "VideoScript");
+        assert_eq!(shape["required"], json!(["mood", "scenes"]));
+        assert_eq!(shape["properties"]["mood"]["enum"], json!(["serious", "explain", "curious", "upbeat", "funny"]));
         let scenes = &shape["properties"]["scenes"];
         assert_eq!((&scenes["minItems"], &scenes["maxItems"]), (&json!(6), &json!(10)));
         let kinds: Vec<&Value> = scenes["items"]["anyOf"].as_array().unwrap().iter().map(|v| &v["properties"]["kind"]["enum"][0]).collect();
@@ -1528,14 +1532,16 @@ mod tests {
     // AC-V08 (data) and plan section 3.2: the label and the source time of each scene, and the end card.
     #[tokio::test]
     async fn the_saved_script_holds_the_label_and_the_time_of_each_scene() {
-        let (provider, _) = writer(vec![good()]);
+        let mut answer = good();
+        answer["mood"] = json!("curious");
+        let (provider, _) = writer(vec![answer]);
         let mut piece = piece();
         piece["main_conclusion_status"] = json!("uncertain");
         let timed = json!({"title": "A talk", "origin": "generated_captions", "video_id": "0jspaMLxBig",
             "url": "https://www.youtube.com/watch?v=0jspaMLxBig", "metadata": {"author": "Kênh Rang Xay"},
             "snippets": [{"id": "s-a", "start": 754.2}, {"id": "s-b", "start": 0.0}, {"id": "s-c", "start": null}]});
         let script = write(&provider, map::catalogue(), &piece, &timed, "Roasting", None, &std::env::temp_dir()).await.unwrap();
-        assert_eq!(script["version"], 1);
+        assert_eq!((&script["version"], &script["mood"]), (&json!(1), &json!("curious")));
         assert_eq!((&script["language"], &script["provider"], &script["model"]), (&json!("vi"), &json!("test"), &json!("contract-fixture")));
         assert!(chrono::DateTime::parse_from_rfc3339(script["made_at"].as_str().unwrap()).is_ok());
         let scenes = script["scenes"].as_array().unwrap();

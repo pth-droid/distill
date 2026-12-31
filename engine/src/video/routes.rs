@@ -82,7 +82,7 @@ pub(crate) async fn keep_own(mut form: Multipart) -> Response {
 async fn check(state: &AppState, choice: &Choice, yes: bool) -> Result<Service, VideoError> {
     let steps = state.video.get();
     steps.browser()?;
-    if let Some(id) = &choice.music {
+    if let Some(id) = choice.music.as_deref().filter(|id| *id != music::AUTO) {
         music::chosen(id)?;
     }
     let settings = crate::load_settings(state.pool().as_ref()).await;
