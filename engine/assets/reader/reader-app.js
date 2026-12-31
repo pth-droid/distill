@@ -69,6 +69,7 @@
   }
   const BLOCKS = [
     '#overview :is(h1, .main-question, .conclusion, .caveat, li)',
+    '.limitation-box > ul > li',
     '#chapter-notes :is(h3, h4, .stop-question, .stop-answer, .note-idea-title, .note-summary, .note-explanation, .note-leaf-title, .card-text, .technical-terms, .caveat)',
     '#visuals > .visual-section:not(.chapter-notes) :is(h2, h3, .idea-node, td)'
   ].join(',');
@@ -82,6 +83,8 @@
   function placeName(node) {
     const stop = node.closest('.chapter-note');
     if (stop) return stop.querySelector('.chapter-head h3')?.textContent || '';
+    const box = node.closest('.limitation-box');
+    if (box) return box.querySelector('summary').textContent;
     if (node.closest('#overview')) return t('Overview', 'Toàn cảnh');
     return node.closest('.visual-section')?.querySelector('h2')?.textContent || '';
   }
