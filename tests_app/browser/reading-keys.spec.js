@@ -53,13 +53,13 @@ test('a citation that jumps to the transcript can be come back from with the but
     await citation.evaluate(node => node.scrollIntoView({block: 'center', behavior: 'instant'}));
     const height = () => citation.evaluate(node => Math.round(node.getBoundingClientRect().top));
     const before = await height();
-    await expect(back(page)).toBeHidden();
+    await expect(back(page)).toBeDisabled();
     await citation.click();
     await still(page);
-    await expect(back(page)).toBeVisible();
+    await expect(back(page)).toBeEnabled();
     if (way === 'button') await back(page).click(); else await page.keyboard.press('Alt+Backspace');
     expect(Math.abs(await height() - before)).toBeLessThanOrEqual(2);
-    await expect(back(page)).toBeHidden();
+    await expect(back(page)).toBeDisabled();
   }
   expect(errors).toEqual([]);
 });

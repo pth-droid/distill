@@ -19,22 +19,30 @@
   const keyName = ({code, alt, ctrl, shift, meta}) => [ctrl && 'Ctrl', alt && 'Alt', shift && 'Shift', meta && 'Win', code.replace(/^Key|^Digit/, '').replace('Arrow', '')].filter(Boolean).join('+');
 
   // ---------- The buttons ----------
+  // The pair is part of the route (change calm-trail), so that it covers no text: under the stops when wide, in the thin bar
+  // when narrow. A page without a route keeps it in the lower left corner. The key is told by the tooltip of each button.
   const bar = document.createElement('div');
   bar.className = 'app-trail';
-  function trailButton(cls, text, act) {
-    const button = document.createElement('button'), label = document.createElement('span'), hint = document.createElement('kbd');
-    button.type = 'button'; button.className = cls; button.hidden = true;
-    label.textContent = text; hint.className = 'app-trail-key'; button.append(label, hint); bar.append(button);
+  bar.hidden = true;
+  function trailButton(cls, arrow, words, first, act) {
+    const button = document.createElement('button'), mark = document.createElement('span'), label = document.createElement('span');
+    button.type = 'button'; button.className = cls; button.disabled = true;
+    mark.textContent = arrow; mark.setAttribute('aria-hidden', 'true'); label.className = 'app-trail-word'; label.textContent = words;
+    button.append(...(first ? [mark, label] : [label, mark])); bar.append(button);
     button.addEventListener('click', act);
-    return {button, hint};
+    return button;
   }
-  const back = trailButton('app-back', t('← Back', '← Quay lại'), () => goBack());
-  const forward = trailButton('app-forward', t('Forward →', 'Đi tới →'), () => goForward());
+  const back = trailButton('app-back', '←', t('Back', 'Quay lại'), true, () => goBack());
+  const forward = trailButton('app-forward', '→', t('Forward', 'Đi tới'), false, () => goForward());
   document.body.append(bar);
+  // The route of a recording is drawn by a script that comes after this one: the pair moves into it when it first shows.
+  function dock() {
+    const route = document.querySelector('nav.route');
+    if (route && bar.parentNode !== route) route.append(bar);
+  }
   function nameButtons() {
-    for (const [item, name, words] of [[back, 'back', t('Back to where I was reading', 'Về chỗ đang đọc')], [forward, 'forward', t('Forward again', 'Đi tới lại')]]) {
-      item.hint.textContent = keyName(shortcuts[name]);
-      item.button.title = `${words} (${item.hint.textContent})`; item.button.setAttribute('aria-label', item.button.title);
+    for (const [button, name, words] of [[back, 'back', t('Back to where I was reading', 'Quay lại chỗ đang đọc')], [forward, 'forward', t('Forward again', 'Đi tới lại')]]) {
+      button.title = `${words} (${keyName(shortcuts[name])})`; button.setAttribute('aria-label', button.title);
     }
   }
   nameButtons();
@@ -59,8 +67,11 @@
   // (the owner's choice), though the keys walk those steps too.
   function show() {
     const linked = past.some(place => place.link) || future.some(place => place.link);
-    back.button.hidden = !linked || !past.some(place => gap(place) > NEAR);
-    forward.button.hidden = !linked || !future.some(place => gap(place) > NEAR);
+    // Both stand as soon as one can be used, and the other is dimmed: no button moves under the pointer.
+    back.disabled = !linked || !past.some(place => gap(place) > NEAR);
+    forward.disabled = !linked || !future.some(place => gap(place) > NEAR);
+    dock();
+    bar.hidden = back.disabled && forward.disabled;
   }
   // A jump from `from` to where the page now stands.
   function keep(from, link) {

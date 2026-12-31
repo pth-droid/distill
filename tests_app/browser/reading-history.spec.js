@@ -83,18 +83,19 @@ test('clicks in the route and in the text are steps; the buttons walk them both 
   const found = await rest(page);
   const back = page.locator('.app-back'), forward = page.locator('.app-forward');
   await expect(back).toBeVisible();
-  await expect(forward).toBeHidden();
+  await expect(forward).toBeDisabled();
   await expect(page.locator('.route-back')).toBeHidden();
   await back.click();
   near(await rest(page), before);
   await back.click();
   near(await rest(page), top);
-  await expect(back).toBeHidden();
+  // At the first place the pair stays where it is; only Back is dimmed.
+  await expect(back).toBeDisabled();
   await forward.click();
   await rest(page);
   await forward.click();
   near(await rest(page), found);
-  await expect(forward).toBeHidden();
+  await expect(forward).toBeDisabled();
   expect(stop).toBeGreaterThan(top);
   expect(errors).toEqual([]);
 });
@@ -139,3 +140,30 @@ test('in the app window Alt+Left and Alt+Right walk the places and never leave t
   await expect(page.locator('#view-reader')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('the pair is part of the route and covers no text, wide and narrow, and pointing at it moves nothing', async ({page}) => {
+  await open(page);
+  await page.locator('.route-link').nth(1).click();
+  await rest(page);
+  await page.locator('#source-browser').evaluate(node => { node.open = true; });
+  await page.locator('#source-search').fill('warm bean');
+  await page.locator('.source-found').first().evaluate(node => node.click());
+  await rest(page);
+  const box = selector => page.locator(selector).boundingBox();
+  const inside = (part, whole) => part.x >= whole.x && part.x + part.width <= whole.x + whole.width;
+  for (const width of [1400, 900, 420]) {
+    await page.setViewportSize({width, height: 800});
+    await rest(page);
+    const whole = await box(width > 1100 ? '.route' : '.route-bar');
+    const before = [await box('.app-back'), await box('.app-forward')];
+    for (const part of before) expect(inside(part, whole)).toBe(true);
+    await page.locator('.app-back').hover();
+    expect([await box('.app-back'), await box('.app-forward')]).toEqual(before);
+    if (width <= 1100) {
+      const name = await box('.route-now');
+      expect(name.x + name.width).toBeLessThanOrEqual(before[0].x);
+      expect(before[1].x + before[1].width).toBeLessThanOrEqual((await box('.route-count')).x);
+    }
+  }
+});
+
