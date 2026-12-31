@@ -49,6 +49,10 @@ fn ui_dir() -> PathBuf {
     PathBuf::from("ui")
 }
 
+/// The port the app asks for. The page's address includes it, and the window keeps the theme, the shortcuts and the
+/// notes choice by address, so a new port at each start lost them. The engine takes another one when this is held.
+const ENGINE_PORT: &str = "47821";
+
 /// The engine runs its job worker in the desktop app; without it a submitted
 /// job stays queued. The window also gives its release number, so that Settings can say when the window and the
 /// engine come from different releases (change app-version).
@@ -61,6 +65,7 @@ fn engine_command(engine: &Path, ui: &Path) -> Command {
         .arg("--ui")
         .arg(ui)
         .arg("--exit-on-stdin-close")
+        .args(["--port", ENGINE_PORT])
         .env("DISTILL_WORKER", "1")
         .env("DISTILL_SHELL_VERSION", env!("CARGO_PKG_VERSION"))
         .stdin(Stdio::piped())
@@ -253,8 +258,8 @@ fn main() {
                 .parse()
                 .map_err(|error| format!("bad url: {error}"))?;
             // The page uses the engine's picker and the drop path only in this window (change local-sources).
-            // The Paste button reads the clipboard. The engine takes a new port at each start, so WebView2 sees a new
-            // site each time and would ask again; the window allows the read itself. Only the clipboard read is
+            // The Paste button reads the clipboard. When the engine has to take another port, WebView2 sees a new
+            // site and would ask again; the window allows the read itself. Only the clipboard read is
             // allowed, and the sandboxed frames (reader, previews) have no right to it.
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .enable_clipboard_access()
@@ -323,7 +328,7 @@ mod tests {
             .and_then(|(_, value)| value);
         assert_eq!(worker, Some(std::ffi::OsStr::new("1")));
         let args: Vec<_> = command.get_args().collect();
-        assert_eq!(args, ["--ui", "ui", "--exit-on-stdin-close"]);
+        assert_eq!(args, ["--ui", "ui", "--exit-on-stdin-close", "--port", "47821"]);
     }
 
     /// Change app-version: Settings compares this number with the engine's own and says when the two parts of the
