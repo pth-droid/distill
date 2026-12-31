@@ -304,6 +304,27 @@ fn file_uri(path: &Path) -> String {
     out
 }
 
+/// Windows gives an app that was opened from the desktop or the Start menu the variable `__COMPAT_LAYER`, and what
+/// the app starts inherits it. Edge then starts itself again as a second process and the first one ends at once with
+/// code 0, so the app took the browser for gone: no video, and an export that ended before its file was there. Every
+/// browser that the app starts goes without it.
+pub(crate) fn without_compat_layer(command: &mut std::process::Command) {
+    command.env_remove("__COMPAT_LAYER");
+}
+
+/// The process of one launch: its output is dropped, its errors are kept, and it ends with the request.
+fn launch_command(program: &str, arguments: &[String]) -> tokio::process::Command {
+    let mut command = tokio::process::Command::new(program);
+    command
+        .args(arguments)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+    without_compat_layer(command.as_std_mut());
+    creation_flags(&mut command);
+    command
+}
+
 fn creation_flags(command: &mut tokio::process::Command) {
     #[cfg(windows)]
     command.creation_flags(0x0800_0000);
@@ -315,14 +336,7 @@ async fn launch(arguments: &[String], output: &Path) -> Result<Vec<u8>, ExportEr
     let Some((program, rest)) = arguments.split_first() else {
         return Err(ExportError::new("The browser could not start: no program.", 502));
     };
-    let mut command = tokio::process::Command::new(program);
-    command
-        .args(rest)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-    creation_flags(&mut command);
-    let mut child = command
+    let mut child = launch_command(program, rest)
         .spawn()
         .map_err(|error| ExportError::new(format!("The browser could not start: {error}"), 502))?;
     let pid = child.id();
@@ -781,6 +795,12 @@ mod tests {
         assert_eq!(error.status, 502);
         assert!(error.message.contains("could not start"), "{}", error.message);
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_browser_for_an_export_does_not_get_the_compatibility_flag_of_windows() {
+        let command = launch_command("msedge", &[]);
+        assert!(command.as_std().get_envs().any(|(name, value)| name == "__COMPAT_LAYER" && value.is_none()));
     }
 
     /// test_slide_export.py::test_the_browser_is_found_from_the_environment_then_the_usual_folders_then_the_path

@@ -189,6 +189,17 @@ fn older_than_an_hour(entry: &std::fs::DirEntry) -> bool {
     age.is_some_and(|age| age > Duration::from_secs(3600))
 }
 
+/// The process of the browser of a drawing. Without `without_compat_layer` it would end at once and hand its work to
+/// a process that the drawing does not watch.
+fn browser_command(program: &Path, arguments: Vec<OsString>) -> Command {
+    let mut command = Command::new(program);
+    command.args(arguments).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    crate::slide_export::without_compat_layer(&mut command);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+    command
+}
+
 /// A running browser with everything it started. Dropping it ends them all, waits for that and removes the profile.
 pub(super) struct Running {
     child: Child,
@@ -201,10 +212,7 @@ impl Running {
     /// Starts the program with a profile of its own below `parent`. `arguments` gets the folder of the profile.
     pub(super) fn start(program: &Path, arguments: impl FnOnce(&Path) -> Vec<OsString>, parent: &Path) -> std::io::Result<Self> {
         let profile = Profile::create(parent)?;
-        let mut command = Command::new(program);
-        command.args(arguments(&profile.folder())).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        #[cfg(windows)]
-        std::os::windows::process::CommandExt::creation_flags(&mut command, 0x0800_0000);
+        let mut command = browser_command(program, arguments(&profile.folder()));
         let mut child = command.spawn()?;
         match job::Job::holding(&child) {
             Ok(job) => Ok(Self { child, job, _profile: profile }),
@@ -434,6 +442,12 @@ mod tests {
         let gone = find().unwrap_err();
         assert_eq!(gone.code, "browser_missing");
         assert!(!gone.message.contains('\\'), "{gone:?}");
+    }
+
+    #[test]
+    fn a_browser_for_a_video_does_not_get_the_compatibility_flag_of_windows() {
+        let command = browser_command(Path::new("msedge"), Vec::new());
+        assert!(command.get_envs().any(|(name, value)| name == "__COMPAT_LAYER" && value.is_none()));
     }
 
     // AC-V13: the sandbox stays on, the profile is the temporary one, and nothing asks for a window, a sign-in or the network.
