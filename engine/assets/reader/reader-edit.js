@@ -58,7 +58,7 @@
     editable(document.querySelector('.conclusion'),'main_conclusion',knowledge,'main_conclusion',()=>'Main conclusion',limits.text);
     const global=document.getElementById('global-limitations');
     editNotes(global.querySelectorAll(':scope>.caveat>p'),knowledge.main_conclusion_caveats||[],'overview.caveat',()=>'Overview caveat');
-    editNotes(global.querySelectorAll('.limitation-box>ul>li'),knowledge.limitations,'limitations',()=>'Limitation');
+    editNotes(document.querySelectorAll('.limitation-box>ul>li'),knowledge.limitations,'limitations',()=>'Limitation');
   }
   function editViews(){
     const order=presentation.reading_order.length?presentation.reading_order:presentation.visuals.map(v=>v.id);

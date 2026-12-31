@@ -47,11 +47,17 @@
     // The app's frame keeps nothing of its own: the app keeps the choice and says it again to the next page.
     if (framed) window.parent.postMessage({type: 'distill-notes-chosen', notes: value}, '*');
   }
+  // A page with its route keeps the choice at the route or in its right column. A page without one has it on the chapter
+  // notes, under their level of detail.
+  const column = main.querySelector('.route-column'), notes = document.getElementById('chapter-notes');
+  const tools = column ? null : notes?.querySelector('.mode-toggle');
   const home = document.getElementById('route-depth') || document.getElementById('global-limitations');
-  if (home) home.append(box);
+  if (tools) { box.classList.add('in-notes'); tools.after(box); }
+  else if (home) home.append(box);
+  // A page saved before still draws the two boxes about the source under its title: they go to the end.
+  (column || main).append(...document.querySelectorAll('#global-limitations > .limitation-box'));
   // Where the notes have their margin (reader-focus.css, the same 760 px), the choice stands at the top of that column and
   // stays there while reading. In a narrower window it goes back under the reading level.
-  const column = main.querySelector('.route-column'), notes = document.getElementById('chapter-notes');
   if (home && column && notes) {
     const holder = el('div', 'focus-side-holder');
     column.prepend(holder);

@@ -224,3 +224,19 @@ test('the exported file reads the same way, and the saved page is as it was', as
   await expect(idea(page, 'u_colour').locator('.quotes-button')).not.toHaveText(/Xem câu gốc/);
   expect(errors).toEqual([]);
 });
+
+test('a page without a route keeps one width, has the choice on its notes and the boxes about the source at its end', async ({page}) => {
+  const errors = watch(page);
+  await page.setViewportSize({width: 1500, height: 900});
+  await page.goto('/#new');
+  await expect(page.locator('#create-button')).toBeEnabled();
+  const library = await (await page.request.get('/api/library')).json();
+  await page.goto(reading(library.generations.find(item => item.title === 'Coffee process figures').id));
+  await expect(page.locator('#chapter-notes')).toBeVisible();
+  const widths = await page.locator('#visuals > .visual-section').evaluateAll(list => [...new Set(list.map(node => Math.round(node.getBoundingClientRect().width)))]);
+  expect(widths).toHaveLength(1);
+  await expect(page.locator('.section-tools:not(.mode-toggle) > button:visible')).toHaveCount(0);
+  await expect(page.locator('#chapter-notes .focus-notes')).toBeVisible();
+  await expect(page.locator('#reader > #source-browser ~ .limitation-box')).toHaveCount(2);
+  expect(errors).toEqual([]);
+});

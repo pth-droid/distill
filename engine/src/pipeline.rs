@@ -4901,7 +4901,7 @@ mod tests {
     /// overview gained one sentence (write for the reader, not about the wording), which moves that one request and its
     /// size. Without the sentence the old digests came out again.
     /// The lecture digest was measured again in change `slide-face-notes`: only the `lecture.html` line moved (the summary and limits slides).
-    const BASELINE_DIGEST_PAGE: &str = "dc5d79086f7496b0a0bc7476310d3b27cbe4c9242163a589a6c9ee41e3045365";
+    const BASELINE_DIGEST_PAGE: &str = "7b29c21e4fd7945c0d1bd12089aa14d9f554f53c6de9ba47518b792fac57065d";
     const BASELINE_DIGEST_LECTURE: &str = "c18cafffac04667ed868675ba6978db4b1e9b3680512360d9b5485d6a6d3cf62";
 
     /// video-analysis F4, scope point 1: a source without a screen track (or with an empty one) gets
