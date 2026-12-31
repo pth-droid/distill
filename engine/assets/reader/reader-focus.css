@@ -107,3 +107,8 @@
 .focus-legend .focus-original{display:inline-block;margin-right:6px;padding:0 7px;border-radius:4px;font-family:Cambria,"Noto Serif","Times New Roman",serif;color:var(--original-ink);background:var(--original-bg)}
 @media(hover:none){.focus-notes{display:none}}
 @media print{.focus-notes-set,.focus-notes legend{display:none}}
+/* The two switches beside the text have room around their words: a cell is as wide as its words and shares what is left
+   (change calm-trail). Here, after the digest's own rules, so that a page saved before has it too. */
+.depth-set,.focus-notes-set{gap:3px}
+.depth label{flex:1 1 auto;min-height:52px;padding:7px 5px;line-height:1.35}
+.focus-notes label{flex:1 1 auto;min-height:40px;padding:4px 7px;white-space:nowrap}
