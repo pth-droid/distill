@@ -44,7 +44,7 @@ test('lecture slides: choose the output, present and take notes', async ({page, 
   await expect(deck.locator('#fullscreen-button')).toBeVisible();
   await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('reader-frame');
   await page.keyboard.press('f');
-  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id || null)).toBe('reader-frame');
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.className || null)).toBe('frame-wrap');
   await page.keyboard.press('f');
   await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id || null)).toBe(null);
   await deck.locator('#next').click();

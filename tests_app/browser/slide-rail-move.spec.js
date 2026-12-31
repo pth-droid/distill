@@ -149,7 +149,7 @@ test('the old page cannot change the edit state while the new page loads, and th
   // Full screen and leaving edit mode act on the current frame.
   await expect(deck.locator('.rail-slide.is-current')).toBeVisible();
   await page.evaluate(() => toggleReaderFullscreen());
-  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('reader-frame');
+  await expect.poll(() => page.evaluate(() => document.fullscreenElement?.className)).toBe('frame-wrap');
   await page.evaluate(() => toggleReaderFullscreen());
   await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBe(null);
   await page.getByRole('button', {name: 'Cancel', exact: true}).click();
