@@ -141,8 +141,11 @@ test('the old page cannot change the edit state while the new page loads, and th
   await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
   await expect(deck.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(deck.locator('.rail-slide.is-current')).toBeVisible();
-  // The new page reported its version, so the next edit goes through.
+  // The new page reported its version, so the next edit goes through. The notice of the first move is still shown, so
+  // the end of this one is seen on the frames: the page of before is gone only when the next page has loaded.
+  const moved = await page.locator('#reader-frame').elementHandle();
   await deck.locator('[data-tool="down"]').click();
+  await page.waitForFunction(frame => !frame.isConnected, moved);
   await expect(page.locator('#notice')).toContainText('Slide moved');
   await expect(page.locator('.frame-wrap iframe')).toHaveCount(1);
   await expect(page.locator('#edit-status')).not.toContainText('not saved');

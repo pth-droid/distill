@@ -126,8 +126,16 @@ async function dragUnit(page, unit, dx, dy) {
   await page.mouse.move(spot[0] + dx / 2, spot[1] + dy / 2, {steps: 2});
   await page.mouse.move(spot[0] + dx, spot[1] + dy, {steps: 3});
   await page.mouse.up();
-  const result = await page.evaluate(() => ({asked: window.asked.filter(op => op.type === 'offset'), say: document.querySelector('.block-say').textContent}));
-  return result;
+  // The editor posts its edit while it handles the release, but the message arrives in a later task. Messages arrive in
+  // the order they were posted, so once this marker is here, everything the drag asked for is here too.
+  return page.evaluate(() => new Promise(resolve => {
+    addEventListener('message', function arrived(event) {
+      if (event.data !== 'drag-settled') return;
+      removeEventListener('message', arrived);
+      resolve({asked: window.asked.filter(op => op.type === 'offset'), say: document.querySelector('.block-say').textContent});
+    });
+    postMessage('drag-settled', '*');
+  }));
 }
 
 test.describe('a safe result at 1280x720', () => {

@@ -55,8 +55,11 @@ test('after a restart of the app on another port the piece offers its last stop'
   expect(sent.length).toBeLessThanOrEqual(3);
   sent.slice(1).forEach((one, at) => expect(one.at - sent[at].at).toBeGreaterThanOrEqual(950));
   // A stop that the person reaches just before the window closes is kept too: the first key is written at once, the others wait.
+  await page.evaluate(() => { window.heard = []; addEventListener('message', event => { if (event.data?.type === 'distill-page-stop') heard.push(event.data.stop); }); });
   for (const key of ['ArrowUp', 'ArrowDown', 'ArrowDown']) await page.keyboard.press(key);
   await expect(frame.locator('.route-stop').nth(3)).toHaveClass(/here/);
+  // The page in the frame tells the app of a stop with a message, which can arrive after the frame shows the stop.
+  await expect.poll(() => page.evaluate(() => heard.at(-1))).toBe(3);
   await page.goto('about:blank');
   expect(errors).toEqual([]);
   await page.close();
