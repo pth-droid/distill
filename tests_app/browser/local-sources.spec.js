@@ -95,16 +95,17 @@ test('AC-L1: the drop zone lists exactly the format list in three columns; click
     await expect(page.locator(`.drop-column[data-column="${column}"] .drop-kinds`)).toHaveText(list.filter(item => item.column === column && item.ext !== '.htm').map(item => item.ext).join(' '));
   }
   await expect(page.locator('.drop-column')).toHaveCount(3);
-  // In an ordinary browser the zone opens the page's own file field.
-  for (const key of ['Enter', 'Space']) {
-    await zone.focus();
+  // In an ordinary browser the zone opens the page's own file field. Each way is tried on a page of its own: Chromium
+  // drops a request for a file dialog while it still holds the one before, a few milliseconds after that one opened.
+  for (const [at, open] of [() => zone.press('Enter'), () => zone.press('Space'), () => zone.click()].entries()) {
+    if (at) {
+      await page.reload();
+      await page.locator('[data-input="file"]').click();
+    }
     const chooser = page.waitForEvent('filechooser');
-    await page.keyboard.press(key);
+    await open();
     await chooser;
   }
-  const chooser = page.waitForEvent('filechooser');
-  await zone.click();
-  await chooser;
 });
 
 // The Distill window, as the desktop shell makes it: the shell's start script sets window.distillDesktop, and the

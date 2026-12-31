@@ -227,7 +227,15 @@ test('AC-P19: the texts of the digest are changed, hidden and undone in the edit
   await page.evaluate(id => openPage(id), id);
   await expect(reader.locator('.route-stop').first()).toBeVisible();
   const edit = async () => { await page.locator('#page-edit').click(); await expect(reader.locator('.edit-tools')).toBeVisible(); await expect(reader.locator('.depth')).toBeVisible(); };
-  const save = async () => { await page.locator('#edit-save').click(); await expect(page.locator('#notice')).toContainText('Page saved.'); await expect(reader.locator('.depth')).toBeVisible(); };
+  // The notice of an earlier save can still be on screen, so it does not say that this save is done. The app leaves edit mode,
+  // and shows the Edit page button again, only after its PUT succeeded.
+  const save = async () => {
+    await page.locator('#edit-save').click();
+    await expect(page.locator('#page-edit')).toBeVisible();
+    await expect(page.locator('#notice')).toContainText('Page saved.');
+    await expect(reader.locator('.edit-tools')).toBeHidden();
+    await expect(reader.locator('.depth')).toBeVisible();
+  };
   const field = name => reader.locator(`[data-field="${name}"]`).first();
   const type = async (name, text) => { await field(name).click(); await page.keyboard.press('Control+A'); await page.keyboard.type(text); };
   await edit();

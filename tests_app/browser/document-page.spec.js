@@ -87,7 +87,9 @@ test('the search finds a passage in its section, and an idea leads to its passag
   await expect(page.locator('.source-found')).toHaveCount(0);
   // From an idea to its passage, also after a search and with the full text closed.
   await page.evaluate(() => { document.getElementById('source-browser').open = false; });
-  const show = page.getByRole('button', {name: 'Show in the full text', includeHidden: true}).first();
+  // The box with the source support of the overview, at the end of the page. The quotes under an idea stay hidden until
+  // their own button is pressed, so the first button of the page is not one a person can reach.
+  const show = page.locator('.limitation-box').getByRole('button', {name: 'Show in the full text', includeHidden: true}).first();
   await show.evaluate(button => { for (let node = button; node; node = node.parentElement) if (node.tagName === 'DETAILS') node.open = true; });
   await show.focus();
   await page.keyboard.press('Enter');
