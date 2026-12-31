@@ -2,6 +2,7 @@
 const {test, expect} = require('@playwright/test');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const {answer} = require('./app-dialog');
 const pictures = process.env.DISTILL_PAGE_EDIT_PICTURES;
 
 async function picture(target, name) {
@@ -151,11 +152,11 @@ test('edit page: unsaved changes ask before they go, and a page changed elsewher
   const conclusion = reader.locator('[data-field="main_conclusion"]');
   await conclusion.fill('A conclusion that is not kept');
   await expect(status(page)).toHaveText('1 change not saved yet.');
-  page.once('dialog', dialog => { expect(dialog.message()).toBe('Discard your changes to this page?'); dialog.dismiss(); });
   await page.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await answer(page, false, 'Discard your changes to this page?');
   await expect(conclusion).toHaveText('A conclusion that is not kept');
-  page.once('dialog', dialog => dialog.dismiss());
   await page.getByRole('button', {name: 'Back to library'}).click();
+  await answer(page, false);
   await expect(page.locator('#edit-bar')).toBeVisible();
 
   // The same page saved in another window in the meantime.
@@ -166,8 +167,8 @@ test('edit page: unsaved changes ask before they go, and a page changed elsewher
   await save(page).click();
   await expect(page.locator('#notice')).toHaveText('This page changed in another window. Cancel, then edit it again.');
   await expect(conclusion).toHaveText('A conclusion that is not kept');
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await answer(page, true);
   await expect(reader.locator('h1')).toHaveText('Changed elsewhere');
   await expect(reader.locator('.conclusion')).not.toContainText('A conclusion that is not kept');
 });

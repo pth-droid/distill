@@ -1,4 +1,5 @@
 const {test: base, expect} = require('@playwright/test');
+const {answer} = require('./app-dialog');
 
 const test = base.extend({
   cleanConnections: [async ({request}, use) => {
@@ -102,8 +103,8 @@ test('remove a default connection removes its key and returns to Codex',async({p
   await card.getByRole('button',{name:'Use as default',exact:true}).click();
   await expect(page.locator('#notice')).toContainText('Default connection saved');
   const id=(await (await request.get('/api/settings')).json()).preferences.provider;
-  page.once('dialog',dialog=>dialog.accept());
   await card.getByRole('button',{name:'Remove connection',exact:true}).click();
+  await answer(page, true);
   await expect(card).toHaveCount(0);
   const settings=(await (await request.get('/api/settings')).json());
   expect(settings.preferences.provider).toBe('codex');

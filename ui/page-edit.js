@@ -47,9 +47,10 @@ function pageEditStatus(){
   $('edit-status').classList.toggle('error',Boolean(problem));
   $('edit-save').disabled=!count||Boolean(problem)||pageEdit.busy||Boolean(asking.phase);
 }
-function leavePageEdit(){
+function leavePageEdit(go){
   if(!pageEdit.on)return true;
-  if((pageChanges()||askHolds())&&!confirm(askHolds()?'Discard the new text of the AI and your changes that are not saved?':'Discard your changes to this page?')){keepAddress(`#reader/${state.readerId}`);return false;}
+  if(pageChanges()||askHolds()){keepAddress(`#reader/${state.readerId}`);
+    askSure('Discard your changes to this page?',askHolds()?'The new text of the AI and your changes are not saved.':'Your changes are not saved.','Discard changes','Keep editing').then(yes=>{if(yes&&pageEdit.on){pageEditMode(false);go?.();}});return false;}
   pageEditMode(false);return true;
 }
 // The library names a page by the page's own title, so a save or a step can change the name in the reader's header.
@@ -65,8 +66,9 @@ async function savePageEdit(){
   catch(error){notice(error.message,true);}finally{pageEdit.busy=false;pageEditStatus();}
 }
 async function stepPageEdit(step){
-  const {edit}=pageEdit,count=pageChanges();if(pageEdit.busy||asking.phase||!edit.version)return;
-  if(count&&!confirm(`${step==='undo'?'Undo':'Redo'} drops the ${count} ${count===1?'change':'changes'} you have not saved. Continue?`))return;
+  let {edit}=pageEdit;const count=pageChanges();if(pageEdit.busy||asking.phase||!edit.version)return;
+  if(count){const piece=state.readerId,verb=step==='undo'?'Undo':'Redo';
+    if(!await askSure(`${verb} and drop unsaved changes?`,`${verb} drops the ${count} ${count===1?'change':'changes'} you have not saved.`,verb)||!pageEdit.on||pageEdit.busy||state.readerId!==piece)return;edit=pageEdit.edit;}
   pageEdit.busy=true;pageEditStatus();
   try{await json(pageRoute('step'),{method:'POST',body:JSON.stringify({version:edit.version,step})});pageEdit.edit=blankPageEdit();swapFrame(`${pageRoute('edit')}?r=${Date.now()}`);notice(step==='undo'?'Undone.':'Redone.');pageNamed();}
   catch(error){notice(error.message,true);}finally{pageEdit.busy=false;pageEditStatus();}
@@ -85,6 +87,6 @@ addEventListener('message',event=>{
   if(data.type==='distill-page-step'&&['undo','redo'].includes(data.step))stepPageEdit(data.step);
 });
 $('page-edit').addEventListener('click',editPage);
-$('edit-cancel').addEventListener('click',leavePageEdit);
+$('edit-cancel').addEventListener('click',()=>leavePageEdit());
 $('edit-save').addEventListener('click',savePageEdit);
 addEventListener('beforeunload',event=>{if(pageChanges())event.preventDefault();});

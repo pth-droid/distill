@@ -36,7 +36,8 @@ function fontOptions(kind,designed){const fonts=lookEdit.details.fonts[kind];ret
 
 async function openLookEditor(id){
   if(lookEdit.id===id&&lookEdit.values)return;
-  if(lookDirty()&&!confirm('Leave without saving your changes to this look?')){keepAddress(`#settings/looks/${lookEdit.id}`);return;}
+  if(lookDirty()){keepAddress(`#settings/looks/${lookEdit.id}`);
+    askSure('Leave without saving your changes to this look?','Your changes are lost when you leave.','Leave without saving','Keep editing').then(yes=>{if(!yes)return;lookEdit.id=null;lookEdit.values=null;keepAddress(`#settings/looks/${id}`);openLookEditor(id);});return;}
   $('look-title').textContent='Loading the look…';$('look-lede').textContent='';
   try{
     const [details,library]=await Promise.all([json('/api/looks'),json('/api/library')]);
@@ -56,11 +57,12 @@ async function openLookEditor(id){
 }
 // Leaving the editor drops the look and its fields, so opening it again reads what is saved and nothing stale can be
 // edited meanwhile. Unsaved changes ask first.
-function leaveLook(){
+function leaveLook(go){
   if($('view-look').hidden||!lookEdit.values)return true;
-  if(lookDirty()&&!confirm('Leave without saving your changes to this look?')){keepAddress(`#settings/looks/${lookEdit.id}`);return false;}
-  lookEdit.id=null;lookEdit.values=null;$('look-fields').innerHTML='';$('look-checks').innerHTML='';moveFrame($('look-frame'),'about:blank');document.title='Distill · Your learning workspace';
-  return true;
+  const drop=()=>{lookEdit.id=null;lookEdit.values=null;$('look-fields').innerHTML='';$('look-checks').innerHTML='';moveFrame($('look-frame'),'about:blank');document.title='Distill · Your learning workspace';};
+  if(lookDirty()){keepAddress(`#settings/looks/${lookEdit.id}`);
+    askSure('Leave without saving your changes to this look?','Your changes are lost when you leave.','Leave without saving','Keep editing').then(yes=>{if(yes&&lookEdit.values){drop();go?.();}});return false;}
+  drop();return true;
 }
 
 function fillLook(){
