@@ -253,7 +253,11 @@ fn main() {
                 .parse()
                 .map_err(|error| format!("bad url: {error}"))?;
             // The page uses the engine's picker and the drop path only in this window (change local-sources).
+            // The Paste button reads the clipboard. The engine takes a new port at each start, so WebView2 sees a new
+            // site each time and would ask again; the window allows the read itself. Only the clipboard read is
+            // allowed, and the sandboxed frames (reader, previews) have no right to it.
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+                .enable_clipboard_access()
                 .title("Distill")
                 .inner_size(1440.0, 920.0)
                 .on_download(on_download)
