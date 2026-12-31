@@ -1,6 +1,6 @@
 // Change summary-video, task T4: the row on the start page, the yes at Create, a source that is already saved, and the
 // Voice section of Settings. The requests are read wherever money or "the same as today" matters.
-const {test, expect, call, steer, setKey, openStart, chooseFile, makePiece, videoOf, waitFor, prefer, language, KEY, VIETNAMESE} = require('./summary-video-tools.js');
+const {test, expect, call, steer, setKey, openStart, chooseFile, makePiece, openPiece, videoOf, waitFor, prefer, language, KEY, VIETNAMESE} = require('./summary-video-tools.js');
 
 const link = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
 const format = (page, name) => page.getByRole('group', {name: 'Summary video', exact: true}).getByRole('button', {name, exact: true});
@@ -61,21 +61,21 @@ test('AC-V01: a chosen format goes with a link, a transcript, a recording and a 
   await page.locator('#video-url').fill(link);
   await create(page).click();
   await expect.poll(() => sent.length).toBe(1);
-  expect(JSON.parse(sent[0]).video).toEqual({format: 'upright', voice: false});
+  expect(JSON.parse(sent[0]).video).toEqual({format: 'upright', voice: false, music: 'auto'});
   await format(page, 'Wide 16:9').click();
   await chooseFile(page, 'Transcript');
   await create(page).click();
   await expect.poll(() => sent.length).toBe(2);
-  expect(sent[1]).toMatch(/name="video_json"\r\n\r\n\{"format":"wide","voice":false\}/);
+  expect(sent[1]).toMatch(/name="video_json"\r\n\r\n\{"format":"wide","voice":false,"music":"auto"\}/);
   await page.locator('#source-file').setInputFiles({name: 'talk.mp3', mimeType: 'audio/mpeg', buffer: Buffer.alloc(2000)});
   await create(page).click();
   await expect.poll(() => sent.length).toBe(3);
   expect(sent[2]).toMatch(/name="recording_type"/);
-  expect(sent[2]).toMatch(/name="video_json"\r\n\r\n\{"format":"wide","voice":false\}/);
+  expect(sent[2]).toMatch(/name="video_json"\r\n\r\n\{"format":"wide","voice":false,"music":"auto"\}/);
   await page.evaluate(() => chooseHandle({id: 'a'.repeat(32), name: 'notes.srt', size: 200, kind: 'transcript', route: 'transcript'}));
   await create(page).click();
   await expect.poll(() => sent.length).toBe(4);
-  expect(JSON.parse(sent[3]).video).toEqual({format: 'wide', voice: false});
+  expect(JSON.parse(sent[3]).video).toEqual({format: 'wide', voice: false, music: 'auto'});
 });
 
 test('AC-V01: the piece is made first, then one video of it, and the row is at Off again', async ({page}) => {
@@ -471,4 +471,67 @@ for (const width of [1000, 1200, 1440]) for (const key of [false, true]) test(`A
       expect(Math.abs((await places(page, ['#video-row']))['#video-row'][2] - row['#video-row'][2]), `${at}: the height of the row`).toBeLessThanOrEqual(1);
     }
   }
+});
+
+/* The background music of the start row and of the dialog: the tracks of the app, a file of the person, or none. */
+const music = scope => scope.getByRole('combobox', {name: 'Background music'});
+// The bytes that an MP3 with a tag starts with; the test engine does not play it.
+const SONG = {name: 'my song.mp3', mimeType: 'audio/mpeg', buffer: Buffer.concat([Buffer.from('ID3'), Buffer.alloc(3000)])};
+
+test('the music of the start row is picked by the app at first, and can be another one, a file of the person or none', async ({page}) => {
+  await openStart(page);
+  const row = page.locator('#video-row'), sent = await catchJobs(page);
+  await expect(music(row)).toBeDisabled();
+  await format(page, 'Upright 9:16').click();
+  await expect(music(row)).toHaveValue('auto');
+  await expect(music(row).locator('option:checked')).toHaveText('Automatic, to match the content');
+  await expect(row).toContainText('No voice service is set up, so the video has only music.');
+  await page.locator('#video-url').fill(link);
+  await music(row).selectOption({label: 'Wallpaper'});
+  await create(page).click();
+  await expect.poll(() => sent.length).toBe(1);
+  expect(JSON.parse(sent[0]).video).toEqual({format: 'upright', voice: false, music: 'wallpaper'});
+  await music(row).selectOption({label: 'No music'});
+  await expect(row).toContainText('No voice service is set up, so the video has no sound.');
+  await create(page).click();
+  await expect.poll(() => sent.length).toBe(2);
+  expect(JSON.parse(sent[1]).video).toEqual({format: 'upright', voice: false});
+  // A file that is not audio is refused, and the choice stays.
+  await row.locator('.video-music-file').setInputFiles({name: 'page.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('<html>')});
+  await expect(page.locator('#notice')).toHaveText('Choose an MP3, M4A, WAV, OGG or FLAC file.');
+  await expect(music(row)).toHaveValue('');
+  await row.locator('.video-music-file').setInputFiles(SONG);
+  await expect(music(row)).toHaveValue('own');
+  await expect(music(row).locator('option:checked')).toHaveText('My file: my song.mp3');
+  await create(page).click();
+  await expect.poll(() => sent.length).toBe(3);
+  expect(JSON.parse(sent[2]).video).toEqual({format: 'upright', voice: false, music: 'own'});
+});
+
+test('a finished video says its music and its author, and the dialog offers the same music again', async ({page}) => {
+  const id = await makePiece(page, 'Music piece');
+  await openPiece(page, 'Music piece');
+  await page.getByRole('button', {name: 'Make summary video'}).click();
+  const dialog = page.getByRole('dialog', {name: 'Make summary video'});
+  await expect(music(dialog)).toHaveValue('auto');
+  await music(dialog).selectOption({label: 'Sneaky Snitch'});
+  // Another change in the dialog keeps the choice.
+  await dialog.getByRole('radio', {name: /^Wide 16:9/}).check();
+  await expect(music(dialog)).toHaveValue('sneaky-snitch');
+  await dialog.getByRole('button', {name: 'Create video'}).click();
+  await waitFor(page, id, 'complete');
+  await expect(page.locator('#video-facts')).toContainText('no voice · music: Sneaky Snitch · ');
+  await expect(page.locator('#video-credit')).toBeVisible();
+  await expect(page.locator('#video-credit-text')).toContainText('"Sneaky Snitch" Kevin MacLeod (incompetech.com)');
+  await expect(page.locator('#video-credit-text')).toContainText('http://creativecommons.org/licenses/by/4.0/');
+  await page.getByRole('button', {name: 'Make another video'}).click();
+  const again = page.getByRole('dialog', {name: 'Make summary video'});
+  await expect(music(again)).toHaveValue('sneaky-snitch');
+  // Left to the app, the video says which track was picked, and the next dialog leaves it to the app again.
+  await music(again).selectOption({label: 'Automatic, to match the content'});
+  await again.getByRole('radio', {name: /^Wide 16:9/}).check();
+  await again.getByRole('button', {name: 'Create video'}).click();
+  await expect(page.locator('#video-facts')).toContainText('music: Easy Lemon (automatic)', {timeout: 60000});
+  await page.getByRole('button', {name: 'Make another video'}).click();
+  await expect(music(page.getByRole('dialog', {name: 'Make summary video'}))).toHaveValue('auto');
 });

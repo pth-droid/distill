@@ -606,7 +606,7 @@ async fn the_voice_of_a_scene_begins_with_its_picture_live() {
             })
             .collect();
         let sound = studio.work("sound.m4a");
-        crate::video::sound::track(&placed, seconds, &sound, None).await.unwrap();
+        crate::video::sound::track(&placed, None, seconds, &sound, None).await.unwrap();
         studio.draw(&a_show(format, "forest", json!({}), &scenes)).await.unwrap();
 
         let pictures = studio.work("pictures.h264");

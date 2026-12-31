@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use crate::providers::Cancelled;
 use crate::video::draw::{Browser, DrawReport};
 use crate::video::job::{Step, Steps};
-use crate::video::sound::Placed;
+use crate::video::sound::{Music, Placed};
 use crate::video::voice::{Service, VoiceService};
 use crate::video::VideoError;
 
@@ -171,10 +171,13 @@ impl Steps for VideoStandIn {
         show
     }
 
-    fn sound<'a>(&'a self, clips: &'a [Placed], seconds: f64, out: &'a Path, cancelled: &'a Cancelled) -> Step<'a, ()> {
+    fn sound<'a>(
+        &'a self, clips: &'a [Placed], music: Option<&'a Music>, seconds: f64, out: &'a Path, cancelled: &'a Cancelled,
+    ) -> Step<'a, ()> {
         Box::pin(async move {
             self.run("sound", cancelled).await?;
-            self.note(format!("sound of {} clips, {seconds:.3} s", clips.len()));
+            let with = if music.is_some() { " and music" } else { "" };
+            self.note(format!("sound of {} clips{with}, {seconds:.3} s", clips.len()));
             write(out, b"sound")
         })
     }

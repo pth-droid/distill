@@ -9,6 +9,7 @@ pub mod draw;
 pub mod job;
 pub mod kit;
 pub mod map;
+pub mod music;
 pub mod routes;
 pub mod script;
 pub mod sound;

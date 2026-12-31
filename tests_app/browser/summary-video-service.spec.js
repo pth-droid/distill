@@ -156,11 +156,11 @@ test('AC-V35: the start row names the chosen service in its yes and sends that s
   await create(page).click();
   await expect.poll(() => sent.length).toBe(1);
   expect(JSON.parse(sent[0])).toMatchObject({paid_usage_approved: true});
-  expect(JSON.parse(sent[0]).video).toEqual({format: 'upright', voice: true, voice_service: 'soniox'});
+  expect(JSON.parse(sent[0]).video).toEqual({format: 'upright', voice: true, voice_service: 'soniox', music: 'auto'});
   await chooseFile(page, 'Soniox file');
   await create(page).click();
   await expect.poll(() => sent.length).toBe(2);
-  expect(sent[1]).toContain('{"format":"upright","voice":true,"voice_service":"soniox"}');
+  expect(sent[1]).toContain('{"format":"upright","voice":true,"voice_service":"soniox","music":"auto"}');
 });
 
 test('AC-V35: a tick for one service does not count after the choice of another', async ({page}) => {
@@ -218,7 +218,7 @@ test('AC-V35: the dialog sends the service of its yes; a second shape asks for n
   await yes.check();
   await button(page, 'Create video').click();
   await waitFor(page, id, 'complete');
-  expect(sent[0]).toEqual({format: 'upright', voice: true, voice_service: 'soniox', paid_usage_approved: true, rewrite: false});
+  expect(sent[0]).toEqual({format: 'upright', voice: true, voice_service: 'soniox', music: 'auto', paid_usage_approved: true, rewrite: false});
   const first = await servicesSince(page, before);
   expect(first.length).toBeGreaterThan(0);
   expect(new Set(first)).toEqual(new Set(['soniox']));
@@ -332,7 +332,7 @@ test('AC-V35: with no key for the chosen service, the start row and the dialog l
   await prefer(page, {voice_service: 'soniox'});
   await openStart(page);
   await format(page, 'Upright 9:16').click();
-  await expect(row(page)).toContainText('No voice service is set up, so the video has no sound.');
+  await expect(row(page)).toContainText('No voice service is set up, so the video has only music.');
   await expect(page.getByRole('group', {name: 'Voice', exact: true}).getByRole('button', {name: 'On', exact: true})).toBeDisabled();
   const start = row(page).getByRole('link', {name: 'Add the Soniox key in Settings'});
   await expect(start).toHaveAttribute('href', '#settings/ai');

@@ -7,6 +7,11 @@
 // missing in one of them is a fault (summary-video-piece.spec.js compares the two).
 const VIDEO_TEXT={
   en:{name:'Summary video',off:'Off',upright:'Upright 9:16',wide:'Wide 16:9',voice:'Voice',on:'On',voiceOff:'Off',
+    // The background music.
+    music:'Background music',noMusic:'No music',autoMusic:'Automatic, to match the content',ownMusic:name=>`My file: ${name}`,pickMusic:'Use my own file…',
+    rowMusic:'The video has only music. You can add the voice later.',rowNoVoiceMusic:'No voice service is set up, so the video has only music.',
+    uploadBad:'Choose an MP3, M4A, WAV, OGG or FLAC file.',uploadLarge:'This music file is larger than 20 MB. Choose a smaller one.',
+    musicFact:(name,auto)=>`music: ${name}${auto?' (automatic)':''}`,creditLede:'This music needs its author named. Paste this into the description when you post the video:',copy:'Copy',copied:'Copied.',
     // The start row.
     rowOff:slides=>`A short video of the main ideas, made after the ${slides?'slides':'page'}.`,
     rowVoice:s=>`${s} reads the words aloud and can charge for it. Only the words to say are sent.`,rowSilent:'The video has no sound. You can add the voice later.',
@@ -18,7 +23,7 @@ const VIDEO_TEXT={
     unavailable:{browser_missing:'Install Microsoft Edge or Google Chrome to make a video.',browser_old:'Update Microsoft Edge to make a video.',browser_lacks_feature:'Update Microsoft Edge to make a video.',other:'This computer cannot make a video now.',unknown:'The app could not check whether this computer can make a video. Open this page again.'},
     // The dialog and the actions of a piece.
     make:'Make summary video',makeLede:'A short video of the main ideas, about a minute long. The piece itself does not change.',shape:'Shape',
-    uprightHint:'for a phone',wideHint:'for a computer or a TV',voiceOnHint:s=>`${s} reads the words aloud`,voiceOffHint:'no sound',
+    uprightHint:'for a phone',wideHint:'for a computer or a TV',voiceOnHint:s=>`${s} reads the words aloud`,voiceOffHint:'no voice',
     replaces:'The new video replaces the saved one of this shape.',create:'Create video',cancel:'Cancel',
     rewrite:'Write a new script',rewriteLede:'The AI writes the words of the video again.',
     rewriteWarn:'When the new script is ready, it replaces the saved script, the voice recordings and all videos of this piece. This cannot be undone.',rewriteGo:'Replace and create',
@@ -29,7 +34,7 @@ const VIDEO_TEXT={
     yesFirst:'Give your approval first.',yesFirstVoice:s=>`Give your approval for ${s} first, or make the video without voice.`,
     // The panel.
     closePanel:'Close the summary video',player:(title,shape)=>`Summary video: ${title}, ${shape}`,shapes:'Shape of the video',save:'Save video',another:'Make another video',addVoice:'Add voice',
-    facts:(time,voice,size,service)=>`${time} · ${voice?`with voice${service?` (${service})`:''}`:'no voice'} · ${size}`,readBy:s=>`Voice: ${s}`,minutes:(m,s)=>m?`${m} min ${s} s`:`${s} s`,
+    facts:(time,voice,size,service,music)=>[time,voice?`with voice${service?` (${service})`:''}`:'no voice',music,size].filter(Boolean).join(' · '),readBy:s=>`Voice: ${s}`,minutes:(m,s)=>m?`${m} min ${s} s`:`${s} s`,
     waiting:'Waiting for the work before it',waitingAi:'The AI asked to wait. The video goes on by itself.',stop:'Cancel video',stopping:'Stopping…',
     count:(done,all)=>`Picture ${done} of ${all}`,closeNote:'You can close this piece. The video goes on.',failed:'Video failed',again:'Try again',silent:'Make without voice',useService:s=>`Use ${s} instead`,voiceSettings:'Open Services API Key',transcriptionSettings:'Open Services API Key',
     ready:'The summary video is ready.',cancelled:'The video was cancelled.',lost:'The video could not be loaded. Open the piece again.',
@@ -68,10 +73,15 @@ const VIDEO_TEXT={
       drawing_wrong_length:()=>'The video came out with the wrong length, so it was not saved. Try again.',too_large:()=>'The video file became too large, so it was not saved. Write a new script to get a shorter one.',
       ffmpeg_missing:()=>'FFmpeg, the tool that puts the video together, could not be installed. Check the internet connection, then try again.',
       sound_bad:()=>'The sound of the video did not pass its check, so no video was saved. Try again, or make the video without voice.',
+      music_missing:()=>'The music that you chose is not there any more. Make another video and choose the music again.',music_bad:()=>'This music file cannot be used. Make another video and choose other music.',
       storage:()=>'The files of this piece or its video could not be read or saved. Check the disk and its free space, then try again.',running:()=>'A video of this piece is already being made. Wait for it, or cancel it first.',
       ai_sign_in:()=>'The AI that writes the script did not accept the sign-in or the key. Check it in Settings, then try again.',ai_missing:()=>'The AI that writes the script is not ready on this computer. Check it in Settings, then try again.',
       ai_answer:()=>'The AI gave an answer that the app cannot use. Try again.',ai_problem:()=>'The AI that writes the script had a problem. Try again later.',ai_unavailable:()=>'The AI that wrote this piece cannot be used now. Check it in Settings.',other:()=>'The video could not be made. Try again.'}},
   vi:{name:'Video tóm tắt',off:'Tắt',upright:'Dọc 9:16',wide:'Ngang 16:9',voice:'Giọng đọc',on:'Bật',voiceOff:'Tắt',
+    music:'Nhạc nền',noMusic:'Không dùng nhạc',autoMusic:'Tự chọn theo nội dung',ownMusic:name=>`Tệp của bạn: ${name}`,pickMusic:'Chọn tệp của bạn…',
+    rowMusic:'Video chỉ có nhạc nền. Bạn có thể thêm giọng đọc sau.',rowNoVoiceMusic:'Chưa cài dịch vụ giọng đọc nên video chỉ có nhạc nền.',
+    uploadBad:'Hãy chọn tệp MP3, M4A, WAV, OGG hoặc FLAC.',uploadLarge:'Tệp nhạc này lớn hơn 20 MB. Hãy chọn tệp nhỏ hơn.',
+    musicFact:(name,auto)=>`nhạc: ${name}${auto?' (tự chọn)':''}`,creditLede:'Bản nhạc này bắt buộc ghi tên tác giả. Khi đăng video, hãy dán đoạn sau vào phần mô tả:',copy:'Sao chép',copied:'Đã sao chép.',
     rowOff:slides=>`Video ngắn về các ý chính, được làm sau khi tạo xong ${slides?'slide':'bài'}.`,
     rowVoice:s=>`${s} đọc lời trong video và có thể tính phí. Chỉ lời cần đọc được gửi đi.`,rowSilent:'Video không có tiếng. Bạn có thể thêm giọng đọc sau.',
     rowNoVoice:'Chưa cài dịch vụ giọng đọc nên video không có tiếng.',setUpVoice:'Cài giọng đọc trong Cài đặt',setUpSoniox:'Nhập khóa Soniox trong Cài đặt',
@@ -81,7 +91,7 @@ const VIDEO_TEXT={
     rowYesBoth:s=>`Tôi đồng ý gửi yêu cầu tới dịch vụ AI cho bài này và video tóm tắt, và để ${s} đọc lời cho video. Dịch vụ AI và ${s} đều có thể tính phí.`,
     unavailable:{browser_missing:'Hãy cài Microsoft Edge hoặc Google Chrome để làm video.',browser_old:'Hãy cập nhật Microsoft Edge để làm video.',browser_lacks_feature:'Hãy cập nhật Microsoft Edge để làm video.',other:'Máy tính này hiện chưa làm được video.',unknown:'Chưa kiểm tra được máy tính này có làm được video không. Hãy mở lại trang này.'},
     make:'Tạo video tóm tắt',makeLede:'Một video ngắn về các ý chính, dài khoảng một phút. Bài của bạn không thay đổi.',shape:'Khung hình',
-    uprightHint:'cho điện thoại',wideHint:'cho máy tính hoặc TV',voiceOnHint:s=>`${s} đọc lời trong video`,voiceOffHint:'không có tiếng',
+    uprightHint:'cho điện thoại',wideHint:'cho máy tính hoặc TV',voiceOnHint:s=>`${s} đọc lời trong video`,voiceOffHint:'không có giọng đọc',
     replaces:'Video mới sẽ thay video đã lưu cùng khung hình.',create:'Tạo video',cancel:'Hủy',
     rewrite:'Viết kịch bản mới',rewriteLede:'AI sẽ viết lại lời của video.',
     rewriteWarn:'Khi kịch bản mới viết xong, nó thay kịch bản đã lưu, các đoạn giọng đọc và mọi video của bài này. Không thể hoàn tác.',rewriteGo:'Thay và tạo mới',
@@ -91,7 +101,7 @@ const VIDEO_TEXT={
     yesBoth:s=>`Tôi đồng ý gửi yêu cầu tới dịch vụ AI cho video này, và để ${s} đọc lời. Dịch vụ AI và ${s} đều có thể tính phí.`,
     yesFirst:'Hãy đánh dấu đồng ý trước.',yesFirstVoice:s=>`Hãy đánh dấu đồng ý dùng ${s} trước, hoặc tạo video không có giọng đọc.`,
     closePanel:'Đóng video tóm tắt',player:(title,shape)=>`Video tóm tắt: ${title}, ${shape}`,shapes:'Khung hình của video',save:'Lưu video',another:'Tạo video khác',addVoice:'Thêm giọng đọc',
-    facts:(time,voice,size,service)=>`${time} · ${voice?`có giọng đọc${service?` (${service})`:''}`:'không có giọng đọc'} · ${size}`,readBy:s=>`Giọng đọc: ${s}`,minutes:(m,s)=>m?`${m} phút ${s} giây`:`${s} giây`,
+    facts:(time,voice,size,service,music)=>[time,voice?`có giọng đọc${service?` (${service})`:''}`:'không có giọng đọc',music,size].filter(Boolean).join(' · '),readBy:s=>`Giọng đọc: ${s}`,minutes:(m,s)=>m?`${m} phút ${s} giây`:`${s} giây`,
     waiting:'Đang chờ việc trước xong',waitingAi:'Dịch vụ AI yêu cầu chờ. Video sẽ tự chạy tiếp.',stop:'Hủy video',stopping:'Đang dừng…',
     count:(done,all)=>`Hình ${done} / ${all}`,closeNote:'Bạn có thể đóng bài này. Video vẫn được làm tiếp.',failed:'Chưa làm được video',again:'Thử lại',silent:'Tạo video không giọng đọc',useService:s=>`Dùng ${s} thay thế`,voiceSettings:'Mở Services API Key',transcriptionSettings:'Mở Services API Key',
     ready:'Video tóm tắt đã xong.',cancelled:'Đã hủy video.',lost:'Không tải được video. Hãy mở lại bài.',
@@ -128,6 +138,7 @@ const VIDEO_TEXT={
       drawing_wrong_length:()=>'Video có độ dài không đúng nên chưa được lưu. Hãy thử lại.',too_large:()=>'Tệp video quá lớn nên chưa được lưu. Hãy viết kịch bản mới để có video ngắn hơn.',
       ffmpeg_missing:()=>'Không cài được FFmpeg, công cụ ghép video. Hãy kiểm tra kết nối mạng rồi thử lại.',
       sound_bad:()=>'Phần tiếng của video chưa đạt nên video chưa được lưu. Hãy thử lại, hoặc tạo video không giọng đọc.',
+      music_missing:()=>'Bản nhạc bạn chọn không còn nữa. Hãy tạo video khác và chọn lại nhạc.',music_bad:()=>'Không dùng được tệp nhạc này. Hãy tạo video khác và chọn bản nhạc khác.',
       storage:()=>'Không đọc hoặc lưu được tệp của bài này hay của video. Hãy kiểm tra ổ đĩa và chỗ trống rồi thử lại.',running:()=>'Video của bài này đang được làm. Hãy chờ xong, hoặc hủy nó trước.',
       ai_sign_in:()=>'Dịch vụ AI viết kịch bản không nhận đăng nhập hoặc khóa. Hãy kiểm tra trong Cài đặt rồi thử lại.',ai_missing:()=>'Dịch vụ AI viết kịch bản chưa sẵn sàng trên máy này. Hãy kiểm tra trong Cài đặt rồi thử lại.',
       ai_answer:()=>'AI trả lời không dùng được. Hãy thử lại.',ai_problem:()=>'Dịch vụ AI viết kịch bản đang gặp lỗi. Hãy thử lại sau.',ai_unavailable:()=>'Dịch vụ AI đã viết bài này hiện không dùng được. Hãy kiểm tra trong Cài đặt.',other:()=>'Chưa làm được video. Hãy thử lại.'}},
@@ -146,8 +157,9 @@ const PAGE_YES='I approve API requests for this page. Hosted providers may charg
 const videoLanguage=()=>INTERFACE_LANGUAGE;
 const videoWords=()=>VIDEO_TEXT[videoLanguage()];
 // `info` is what this computer can do (GET /api/video): undefined before the answer, null when it could not be asked. `voice`
-// is null until the person chooses: then the voice is on when a service is ready.
-const video={info:undefined,format:'off',voice:null,rowKey:'',dialog:null,piece:null,status:null,token:0,seen:'',shown:null,open:new Map(),providers:{},provider:'',failedKey:'',stopping:'',lost:false};
+// is null until the person chooses: then the voice is on when a service is ready. `music` is null until the person chooses:
+// then the app picks a track by the content ('auto'); '' is no music.
+const video={info:undefined,format:'off',voice:null,music:null,tracks:[],own:null,rowKey:'',dialog:null,piece:null,status:null,token:0,seen:'',shown:null,open:new Map(),providers:{},provider:'',failedKey:'',stopping:'',lost:false};
 const serviceName=info=>info?.voice?.service||'Gemini';
 // Every id that is not Soniox is Gemini: a job from before there was a choice has none.
 const knownService=id=>id==='soniox'?'soniox':'gemini';
@@ -180,17 +192,34 @@ const pieceYes=(asks,service=serviceName(video.info))=>{const words=videoWords()
 function takeVideoInfo(info){const before=JSON.stringify(video.info);video.info=info;
   if(!info?.available)video.format='off';
   if(JSON.stringify(info)!==before||!$('video-row').dataset.ready)paintVideo();$('video-row').dataset.ready='true';}
-async function loadVideoInfo(){let info;try{info=await json('/api/video');}catch{info=null;}takeVideoInfo(info);}
+async function loadVideoInfo(){let info,list;try{info=await json('/api/video');}catch{info=null;}try{list=await json('/api/video/music');}catch{list=null;}
+  const changed=takeMusic(list);takeVideoInfo(info);if(changed)paintVideo();}
+// The music: the tracks of the app and the person's own file. Without the list a video has no music.
+function takeMusic(list){const before=JSON.stringify([video.tracks,video.own]);video.tracks=list?.tracks||[];video.own=list?.own||null;
+  return JSON.stringify([video.tracks,video.own])!==before;}
+function musicId(choice){const auto=video.tracks.length?'auto':'';const known=choice===''||choice==='own'&&Boolean(video.own)||video.tracks.some(track=>track.id===choice);return known?choice:auto;}
+const musicFields=id=>id?{music:id}:{};
+function paintMusic(select,choice){const words=videoWords(),options=[...(video.tracks.length?[['auto',words.autoMusic]]:[]),...video.tracks.map(track=>[track.id,track.name]),...(video.own?[['own',words.ownMusic(video.own.name)]]:[]),['',words.noMusic]];
+  const key=JSON.stringify(options);if(select.dataset.key!==key){select.replaceChildren(...options.map(([value,label])=>new Option(label,value)));select.dataset.key=key;}
+  select.value=choice;}
+// A file of the person takes the place of the one before, and is the choice of the place where it was picked.
+async function keepMusic(input){const file=input.files[0];input.value='';if(!file)return;const words=videoWords(),dialog=input.closest('#video-dialog')?video.dialog:null;
+  const form=new FormData();form.append('file',file);if(dialog)$('video-dialog-error').hidden=true;
+  try{takeMusic(await json('/api/video/music',{method:'POST',body:form}));if(dialog)dialog.music='own';else video.music='own';paintVideo();}
+  catch(error){const text=error.code==='music_bad'?words.uploadBad:error.code==='music_too_large'||error.status===413?words.uploadLarge:error.message;
+    if(dialog){$('video-dialog-error').textContent=text;$('video-dialog-error').hidden=false;}else notice(text,true);}}
 function paintVideo(){const words=videoWords();document.querySelectorAll('[data-vt]').forEach(item=>{item.textContent=words[item.dataset.vt];});$('video-close').setAttribute('aria-label',words.closePanel);document.querySelectorAll('[data-video-words]').forEach(item=>{item.lang=videoLanguage();});
   paintVideoRow();renderVoiceSettings();paintVideoPanel();if($('video-dialog').open)paintVideoDialog();}
 
 // The start row. The choice is not a preference: it is sent beside them, and with Off nothing is sent at all.
 const rowVoice=()=>video.format!=='off'&&Boolean(video.info?.voice?.ready)&&video.voice!==false;
-const videoChoice=()=>video.format==='off'||!video.info?.available?null:{format:video.format,...voiceFields(rowVoice(),serviceId(video.info))};
+const videoChoice=()=>video.format==='off'||!video.info?.available?null:{format:video.format,...voiceFields(rowVoice(),serviceId(video.info)),...musicFields(musicId(video.music))};
 function paintVideoRow(){const info=video.info,can=Boolean(info?.available),chosen=video.format!=='off',ready=Boolean(info?.voice?.ready);
   document.querySelectorAll('[data-video-format]').forEach(button=>{button.setAttribute('aria-pressed',String(button.dataset.videoFormat===video.format));button.disabled=!can&&button.dataset.videoFormat!=='off';});
   // With no video there is no voice to choose: the choice keeps its place, not available.
   document.querySelectorAll('[data-video-voice]').forEach(button=>{button.setAttribute('aria-pressed',String(chosen&&(button.dataset.videoVoice==='on')===rowVoice()));button.disabled=!chosen||(!ready&&button.dataset.videoVoice==='on');});
+  paintMusic($('video-music'),musicId(video.music));
+  for(const item of [$('video-music'),$('video-row').querySelector('[data-music-pick]')])item.disabled=!chosen;
   paintVideoNote();
   const again=$('existing-video');if(again)again.hidden=!chosen;
   paidRow();paintEstimate();}
@@ -198,9 +227,10 @@ function paintVideoRow(){const info=video.info,can=Boolean(info?.available),chos
 // for Gemini, data-room-soniox), so that no choice moves what is under the row.
 function paintVideoNote(){const words=videoWords(),info=video.info,chosen=video.format!=='off',ready=Boolean(info?.voice?.ready),service=serviceName(info);
   const why=info===undefined||info?.available?'':info===null?words.unavailable.unknown:words.unavailable[info.reason]||words.unavailable.other;
-  $('video-row-hint').textContent=why||(!chosen?words.rowOff(state.output==='lecture'):rowVoice()?words.rowVoice(service):ready?words.rowSilent:words.rowNoVoice);
+  const sound=Boolean(musicId(video.music)),silent=ready?(sound?words.rowMusic:words.rowSilent):(sound?words.rowNoVoiceMusic:words.rowNoVoice);
+  $('video-row-hint').textContent=why||(!chosen?words.rowOff(state.output==='lecture'):rowVoice()?words.rowVoice(service):silent);
   $('video-row-setup').hidden=!chosen||ready;keyLink($('video-row-setup'),serviceId(info),'setUp');
-  const room=id=>ready?words.rowVoice(SERVICES[id].name):`${words.rowNoVoice} ${words[SERVICES[id].setUp]}`;
+  const room=id=>ready?words.rowVoice(SERVICES[id].name):`${words.rowNoVoiceMusic} ${words[SERVICES[id].setUp]}`;
   $('video-row-note').dataset.room=room('gemini');$('video-row-note').dataset.roomSoniox=room('soniox');}
 function chooseVideo(format){video.format=format;paintVideoRow();}
 // The line of the yes on the start page. Without a video it is the line of today.
@@ -211,13 +241,14 @@ function videoConsent(provider){const words=videoWords(),service=serviceName(vid
   $('new-paid-text').textContent=asks.voice?(asks.text?words.rowYesBoth:words.rowYesVoice)(service):chosen?words.rowYesText:PAGE_YES;}
 // The voice never goes out on a yes that was not given: the page stops before the request and shows the line.
 function videoYesMissing(){if(!videoAsks($('new-provider').value,rowVoice()).voice||$('new-paid').checked)return false;formError(videoWords().approveFirst(serviceName(video.info)));$('new-paid').focus();return true;}
-function videoRowDone(){video.format='off';video.voice=null;paintVideoRow();}
+function videoRowDone(){video.format='off';video.voice=null;video.music=null;paintVideoRow();}
 
 // The dialog for a finished piece. It reads the state of the piece first: a script that no longer fits can only be replaced.
 async function providerOf(id){const page=[...state.library,...(state.recent||[])].find(item=>item.id===id);if(page?.provider)return page.provider;
   if(!video.providers[id])try{video.providers[id]=(await json(`/api/generations/${id}/details`)).provider;}catch{return'';}return video.providers[id];}
 // `service` is another voice service than the one of the settings (`otherService`); the dialog then names it and sends it.
-async function openVideoDialog({piece,format='',voice=null,rewrite=false,from='reader',service=''}){
+// The music of the dialog is the one that is given, else the one of a saved video of this shape or of another.
+async function openVideoDialog({piece,format='',voice=null,rewrite=false,from='reader',service='',music=null}){
   if($('video-dialog').open)return;const words=videoWords();let status;
   try{status=await json(`/api/generations/${piece}/video`);}catch(error){notice(error.message,true);return;}
   const provider=await providerOf(piece);if($('video-dialog').open)return;
@@ -225,7 +256,9 @@ async function openVideoDialog({piece,format='',voice=null,rewrite=false,from='r
   if(!status.available){notice(words.unavailable[status.reason]||words.unavailable.other,true);return;}
   if(runs(status.job)){notice(words.errors.running(),true);return;}
   const missing=['upright','wide'].find(name=>!status.videos[name]);
-  video.dialog={piece,from,provider,service,saved:status.videos,outdated:status.script_outdated,rewrite:rewrite||status.script_outdated,key:'',sending:false};
+  const earlier=status.videos[format||missing||'upright']||Object.values(status.videos)[0];
+  const before=earlier?.music?.auto?'auto':earlier?.music?.id;
+  video.dialog={piece,from,provider,service,music:music??before??null,saved:status.videos,outdated:status.script_outdated,rewrite:rewrite||status.script_outdated,key:'',sending:false};
   checkRadio('video-format',format||missing||'upright');checkRadio('video-voice',dialogVoice().ready&&voice!==false?'on':'off');
   $('video-dialog-paid').checked=false;$('video-dialog-error').hidden=true;paintVideoDialog();$('video-dialog').showModal();document.querySelector('input[name="video-format"]:checked').focus();}
 // The voice service that the dialog speaks of, and whether it has its key.
@@ -235,6 +268,7 @@ function paintVideoDialog(){const dialog=video.dialog,words=videoWords();if(!dia
   const voice=radioValue('video-voice')==='on',asks=videoAsks(dialog.provider,voice),key=asksKey(asks,dialog.provider,service);
   $('video-dialog-title').textContent=dialog.rewrite?words.rewrite:words.make;$('video-dialog-lede').textContent=dialog.rewrite?words.rewriteLede:words.makeLede;
   $('video-dialog-warn').hidden=!dialog.rewrite;$('video-dialog-warn').textContent=dialog.rewrite?`${dialog.outdated?`${words.outdatedWarn} `:''}${words.rewriteWarn}`:'';
+  paintMusic($('video-dialog-music'),musicId(dialog.music));
   $('video-voice-on-hint').textContent=words.voiceOnHint(service);$('video-dialog-setup').hidden=ready;keyLink($('video-dialog-setup').querySelector('a'),id,'setUp');
   $('video-dialog-note').hidden=dialog.rewrite||!dialog.saved[radioValue('video-format')];
   if(key!==dialog.key)$('video-dialog-paid').checked=false;dialog.key=key;
@@ -249,7 +283,7 @@ async function submitVideo(){const dialog=video.dialog,words=videoWords(),error=
   const service=dialogVoice();
   if((asks.text||asks.voice)&&!yes){say(asks.voice?words.yesFirstVoice(service.name):words.yesFirst);$('video-dialog-paid').focus();return;}
   dialog.sending=true;error.hidden=true;paintVideoDialog();
-  try{const job=await askVideo(dialog.piece,{format:radioValue('video-format'),...voiceFields(voice,service.id),paid_usage_approved:yes,rewrite:dialog.rewrite});$('video-dialog').close();
+  try{const job=await askVideo(dialog.piece,{format:radioValue('video-format'),...voiceFields(voice,service.id),...musicFields(musicId(dialog.music)),paid_usage_approved:yes,rewrite:dialog.rewrite});$('video-dialog').close();
     if(dialog.from!=='reader'){state.selectedJob=job.id;if(dialog.from==='start'){videoRowDone();$('existing-result').hidden=true;}await refreshJobs();setView('jobs');}else if(state.readerId===dialog.piece){video.open.set(dialog.piece,true);await loadPieceVideo();$('video-panel').focus();}}
   catch(problem){say(videoProblem(problem,service.name));if(problem.code&&state.readerId===dialog.piece)loadPieceVideo();}
   finally{dialog.sending=false;if($('video-dialog').open)paintVideoDialog();}}
@@ -319,13 +353,14 @@ function paintVideoPanel(){const words=videoWords(),status=video.status,id=state
   if(shown){const item=status.videos[shown],shape=words[shown];video.shown=shown;if(player.getAttribute('src')!==item.url)player.src=item.url;
     player.className=shown;player.setAttribute('aria-label',words.player($('reader-title').textContent,shape));
     $('video-shapes').hidden=made.length<2;$('video-shapes').setAttribute('aria-label',words.shapes);document.querySelectorAll('[data-video-show]').forEach(tab=>tab.setAttribute('aria-pressed',String(tab.dataset.videoShow===shown)));
-    const seconds=Math.round(item.seconds);$('video-facts').textContent=`${made.length<2?`${shape} · `:''}${words.facts(words.minutes(Math.floor(seconds/60),seconds%60),item.voice,videoSize(item.bytes),job?.state==='complete'&&job.format===shown?reads:'')}`;
+    const seconds=Math.round(item.seconds);$('video-facts').textContent=`${made.length<2?`${shape} · `:''}${words.facts(words.minutes(Math.floor(seconds/60),seconds%60),item.voice,videoSize(item.bytes),job?.state==='complete'&&job.format===shown?reads:'',item.music?words.musicFact(item.music.name,item.music.auto):'')}`;
+    $('video-credit').hidden=!item.music?.credit;setText('video-credit-text',item.music?.credit||'');
     $('video-save').href=`${item.url}${item.url.includes('?')?'&':'?'}download=1`;}
   else clearPlayer();
   // What can be made next. A saved script that no longer fits leaves only the new script.
   const old=status.script_outdated,silentOnly=made.length>0&&made.every(name=>!status.videos[name].voice);
   $('video-outdated').hidden=!old||running;$('video-more').hidden=running;
-  $('video-add-voice').hidden=!silentOnly||old;$('video-another').hidden=old||failed&&!made.length;$('video-another').textContent=made.length?words.another:words.make;$('video-rewrite').hidden=!status.script&&!old;$('video-rewrite').classList.toggle('secondary',old);$('video-rewrite').classList.toggle('quiet',!old);
+  $('video-add-voice').hidden=!silentOnly||old;$('video-another').hidden=old||failed&&!made.length&&!/^music_/.test(job.error?.code||'');$('video-another').textContent=made.length?words.another:words.make;$('video-rewrite').hidden=!status.script&&!old;$('video-rewrite').classList.toggle('secondary',old);$('video-rewrite').classList.toggle('quiet',!old);
   ['video-add-voice','video-another','video-rewrite'].forEach(name=>{$(name).disabled=!can;});}
 // A live region is written only when its words change, so that a screen reader does not repeat them.
 function setText(id,text){if($(id).textContent!==text)$(id).textContent=text;}
@@ -337,8 +372,8 @@ async function tryVideoAgain(job,voice,service,provider,tick,error){const words=
   tick.checked=false;
   try{const next=await json(`/api/jobs/${job}/retry`,{method:'POST',body:JSON.stringify({paid_usage_approved:yes,...(voice?{voice_service:knownService(service)}:{})})});state.jobs=[next,...state.jobs.filter(item=>item.id!==next.id)];await afterVideoRequest(next.id);}
   catch(problem){error.textContent=videoProblem(problem,jobService(service));error.hidden=false;}}
-async function makeSilent(piece,format,provider,error,from){error.hidden=true;if(videoAsks(provider,false).text){await openVideoDialog({piece,format,voice:false,from});return;}
-  try{const job=await askVideo(piece,{format,voice:false,paid_usage_approved:false});await afterVideoRequest(job.id);}catch(problem){error.textContent=videoProblem(problem);error.hidden=false;}}
+async function makeSilent(piece,format,music,provider,error,from){error.hidden=true;if(videoAsks(provider,false).text){await openVideoDialog({piece,format,voice:false,music,from});return;}
+  try{const job=await askVideo(piece,{format,voice:false,...musicFields(music),paid_usage_approved:false});await afterVideoRequest(job.id);}catch(problem){error.textContent=videoProblem(problem);error.hidden=false;}}
 async function afterVideoRequest(job){if(state.view==='jobs'){state.selectedJob=job;await refreshJobs();renderJob();}else await loadPieceVideo();}
 
 // The video job in Processing: its own words and its own stops. There is no transcript to recover and no AI to choose.
@@ -382,6 +417,12 @@ function bindVideo(){
   document.addEventListener('click',event=>{const link=event.target.closest('a[data-key-place]');if(!link)return;event.preventDefault();if($('video-dialog').open)$('video-dialog').close();
     history.pushState(null,'',link.getAttribute('href'));setView(link.getAttribute('href').slice(1),false);$(`${link.dataset.keyPlace}-key`).focus();});
   $('video-row').addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.dataset.videoFormat)chooseVideo(button.dataset.videoFormat);else if(button.dataset.videoVoice){video.voice=button.dataset.videoVoice==='on';paintVideoRow();}});
+  $('video-music').addEventListener('change',()=>{video.music=$('video-music').value;paintVideoRow();});
+  // Before the listener of the form, which paints the dialog from the choice.
+  $('video-dialog-music').addEventListener('change',()=>{if(video.dialog)video.dialog.music=$('video-dialog-music').value;});
+  document.querySelectorAll('[data-music-pick]').forEach(button=>button.addEventListener('click',()=>button.parentElement.querySelector('.video-music-file').click()));
+  document.querySelectorAll('.video-music-file').forEach(input=>input.addEventListener('change',()=>keepMusic(input)));
+  $('video-credit-copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('video-credit-text').textContent);notice(videoWords().copied);}catch(error){notice(error.message,true);}});
   $('video-dialog-form').addEventListener('submit',event=>{event.preventDefault();submitVideo();});
   $('video-dialog-form').addEventListener('change',paintVideoDialog);
   $('video-dialog-cancel').addEventListener('click',()=>$('video-dialog').close());
@@ -393,14 +434,14 @@ function bindVideo(){
   $('video-stop').addEventListener('click',async()=>{const job=video.status?.job;if(!job)return;video.stopping=job.id;paintVideoPanel();try{await json(`/api/jobs/${job.id}/cancel`,{method:'POST',body:'{}'});}catch(error){notice(error.message,true);}video.stopping='';await loadPieceVideo();});
   const panelJob=()=>video.status?.job,panelError=$('video-panel-error');
   $('video-again').addEventListener('click',()=>{const job=panelJob();if(job)tryVideoAgain(job.id,job.voice,job.voice_service,video.provider,$('video-again-paid'),panelError);});
-  $('video-silent').addEventListener('click',()=>{const job=panelJob();if(job)makeSilent(state.readerId,job.format,video.provider,panelError,'reader');});
+  $('video-silent').addEventListener('click',()=>{const job=panelJob();if(job)makeSilent(state.readerId,job.format,job.music||'',video.provider,panelError,'reader');});
   $('video-add-voice').addEventListener('click',()=>openVideoDialog({piece:state.readerId,format:video.shown}));
-  $('video-other').addEventListener('click',()=>{const job=panelJob();if(job)openVideoDialog({piece:state.readerId,format:job.format,voice:true,service:otherService(job.voice,job.voice_service,serviceRefused(job))});});
+  $('video-other').addEventListener('click',()=>{const job=panelJob();if(job)openVideoDialog({piece:state.readerId,format:job.format,voice:true,music:job.music||'',service:otherService(job.voice,job.voice_service,serviceRefused(job))});});
   $('video-another').addEventListener('click',()=>openVideoDialog({piece:state.readerId}));
   $('video-rewrite').addEventListener('click',()=>openVideoDialog({piece:state.readerId,format:video.shown||'',rewrite:true}));
   $('video-player').addEventListener('error',()=>{if($('video-player').hasAttribute('src')&&!$('view-reader').hidden)notice(videoWords().lost,true);});
   $('job-detail').addEventListener('click',event=>{const button=event.target.closest('[data-video-again],[data-video-silent],[data-video-other]'),job=button&&state.jobs.find(item=>item.id===state.selectedJob);if(!job)return;const provider=job.input.preferences?.provider;
-    if('videoOther' in button.dataset)openVideoDialog({piece:job.input.generation_id,format:job.input.format,voice:true,from:'jobs',service:otherService(job.input.voice,job.input.voice_service,serviceRefused(job))});
-    else if('videoAgain' in button.dataset)tryVideoAgain(job.id,job.input.voice,job.input.voice_service,provider,$('video-job-paid'),$('video-job-error'));else makeSilent(job.input.generation_id,job.input.format,provider,$('video-job-error'),'jobs');});
+    if('videoOther' in button.dataset)openVideoDialog({piece:job.input.generation_id,format:job.input.format,voice:true,from:'jobs',music:job.input.music||'',service:otherService(job.input.voice,job.input.voice_service,serviceRefused(job))});
+    else if('videoAgain' in button.dataset)tryVideoAgain(job.id,job.input.voice,job.input.voice_service,provider,$('video-job-paid'),$('video-job-error'));else makeSilent(job.input.generation_id,job.input.format,job.input.music||'',provider,$('video-job-error'),'jobs');});
   $('video-dialog-setup').querySelector('a').addEventListener('click',()=>$('video-dialog').close());
 }

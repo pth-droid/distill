@@ -103,7 +103,7 @@ A person can ask for a short summary video (about 45 to 90 seconds) with a readi
 17. **Watching.** The piece shows "Summary video" with a player in the app and "Save video". When both formats exist, the person switches between them. The player does not start by itself.
 18. **Words** in Vietnamese and English, like the rest of the app.
 19. **Voice.** Settings has a section "Voice" where the person sets up the voice service with their own key; the key is kept like the other service keys. The first service is the Gemini voice (M1). One fixed voice for each language in R1. With Voice on, the app sends to that service, scene by scene, only the words to say, the language and the voice name. A voice call that was paid for is never repeated by the app by itself. When a clip fails, the job stops with the reason; "Try again" asks only for the missing clips, and "Make without voice" finishes a silent video. When no key exists or the service refuses the key, the job stops before any call.
-20. **Sound track.** With Voice on, the file has one sound track (AAC). Each clip starts at the start of its scene. The loudness is -16 LUFS, within 1, and the true peak is at most -1.5 dBTP. With Voice off, the file has no sound track. (Target: default, can be changed; the owner's films with music use -14, `which-way-short\SKILL.md:31`.)
+20. **Sound track.** With Voice on, the file has one sound track (AAC). Each clip starts at the start of its scene. The loudness is -16 LUFS, within 1, and the true peak is at most -1.5 dBTP. With Voice off, the file has no sound track, unless music is chosen (section 14). (Target: default, can be changed; the owner's films with music use -14, `which-way-short\SKILL.md:31`.)
 
 ## 6. Selection map (R1)
 
@@ -151,7 +151,7 @@ Where the rules come from: the owner's own skills (`which-way-short` for the rea
 
 ## 8. Non-goals (R1)
 
-Music and sound effects. Word captions. A choice of voices. A voice model that runs on this computer. A check of the spoken words by the speech engine. Chart, figure, number and contrast templates. Pictures or clips from the source video. Editing a scene. A square format. A saved default for the video choice in Settings. A video-only output with no page or deck. A video in the phone copy. A slower path for an old browser. Templates written by the AI at run time. Embedding Electron, Node.js or fframes.
+Music (added later, section 14) and sound effects. Word captions. A choice of voices. A voice model that runs on this computer. A check of the spoken words by the speech engine. Chart, figure, number and contrast templates. Pictures or clips from the source video. Editing a scene. A square format. A saved default for the video choice in Settings. A video-only output with no page or deck. A video in the phone copy. A slower path for an old browser. Templates written by the AI at run time. Embedding Electron, Node.js or fframes.
 
 ## 9. Decisions
 
@@ -275,3 +275,22 @@ Process checks: T2 starts a new kind of child process, so `verify-lifecycle` (`t
 - Sound: place the clips with FFmpeg (`adelay`, `amix`), then measure and set the loudness (`loudnorm`, two passes); copy the video stream.
 - A new Rust crate, a new program in the installer or a change of the pinned FFmpeg build needs the owner's approval (`docs\agent-workflow\project-setup.md`).
 - seek2mp4 (Apache-2.0) and fframes (MIT) were studied for technique only; no code of theirs is used.
+
+## 14. Background music (added 2026-12-31)
+
+Asked by the owner: a video without a voice had no sound at all. The owner chose tracks by ear and allowed their licence, which asks for the author to be named.
+
+1. The start row and the dialog have **Background music**: the tracks of the app, one file of the person, or **No music**. **Automatic, to match the content** is chosen at first (point 6). The API takes `music` (a track id, `own` or `auto`); without it there is no music, as before.
+2. Tracks: seven by Kevin MacLeod (CC BY 4.0), 67 to 90 seconds each, in `engine/assets/music` with their sources and changes. A track of a licence that needs no author can be added with no credit.
+3. A person's file (MP3, M4A, WAV, OGG or FLAC by its first bytes, at most 20 MB) is kept in the app's config folder, not in the library, and takes the place of the one before. The app cannot know its licence.
+4. Sound: the file repeats to the end of the video, fades in and out, and the track keeps the loudness of point 20. With a voice the music stands 9 dB under it in the pauses and 20 dB under it while it speaks (`sound.rs`).
+5. A track that asks for its author puts "Kevin MacLeod (CC BY 4.0)" on the end card, and the panel shows the full words to paste into the description of the post.
+6. Automatic choice (added 2027-01-01, asked by the owner): the text AI that writes the script also names the mood of the subject (`mood`, rules in `skills/summary-video/SKILL.md`), and the app maps it to a track (`music.rs`). A mood with two tracks takes one by the piece, so another video of the same piece keeps it. A script without a mood (written before this) gets the calm track; **Rewrite the script** gives it a mood. The video says which track was picked.
+
+| Mood | Subject | Track |
+| --- | --- | --- |
+| `serious` | illness, death, accidents, disasters, crime, money loss, legal trouble | Easy Lemon |
+| `explain` | how something works, research, technology, history; also when none fits | Wallpaper, Local Forecast |
+| `curious` | a puzzle, mystery, investigation or surprising fact | Sneaky Snitch |
+| `upbeat` | tips, how-to, daily life, reviews, good news | Carefree |
+| `funny` | comedy or playful source | Monkeys Spinning Monkeys, Fluffing a Duck |

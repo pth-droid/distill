@@ -1,6 +1,6 @@
 //! The API of the summary video (task T3; plan, section 3.7).
 
-use axum::extract::{Path as RoutePath, RawQuery, State};
+use axum::extract::{Multipart, Path as RoutePath, RawQuery, State};
 use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -9,6 +9,7 @@ use sqlx::SqlitePool;
 use tower_http::services::ServeFile;
 
 use super::job::{self, Saved, FORMATS, KIND};
+use super::music;
 use super::voice::Service;
 use super::VideoError;
 use crate::AppState;
@@ -38,12 +39,52 @@ pub(crate) async fn available(State(state): State<AppState>) -> Response {
     Json(possible(&state, &settings)).into_response()
 }
 
+/// `GET /api/video/music`: the tracks of the app and the person's own file.
+pub(crate) async fn tracks() -> Response {
+    Json(music::list()).into_response()
+}
+
+/// `POST /api/video/music`, a form with the field `file`: keeps a person's own file in place of the one before, and answers
+/// as `GET`.
+pub(crate) async fn keep_own(mut form: Multipart) -> Response {
+    loop {
+        let mut field = match form.next_field().await {
+            Ok(Some(field)) => field,
+            Ok(None) => return crate::invalid_body("body.file"),
+            Err(_) => return crate::parse_body_error(),
+        };
+        if field.name() != Some("file") {
+            continue;
+        }
+        let name = field.file_name().unwrap_or_default().to_string();
+        let mut bytes = Vec::new();
+        loop {
+            match field.chunk().await {
+                Ok(Some(chunk)) if bytes.len() + chunk.len() <= music::MOST_BYTES => bytes.extend_from_slice(&chunk),
+                Ok(Some(_)) => {
+                    let detail = "This music file is too large. The limit is 20 MB.";
+                    return (StatusCode::PAYLOAD_TOO_LARGE, Json(json!({"detail": detail, "code": "music_too_large"}))).into_response();
+                }
+                Ok(None) => break,
+                Err(_) => return crate::parse_body_error(),
+            }
+        }
+        return match music::keep(&name, &bytes) {
+            Ok(list) => Json(list).into_response(),
+            Err(error) => refused(error),
+        };
+    }
+}
+
 /// Refuses a video that cannot be made: no browser for it, or a voice without a key or without a yes to its cost. That the
 /// text AI is a subscription tool is not a yes. Gives the voice service of the video: the one that the request names, or
 /// else the one of the settings now.
 async fn check(state: &AppState, choice: &Choice, yes: bool) -> Result<Service, VideoError> {
     let steps = state.video.get();
     steps.browser()?;
+    if let Some(id) = choice.music.as_deref().filter(|id| *id != music::AUTO) {
+        music::chosen(id)?;
+    }
     let settings = crate::load_settings(state.pool().as_ref()).await;
     let service = choice.service.unwrap_or_else(|| Service::of_settings(&settings));
     if choice.voice {
@@ -91,12 +132,12 @@ async fn newest_job(pool: &SqlitePool, id: &str) -> Value {
         json!({
             "id": job["id"], "state": job["state"], "progress": job["progress"], "error": job["error"],
             "format": job["input"]["format"], "voice": job["input"]["voice"],
-            "voice_service": Service::of_job(&job["input"]).map(Service::id),
+            "voice_service": Service::of_job(&job["input"]).map(Service::id), "music": job["input"]["music"],
         })
     })
 }
 
-/// `POST /api/generations/{id}/video {"format", "voice", "voice_service", "paid_usage_approved", "rewrite", "again"}`. The yes
+/// `POST /api/generations/{id}/video {"format", "voice", "voice_service", "music", "paid_usage_approved", "rewrite", "again"}`. The yes
 /// is for the voice service of this request. `again` says that a person pressed "Try again": only then may a clip be asked
 /// for that was or may have been paid for.
 pub(crate) async fn make(State(state): State<AppState>, RoutePath(id): RoutePath<String>, Json(body): Json<Value>) -> Response {
@@ -106,7 +147,7 @@ pub(crate) async fn make(State(state): State<AppState>, RoutePath(id): RoutePath
         Err(status) => return crate::missing(status),
     };
     let Some(body) = body.as_object() else { return crate::invalid_body("body") };
-    let known = ["format", "voice", "voice_service", "paid_usage_approved", "rewrite", "again"];
+    let known = ["format", "voice", "voice_service", "music", "paid_usage_approved", "rewrite", "again"];
     let mut fields: Vec<String> = body.keys().filter(|key| !known.contains(&key.as_str())).map(|key| format!("body.{key}")).collect();
     let choice = choice(body, "body", &mut fields);
     let mut flag = |key: &str| match body.get(key) {
@@ -142,6 +183,7 @@ pub(crate) async fn make(State(state): State<AppState>, RoutePath(id): RoutePath
         Err(response) => return response,
     };
     let mut input = input(&id, generation["title"].as_str().unwrap_or_default(), &choice.format, choice.voice, service.id(), rewrite, choice.voice && yes, preferences);
+    add_music(&mut input, choice.music.as_deref());
     if again {
         press(&mut input);
     }
@@ -200,10 +242,19 @@ fn input(
     })
 }
 
+/// The music of a job or of a choice. Without music there is no `music`, as before there was any.
+fn add_music(object: &mut Value, music: Option<&str>) {
+    if let Some(music) = music {
+        object["music"] = json!(music);
+    }
+}
+
 /// What a person chose for a video.
 pub(crate) struct Choice {
     format: String,
     voice: bool,
+    /// A track of the app or the person's file (`music`). None: no music.
+    music: Option<String>,
     /// The voice service that the yes on the screen named.
     service: Option<Service>,
 }
@@ -235,7 +286,17 @@ fn choice(body: &Map<String, Value>, parent: &str, fields: &mut Vec<String>) -> 
         fields.push(format!("{parent}.voice_service"));
         None
     });
-    Choice { format: format.unwrap_or_default().to_string(), voice: voice.unwrap_or(false), service }
+    let music = match body.get("music") {
+        None | Some(Value::Null) => None,
+        Some(id) => {
+            let id = id.as_str().filter(|id| music::known(id));
+            if id.is_none() {
+                fields.push(format!("{parent}.music"));
+            }
+            id.map(str::to_string)
+        }
+    };
+    Choice { format: format.unwrap_or_default().to_string(), voice: voice.unwrap_or(false), music, service }
 }
 
 /// A person pressed "Try again". The id is new for each press and is saved with the job before the job can run, so a job
@@ -260,13 +321,13 @@ pub(crate) fn retried(settings: &Map<String, Value>, input: &mut Value, named: O
     Ok(())
 }
 
-/// The choice of the start row: `{"format", "voice", "voice_service"}`. `name` is the field it came in. None: Off.
+/// The choice of the start row: `{"format", "voice", "voice_service", "music"}`. `name` is the field it came in. None: Off.
 pub(crate) fn read_choice(value: Option<&Value>, name: &str) -> Result<Option<Choice>, Response> {
     let body = match value {
         None | Some(Value::Null) => return Ok(None),
         Some(value) => value.as_object().ok_or_else(|| crate::invalid_body(name))?,
     };
-    let mut fields: Vec<String> = body.keys().filter(|key| !["format", "voice", "voice_service"].contains(&key.as_str())).map(|key| format!("{name}.{key}")).collect();
+    let mut fields: Vec<String> = body.keys().filter(|key| !["format", "voice", "voice_service", "music"].contains(&key.as_str())).map(|key| format!("{name}.{key}")).collect();
     let choice = choice(body, name, &mut fields);
     if fields.is_empty() { Ok(Some(choice)) } else { Err(crate::invalid_fields(&fields)) }
 }
@@ -276,10 +337,9 @@ pub(crate) fn read_choice(value: Option<&Value>, name: &str) -> Result<Option<Ch
 pub(crate) async fn choose(state: &AppState, input: &mut Map<String, Value>, choice: Option<Choice>, yes: bool) -> Result<(), Response> {
     if let Some(choice) = choice {
         let service = check(state, &choice, yes).await.map_err(refused)?;
-        input.insert(
-            "video".into(),
-            json!({"format": choice.format, "voice": choice.voice, "voice_service": service.id(), "voice_approved": choice.voice && yes}),
-        );
+        let mut video = json!({"format": choice.format, "voice": choice.voice, "voice_service": service.id(), "voice_approved": choice.voice && yes});
+        add_music(&mut video, choice.music.as_deref());
+        input.insert("video".into(), video);
     }
     Ok(())
 }
@@ -304,9 +364,11 @@ pub(crate) async fn queue_with_piece(connection: &mut sqlx::SqliteConnection, id
     // A choice from before there was a second service has no name in it (`Service::of_job`).
     let service = video["voice_service"].as_str().unwrap_or(Service::Gemini.id());
     let stamp = crate::utcnow();
+    let mut input = input(id, title, format, voice, service, false, voice && yes, preferences);
+    add_music(&mut input, video["music"].as_str());
     sqlx::query("INSERT INTO jobs(id,state,input,progress,created_at,updated_at) VALUES(?,'queued',?,?,?,?)")
         .bind(crate::random_hex(16))
-        .bind(input(id, title, format, voice, service, false, voice && yes, preferences).to_string())
+        .bind(input.to_string())
         .bind(json!({"stage": "queued", "message": "Waiting for the work before it."}).to_string())
         .bind(&stamp)
         .bind(&stamp)

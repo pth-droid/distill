@@ -19,6 +19,18 @@ The supplied records are the only content. Add no fact, number, name, example or
 - Vary the kinds when the records support it. Use `steps` only for parts that happen in order, and `quote` only when a unit's `quote` holds a short, strong sentence.
 - A unit with status `inference` or `uncertain` is not a proven fact: word it that way ("có thể", "may").
 
+## Mood (`mood`)
+
+One word for the whole video. The app chooses the background music by it, so judge the subject, not your wording:
+
+- `serious`: illness, death, injury, accidents, disasters, war, crime, abuse, money loss, legal trouble, or anything else where cheerful music would be unkind.
+- `explain`: neutral knowledge: how something works, research, technology, history.
+- `curious`: a puzzle, a mystery, an investigation or a surprising fact that the video uncovers.
+- `upbeat`: tips, how-to, daily life, a product or film review, good news.
+- `funny`: the source itself is comedy or playful.
+
+When `serious` and another word both fit, choose `serious`. When none clearly fits, choose `explain`.
+
 ## Words on screen
 
 Short and concrete, read in seconds, one point for each scene. Do not number the steps and do not put quotation marks around a quote: the app does that.

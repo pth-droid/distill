@@ -21,6 +21,14 @@ const MOST_PEAK: f64 = -1.5;
 /// Where the limiter first holds the peaks: the AAC encoder can raise them again.
 const CEILING: f64 = -2.0;
 const TRIES: usize = 3;
+/// How far the music stands under the voice, in dB: in the pauses, and how much lower again while the voice speaks.
+const MUSIC_UNDER: f64 = 9.0;
+const DUCK: f64 = 11.0;
+/// The seconds in which the music goes down before the voice and up after it. Pauses shorter than three of these keep
+/// the music low: it must not go up and down between two scenes.
+const RAMP: f64 = 0.5;
+const FADE_IN: f64 = 0.8;
+const FADE_OUT: f64 = 2.0;
 /// Far longer than any run here takes (about a second for an 80 second track): it ends a tool that hangs.
 const TIME_LIMIT: Duration = Duration::from_secs(120);
 /// How much of the end of FFmpeg's messages is kept.
@@ -33,57 +41,110 @@ pub struct Placed {
     pub start: f64,
 }
 
-/// Writes one AAC track (`.m4a`) of `seconds` that holds every clip at its start, at the loudness of the spec.
+/// Music behind the video: an audio file of this computer that only the named reader of FFmpeg reads, and the parts of
+/// the video in which the voice speaks (from, to; in seconds).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Music {
+    pub path: PathBuf,
+    pub reader: &'static str,
+    pub speech: Vec<(f64, f64)>,
+}
+
+/// Writes one AAC track (`.m4a`) of `seconds` that holds every clip at its start, at the loudness of the spec. With
+/// music, the file is repeated to the end of the video, fades in and out, and stands low while the voice speaks; a video
+/// without clips has the music alone.
 ///
 /// The track is 48 kHz with the same sound in two channels. The loudness of a one channel file counts 3 dB less than
 /// what two speakers give when they play it; with two channels the measured number is the heard one, and each channel
 /// has 3 dB more room for its peaks.
-pub async fn track(clips: &[Placed], seconds: f64, out: &Path, cancelled: Option<&Cancelled>) -> Result<(), VideoError> {
-    track_with(crate::ffmpeg::find("ffmpeg"), clips, seconds, out, cancelled).await
+pub async fn track(
+    clips: &[Placed], music: Option<&Music>, seconds: f64, out: &Path, cancelled: Option<&Cancelled>,
+) -> Result<(), VideoError> {
+    track_with(crate::ffmpeg::find("ffmpeg"), clips, music, seconds, out, cancelled).await
 }
 
 async fn track_with(
-    ffmpeg: Option<PathBuf>, clips: &[Placed], seconds: f64, out: &Path, cancelled: Option<&Cancelled>,
+    ffmpeg: Option<PathBuf>, clips: &[Placed], music: Option<&Music>, seconds: f64, out: &Path, cancelled: Option<&Cancelled>,
 ) -> Result<(), VideoError> {
     check_cancelled(cancelled)?;
-    let (samples, delays) = places(clips, seconds)?;
+    let (samples, delays) = places(clips, music.is_some(), seconds)?;
     let ffmpeg = ffmpeg.ok_or_else(ffmpeg_missing)?;
     if clips.iter().any(|clip| !clip.path.is_file()) {
         return Err(VideoError::new("storage", "A voice clip of the video could not be read."));
     }
+    if music.is_some_and(|music| !music.path.is_file()) {
+        return Err(VideoError::new("storage", "The music of the video could not be read."));
+    }
     let part = Part::new(out, UNFINISHED[0])?;
     let mix = Part::new(out, UNFINISHED[1])?;
+    let bed = Part::new(out, UNFINISHED[2])?;
     let bad = |message: &str| VideoError::new("sound_bad", message);
     let made = || bad("The sound of the video could not be made from the voice clips.");
 
-    run(&ffmpeg, mix_arguments(clips, &delays, &mix.0), cancelled, TIME_LIMIT).await?.ok_or_else(made)?;
-    let mixed = std::fs::metadata(&mix.0).map_err(|_| storage())?.len() / 4;
-    if mixed > (seconds * RATE as f64 - 1e-6).ceil() as u64 {
-        return Err(bad("A voice clip ends after the video."));
+    if !clips.is_empty() {
+        run(&ffmpeg, mix_arguments(clips, &delays, &mix.0), cancelled, TIME_LIMIT).await?.ok_or_else(made)?;
+        let mixed = std::fs::metadata(&mix.0).map_err(|_| storage())?.len() / 4;
+        if mixed > (seconds * RATE as f64 - 1e-6).ceil() as u64 {
+            return Err(bad("A voice clip ends after the video."));
+        }
     }
 
     // Two equal channels, filled with silence or cut to the exact length.
-    let shape = format!("pan=stereo|c0=c0|c1=c0,apad=whole_len={samples},atrim=end_sample={samples}");
+    let length = format!("apad=whole_len={samples},atrim=end_sample={samples}");
+    let voice_shape = format!("pan=stereo|c0=c0|c1=c0,{length}");
     // The gate of EBU R128 leaves the silence between the scenes out of the loudness.
     let measure = "ebur128=peak=true:framelog=verbose";
-    let source = || {
-        let mut arguments: Vec<OsString> = ["-f", "f32le", "-ar", "48000", "-ac", "1", "-i"].map(OsString::from).to_vec();
-        arguments.push(mix.0.clone().into_os_string());
-        arguments.push("-af".into());
+    let raw = |path: &Path, channels: &str| {
+        let mut arguments: Vec<OsString> = ["-f", "f32le", "-ar", "48000", "-ac", channels, "-i"].map(OsString::from).to_vec();
+        arguments.push(path.as_os_str().to_owned());
         arguments
     };
-    let mut arguments = source();
-    arguments.extend([format!("{shape},{measure}").as_str(), "-f", "null", "-"].map(OsString::from));
-    let printed = run(&ffmpeg, arguments, cancelled, TIME_LIMIT).await?.ok_or_else(made)?;
-    let before = reading(&printed).ok_or_else(made)?;
-    // What the meter prints when nothing passes its gate.
-    if before.integrated <= -70.0 {
-        return Err(bad("The voice clips are silent."));
-    }
+    // How loud a source is, after a filter.
+    let heard = |mut arguments: Vec<OsString>, filter: &str| {
+        arguments.extend(["-af", &format!("{filter},{measure}"), "-f", "null", "-"].map(OsString::from));
+        arguments
+    };
+
+    let voice = if clips.is_empty() {
+        None
+    } else {
+        let printed = run(&ffmpeg, heard(raw(&mix.0, "1"), &voice_shape), cancelled, TIME_LIMIT).await?.ok_or_else(made)?;
+        let voice = reading(&printed).ok_or_else(made)?;
+        // What the meter prints when nothing passes its gate.
+        if voice.integrated <= -70.0 {
+            return Err(bad("The voice clips are silent."));
+        }
+        Some(voice)
+    };
+
+    // What is brought to its loudness: the voice alone as before, or one stereo file of the music and the voice.
+    let (source, channels, shape, before) = match (music, voice) {
+        (None, Some(voice)) => (&mix.0, "1", voice_shape.clone(), voice),
+        (None, None) => return Err(made()),
+        (Some(music), voice) => {
+            let unusable = || VideoError::new("music_bad", "This music file cannot be used. Choose other music.");
+            // Stereo at the rate of the track, repeated to the end of the video.
+            let stereo = format!("aresample={RATE},aformat=sample_fmts=flt:channel_layouts=stereo,atrim=end_sample={samples}");
+            let printed = run(&ffmpeg, heard(music_input(music, seconds), &stereo), cancelled, TIME_LIMIT).await?.ok_or_else(unusable)?;
+            let music_before = reading(&printed).ok_or_else(unusable)?;
+            if music_before.integrated <= -70.0 {
+                return Err(unusable());
+            }
+            let arguments = bed_arguments(music, voice.map(|voice| voice.integrated), music_before.integrated, seconds, &stereo, &voice_shape, &mix.0, &bed.0);
+            run(&ffmpeg, arguments, cancelled, TIME_LIMIT).await?.ok_or_else(unusable)?;
+            let printed = run(&ffmpeg, heard(raw(&bed.0, "2"), &length), cancelled, TIME_LIMIT).await?.ok_or_else(made)?;
+            let before = reading(&printed).ok_or_else(made)?;
+            if before.integrated <= -70.0 {
+                return Err(unusable());
+            }
+            (&bed.0, "2", length.clone(), before)
+        }
+    };
 
     let (mut gain, mut ceiling) = (TARGET - before.integrated, CEILING);
     for _ in 0..TRIES {
-        let mut arguments = source();
+        let mut arguments = raw(source, channels);
+        arguments.push("-af".into());
         let chain = format!("{},{shape}", gain_chain(gain, before.peak, ceiling));
         arguments.extend([chain.as_str(), "-c:a", "aac", "-b:a", "128k", "-f", "ipod"].map(OsString::from));
         arguments.push(part.0.clone().into_os_string());
@@ -182,9 +243,9 @@ fn storage() -> VideoError {
 }
 
 /// The length of the track in samples, and the sample at which each clip starts.
-fn places(clips: &[Placed], seconds: f64) -> Result<(u64, Vec<u64>), VideoError> {
+fn places(clips: &[Placed], music: bool, seconds: f64) -> Result<(u64, Vec<u64>), VideoError> {
     let fault = |message: &str| Err(VideoError::new("sound_bad", message));
-    if clips.is_empty() {
+    if clips.is_empty() && !music {
         return fault("There is no voice clip for the sound track.");
     }
     if !(seconds > 0.0 && seconds <= MOST_SECONDS) {
@@ -204,7 +265,7 @@ fn places(clips: &[Placed], seconds: f64) -> Result<(u64, Vec<u64>), VideoError>
 struct Part(PathBuf);
 
 /// The endings of the files in work. The job removes what a killed engine left of them (`job::files::clear`).
-pub(crate) const UNFINISHED: [&str; 2] = [".part", ".mix.part"];
+pub(crate) const UNFINISHED: [&str; 3] = [".part", ".mix.part", ".bed.part"];
 
 impl Part {
     fn new(out: &Path, ending: &str) -> Result<Self, VideoError> {
@@ -243,6 +304,68 @@ fn mix_arguments(clips: &[Placed], delays: &[u64], out: &Path) -> Vec<OsString> 
     arguments.extend(["-map", "[mix]", "-ac", "1", "-f", "f32le"].map(OsString::from));
     arguments.push(out.as_os_str().to_owned());
     arguments
+}
+
+/// The music file as an input, repeated without end and read no longer than the video (and a second, for the cut).
+fn music_input(music: &Music, seconds: f64) -> Vec<OsString> {
+    let most = format!("{:.3}", seconds + 1.0);
+    let mut arguments: Vec<OsString> =
+        ["-protocol_whitelist", "file", "-stream_loop", "-1", "-t", most.as_str(), "-f", music.reader, "-i"].map(OsString::from).to_vec();
+    arguments.push(music.path.clone().into_os_string());
+    arguments
+}
+
+/// Writes the music, with the voice over it when there is one, into raw 48 kHz stereo samples. `voice` and `level` are
+/// the loudness of the voice and of the music as they are.
+#[allow(clippy::too_many_arguments)]
+fn bed_arguments(
+    music: &Music, voice: Option<f64>, level: f64, seconds: f64, stereo: &str, voice_shape: &str, mix: &Path, out: &Path,
+) -> Vec<OsString> {
+    let fade_out = FADE_OUT.min(seconds / 2.0);
+    let fades = format!("afade=t=in:d={FADE_IN},afade=t=out:st={:.3}:d={fade_out:.3}", seconds - fade_out);
+    let mut arguments = music_input(music, seconds);
+    let filter = match voice {
+        None => format!("[0:a]{stereo},volume={:.4}dB,{fades}[out]", TARGET - level),
+        Some(voice) => {
+            // Small frames, so that the volume follows its curve closely.
+            let quiet = envelope(&music.speech).map_or(String::new(), |curve| format!("asetnsamples=n=1024,volume=eval=frame:volume='{curve}',"));
+            arguments.extend(["-f", "f32le", "-ar", "48000", "-ac", "1", "-i"].map(OsString::from));
+            arguments.push(mix.as_os_str().to_owned());
+            format!(
+                "[0:a]{stereo},volume={:.4}dB,{quiet}{fades}[music];[1:a]{voice_shape}[voice];\
+                 [voice][music]amix=inputs=2:duration=first:normalize=0[out]",
+                voice - MUSIC_UNDER - level
+            )
+        }
+    };
+    arguments.push("-filter_complex".into());
+    arguments.push(filter.into());
+    arguments.extend(["-map", "[out]", "-ac", "2", "-f", "f32le"].map(OsString::from));
+    arguments.push(out.as_os_str().to_owned());
+    arguments
+}
+
+/// The volume of the music over the time of the video: 1 in the pauses, `DUCK` dB lower while the voice speaks, with a
+/// ramp before and after. An expression of the `volume` filter of FFmpeg. `None`: nobody speaks.
+fn envelope(speech: &[(f64, f64)]) -> Option<String> {
+    let mut parts: Vec<(f64, f64)> = Vec::new();
+    let mut ordered = speech.to_vec();
+    ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
+    for (from, to) in ordered {
+        match parts.last_mut() {
+            Some(last) if from - last.1 < 3.0 * RAMP => last.1 = last.1.max(to),
+            _ => parts.push((from, to)),
+        }
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    // The parts are far enough apart that their ramps do not meet, so their sum is never more than one.
+    let low: Vec<String> = parts
+        .iter()
+        .map(|(from, to)| format!("clip(min(t-{:.3},{:.3}-t)/{RAMP},0,1)", from - RAMP, to + RAMP))
+        .collect();
+    Some(format!("pow({:.6},{})", 10f64.powf(-DUCK / 20.0), low.join("+")))
 }
 
 /// The level change for the whole track. `peak` is the true peak before it. While the peaks have room, it is one plain
