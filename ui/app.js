@@ -536,7 +536,8 @@ $('view-settings').addEventListener('input',noteEarlyChange);
 $('settings-discard').addEventListener('click',()=>loadSettings(false).catch(error=>notice(error.message,true)));
 // Presented slides: the sandboxed reader frame cannot take full screen itself, so the workspace puts the frame in full screen.
 // A deck takes keyboard focus when it opens, so arrows, N and F work at once.
-function toggleReaderFullscreen(){if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});else $('reader-frame').requestFullscreen?.().catch(()=>{});}
+// The area around the frame fills the screen, not the frame: an edit of the slides swaps in a new frame.
+function toggleReaderFullscreen(){if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});else $('reader-frame').parentElement.requestFullscreen?.().catch(()=>{});}
 // The deck says which slide is in view, and in edit mode what has changed; the frame cannot reach the app itself.
 addEventListener('message',event=>{if(event.source!==$('reader-frame').contentWindow)return;const data=event.data||{};
   if(data.type==='distill-fullscreen')toggleReaderFullscreen();

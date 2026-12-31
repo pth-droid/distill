@@ -625,6 +625,7 @@ input[type=file]::file-selector-button{margin-right:12px;padding:8px 14px;border
 .video-meter::-webkit-progress-value{border-radius:999px;background:var(--amber);transition:inline-size .6s linear}
 .button[aria-disabled=true]{opacity:.55;cursor:not-allowed}
 /* The page on screen while its replacement loads underneath (app.js swapFrame). */
+#view-reader .frame-wrap:fullscreen{border-radius:0}
 .frame-wrap .frame-leaving{position:absolute;inset:0;z-index:1}
 
 /* The dialogs of the reader: export, look, layout, adding, a picture and the approval of a paid request. */
