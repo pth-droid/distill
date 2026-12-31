@@ -1,6 +1,6 @@
 /* Reading without distraction (change reading-focus). The engine adds this to a page when the app shows it and when it is
    exported (renderer::for_reading and for_export), so a piece made before has it too and the saved page stays as it is.
-   - The notes of a text (where it stands, its quotes) wait in the margin until asked for, or stay when pinned.
+   - The notes of a text (where it stands, its quotes) wait in the margin until the person points at the text.
    - The words of the original look unlike the words Distill wrote (reader-focus.css); a line says which is which.
    - A claim of the study itself carries no label (reader-focus.css). */
 (() => {
@@ -22,38 +22,16 @@
   });
   if (isDocument) document.querySelectorAll('.note-quotes button.source-link').forEach(button => { button.textContent = t('See it in its section', 'Xem câu này trong mục'); });
 
-  // ---------- The choice: notes on demand, or always ----------
-  const KEY = 'distill-notes', framed = window.parent !== window;
-  const kept = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
-  const box = el('fieldset', 'focus-notes'), set = el('div', 'focus-notes-set');
-  box.append(el('legend', '', t('Notes and quotes', 'Chú thích và trích dẫn')), set);
-  const radios = [['ask', t('On pointing', 'Khi rê chuột')], ['pinned', t('Always shown', 'Luôn hiện')]].map(([value, name]) => {
-    const label = el('label'), radio = el('input');
-    radio.type = 'radio';
-    radio.name = 'focus-notes';
-    radio.value = value;
-    radio.addEventListener('change', () => choose(value, true));
-    label.append(radio, el('span', '', name));
-    set.append(label);
-    return radio;
-  });
-  const legend = el('p', 'focus-legend');
+  // ---------- What the two looks of the words mean ----------
+  const box = el('div', 'focus-notes'), legend = el('p', 'focus-legend');
   legend.append(el('span', 'focus-original', t('Original words', 'Chữ gốc của bài')), el('span', '', t('Everything else was written by Distill.', 'Còn lại là do Distill viết.')));
   box.append(legend);
-  function choose(value, person) {
-    document.documentElement.classList.toggle('notes-pinned', value === 'pinned');
-    radios.forEach(radio => { radio.checked = radio.value === value; });
-    if (!person) return;
-    try { localStorage.setItem(KEY, value); } catch {}
-    // The app's frame keeps nothing of its own: the app keeps the choice and says it again to the next page.
-    if (framed) window.parent.postMessage({type: 'distill-notes-chosen', notes: value}, '*');
-  }
   const column = main.querySelector('.route-column'), notes = document.getElementById('chapter-notes');
   const home = document.getElementById('route-depth') || document.getElementById('global-limitations');
   if (home) home.append(box);
   // A page saved before still draws the two boxes about the source under its title: they go to the end.
   (column || main).append(...document.querySelectorAll('#global-limitations > .limitation-box'));
-  // Where the notes have their margin (reader-focus.css, the same 760 px), the choice stands at the top of that column and
+  // Where the notes have their margin (reader-focus.css, the same 760 px), the line stands at the top of that column and
   // stays there while reading. In a narrower window it goes back under the reading level.
   if (home && column && notes) {
     const holder = el('div', 'focus-side-holder');
@@ -171,13 +149,8 @@
     measure();
     new ResizeObserver(measure).observe(column);
     addEventListener('resize', measure);
-    // The other views need the whole width: the choice steps aside while they are at the top of the window.
+    // The other views need the whole width: the line steps aside while they are at the top of the window.
     const views = column.querySelector('.learning-layout');
     if (views) new IntersectionObserver(([entry]) => holder.classList.toggle('away', entry.isIntersecting), {rootMargin: '0px 0px -80% 0px'}).observe(views);
   }
-  choose(kept() === 'pinned' ? 'pinned' : 'ask', false);
-  addEventListener('message', event => {
-    if (event.source === window.parent && framed && event.data?.type === 'distill-notes') choose(event.data.notes === 'pinned' ? 'pinned' : 'ask', false);
-  });
-  if (framed) window.parent.postMessage({type: 'distill-notes-ask'}, '*');
 })();

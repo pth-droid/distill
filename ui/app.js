@@ -552,8 +552,6 @@ addEventListener('message',event=>{if(event.source!==$('reader-frame').contentWi
   if(data.type==='distill-fullscreen')toggleReaderFullscreen();
   if(data.type==='distill-slide'&&Number.isInteger(data.slide)&&!state.editing){state.readerSlide=data.slide;state.readerSummary=Number.isInteger(data.summary)?data.summary:0;keepSlide();}
   // The choice of the reading notes (change reading-focus): the frame keeps nothing of its own, so the app keeps it.
-  if(data.type==='distill-notes-chosen'&&['ask','pinned'].includes(data.notes)){try{localStorage.setItem('distill-notes',data.notes);}catch{}}
-  if(data.type==='distill-notes-ask'){let notes='ask';try{notes=localStorage.getItem('distill-notes')||'ask';}catch{}tellFrame({type:'distill-notes',notes});}
   if(data.type==='distill-edit'&&state.editing&&Array.isArray(data.changes)&&Array.isArray(data.problems)){state.edit={version:String(data.version||''),changes:data.changes,removals:Array.isArray(data.removals)?data.removals:[],titles:data.titles&&typeof data.titles==='object'?data.titles:{},problems:data.problems,slide:Number(data.slide)||1,placeholders:Number(data.placeholders)||0};state.readerSlide=state.edit.slide;editStatus();}
   if(data.type==='distill-structure'&&state.editing&&data.op)structureOp(data.op).then(done=>{if(!done)tellFrame({type:'distill-refused'});});
   if(data.type==='distill-layout'&&state.editing&&Array.isArray(data.slide))openLayoutDialog(data.slide);

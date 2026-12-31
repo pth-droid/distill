@@ -99,8 +99,8 @@
   }
   addEventListener('click', event => {
     const target = event.target.closest?.('a, button, [data-select-unit]');
-    // The controls of the reading level and of the notes change the page itself; they are no jump.
-    if (acting || editing() || !target || target.closest('.app-trail, .route-back, #route-depth, .focus-notes')) return;
+    // The controls of the reading level change the page itself; they are no jump.
+    if (acting || editing() || !target || target.closest('.app-trail, .route-back, #route-depth')) return;
     settle();
     const link = !target.closest('nav');
     pending = {from: link && inFlow(target) && target.closest('#reader') ? placeOf(target) : here(), link, timer: 0};
