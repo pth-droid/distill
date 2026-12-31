@@ -7068,6 +7068,18 @@ async fn ytdlp_update(State(state): State<AppState>) -> Response {
     }
 }
 
+/// Listens on the wanted port of this computer, or on any free one when another program holds it (or Windows keeps
+/// it back), so that the app always starts.
+async fn listen(wanted: u16) -> std::io::Result<tokio::net::TcpListener> {
+    match tokio::net::TcpListener::bind(("127.0.0.1", wanted)).await {
+        Err(error) if wanted != 0 => {
+            eprintln!("port {wanted} is not free ({error}); settings kept in the window do not show this time");
+            tokio::net::TcpListener::bind(("127.0.0.1", 0)).await
+        }
+        bound => bound,
+    }
+}
+
 struct Options {
     ui_dir: PathBuf,
     exit_on_stdin_close: bool,
@@ -7325,7 +7337,7 @@ async fn main() {
     state.local_files.set_desktop(exit_on_stdin_close);
     let app = build_router(state.clone(), &ui_dir);
 
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await.expect("bind");
+    let listener = listen(port).await.expect("bind");
     let port = listener.local_addr().unwrap().port();
     video::draw::served_at(port);
     println!("READY {port}");
@@ -7407,6 +7419,16 @@ mod startup_tests {
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(tools["yt-dlp"], true);
         assert!(!ran, "Settings started yt-dlp");
+    }
+
+    #[tokio::test]
+    async fn keeps_the_wanted_port_and_takes_another_when_it_is_held() {
+        let held = listen(0).await.unwrap();
+        let wanted = held.local_addr().unwrap().port();
+        let other = listen(wanted).await.unwrap();
+        assert_ne!(other.local_addr().unwrap().port(), wanted);
+        drop((held, other));
+        assert_eq!(listen(wanted).await.unwrap().local_addr().unwrap().port(), wanted);
     }
 
     #[test]
