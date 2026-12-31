@@ -66,20 +66,27 @@ async fn the_graphics_card_choice_is_read_from_the_request() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn settings_reads_downloads_and_removes_the_speech_model_with_the_page_token() {
+async fn settings_reads_downloads_and_removes_each_speech_model_with_the_page_token() {
     let _turn = isolate_config().await;
     let library = library().await;
     let http = Http::start(&library);
-    let (status, value) = http.send("GET", "/api/tools/speech-model", &[], b"").await;
+    let (status, value) = http.send("GET", "/api/tools/speech-models", &[], b"").await;
     assert_eq!(status, 200, "{value}");
-    assert_eq!(value["size"], crate::audio::MODEL_SIZE);
-    assert_eq!(value["downloading"], false);
-    for (method, path) in [("POST", "/api/tools/speech-model/download"), ("DELETE", "/api/tools/speech-model")] {
-        let (status, value) = http.send(method, path, &[("X-Distill", "wrong")], b"").await;
-        assert_eq!(status, 403, "{method} {path}: {value}");
-        // A test build downloads nothing (409), unless the model is already there.
-        let (status, value) = http.send(method, path, &[], b"").await;
-        assert!(status == 200 || status == 409, "{method} {path}: {status} {value}");
-        assert!(status == 200 || value["detail"].as_str().is_some_and(|detail| !detail.is_empty()), "{value}");
+    assert_eq!(value["models"][0]["id"], "cohere-transcribe-2.0-q8");
+    assert_eq!(value["models"][0]["size"], 2_352_361_856u64);
+    assert_eq!(value["models"][1]["id"], "qwen3-asr-1.7b-q8");
+    assert_eq!(value["models"][1]["size"], crate::audio::MODEL_SIZE);
+    for model in ["cohere-transcribe-2.0-q8", "qwen3-asr-1.7b-q8"] {
+        let one = format!("/api/tools/speech-models/{model}");
+        for (method, path) in [("POST", format!("{one}/download")), ("DELETE", one.clone())] {
+            let (status, value) = http.send(method, &path, &[("X-Distill", "wrong")], b"").await;
+            assert_eq!(status, 403, "{method} {path}: {value}");
+            // A test build downloads nothing (409), unless the model is already there.
+            let (status, value) = http.send(method, &path, &[], b"").await;
+            assert!(status == 200 || status == 409, "{method} {path}: {status} {value}");
+            assert!(status == 200 || value["detail"].as_str().is_some_and(|detail| !detail.is_empty()), "{value}");
+        }
     }
+    let (status, value) = http.send("DELETE", "/api/tools/speech-models/small", &[], b"").await;
+    assert_eq!(status, 404, "{value}");
 }

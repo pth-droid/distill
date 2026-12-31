@@ -171,6 +171,7 @@ fn default_settings() -> Map<String, Value> {
         "groq_model": "whisper-large-v3-turbo",
         "groq_free_only": true,
         "local_whisper_model": "large-v3-turbo",
+        "local_speech_model": audio::LOCAL_MODELS[0].id,
         "allow_paid_llm": false,
         "retain_audio": false
     });
@@ -1693,11 +1694,11 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
     let mut fields: Vec<String> = Vec::new();
     let mut preferences = Map::new();
     let mut reserved = false;
-    const PREF_KEYS: [&str; 31] = [
+    const PREF_KEYS: [&str; 32] = [
         "provider", "language", "output_language", "source_language", "knowledge_level",
         "learning_goal", "codex_model", "claude_code_model", "codex_reasoning", "claude_code_reasoning", "deepseek_model", "api_connections",
         "output_format", "slide_theme", "transcription_providers", "soniox_model", "groq_model",
-        "local_whisper_model", "groq_free_only", "allow_paid_llm", "retain_audio",
+        "local_whisper_model", "local_speech_model", "groq_free_only", "allow_paid_llm", "retain_audio",
         "picture_provider", "picture_price",
         "illustration_style", "illustration_provider", "voice_service", "document_type",
         "picture_model", "picture_effort", "illustration_model", "illustration_effort",
@@ -1843,6 +1844,12 @@ fn preference_fields(value: &Value, prefix: &str) -> Result<Map<String, Value>, 
             },
             "local_whisper_model" => match item {
                 Value::String(text) if text == "large-v3-turbo" || text == "small" => {
+                    preferences.insert(key.clone(), item.clone());
+                }
+                _ => fields.push(field),
+            },
+            "local_speech_model" => match item {
+                Value::String(text) if audio::local_model(text).is_some() => {
                     preferences.insert(key.clone(), item.clone());
                 }
                 _ => fields.push(field),
@@ -3991,12 +3998,18 @@ fn approval_request(
             );
         }
         "local" => {
-            request.insert("model".into(), json!(audio::LOCAL_MODEL));
+            let model = audio::chosen_local_model(preferences.get("local_speech_model").and_then(Value::as_str));
+            request.insert("model".into(), json!(model.id));
             request.insert("free_only".into(), json!(false));
             request.insert("local".into(), json!(true));
             request.insert(
                 "quota".into(),
-                json!("Free. Runs on this computer's processor with Qwen3-ASR; the audio is not uploaded. Takes about 25 minutes for each hour of audio on a fast computer, and longer on a slower one."),
+                json!(format!(
+                    "Free. Runs on this computer's processor with {}; the audio is not uploaded. Takes about {} minutes for each hour of audio on a fast computer, and longer on a slower one.{}",
+                    model.name,
+                    model.minutes_per_hour,
+                    if audio::model_ready(model) { String::new() } else { format!(" The first use downloads the model ({}).", model.size_text()) }
+                )),
             );
         }
         _ => {
@@ -4184,12 +4197,13 @@ async fn finish_audio_job(
         .and_then(Value::as_str)
         .unwrap_or("soniox");
     let message = if provider == "local" {
-        format!("{first_words} Approve transcribing it on this computer with Qwen3-ASR.")
+        let model = audio::chosen_local_model(approval.get("model").and_then(Value::as_str));
+        format!("{first_words} Approve transcribing it on this computer with {}.", model.name)
     } else {
         let label = match provider {
             "soniox" => "Soniox",
             "groq" => "Groq",
-            _ => "Qwen3-ASR",
+            _ => "a transcription service",
         };
         format!("{first_words} Approve sending it to {label} before processing.")
     };
@@ -4290,7 +4304,8 @@ async fn estimate_post(State(state): State<AppState>, Json(body): Json<Value>) -
                 .and_then(|map| map.get(recording))
                 .and_then(Value::as_str)
                 .unwrap_or("local");
-            estimate::transcription_seconds(service, source_seconds)
+            let model = audio::chosen_local_model(saved.get("local_speech_model").and_then(Value::as_str));
+            estimate::transcription_seconds(service, model.time_factor, source_seconds)
         } else {
             0.0
         };
@@ -4318,7 +4333,7 @@ fn tool_status() -> Value {
         "ffmpeg": ffmpeg::ready(),
         "deno": on_path("deno"),
         "yt-dlp": ytdlp_installed(),
-        "local-whisper": audio::model_ready(),
+        "local-whisper": audio::LOCAL_MODELS.into_iter().any(audio::model_ready),
     })
 }
 
@@ -7184,8 +7199,9 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/tools/speech-engine/update", post(speech::routes::update))
         .route("/api/tools/speech-engine/previous", post(speech::routes::previous))
         .route("/api/tools/speech-engine/gpu", post(speech::routes::graphics_card))
-        .route("/api/tools/speech-model", get(speech::routes::model_status).delete(speech::routes::model_remove))
-        .route("/api/tools/speech-model/download", post(speech::routes::model_download));
+        .route("/api/tools/speech-models", get(speech::routes::model_list))
+        .route("/api/tools/speech-models/{id}", axum::routing::delete(speech::routes::model_remove))
+        .route("/api/tools/speech-models/{id}/download", post(speech::routes::model_download));
     // Task F3: the route that starts the test-only picture job exists only in test-fixtures builds.
     #[cfg(feature = "test-fixtures")]
     let router = router

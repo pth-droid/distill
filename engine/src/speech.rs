@@ -171,7 +171,10 @@ impl Speech {
             built_in: crate::audio::engine_path(),
             built_in_version: Version::parse(BUILT_IN_VERSION).expect("three numbers"),
             fixed: std::env::var_os("DISTILL_TRANSCRIBE").is_some_and(|path| Path::new(&path).is_file()),
-            model: crate::audio::model_ready().then(crate::audio::model_path),
+            model: crate::audio::LOCAL_MODELS
+                .into_iter()
+                .find(|model| crate::audio::model_ready(model))
+                .map(crate::audio::model_path),
             // Test builds never use the network (D6).
             source: (!cfg!(any(test, feature = "test-fixtures"))).then(Source::author),
             locks: LOCKS.get_or_init(Default::default).clone(),

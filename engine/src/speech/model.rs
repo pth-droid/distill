@@ -1,4 +1,4 @@
-//! The local speech model (AC-15): one file of 2.2 GB, downloaded once, by a job or by Settings, never by both at
+//! The local speech model (AC-15): one file of about 2 GB each, downloaded once, by a job or by Settings, never by both at
 //! the same time.
 
 use std::io::Read;
@@ -13,7 +13,7 @@ use tokio::io::AsyncWriteExt;
 
 use super::install::{failed, refused, SpeechError};
 use super::Speech;
-use crate::audio::AudioError;
+use crate::audio::{AudioError, LocalModel, LOCAL_MODELS};
 
 type Say<'a> = &'a (dyn Fn(String) + Send + Sync);
 type Cancelled<'a> = &'a (dyn Fn() -> bool + Send + Sync);
@@ -60,22 +60,26 @@ pub struct Model {
     pub(super) url: Option<String>,
     pub(super) size: u64,
     pub(super) sha256: String,
+    /// The catalog entry: its name and the size the person reads.
+    pub(super) spec: &'static LocalModel,
     /// The file is in the app's own folder, so Settings may remove it.
     pub(super) own: bool,
     pub(super) shared: Arc<Shared>,
 }
 
 impl Model {
-    /// The speech model of this computer.
-    pub fn current() -> Self {
-        static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
+    /// One of the speech models of this computer. Each has its own download.
+    pub fn of(spec: &'static LocalModel) -> Self {
+        static SHARED: OnceLock<[Arc<Shared>; LOCAL_MODELS.len()]> = OnceLock::new();
+        let at = LOCAL_MODELS.iter().position(|model| model.id == spec.id).unwrap_or(0);
         Self {
-            path: crate::audio::model_path(),
-            url: (!cfg!(any(test, feature = "test-fixtures"))).then(|| crate::audio::MODEL_URL.to_string()),
-            size: crate::audio::MODEL_SIZE,
-            sha256: crate::audio::MODEL_SHA256.to_string(),
+            path: crate::audio::model_path(spec),
+            url: (!cfg!(any(test, feature = "test-fixtures"))).then(|| spec.url.to_string()),
+            size: spec.size,
+            sha256: spec.sha256.to_string(),
+            spec,
             own: std::env::var_os("DISTILL_MODEL_DIR").is_none(),
-            shared: SHARED.get_or_init(Default::default).clone(),
+            shared: SHARED.get_or_init(Default::default)[at].clone(),
         }
     }
 
@@ -147,7 +151,9 @@ impl Model {
         std::fs::create_dir_all(folder).map_err(|_| missing("The local speech model folder could not be created."))?;
         let partial = self.partial();
         let _ = std::fs::remove_file(&partial);
-        say(crate::audio::download_message(crate::audio::legacy_model_path().as_deref()));
+        // Only Qwen had an earlier file.
+        let legacy = (self.spec.id == crate::audio::LOCAL_MODEL).then(crate::audio::legacy_model_path).flatten();
+        say(crate::audio::download_message(self.spec, legacy.as_deref()));
         let network = |_| temporary("The local speech model could not be downloaded. Check the connection and retry.");
         let mut response = reqwest::Client::new()
             .get(url)

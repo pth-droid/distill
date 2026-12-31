@@ -3,15 +3,16 @@
 use std::collections::HashMap;
 use std::future::Future;
 
-use axum::extract::Query;
+use axum::extract::{Path as UrlPath, Query};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::install::SpeechError;
 use super::model::Model;
 use super::Speech;
+use crate::audio::{local_model, LocalModel, LOCAL_MODELS};
 
 /// `GET /api/tools/speech-engine`. With `check=true`, after a click, GitHub is asked for the newest version.
 pub async fn status(Query(query): Query<HashMap<String, String>>) -> Json<Value> {
@@ -56,24 +57,43 @@ fn refusal(error: SpeechError) -> Response {
     crate::detail_error(code, &error.message)
 }
 
-/// `GET /api/tools/speech-model`
-pub async fn model_status() -> Json<Value> {
-    Json(Model::current().status())
+/// `GET /api/tools/speech-models`: every model that can run on this computer, and what is here of it.
+pub async fn model_list() -> Json<Value> {
+    let models: Vec<Value> = LOCAL_MODELS.into_iter().map(|spec| described(spec, &Model::of(spec))).collect();
+    Json(json!({"models": models}))
 }
 
-/// `POST /api/tools/speech-model/download`: starts the download and returns; Settings then reads the progress.
-pub async fn model_download() -> Response {
-    let model = Model::current();
+fn described(spec: &LocalModel, model: &Model) -> Value {
+    let mut status = model.status();
+    status["id"] = json!(spec.id);
+    status["name"] = json!(spec.name);
+    status
+}
+
+fn unknown_model() -> Response {
+    crate::detail_error(StatusCode::NOT_FOUND, "There is no speech model with this name.")
+}
+
+/// `POST /api/tools/speech-models/{id}/download`: starts the download and returns; Settings then reads the progress.
+pub async fn model_download(UrlPath(id): UrlPath<String>) -> Response {
+    let Some(spec) = local_model(&id) else {
+        return unknown_model();
+    };
+    let model = Model::of(spec);
     match model.clone().start_download() {
-        Ok(()) => Json(model.status()).into_response(),
+        Ok(()) => Json(described(spec, &model)).into_response(),
         Err(error) => refusal(error),
     }
 }
 
-/// `DELETE /api/tools/speech-model`, after the person confirmed it.
-pub async fn model_remove() -> Response {
-    match Model::current().remove(&Speech::current()) {
-        Ok(status) => Json(status).into_response(),
+/// `DELETE /api/tools/speech-models/{id}`, after the person confirmed it.
+pub async fn model_remove(UrlPath(id): UrlPath<String>) -> Response {
+    let Some(spec) = local_model(&id) else {
+        return unknown_model();
+    };
+    let model = Model::of(spec);
+    match model.remove(&Speech::current()) {
+        Ok(_) => Json(described(spec, &model)).into_response(),
         Err(error) => refusal(error),
     }
 }

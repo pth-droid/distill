@@ -907,6 +907,7 @@ fn model(rig: &Rig, url: Option<String>) -> Model {
     use sha2::Digest;
     Model {
         path: rig.folder.join("models").join("model.gguf"),
+        spec: &crate::audio::QWEN,
         url,
         size: WEIGHTS.len() as u64,
         sha256: format!("{:x}", sha2::Sha256::digest(WEIGHTS)),
@@ -1031,7 +1032,10 @@ async fn installs_the_real_package() {
         // Older than the newest release, so that release is an update.
         built_in_version: Version::parse("0.5.0").unwrap(),
         fixed: false,
-        model: crate::audio::model_ready().then(crate::audio::model_path),
+        model: crate::audio::LOCAL_MODELS
+            .into_iter()
+            .find(|model| crate::audio::model_ready(model))
+            .map(crate::audio::model_path),
         source: Some(Source::author()),
         locks: Default::default(),
     };
