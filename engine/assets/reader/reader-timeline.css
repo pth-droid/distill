@@ -1,0 +1,7 @@
+/* A recording, a video or a transcript in the layout of a document (change one-layout, reader-timeline.js). The route and its
+   chapters are drawn by reader-route.css, which comes before this. */
+.stop-texts:empty{display:none}
+.stop-texts .app-found{background:var(--tint);box-shadow:0 0 0 2px var(--tint);border-radius:4px}
+.route-link small{align-self:start}
+/* On paper the full transcript stays, as before, and is not said a second time under each chapter. */
+@media print{#source-browser:not([hidden],.hidden){display:block!important}.stop-texts{display:none!important}}

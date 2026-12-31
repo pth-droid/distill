@@ -43,6 +43,8 @@ const READER_ORIGINAL_JS: &str = include_str!("../assets/reader/reader-original.
 const READER_ORIGINAL_CSS: &str = include_str!("../assets/reader/reader-original.css");
 const READER_APP_JS: &str = include_str!("../assets/reader/reader-app.js");
 const READER_APP_CSS: &str = include_str!("../assets/reader/reader-app.css");
+const READER_TIMELINE_JS: &str = include_str!("../assets/reader/reader-timeline.js");
+const READER_TIMELINE_CSS: &str = include_str!("../assets/reader/reader-timeline.css");
 const READER_FOCUS_JS: &str = include_str!("../assets/reader/reader-focus.js");
 const READER_FOCUS_CSS: &str = include_str!("../assets/reader/reader-focus.css");
 /// The line of reader.js that draws the page. The code of a changed page goes in before it, inside the same function.
@@ -307,9 +309,23 @@ fn with_reading_keys(page: &str) -> String {
     }
 }
 
+/// One layout for every reading page (change `one-layout`): a piece that is not made from a document gets the route of its
+/// chapters. Its data says which it is; inside a text a quote is escaped, so only the record of a document reads like this.
+fn with_reading_timeline(page: &str) -> String {
+    match page.rfind("</body>") {
+        Some(at) if page.contains(r#"id="source-browser""#) && !page.contains(r#""document": {"#) => {
+            let script = READER_TIMELINE_JS.replacen("//@route", READER_ROUTE_JS, 1);
+            format!("{}<style>{READER_ROUTE_CSS}{READER_TIMELINE_CSS}</style><script>{script}</script>{}", &page[..at], &page[at..])
+        }
+        _ => page.to_string(),
+    }
+}
+
 /// Reading without distraction (change `reading-focus`): the notes of a text wait in the margin, the original's words look
 /// unlike Distill's, and a claim of the study carries no label. For the app's view and the exported file.
 fn with_reading_focus(page: &str) -> String {
+    // The route comes first: what follows finds its column and puts the original's words at the right of it.
+    let page = &with_reading_timeline(page);
     match page.rfind("</body>") {
         Some(at) if page.contains(r#"id="source-browser""#) => {
             format!("{}<style>{READER_FOCUS_CSS}</style><script>{READER_FOCUS_JS}</script>{}", &page[..at], &page[at..])
@@ -2471,6 +2487,18 @@ fn array(value: &Value, key: &str) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_piece_that_is_not_made_from_a_document_gets_the_route_of_its_chapters() {
+        let recording = r#"<html><body><details id="source-browser"></details></body></html>"#;
+        for shown in [for_reading(recording), for_export(recording)] {
+            assert!(shown.contains(READER_TIMELINE_CSS) && !shown.contains("//@route"));
+            // The column is there before the words of the original are put at its right.
+            assert!(shown.find("main.classList.add('of-chapters')").unwrap() < shown.find(READER_FOCUS_JS).unwrap());
+        }
+        let document = r#"<html><body><details id="source-browser"></details><script>{"document": {"kind": "PDF"}}</script></body></html>"#;
+        assert!(!for_reading(document).contains(READER_TIMELINE_CSS));
+    }
 
     #[test]
     fn the_app_gives_every_reading_page_the_same_shortcuts() {

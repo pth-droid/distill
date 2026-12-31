@@ -102,7 +102,8 @@ test('edit page: every text changes in place, is checked, saved and drawn again;
   const file = await exported(page, id);
   for (const text of ['My own page title', 'The roast in order', 'Lamp roasters are for homes.', 'It covers one roast only.']) expect(file).toContain(text);
   expect(file).not.toContain(title);
-  expect(file).not.toContain('distill-page');
+  // The route of a page says "distill-page-stop" to the app; only the editor's own parts must stay out of the file.
+  expect(file).not.toContain('distill-page-edit');
 
   await startEdit(page, reader);
   await reader.getByRole('button', {name: 'Undo (1)'}).click();

@@ -10,6 +10,7 @@
   const vi = JSON.parse(data.textContent).knowledge?.language === 'vi', t = (en, vn) => vi ? vn : en;
   const el = (tag, cls, text) => { const node = document.createElement(tag); if (cls) node.className = cls; if (text !== undefined) node.textContent = text; return node; };
   document.documentElement.classList.add('focus-reading');
+  const isDocument = Boolean(JSON.parse(data.textContent).document);
 
   // ---------- What a note says ----------
   document.querySelectorAll('.digest-meta .source-link').forEach(place => {
@@ -19,7 +20,7 @@
     const count = Number(button.textContent.match(/\d+/)?.[0] || 1);
     button.textContent = count > 1 ? t(`Show quotes (${count})`, `Xem câu gốc (${count})`) : t('Show quote', 'Xem câu gốc');
   });
-  if (JSON.parse(data.textContent).document) document.querySelectorAll('.note-quotes button.source-link').forEach(button => { button.textContent = t('See it in its section', 'Xem câu này trong mục'); });
+  if (isDocument) document.querySelectorAll('.note-quotes button.source-link').forEach(button => { button.textContent = t('See it in its section', 'Xem câu này trong mục'); });
 
   // ---------- The choice: notes on demand, or always ----------
   const KEY = 'distill-notes', framed = window.parent !== window;
@@ -47,13 +48,9 @@
     // The app's frame keeps nothing of its own: the app keeps the choice and says it again to the next page.
     if (framed) window.parent.postMessage({type: 'distill-notes-chosen', notes: value}, '*');
   }
-  // A page with its route keeps the choice at the route or in its right column. A page without one has it on the chapter
-  // notes, under their level of detail.
   const column = main.querySelector('.route-column'), notes = document.getElementById('chapter-notes');
-  const tools = column ? null : notes?.querySelector('.mode-toggle');
   const home = document.getElementById('route-depth') || document.getElementById('global-limitations');
-  if (tools) { box.classList.add('in-notes'); tools.after(box); }
-  else if (home) home.append(box);
+  if (home) home.append(box);
   // A page saved before still draws the two boxes about the source under its title: they go to the end.
   (column || main).append(...document.querySelectorAll('#global-limitations > .limitation-box'));
   // Where the notes have their margin (reader-focus.css, the same 760 px), the choice stands at the top of that column and
@@ -98,7 +95,7 @@
         cross.type = 'button';
         cross.setAttribute('aria-label', t('Close the original words', 'Đóng bản gốc'));
         cross.addEventListener('click', () => close(true));
-        head.append(el('span', '', texts ? t('The original of this section', 'Bản gốc của mục này') : t('Original words', 'Câu gốc')), cross);
+        head.append(el('span', '', !texts ? t('Original words', 'Câu gốc') : isDocument ? t('The original of this section', 'Bản gốc của mục này') : t('The transcript of this chapter', 'Lời gốc của chương này')), cross);
         node.prepend(head);
       }
       open = {node, text};
@@ -149,7 +146,7 @@
       const parts = texts.querySelectorAll('details'), head = texts.closest('.chapter-note')?.querySelector('.chapter-head');
       if (!parts.length || !head) return;
       texts.classList.add('to-side');
-      const button = el('button', 'side-source', t('Read the original of this section', 'Đọc bản gốc của mục này'));
+      const button = el('button', 'side-source', isDocument ? t('Read the original of this section', 'Đọc bản gốc của mục này') : t('Read the transcript of this chapter', 'Đọc lời gốc của chương này'));
       button.type = 'button';
       button.addEventListener('click', event => {
         parts.forEach(part => { part.open = true; });
