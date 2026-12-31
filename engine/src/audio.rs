@@ -1,4 +1,4 @@
-//! Approved audio: download, voice-activity chunking, and local Qwen3-ASR.
+//! Approved audio: download, voice-activity chunking, and the local speech models.
 //!
 //! The local engine has no word timestamps, so each 20–40 s speech section
 //! becomes one snippet and its boundaries are the snippet timing. Online
@@ -37,6 +37,63 @@ pub(crate) const MODEL_SIZE: u64 = 2_185_030_624;
 pub(crate) const MODEL_SHA256: &str = "9a0d81792dfea2d5f278b8a63deb3ea6e02139ce42c2301f32ea19c4f77526b7";
 pub(crate) const MODEL_URL: &str =
     "https://huggingface.co/handy-computer/Qwen3-ASR-1.7B-gguf/resolve/main/Qwen3-ASR-1.7B-Q8_0.gguf";
+
+/// A speech model that runs on this computer (change cohere-speech). Each is downloaded only when it is needed, and
+/// each can be removed in Settings.
+pub struct LocalModel {
+    pub id: &'static str,
+    /// What the person reads.
+    pub name: &'static str,
+    pub file: &'static str,
+    pub size: u64,
+    pub sha256: &'static str,
+    pub url: &'static str,
+    /// Processing seconds for each second of audio, for the time estimate. Measured on a fast processor, rounded up.
+    pub time_factor: f64,
+    /// "About N minutes for each hour of audio on a fast computer".
+    pub minutes_per_hour: u32,
+}
+
+impl LocalModel {
+    pub fn size_text(&self) -> String {
+        format!("{:.1} GB", self.size as f64 / 1e9)
+    }
+}
+
+// Cohere Transcribe 2.0 Q8_0, Apache-2.0. Size and SHA-256 are the values on the upstream file page and of the
+// downloaded file (checked 2026-12-31).
+pub(crate) const COHERE: LocalModel = LocalModel {
+    id: "cohere-transcribe-2.0-q8",
+    name: "Cohere Transcribe 2.0",
+    file: "cohere-transcribe-2.0-Q8_0.gguf",
+    size: 2_352_361_856,
+    sha256: "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca",
+    url: "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/main/cohere-transcribe-2.0-Q8_0.gguf",
+    time_factor: 0.2,
+    minutes_per_hour: 10,
+};
+pub(crate) const QWEN: LocalModel = LocalModel {
+    id: LOCAL_MODEL,
+    name: "Qwen3-ASR",
+    file: MODEL_FILE,
+    size: MODEL_SIZE,
+    sha256: MODEL_SHA256,
+    url: MODEL_URL,
+    time_factor: 0.5,
+    minutes_per_hour: 25,
+};
+/// The first is the one a person has who did not choose.
+pub(crate) const LOCAL_MODELS: [&LocalModel; 2] = [&COHERE, &QWEN];
+
+pub(crate) fn local_model(id: &str) -> Option<&'static LocalModel> {
+    LOCAL_MODELS.into_iter().find(|model| model.id == id)
+}
+
+/// The model of the saved preference; anything else means the default.
+pub(crate) fn chosen_local_model(preference: Option<&str>) -> &'static LocalModel {
+    preference.and_then(local_model).unwrap_or(LOCAL_MODELS[0])
+}
+
 const MIN_CHUNK_SECONDS: f64 = 20.0;
 const MAX_CHUNK_SECONDS: f64 = 40.0;
 
@@ -129,11 +186,11 @@ pub fn engine_path() -> Option<PathBuf> {
     crate::locate("transcribe-cli")
 }
 
-pub fn model_path() -> PathBuf {
+pub fn model_path(model: &LocalModel) -> PathBuf {
     let folder = std::env::var("DISTILL_MODEL_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| crate::app_config_dir().join("models").join(LOCAL_MODEL));
-    folder.join(MODEL_FILE)
+        .unwrap_or_else(|_| crate::app_config_dir().join("models").join(model.id));
+    folder.join(model.file)
 }
 
 /// Where an earlier Q4_K_M download would sit, if there is one. The app only reads this path, never changes it.
@@ -150,8 +207,8 @@ pub(crate) fn legacy_model_path() -> Option<PathBuf> {
 
 /// The progress line for the one-time model download. When an earlier Q4_K_M file is on the disk it is named, so
 /// the person knows it is no longer used and can be deleted (the app never deletes it).
-pub(crate) fn download_message(legacy: Option<&Path>) -> String {
-    let mut message = format!("Downloading the local speech model ({MODEL_SIZE_TEXT})");
+pub(crate) fn download_message(model: &LocalModel, legacy: Option<&Path>) -> String {
+    let mut message = format!("Downloading the local speech model ({})", model.size_text());
     if let Some(path) = legacy {
         message.push_str(&format!(
             ". The earlier model file {} is no longer used and can be deleted",
@@ -162,9 +219,9 @@ pub(crate) fn download_message(legacy: Option<&Path>) -> String {
 }
 
 /// Cheap presence check for the Settings page; the job verifies the hash.
-pub fn model_ready() -> bool {
-    std::fs::metadata(model_path())
-        .map(|meta| meta.len() == MODEL_SIZE)
+pub fn model_ready(model: &LocalModel) -> bool {
+    std::fs::metadata(model_path(model))
+        .map(|meta| meta.len() == model.size)
         .unwrap_or(false)
 }
 
@@ -840,23 +897,23 @@ fn detected_language(raw: &str) -> Option<String> {
     language_code(name.trim()).map(str::to_string)
 }
 
-/// The model is 2.2 GB, so it arrives on first use rather than in the installer. Settings shares the same download
+/// A model is about 2 GB, so it arrives on first use rather than in the installer. Settings shares the same download
 /// (change speech-engine-updates, AC-15).
-async fn ensure_model(ctx: &RunCtx) -> Result<PathBuf, AudioError> {
-    crate::speech::model::Model::current()
+async fn ensure_model(model: &'static LocalModel, ctx: &RunCtx) -> Result<PathBuf, AudioError> {
+    crate::speech::model::Model::of(model)
         .ensure(&|message| ctx.say(message), &|| ctx.cancelled())
         .await
 }
 
 /// The engine must be there before the model is downloaded. Gives the model file.
-async fn ensure_engine(ctx: &RunCtx) -> Result<PathBuf, AudioError> {
+async fn ensure_engine(model: &'static LocalModel, ctx: &RunCtx) -> Result<PathBuf, AudioError> {
     if engine_path().is_none() {
         return Err(AudioError::new(
             "missing_dependency",
             "The local speech engine is not installed. Reinstall the app.",
         ));
     }
-    ensure_model(ctx).await
+    ensure_model(model, ctx).await
 }
 
 /// Held while a local job needs the speech engine and model: a change of those files waits until the job is done,
@@ -934,10 +991,10 @@ fn validate_approval(approval: &Value, source: &str) -> Result<Approved, AudioEr
                     "This approval was made for the earlier local speech model (Q4_K_M), which is no longer used. Approve the job again to transcribe with the new model (Q8_0).",
                 ));
             }
-            if model != LOCAL_MODEL {
+            if local_model(model).is_none() {
                 return Err(AudioError::new(
                     "configuration",
-                    "Choose a supported local Whisper model.",
+                    "Choose a supported local speech model.",
                 ));
             }
         }
@@ -2473,10 +2530,12 @@ async fn transcribe_local(
     })?;
     let language = requested_language(approval);
     let audio_hash = audio_hash(audio_path).await?;
+    // The approval names the model (`validate_approval` let only a known one through).
+    let spec = chosen_local_model(approval.get("model").and_then(Value::as_str));
     let signature = json!({
         "audio_hash": audio_hash,
         "provider": "local",
-        "model": LOCAL_MODEL,
+        "model": spec.id,
         "language": language.clone().unwrap_or_default(),
         "source": source,
     });
@@ -2550,7 +2609,7 @@ async fn transcribe_local(
     let result = if fixture_asr() {
         fixture_sections(&files)
     } else {
-        let model = ensure_engine(ctx).await?;
+        let model = ensure_engine(spec, ctx).await?;
         // The engine in use, then the ones before it when it fails (change speech-engine-updates, AC-05).
         let (chunks, files, model) = (&chunks, &files, &model);
         crate::speech::Speech::current()
@@ -2604,7 +2663,7 @@ async fn transcribe_local(
         .map(|value| format!("https://www.youtube.com/watch?v={value}"));
     let mut metadata = Map::new();
     metadata.insert("provider".into(), json!("local"));
-    metadata.insert("model".into(), json!(LOCAL_MODEL));
+    metadata.insert("model".into(), json!(spec.id));
     metadata.insert("audio_hash".into(), json!(audio_hash));
     metadata.insert(
         "requested_source_language".into(),
@@ -2760,7 +2819,7 @@ pub async fn transcribe_youtube(
     // Check the key or local engine before any media download.
     if approved.provider == "local" {
         if !fixture_asr() {
-            ensure_engine(ctx).await?;
+            ensure_engine(chosen_local_model(Some(&approved.model)), ctx).await?;
         }
     } else if crate::credentials::get(&approved.provider).is_none() {
         let label = if approved.provider == "soniox" { "Soniox" } else { "Groq" };
@@ -2928,6 +2987,47 @@ mod tests {
         assert!(!similar("hello world", "completely different words here"));
     }
 
+    // ---- change cohere-speech ----
+
+    /// The values are the ones on the upstream file page (huggingface.co/handy-computer/cohere-transcribe-2.0-gguf,
+    /// checked 2026-12-31) and were matched by hashing the downloaded file.
+    #[test]
+    fn the_cohere_model_is_named_by_its_upstream_file() {
+        assert_eq!(COHERE.id, "cohere-transcribe-2.0-q8");
+        assert_eq!(COHERE.size, 2_352_361_856);
+        assert_eq!(COHERE.sha256, "5541edf296d1c2eac72aa299d653ad750dc1161c8986e1a3df560c3f1507d9ca");
+        assert_eq!(
+            COHERE.url,
+            "https://huggingface.co/handy-computer/cohere-transcribe-2.0-gguf/resolve/main/cohere-transcribe-2.0-Q8_0.gguf"
+        );
+        for model in LOCAL_MODELS {
+            assert!(model.url.ends_with(&format!("/{}", model.file)));
+            assert_eq!(model.size_text(), format!("{:.1} GB", model.size as f64 / 1e9));
+        }
+    }
+
+    #[test]
+    fn an_approval_may_name_either_local_model() {
+        for model in LOCAL_MODELS {
+            let approved = validate_approval(&local_approval(model.id), "import:qw1").unwrap();
+            assert_eq!(approved.model, model.id);
+        }
+        assert!(validate_approval(&local_approval("small"), "import:qw1").is_err());
+    }
+
+    /// Each model has its own file, and having one does not make the other ready.
+    #[test]
+    fn each_local_model_is_ready_only_by_its_own_file() {
+        let _guard = MODEL_DIR_LOCK.lock().unwrap_or_else(|error| error.into_inner());
+        let folder = scratch_dir("two");
+        std::env::set_var("DISTILL_MODEL_DIR", &folder);
+        std::fs::File::create(folder.join(COHERE.file)).unwrap().set_len(COHERE.size).unwrap();
+        let ready = (model_ready(&COHERE), model_ready(&QWEN));
+        std::env::remove_var("DISTILL_MODEL_DIR");
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(ready, (true, false));
+    }
+
     // ---- change qwen-q8-model (QW1) ----
 
     /// Serialises the tests that point DISTILL_MODEL_DIR at a folder of their own.
@@ -3078,14 +3178,14 @@ mod tests {
             .unwrap()
             .set_len(1_319_830_496)
             .unwrap();
-        let only_old = model_ready();
+        let only_old = model_ready(&QWEN);
         let old_still_there = old_file.metadata().map(|meta| meta.len()).ok();
 
         let q8 = folder.join("Qwen3-ASR-1.7B-Q8_0.gguf");
         std::fs::File::create(&q8).unwrap().set_len(2_185_030_623).unwrap();
-        let wrong_size = model_ready();
+        let wrong_size = model_ready(&QWEN);
         std::fs::File::create(&q8).unwrap().set_len(2_185_030_624).unwrap();
-        let right_size = model_ready();
+        let right_size = model_ready(&QWEN);
 
         match previous {
             Some(value) => std::env::set_var("DISTILL_MODEL_DIR", value),
@@ -3102,11 +3202,11 @@ mod tests {
     /// that it is no longer used and can be deleted.
     #[test]
     fn the_download_message_states_the_size_and_the_old_file() {
-        let plain = download_message(None);
+        let plain = download_message(&QWEN, None);
         assert!(plain.contains("2.2 GB"), "message: {plain}");
         assert!(!plain.contains("delete"), "message: {plain}");
         let old = PathBuf::from("C:\\models\\Qwen3-ASR-1.7B-Q4_K_M.gguf");
-        let with_old = download_message(Some(&old));
+        let with_old = download_message(&QWEN, Some(&old));
         assert!(with_old.contains("2.2 GB"), "message: {with_old}");
         assert!(with_old.contains("can be deleted"), "message: {with_old}");
         assert!(with_old.contains("Qwen3-ASR-1.7B-Q4_K_M.gguf"), "message: {with_old}");

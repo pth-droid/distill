@@ -53,9 +53,9 @@ pub(crate) fn analysis_seconds(source_seconds: f64, provider: &str, lecture: boo
 }
 
 /// Extra seconds to turn a recording into text: a model on this computer is slow, a service in the cloud is fast.
-pub(crate) fn transcription_seconds(service: &str, recording_seconds: f64) -> f64 {
+pub(crate) fn transcription_seconds(service: &str, local_factor: f64, recording_seconds: f64) -> f64 {
     match service {
-        "local" => recording_seconds * 0.5,
+        "local" => recording_seconds * local_factor,
         _ => recording_seconds * 0.08 + 30.0,
     }
 }

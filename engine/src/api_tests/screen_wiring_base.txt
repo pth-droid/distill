@@ -11,6 +11,8 @@
 # Change `export-html-fixes` (2026-12-28): the instruction of the review of the overview gained one sentence (write for
 # the reader, not about the wording), so the size of that one request grew by 157 characters in both sections. Without the
 # sentence the old value (9271) came out again. Nothing else of either path changed.
+# Change `cohere-speech` (2026-12-31): one line was added to both sections, the new setting `local_speech_model`.
+# Nothing else of either path changed.
 [youtube]
 file checkpoints/extraction_0000.json 1a0c8040f40e699b7299a7e3c5769a71024d5d25597bd7a8582c37a84f2bfb95
 file checkpoints/headline_review.json b89c8a36a41e1ab306669edb318e8885d778b64ad3476bd18ecd56240f5c2645
@@ -50,6 +52,7 @@ setting groq_model 8ab45564a0508890fec4fbcc45ea51155638f6db987e817b336d190062e49
 setting knowledge_level 61eb5aa337d3a2d3c99766cddf22747ef4ffeef94c31735a34c62400293e85d8
 setting language e06289fd9cc2247333779a559052ba2f236a6fc01759ddde550d4fbd9e55fcf0
 setting learning_goal 12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126
+setting local_speech_model 022c88ff571e640850a143aa53deb8de511f1d8f8c7b7bd4aac17de5f25ede43
 setting local_whisper_model 06248439434884009ee1c38ecd08e9fba73e5d839b44895441abe7f9205c1aca
 setting output_format 861424bc7e8c804146c9e7eb0b516385deb10194de8c499a610211cee07832d8
 setting output_language e06289fd9cc2247333779a559052ba2f236a6fc01759ddde550d4fbd9e55fcf0
@@ -99,6 +102,7 @@ setting groq_model 8ab45564a0508890fec4fbcc45ea51155638f6db987e817b336d190062e49
 setting knowledge_level 61eb5aa337d3a2d3c99766cddf22747ef4ffeef94c31735a34c62400293e85d8
 setting language e06289fd9cc2247333779a559052ba2f236a6fc01759ddde550d4fbd9e55fcf0
 setting learning_goal 12ae32cb1ec02d01eda3581b127c1fee3b0dc53572ed6baf239721a03d82e126
+setting local_speech_model 022c88ff571e640850a143aa53deb8de511f1d8f8c7b7bd4aac17de5f25ede43
 setting local_whisper_model 06248439434884009ee1c38ecd08e9fba73e5d839b44895441abe7f9205c1aca
 setting output_format 861424bc7e8c804146c9e7eb0b516385deb10194de8c499a610211cee07832d8
 setting output_language e06289fd9cc2247333779a559052ba2f236a6fc01759ddde550d4fbd9e55fcf0

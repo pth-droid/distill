@@ -67,6 +67,20 @@ test('AC-L8: a file with one audio track shows the track line and no choice', as
   await expect(page.locator('.track-line')).toContainText('(eng)');
 });
 
+test('the consent for a transcription on this computer names the chosen model', async ({page}) => {
+  const meeting = value => page.evaluate(service => fetch('/api/settings', {method: 'PUT', headers: {'x-distill': document.querySelector('meta[name="distill-token"]').content, 'Content-Type': 'application/json'},
+    body: JSON.stringify({transcription_providers: {video: 'soniox', meeting: service, lecture: 'soniox'}})}).then(response => response.status), value);
+  await page.goto('/');
+  expect(await meeting('local')).toBe(200);
+  try {
+    await importAudio(page, makeMedia('local.mp4', ONE_TRACK));
+    await expect(page.locator('label:has(#audio-consent)')).toHaveText('I approve transcribing this source on this computer with Cohere Transcribe 2.0.');
+  } finally {
+    // The defaults that the other browser checks expect.
+    await meeting('soniox');
+  }
+});
+
 async function formatList(page) {
   return (await page.evaluate(() => fetch('/api/formats').then(response => response.json()))).formats;
 }
