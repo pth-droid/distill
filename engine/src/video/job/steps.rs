@@ -11,7 +11,7 @@ use serde_json::Value;
 
 use crate::providers::Cancelled;
 use crate::video::draw::{self, Browser, DrawReport};
-use crate::video::sound::{self, Placed};
+use crate::video::sound::{self, Music, Placed};
 use crate::video::voice::{Service, VoiceService};
 use crate::video::{map, VideoError};
 
@@ -26,7 +26,9 @@ pub(crate) trait Steps: Send + Sync {
     fn voice_ready(&self, service: Service) -> bool;
     fn voice(&self, service: Service) -> VoiceService;
     fn show(&self, script: &Value, timeline: &Value, format: &str, look: &str, colours: &Value) -> Value;
-    fn sound<'a>(&'a self, clips: &'a [Placed], seconds: f64, out: &'a Path, cancelled: &'a Cancelled) -> Step<'a, ()>;
+    fn sound<'a>(
+        &'a self, clips: &'a [Placed], music: Option<&'a Music>, seconds: f64, out: &'a Path, cancelled: &'a Cancelled,
+    ) -> Step<'a, ()>;
     fn draw<'a>(
         &'a self, show: &'a Value, browser: &'a Browser, out: &'a Path, cancelled: &'a Cancelled, progress: &'a (dyn Fn(u64) + Send + Sync),
     ) -> Step<'a, DrawReport>;
@@ -86,8 +88,10 @@ impl Steps for AppSteps {
         draw::show(map::catalogue(), script, timeline, format, look, colours)
     }
 
-    fn sound<'a>(&'a self, clips: &'a [Placed], seconds: f64, out: &'a Path, cancelled: &'a Cancelled) -> Step<'a, ()> {
-        Box::pin(sound::track(clips, seconds, out, Some(cancelled)))
+    fn sound<'a>(
+        &'a self, clips: &'a [Placed], music: Option<&'a Music>, seconds: f64, out: &'a Path, cancelled: &'a Cancelled,
+    ) -> Step<'a, ()> {
+        Box::pin(sound::track(clips, music, seconds, out, Some(cancelled)))
     }
 
     fn draw<'a>(

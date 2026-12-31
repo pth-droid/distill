@@ -7184,6 +7184,10 @@ fn build_router(state: AppState, ui_dir: &Path) -> Router {
         .route("/api/generations/{id}/slides/add", post(add_slides))
         .route("/api/generations/{id}/slides/picture", get(slide_picture::picture_status).post(slide_picture::picture_make))
         .route("/api/video", get(video::routes::available))
+        .route(
+            "/api/video/music",
+            get(video::routes::tracks).post(video::routes::keep_own).layer(axum::extract::DefaultBodyLimit::disable()),
+        )
         .route("/api/generations/{id}/video", get(video::routes::status).post(video::routes::make))
         .route("/api/generations/{id}/video/{format}", get(video::routes::file))
         .route("/api/generations/{id}/slides/picture/cancel", post(slide_picture::picture_cancel))

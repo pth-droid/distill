@@ -13,7 +13,8 @@ use serde_json::{json, Map, Value};
 use sqlx::SqlitePool;
 
 use super::script::ScriptError;
-use super::sound::Placed;
+use super::music::{self, Chosen};
+use super::sound::{Music, Placed};
 use super::voice::{self, Ask, Clip, Reading, Service};
 use super::{map, script, timing, VideoError};
 use crate::providers::{Cancelled, Provider, ProviderError};
@@ -84,12 +85,17 @@ impl<E: From<VideoError> + From<ProviderError>> Job<'_, E> {
         let format = self.input["format"].as_str().filter(|format| FORMATS.contains(format)).ok_or_else(|| lost("This video job cannot be read."))?;
         (self.say)("script", "Getting ready", Value::Null);
         let (source, knowledge) = records(folder)?;
+        // The music first: a file that is gone is found before anything costs.
+        let music = self.input["music"].as_str().map(music::chosen).transpose()?;
         let settings = crate::load_settings(Some(self.pool)).await;
         let browser = self.steps.browser()?;
         self.steps.ffmpeg(&|words| (self.say)("script", &words, Value::Null), self.cancelled).await?;
 
         let mut script = self.script(folder, generation, &source, &knowledge, &settings).await?;
         script::name_piece(map::catalogue(), &mut script, &source, generation["title"].as_str().unwrap_or_default());
+        if let Some(credit) = music.as_ref().and_then(|music| music.credit) {
+            script::credit_music(&mut script, credit.short);
+        }
         self.check_cancelled()?;
 
         let clips = if self.voice() { self.clips(folder, &script, &settings).await? } else { BTreeMap::new() };
@@ -99,7 +105,11 @@ impl<E: From<VideoError> + From<ProviderError>> Job<'_, E> {
         let (look, colours) = look(self.pool, self.storage, generation, &settings).await;
         let show = self.steps.show(&script, &timeline, format, &look, &colours);
         let frames = timeline["frames"].as_u64().unwrap_or(0);
-        let sound = if clips.is_empty() { None } else { Some(self.sound(&clips, &timeline, frames as f64 / fps).await?) };
+        let sound = if clips.is_empty() && music.is_none() {
+            None
+        } else {
+            Some(self.sound(&clips, music.as_ref(), &timeline, frames as f64 / fps).await?)
+        };
         self.check_cancelled()?;
         let said = Mutex::new(None::<Instant>);
         let drawn = |done: u64| {
@@ -118,10 +128,13 @@ impl<E: From<VideoError> + From<ProviderError>> Job<'_, E> {
         (self.say)("save", "Saving", Value::Null);
         let video = self.work.join(files::name(format));
         self.steps.mux(&pictures, sound.as_deref(), frames, &video, self.cancelled).await?;
-        let entry = json!({
-            "voice": sound.is_some(), "seconds": frames as f64 / fps,
+        let mut entry = json!({
+            "voice": !clips.is_empty(), "seconds": frames as f64 / fps,
             "bytes": files::size(&video).ok_or_else(files::storage)?, "made_at": crate::utcnow(), "look": look,
         });
+        if let Some(music) = &music {
+            entry["music"] = music.saved();
+        }
         self.check_cancelled()?;
         if self.piece_is_gone(generation["id"].as_str().unwrap_or_default()).await {
             Err(deleted())?;
@@ -153,20 +166,30 @@ impl<E: From<VideoError> + From<ProviderError>> Job<'_, E> {
         voice::clips(&self.steps.voice(service), &reading).await
     }
 
-    /// The sound track: each clip at the start of its scene.
-    async fn sound(&self, clips: &BTreeMap<String, Clip>, timeline: &Value, seconds: f64) -> Result<PathBuf, VideoError> {
+    /// The sound track: each clip at the start of its scene, and the music behind them.
+    async fn sound(
+        &self, clips: &BTreeMap<String, Clip>, music: Option<&Chosen>, timeline: &Value, seconds: f64,
+    ) -> Result<PathBuf, VideoError> {
         let fps = timeline["fps"].as_f64().unwrap_or(30.0);
-        let placed: Vec<Placed> = timeline["scenes"]
+        let (placed, speech): (Vec<Placed>, Vec<(f64, f64)>) = timeline["scenes"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(|scene| {
                 let clip = clips.get(scene["id"].as_str()?)?;
-                Some(Placed { path: clip.path.clone(), start: scene["start"].as_f64()? / fps })
+                let start = scene["start"].as_f64()? / fps;
+                Some((Placed { path: clip.path.clone(), start }, (start, start + clip.seconds)))
             })
-            .collect();
+            .unzip();
+        let music = match music {
+            Some(music) => {
+                let (path, reader) = music.file(self.work)?;
+                Some(Music { path, reader, speech })
+            }
+            None => None,
+        };
         let track = self.work.join(files::SOUND);
-        self.steps.sound(&placed, seconds, &track, self.cancelled).await?;
+        self.steps.sound(&placed, music.as_ref(), seconds, &track, self.cancelled).await?;
         Ok(track)
     }
 

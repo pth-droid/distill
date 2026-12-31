@@ -18,7 +18,8 @@ pub fn show(map: &Value, script: &Value, timeline: &Value, format: &str, look: &
             let times = &timeline["scenes"][index];
             json!({
                 "id": scene["id"], "kind": name, "start": times["start"], "frames": times["frames"], "texts": scene["texts"],
-                "label": label(&scene["status"], vietnamese), "source": place(&scene["second"], vietnamese),
+                "label": label(&scene["status"], vietnamese),
+                "source": music(&scene["music_credit"], vietnamese).or_else(|| place(&scene["second"], vietnamese)),
             })
         })
         .collect();
@@ -43,6 +44,12 @@ fn label(status: &Value, vietnamese: bool) -> Option<&'static str> {
 fn place(second: &Value, vietnamese: bool) -> Option<String> {
     let time = crate::renderer::clock(second.as_f64()?);
     Some(if vietnamese { format!("Nguồn {time}") } else { format!("Source {time}") })
+}
+
+/// The line of the music on the end card, where a scene has no place in the source.
+fn music(credit: &Value, vietnamese: bool) -> Option<String> {
+    let credit = credit.as_str()?;
+    Some(if vietnamese { format!("Nhạc: {credit}") } else { format!("Music: {credit}") })
 }
 
 /// The changed colours as the style names of the stage. The rule is the one of the decks (`render_look`): a name that the
@@ -139,6 +146,18 @@ mod tests {
         late["scenes"][1]["second"] = json!(3725.0);
         let show = super::show(&map(), &late, &timeline(), "wide", "navy", &json!({}));
         assert_eq!(show["scenes"][1]["source"], "Source 1:02:05");
+    }
+
+    /// The author of the music stands on the end card, in the language of the video.
+    #[test]
+    fn the_credit_of_the_music_is_a_line_of_the_end_card() {
+        for (language, words) in [("vi", "Nhạc: Kevin MacLeod (CC BY 4.0)"), ("en", "Music: Kevin MacLeod (CC BY 4.0)")] {
+            let mut credited = script(language);
+            crate::video::script::credit_music(&mut credited, "Kevin MacLeod (CC BY 4.0)");
+            let show = super::show(&map(), &credited, &timeline(), "upright", "forest", &json!({}));
+            assert_eq!(show["scenes"][3]["source"], words);
+            assert!(show["scenes"][0]["source"].is_null() && show["scenes"][3]["texts"] == json!({"title": "T", "source": "S"}));
+        }
     }
 
     // AC-V09: the changed colours of a look go by the names of its tokens. The rule is the one of the decks (`render_look`):

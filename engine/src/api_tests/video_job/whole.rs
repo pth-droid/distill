@@ -8,7 +8,7 @@ use super::*;
 use crate::providers::Cancelled;
 use crate::video::draw::{Browser, DrawReport};
 use crate::video::job::{Step, Steps};
-use crate::video::sound::Placed;
+use crate::video::sound::{Music, Placed};
 use crate::video::voice::{Service, VoiceService};
 use crate::video::VideoError;
 
@@ -62,8 +62,10 @@ impl Steps for RealSteps {
         self.app.show(script, timeline, format, look, colours)
     }
 
-    fn sound<'a>(&'a self, clips: &'a [Placed], seconds: f64, out: &'a Path, cancelled: &'a Cancelled) -> Step<'a, ()> {
-        self.timed("sound", self.app.sound(clips, seconds, out, cancelled))
+    fn sound<'a>(
+        &'a self, clips: &'a [Placed], music: Option<&'a Music>, seconds: f64, out: &'a Path, cancelled: &'a Cancelled,
+    ) -> Step<'a, ()> {
+        self.timed("sound", self.app.sound(clips, music, seconds, out, cancelled))
     }
 
     fn draw<'a>(

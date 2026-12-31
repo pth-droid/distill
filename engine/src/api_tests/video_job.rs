@@ -780,5 +780,6 @@ async fn the_video_has_the_look_of_its_piece() {
 mod create;
 mod file;
 mod hidden;
+mod music;
 mod service;
 mod whole;

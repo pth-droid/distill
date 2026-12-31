@@ -46,7 +46,7 @@ fn placed(folder: &Folder, name: &str, start: f64) -> Placed {
 #[tokio::test]
 async fn no_clips_is_sound_bad_and_leaves_nothing() {
     let folder = Folder::new("none");
-    let error = track(&[], 10.0, &folder.file("sound.m4a"), None).await.unwrap_err();
+    let error = track(&[], None, 10.0, &folder.file("sound.m4a"), None).await.unwrap_err();
     assert_eq!((error.code, error.message.as_str()), ("sound_bad", "There is no voice clip for the sound track."));
     assert_eq!(folder.names(), Vec::<String>::new());
 }
@@ -60,7 +60,7 @@ async fn a_start_or_a_length_that_cannot_be_is_sound_bad() {
         (0.0, 0.0), (0.0, -1.0), (0.0, f64::NAN), (0.0, f64::INFINITY), (0.0, 1e9),
     ] {
         let clips = [placed(&folder, "clip.wav", start)];
-        let error = track(&clips, seconds, &out, None).await.unwrap_err();
+        let error = track(&clips, None, seconds, &out, None).await.unwrap_err();
         assert_eq!(error.code, "sound_bad", "{start} {seconds}: {error:?}");
         assert!(error.message.starts_with("A voice clip starts") || error.message.starts_with("The video has"), "{error:?}");
     }
@@ -72,7 +72,7 @@ async fn a_cancelled_job_is_told_so_before_anything_is_written() {
     let folder = Folder::new("early");
     let clips = [placed(&folder, "clip.wav", 0.0)];
     let cancelled: Cancelled = Arc::new(|| true);
-    let error = track(&clips, 10.0, &folder.file("sound.m4a"), Some(&cancelled)).await.unwrap_err();
+    let error = track(&clips, None, 10.0, &folder.file("sound.m4a"), Some(&cancelled)).await.unwrap_err();
     assert_eq!(error, VideoError::cancelled());
     assert_eq!(folder.names(), ["clip.wav"]);
 }
@@ -83,15 +83,15 @@ async fn a_missing_ffmpeg_or_clip_has_its_own_code_and_no_path_in_the_message() 
     let out = folder.file("sound.m4a");
     let clips = [placed(&folder, "clip.wav", 0.0)];
     for ffmpeg in [None, Some(folder.file("no-ffmpeg.exe"))] {
-        let error = track_with(ffmpeg, &clips, 10.0, &out, None).await.unwrap_err();
+        let error = track_with(ffmpeg, &clips, None, 10.0, &out, None).await.unwrap_err();
         assert_eq!(error.code, "ffmpeg_missing", "{error:?}");
         assert!(!error.message.contains('\\'), "{error:?}");
     }
     let gone = [Placed { path: folder.file("gone.wav"), start: 0.0 }];
-    let error = track_with(Some(folder.file("no-ffmpeg.exe")), &gone, 10.0, &out, None).await.unwrap_err();
+    let error = track_with(Some(folder.file("no-ffmpeg.exe")), &gone, None, 10.0, &out, None).await.unwrap_err();
     assert_eq!((error.code, error.message.as_str()), ("storage", "A voice clip of the video could not be read."));
     let nowhere = folder.file("no folder").join("sound.m4a");
-    let error = track_with(Some(folder.file("no-ffmpeg.exe")), &clips, 10.0, &nowhere, None).await.unwrap_err();
+    let error = track_with(Some(folder.file("no-ffmpeg.exe")), &clips, None, 10.0, &nowhere, None).await.unwrap_err();
     assert_eq!(error.code, "storage", "{error:?}");
     assert_eq!(folder.names(), ["clip.wav"]);
 }
@@ -163,13 +163,13 @@ fn a_path_is_one_argument_and_never_part_of_the_filter_text() {
 fn a_start_is_placed_to_the_sample_and_the_length_never_passes_the_picture() {
     let at = |start| Placed { path: PathBuf::new(), start };
     // Scene starts are whole frames: 1/30 s is 1600 samples.
-    let (samples, delays) = places(&[at(0.0), at(91.0 / 30.0), at(1.0001)], 2401.0 / 30.0).unwrap();
+    let (samples, delays) = places(&[at(0.0), at(91.0 / 30.0), at(1.0001)], false, 2401.0 / 30.0).unwrap();
     assert_eq!(delays, [0, 145_600, 48_005]);
     // 80.0333.. s: whole milliseconds, rounded down.
     assert_eq!(samples, 80_033 * 48);
     for frames in 1..=3000_u32 {
         let seconds = f64::from(frames) / 30.0;
-        let (samples, _) = places(&[at(0.0)], seconds).unwrap();
+        let (samples, _) = places(&[at(0.0)], false, seconds).unwrap();
         let track = samples as f64 / 48_000.0;
         assert!(track <= seconds + 1e-9 && seconds - track < 0.001, "{frames}: {track} {seconds}");
     }
@@ -314,7 +314,7 @@ async fn checked(folder: &Folder, name: &str, clips: &[(Vec<f64>, f64)], seconds
         .collect();
     let out = folder.file("sound 'đ' 100%.m4a");
     let began = std::time::Instant::now();
-    track(&placed, seconds, &out, None).await.unwrap();
+    track(&placed, None, seconds, &out, None).await.unwrap();
     let took = began.elapsed();
     assert_eq!(folder.names().len(), clips.len() + 1, "{:?}", folder.names());
 
@@ -384,7 +384,7 @@ async fn a_clip_may_last_to_the_end_of_the_video_and_not_past_it_live() {
     let folder = Folder::new("past");
     let path = folder.file("clip.wav");
     write_clip(&path, &tone(3.01, 0.2));
-    let error = track(&[Placed { path, start: 1.0 }], 4.0, &folder.file("sound.m4a"), None).await.unwrap_err();
+    let error = track(&[Placed { path, start: 1.0 }], None, 4.0, &folder.file("sound.m4a"), None).await.unwrap_err();
     assert_eq!((error.code, error.message.as_str()), ("sound_bad", "A voice clip ends after the video."));
     assert_eq!(folder.names(), ["clip.wav"]);
 }
@@ -457,7 +457,7 @@ async fn a_track_that_cannot_meet_the_limits_or_be_made_leaves_no_file_live() {
         (&long, "A voice clip ends after the video."),
         (&broken, "The sound of the video could not be made from the voice clips."),
     ] {
-        let error = track(std::slice::from_ref(clip), 6.0, &out, None).await.unwrap_err();
+        let error = track(std::slice::from_ref(clip), None, 6.0, &out, None).await.unwrap_err();
         assert_eq!((error.code, error.message.as_str()), ("sound_bad", message), "{:?}", clip.path);
         assert_eq!(folder.names(), names);
     }
@@ -465,7 +465,7 @@ async fn a_track_that_cannot_meet_the_limits_or_be_made_leaves_no_file_live() {
     let good = clip("good.wav", &tone(3.0, 0.2));
     std::fs::create_dir(&out).unwrap();
     let names = folder.names();
-    assert_eq!(track(std::slice::from_ref(&good), 6.0, &out, None).await.unwrap_err().code, "storage");
+    assert_eq!(track(std::slice::from_ref(&good), None, 6.0, &out, None).await.unwrap_err().code, "storage");
     assert_eq!(folder.names(), names);
 }
 
@@ -483,7 +483,7 @@ async fn a_cancel_at_any_moment_leaves_nothing_live() {
         let asked = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let after = moments;
         let cancelled: Cancelled = Arc::new(move || asked.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= after);
-        match track(&clips, 4.0, &out, Some(&cancelled)).await {
+        match track(&clips, None, 4.0, &out, Some(&cancelled)).await {
             Ok(()) => break,
             Err(error) => assert_eq!(error, VideoError::cancelled(), "moment {moments}"),
         }
@@ -596,4 +596,117 @@ async fn a_running_ffmpeg_is_ended_by_a_cancel_and_by_the_time_limit_live() {
     assert_eq!((error.code, error.message.as_str()), ("sound_bad", "Making the sound of the video took too long."));
     assert!(began.elapsed().as_secs_f64() < 3.0, "{:?}", began.elapsed());
     std::fs::remove_file(&out).unwrap();
+}
+
+// ---- Music behind the video. ----
+
+/// A music file of a single tone, far above the recorded speech of the tests, so that a high-pass filter leaves it alone.
+fn whistle(folder: &Folder, seconds: f64, level: f64) -> Music {
+    let path = folder.file("music 'ổ' 100%.wav");
+    let samples: Vec<f64> = (0..(seconds * 24_000.0).round() as usize)
+        .map(|at| (at as f64 / 24_000.0 * 10_000.0 * std::f64::consts::TAU).cos() * level)
+        .collect();
+    write_clip(&path, &samples);
+    Music { path, reader: "wav", speech: Vec::new() }
+}
+
+/// The samples of a finished file above 9 kHz: the whistle of the music without the voice.
+fn music_of(path: &Path) -> Vec<f32> {
+    let mut arguments = words("-v error -i");
+    arguments.push(path.as_os_str());
+    arguments.extend(words("-vn -af pan=mono|c0=c0,highpass=f=9000:p=2,highpass=f=9000:p=2,highpass=f=9000:p=2 -ar 48000 -f f32le -"));
+    floats(&output("ffmpeg", &arguments).0)
+}
+
+#[test]
+fn the_music_goes_down_for_the_voice_and_stays_down_over_a_short_pause() {
+    assert_eq!(envelope(&[]), None);
+    let one = envelope(&[(2.0, 4.0)]).unwrap();
+    assert_eq!(one, "pow(0.281838,clip(min(t-1.500,4.500-t)/0.5,0,1))");
+    // Two parts with a pause of one second are one; a longer pause parts them. The order does not matter.
+    let joined = envelope(&[(5.0, 6.0), (2.0, 4.0)]).unwrap();
+    assert_eq!(joined, "pow(0.281838,clip(min(t-1.500,6.500-t)/0.5,0,1))");
+    let parted = envelope(&[(2.0, 4.0), (5.5, 6.0)]).unwrap();
+    assert_eq!(parted.matches("clip(").count(), 2, "{parted}");
+}
+
+#[tokio::test]
+#[ignore = "runs FFmpeg; DISTILL_FFMPEG and DISTILL_FFPROBE choose the build"]
+async fn music_alone_is_repeated_to_the_end_at_the_loudness_of_the_spec_and_fades() {
+    let folder = Folder::new("alone");
+    // Four seconds of music for a video of eleven.
+    let music = whistle(&folder, 4.0, 0.3);
+    let out = folder.file("sound.m4a");
+    track(&[], Some(&music), 11.0, &out, None).await.unwrap();
+    assert_eq!(folder.names(), ["music 'ổ' 100%.wav", "sound.m4a"]);
+    let facts = probe(&out);
+    assert_eq!(facts["streams"][0]["channels"].as_u64(), Some(2), "{facts}");
+    assert!(seconds_of(&facts["format"]) <= 11.0 + 1e-6, "{facts}");
+    assert!(heard(&out).in_target(), "{:?}", heard(&out));
+    let samples = decode(&out);
+    let full = level(&samples, 2.0, 3.0);
+    // Still there after the file has ended twice, quiet at the first and the last tenth of a second.
+    assert!((level(&samples, 8.0, 8.9) - full).abs() < 1.0, "{} {full}", level(&samples, 8.0, 8.9));
+    assert!(level(&samples, 0.0, 0.1) < full - 12.0, "{}", level(&samples, 0.0, 0.1));
+    assert!(level(&samples, 10.85, 10.95) < full - 12.0, "{}", level(&samples, 10.85, 10.95));
+}
+
+#[tokio::test]
+#[ignore = "runs FFmpeg; DISTILL_FFMPEG and DISTILL_FFPROBE choose the build"]
+async fn under_the_voice_the_music_is_low_and_higher_in_the_pauses() {
+    let folder = Folder::new("under");
+    let clip = folder.file("clip.wav");
+    let said = speech();
+    let length = said.len() as f64 / 24_000.0;
+    write_clip(&clip, &said);
+    let mut music = whistle(&folder, 6.0, 0.3);
+    let start = 3.0;
+    let seconds = start + length + 4.0;
+    music.speech = vec![(start, start + length)];
+    let out = folder.file("sound.m4a");
+    track(&[Placed { path: clip, start }], Some(&music), seconds, &out, None).await.unwrap();
+    assert!(heard(&out).in_target(), "{:?}", heard(&out));
+    let alone = music_of(&out);
+    let pause = level(&alone, 1.2, 2.2);
+    let under = level(&alone, start + 1.0, start + length - 1.0);
+    // The limiter can move both a little; the difference is the duck.
+    assert!((pause - under - DUCK).abs() < 2.0, "pause {pause:.1} dB, under the voice {under:.1} dB");
+    let after = level(&alone, start + length + 1.2, start + length + 1.9);
+    assert!((after - pause).abs() < 2.0, "pause {pause:.1} dB, after the voice {after:.1} dB");
+    // The voice is where it belongs.
+    let all = decode(&out);
+    assert!(level(&all, start + 0.5, start + 2.5) > level(&all, 1.2, 2.2) + 5.0);
+}
+
+#[tokio::test]
+#[ignore = "runs FFmpeg; DISTILL_FFMPEG and DISTILL_FFPROBE choose the build"]
+async fn music_that_cannot_be_used_is_said_and_leaves_nothing() {
+    let folder = Folder::new("unusable");
+    let out = folder.file("sound.m4a");
+    let words_only = folder.file("words.mp3");
+    std::fs::write(&words_only, b"ID3 these are words and not a sound").unwrap();
+    let silent = folder.file("silent.wav");
+    write_clip(&silent, &vec![0.0; 48_000]);
+    for (path, reader) in [(words_only, "mp3"), (silent, "wav")] {
+        let music = Music { path, reader, speech: Vec::new() };
+        let error = track(&[], Some(&music), 6.0, &out, None).await.unwrap_err();
+        assert_eq!(error.code, "music_bad", "{error:?}");
+    }
+    let gone = Music { path: folder.file("gone.mp3"), reader: "mp3", speech: Vec::new() };
+    assert_eq!(track(&[], Some(&gone), 6.0, &out, None).await.unwrap_err().code, "storage");
+    assert_eq!(folder.names(), ["silent.wav", "words.mp3"]);
+}
+
+#[tokio::test]
+#[ignore = "runs FFmpeg; DISTILL_FFMPEG and DISTILL_FFPROBE choose the build"]
+async fn every_track_of_the_app_makes_a_sound_track() {
+    let folder = Folder::new("tracks");
+    let list = crate::video::music::list();
+    for track_of_the_app in list["tracks"].as_array().unwrap() {
+        let chosen = crate::video::music::chosen(track_of_the_app["id"].as_str().unwrap()).unwrap();
+        let (path, reader) = chosen.file(&folder.0).unwrap();
+        let out = folder.file("sound.m4a");
+        track(&[], Some(&Music { path, reader, speech: Vec::new() }), 75.0, &out, None).await.unwrap();
+        assert!(heard(&out).in_target(), "{}: {:?}", chosen.id, heard(&out));
+    }
 }

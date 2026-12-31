@@ -170,6 +170,13 @@ pub fn name_piece(map: &Value, script: &mut Value, source: &Value, title: &str) 
     }
 }
 
+/// Puts the author of the music on the end card, when the licence of the track asks for it (`draw::show` writes the words).
+pub fn credit_music(script: &mut Value, credit: &str) {
+    if let Some(end) = script["scenes"].as_array_mut().and_then(|scenes| scenes.last_mut()).filter(|scene| scene["kind"] == "source") {
+        end["music_credit"] = json!(credit);
+    }
+}
+
 /// The label of a scene: the doubt of its units, or of the main conclusion for the scene that stands on it.
 fn status(kind: &Value, units: &[&Value], knowledge: &Value) -> Value {
     let statuses: Vec<&Value> = if kind["grounds"] == "main_conclusion" {

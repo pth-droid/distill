@@ -40,7 +40,7 @@ test('AC-V01, AC-V14: the action asks for the shape and the voice, shows the pro
   const bar = panel(page).getByRole('progressbar', {name: 'Drawing'});
   await expect(bar).toHaveAttribute('max', /^[1-9]\d*$/);
   await expect(panel(page)).toContainText(/Picture \d+ of \d+/);
-  expect(sent.map(item => item.body)).toEqual([{format: 'upright', voice: false, paid_usage_approved: false, rewrite: false}]);
+  expect(sent.map(item => item.body)).toEqual([{format: 'upright', voice: false, music: 'carefree', paid_usage_approved: false, rewrite: false}]);
   // The state is the engine's: it is there after a reload of the app.
   await openPiece(page, name);
   await expect(panel(page)).toContainText('Drawing');
@@ -253,7 +253,7 @@ test('AC-V15: "Write a new script" says what goes and asks first', async ({page}
   await dialog(page).getByRole('radio', {name: /^Wide 16:9/}).check();
   await button(page, 'Replace and create').click();
   await expect.poll(async () => Object.keys((await videoOf(page, id)).videos), {timeout: 20000}).toEqual(['wide']);
-  expect(sent.map(item => item.body)).toEqual([{format: 'wide', voice: false, paid_usage_approved: false, rewrite: true}]);
+  expect(sent.map(item => item.body)).toEqual([{format: 'wide', voice: false, music: 'carefree', paid_usage_approved: false, rewrite: true}]);
   await expect(player(page)).toHaveAttribute('src', /\/video\/wide\?/);
   // The usual action keeps the script.
   await button(page, 'Make another video').click();

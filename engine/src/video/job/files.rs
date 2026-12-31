@@ -10,7 +10,7 @@ use std::time::Duration;
 use serde_json::{json, Map, Value};
 
 use crate::page_edits;
-use crate::video::{draw, map, script, sound, VideoError};
+use crate::video::{draw, map, music, script, sound, VideoError};
 
 /// The unfinished pictures, in the folder of the job.
 pub(super) const PICTURES: &str = "pictures.h264";
@@ -238,9 +238,10 @@ pub(crate) fn videos(folder: &Path) -> Map<String, Value> {
 /// Takes the unfinished files out of the folder of a job. A new script stays: it was asked for once and is used when the
 /// job goes on.
 pub(crate) fn clear(work: &Path) {
-    for ending in ["", sound::UNFINISHED[0], sound::UNFINISHED[1]] {
+    for ending in [""].into_iter().chain(sound::UNFINISHED) {
         let _ = std::fs::remove_file(work.join(format!("{SOUND}{ending}")));
     }
+    let _ = std::fs::remove_file(work.join(music::WRITTEN));
     for drawn in [PICTURES.to_string()].into_iter().chain(super::FORMATS.map(name)) {
         let drawn = work.join(drawn);
         let _ = std::fs::remove_file(draw::part_of(&drawn));
@@ -282,7 +283,8 @@ mod tests {
         let work = std::env::temp_dir().join(format!("distill clear 'Tiếng Việt' 100% {}", crate::random_hex(6)));
         std::fs::create_dir_all(&work).unwrap();
         let unfinished = [
-            "pictures.h264", "pictures.h264.part", "sound.m4a", "sound.m4a.part", "sound.m4a.mix.part", "upright.mp4", "upright.mp4.part", "wide.mp4", "wide.mp4.part",
+            "pictures.h264", "pictures.h264.part", "sound.m4a", "sound.m4a.part", "sound.m4a.mix.part", "sound.m4a.bed.part", "music.part", "upright.mp4",
+            "upright.mp4.part", "wide.mp4", "wide.mp4.part",
         ];
         let stay = ["another.part", "finished.json", "new-script.json"];
         for name in unfinished.iter().chain(&stay) {
