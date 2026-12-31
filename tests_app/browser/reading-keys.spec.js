@@ -47,7 +47,8 @@ test('Alt+Down and Alt+Up move between the sections of a transcript page, also f
 test('a citation that jumps to the transcript can be come back from with the button and with Alt+Backspace', async ({page}) => {
   const errors = watch(page);
   await open(page);
-  const citation = page.locator('.chapter-note .inline-citation').first();
+  // A time in the chapter notes opens the words beside the text (one-layout.spec.js); one above them leads to the transcript.
+  const citation = page.locator('.conclusion .inline-citation').first();
   for (const way of ['button', 'key']) {
     await citation.evaluate(node => node.scrollIntoView({block: 'center', behavior: 'instant'}));
     const height = () => citation.evaluate(node => Math.round(node.getBoundingClientRect().top));

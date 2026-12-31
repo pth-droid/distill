@@ -9,14 +9,14 @@
 
     // ---------- Drawing ----------
     function linkTo(item,href,go,cls){
-      const link=el('a',cls),page=shortPage(item.page);link.href=href;link.append(labelNode(item));if(page)link.append(el('small','',page));
+      const link=el('a',cls),page=item.time||shortPage(item.page);link.href=href;link.append(labelNode(item));if(page)link.append(el('small','',page));
       if(item.title&&(item.words!==item.name||item.name.length>34))link.title=item.title;  // its own heading, or the end of a long one
       link.addEventListener('click',event=>{event.preventDefault();go();});return link;
     }
     function openText(at){const box=textNodes[at],index=doc.groups[at].stop;menu(false);openAround(box);hold(index);bring(box);(box.querySelector('summary')||box).focus({preventScroll:true});}
     const groupHref=at=>{const group=doc.groups[at];return `#source-${group.head||group.ids[0]}`;};
     function draw(){
-      nav.setAttribute('aria-label',t('Route of the document','Tuyến của tài liệu'));bar.setAttribute('aria-expanded','false');bar.setAttribute('aria-controls','route-body');body.id='route-body';
+      nav.setAttribute('aria-label',docNotes.route||t('Route of the document','Tuyến của tài liệu'));bar.setAttribute('aria-expanded','false');bar.setAttribute('aria-controls','route-body');body.id='route-body';
       bar.innerHTML='<svg viewBox="0 0 20 20" aria-hidden="true" focusable="false"><path d="M5 7.5l5 5 5-5"/></svg>';bar.prepend(barName,barCount);bar.append(barFill);
       const depth=el('div');depth.id='route-depth';body.append(depth);  // the place of the reading switch (M3)
       if(doc.divided)body.append(el('p','route-note',docNotes.divided));
@@ -43,7 +43,7 @@
       if(document.querySelector('#visuals>*'))end(t('Other views','Các góc nhìn khác'),{href:'#view-nav',node:views},()=>bring(views));
       if(!browser.hidden){
         const search=document.getElementById('source-search');
-        end(t('Search the full text','Tìm trong tài liệu gốc'),{href:'#source-browser',node:browser},()=>{browser.open=true;bring(browser);search.focus({preventScroll:true});});
+        end(docNotes.search||t('Search the full text','Tìm trong tài liệu gốc'),{href:'#source-browser',node:browser},()=>{browser.open=true;bring(browser);search.focus({preventScroll:true});});
         const asides=doc.groups.filter(group=>group.aside);
         if(asides.length)box.append(el('p','route-note',docNotes.aside));
         asides.forEach((group,at)=>box.append(linkTo(group,groupHref(doc.groups.indexOf(group)),()=>{menu(false);search.value='';renderSource();browser.open=true;const title=browser.querySelectorAll('.source-aside .source-group-title')[at];title.tabIndex=-1;bring(title);title.focus({preventScroll:true});})));

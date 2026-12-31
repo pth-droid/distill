@@ -129,14 +129,17 @@
   function goForward() { walk(future, past, t('Forward again', 'Đã đi tới lại')); }
 
   // ---------- The next and the previous section ----------
-  // On a page with a route: the overview and the stops. On other pages: the overview, each view, each chapter (the first one
-  // with the heading of its view) and the transcript.
+  // On a page with a route: the overview and the stops. A recording's page keeps its drawings and its transcript after them,
+  // as before it had a route (reader-timeline.js). On other pages: the overview, each view, each chapter (the first one with
+  // the heading of its view) and the transcript.
   function sections() {
     const overview = document.getElementById('overview');
     const stops = [...document.querySelectorAll('.route-stop > .route-link')];
     let found;
-    if (stops.length) found = [{node: overview}, ...stops.map(link => ({node: document.getElementById(link.getAttribute('href').slice(1)), link}))];
-    else {
+    if (stops.length) {
+      found = [{node: overview}, ...stops.map(link => ({node: document.getElementById(link.getAttribute('href').slice(1)), link}))];
+      if (document.querySelector('main.of-chapters')) found.push(...[...document.querySelectorAll('#visuals > .visual-section')].map(node => ({node})), {node: browser});
+    } else {
       found = [{node: overview}];
       document.querySelectorAll('#visuals > .visual-section').forEach(view => {
         const chapters = [...view.querySelectorAll('.chapter-note')];
