@@ -1,14 +1,35 @@
 /* "Back" and "Forward" of the app's reader (reader-keys.js). A page of a document has one "Back" of its own for the saved file
    opened outside the app; in the app these two stand in its place. */
 .route-back{display:none!important}
-.app-trail{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:30;display:flex;gap:8px;width:max-content;max-width:calc(100vw - 32px)}
-.app-back,.app-forward{display:inline-flex;align-items:center;gap:8px;min-height:34px;padding:4px 12px;border-color:var(--accent);background:var(--accent);color:#fff;font-size:.82rem;font-weight:650;white-space:nowrap;box-shadow:0 4px 14px #00000033}
-.app-back:hover,.app-forward:hover{background:var(--accent);color:#fff;filter:brightness(1.1)}
-.app-back[hidden],.app-forward[hidden]{display:none}
-.app-trail-key{display:none;font:inherit;font-size:.72rem;font-weight:500;opacity:.85;border:1px solid #ffffff80;border-radius:4px;padding:0 5px;white-space:nowrap}
-/* The key shows only when the mouse is over the button or the keyboard focus is on it. Not on a phone or a touch screen: no keyboard there. */
-@media(hover:hover) and (min-width:851px){.app-back:hover .app-trail-key,.app-back:focus-visible .app-trail-key,.app-forward:hover .app-trail-key,.app-forward:focus-visible .app-trail-key{display:inline}}
-:root[data-theme=dark] :is(.app-back,.app-forward){color:#10201b}
-:root[data-theme=dark] .app-trail-key{border-color:#10201b80}
-@media(hover:none){.app-back,.app-forward{min-height:44px;padding:6px 16px}}
+.app-trail{display:flex;gap:6px}
+.app-trail[hidden]{display:none}
+.app-back,.app-forward{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:4px 10px;border:1px solid var(--line);background:transparent;color:var(--ink);font-size:.82rem;font-weight:600;white-space:nowrap}
+.app-back:hover:enabled,.app-forward:hover:enabled{border-color:var(--accent);background:var(--tint);color:var(--ink)}
+.app-back:disabled,.app-forward:disabled{opacity:.38;cursor:default}
+/* A page without a route: the lower left corner, on a solid ground. */
+body>.app-trail{position:fixed;left:16px;bottom:16px;z-index:30}
+body>.app-trail>button{background:var(--surface)}
+/* Wide: under the stops, as wide as the route. The list of a long route scrolls above it. */
+@media screen and (min-width:1101px){
+  .route{display:flex;flex-direction:column}
+  .route>.app-trail{padding:10px 6px 12px 4px;border-top:1px solid var(--line)}
+  .route>.app-trail>button{flex:1}
+  .route:has(>.app-trail:not([hidden]))>.route-body{max-height:calc(100vh - var(--route-top,0px) - 84px)}
+  /* "Search results" has the lower left corner when it is there. */
+  body:has(>.app-search-return:not([hidden])) .route:has(>.app-trail:not([hidden]))>.route-body{max-height:calc(100vh - var(--route-top,0px) - 140px)}
+}
+/* Narrow: two arrows in the route's bar, before the count. */
+@media screen and (max-width:1100px){
+  .route>.app-trail{position:absolute;top:4px;right:calc(var(--space,16px) + 64px);gap:4px}
+  .route>.app-trail>button{width:44px;min-height:44px;padding:0;border-color:transparent;font-size:1.05rem}
+  .route>.app-trail .app-trail-word{display:none}
+  main.has-route .route:has(>.app-trail:not([hidden])) .route-now{margin-right:104px}
+  body:has(>.app-search-return:not([hidden])) main.has-route .route:has(>.app-trail:not([hidden])) .route-now{margin-right:268px}
+  body:has(>main.has-route .app-trail:not([hidden])) .app-search-return{right:calc(var(--space,16px) + 168px)}
+}
+@media screen and (max-width:600px){
+  body:has(>.app-search-return:not([hidden])) main.has-route .route:has(>.app-trail:not([hidden])) .route-now{margin-right:104px}
+  body:has(>main.has-route .app-trail:not([hidden])) .app-search-return{top:60px;right:16px}
+}
+@media(hover:none){.app-back,.app-forward{min-height:44px}}
 @media print{.app-trail{display:none!important}}

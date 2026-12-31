@@ -146,20 +146,20 @@ test('the shortcut can be changed in the settings and the page hears it, with th
   const frame = page.frameLocator('#reader-frame');
   await expect(frame.locator('.route-stop').first()).toHaveClass(/here/);
   await jumpAway(frame);
-  await expect(frame.locator('.app-back')).toBeVisible();
-  await expect(frame.locator('.app-back .app-trail-key')).toHaveText('Alt+A');  // in the button; shown on hover
+  await expect(frame.locator('.app-back')).toBeEnabled();
+  await expect(frame.locator('.app-back')).toHaveAttribute('title', /\(Alt\+A\)$/);  // told by the tooltip
   // Alt+Backspace no longer does it; Alt+A does, with the focus in the page.
   await page.keyboard.press('Alt+Backspace');
-  await expect(frame.locator('.app-back')).toBeVisible();
+  await expect(frame.locator('.app-back')).toBeEnabled();
   await page.keyboard.press('Alt+a');
-  await expect(frame.locator('.app-back')).toBeHidden();
+  await expect(frame.locator('.app-back')).toBeDisabled();
   // With the focus in the window of the app, outside the frame.
   await jumpAway(frame);
-  await expect(frame.locator('.app-back')).toBeVisible();
+  await expect(frame.locator('.app-back')).toBeEnabled();
   await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); });
   expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
   await page.keyboard.press('Alt+a');
-  await expect(frame.locator('.app-back')).toBeHidden();
+  await expect(frame.locator('.app-back')).toBeDisabled();
   // Reset.
   await page.evaluate(() => setKey('back', KEY_DEFAULTS.back));
 });
@@ -237,10 +237,10 @@ test('the app window loads its shortcut script without an error, and the shortcu
   // A script that fails to parse (a name that app.js already uses) would leave these undefined.
   expect(await page.evaluate(() => typeof keys + typeof KEY_ACTIONS)).toBe('objectobject');
   await jumpAway(frame);
-  await expect(frame.locator('.app-back')).toBeVisible();
+  await expect(frame.locator('.app-back')).toBeEnabled();
   await page.evaluate(() => { document.body.tabIndex = -1; document.body.focus(); });
   await page.keyboard.press('Alt+Backspace');
-  await expect(frame.locator('.app-back')).toBeHidden();
+  await expect(frame.locator('.app-back')).toBeDisabled();
   expect(errors).toEqual([]);
 });
 
