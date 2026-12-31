@@ -302,3 +302,19 @@ for (const [theme, width, height] of [['light', 390, 844], ['dark', 390, 844], [
   expect(await card.evaluate(node => [...node.querySelectorAll('.tag')].every(tag => { const [a, b] = [tag.getBoundingClientRect(), node.getBoundingClientRect()]; return a.left >= b.left && a.right <= b.right; }))).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('the Library draws its cards when the script of Reviewed arrives late', async ({page}) => {
+  const errors = watch(page);
+  await openDeck(page, 'Late script');
+  let release;
+  const held = new Promise(resolve => { release = resolve; });
+  await page.route('**/static/release.js', async route => { await held; await route.continue(); });
+  await page.goto('about:blank');
+  await page.goto('/#library', {waitUntil: 'commit'});
+  // Long enough for a page that does not wait for the script to ask for the Library and draw it.
+  await page.waitForTimeout(1500);
+  release();
+  await expect(page.locator('.page-card').first()).toBeVisible();
+  await expect(page.locator('#notice')).not.toContainText('reviewedTag');
+  expect(errors).toEqual([]);
+});
