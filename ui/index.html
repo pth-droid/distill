@@ -436,6 +436,13 @@
         </div>
       </section>
       <!-- A summary video for a finished piece: the shape, the voice and, when it can cost money, the yes. It stands outside the views, because the start page and the reader open it. -->
+      <!-- The app's own question before a step that loses something (askSure in app.js). Cancel holds the focus. -->
+      <dialog id="confirm-dialog" class="share-dialog" role="alertdialog" aria-labelledby="confirm-title" aria-describedby="confirm-text">
+        <h2 id="confirm-title"></h2>
+        <p id="confirm-text" class="share-lede"></p>
+        <div class="button-row"><button id="confirm-no" type="button" class="button quiet"></button><button id="confirm-yes" type="button" class="button danger"></button></div>
+      </dialog>
+
       <dialog id="video-dialog" class="share-dialog video-dialog" aria-labelledby="video-dialog-title" aria-describedby="video-dialog-lede" data-video-words>
         <form id="video-dialog-form" method="dialog" novalidate>
           <h2 id="video-dialog-title">Make summary video</h2>

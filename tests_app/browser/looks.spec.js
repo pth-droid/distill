@@ -5,6 +5,7 @@ const crumbs = page => page.getByRole('navigation', {name: 'Breadcrumb'});
 const hex = (page, name) => page.getByRole('textbox', {name: `${name} hex code`, exact: true});
 
 const {transcriptionKey} = require('./transcription-key');
+const {answer} = require('./app-dialog');
 
 test('settings: linked sections, a save bar for unsaved defaults, and look cards that open the look editor', async ({page}) => {
   await page.goto('/#settings');
@@ -112,8 +113,8 @@ test('look editor: change a look, see how readable it is, preview it on a deck a
     // Unsaved changes ask before leaving; staying keeps them.
     await page.getByRole('link', {name: 'Customize Maroon and beige'}).click();
     await hex(page, 'Accent').fill('#000000');
-    page.once('dialog', dialog => dialog.dismiss());
     await crumbs(page).getByRole('link', {name: 'Settings', exact: true}).click();
+    await answer(page, false);
     await expect(page).toHaveURL(/#settings\/looks\/maroon$/);
     await expect(page.locator('#view-look')).toBeVisible();
     await expect(hex(page, 'Accent')).toHaveValue('#000000');

@@ -121,7 +121,7 @@ async function connectionAction(button) {
     await loadSettings();notice('Default connection saved. Your next page will use it.');
   } else if(button.dataset.deleteConnection){
     const id=button.dataset.deleteConnection;
-    if(!confirm(`Remove ${providerName(id)} and its saved key? Saved learning pages will stay in your library.`))return;
+    if(!await askSure(`Remove ${providerName(id)}?`,'Its saved key is removed too. Saved learning pages will stay in your library.','Remove connection'))return;
     await json(`/api/connections/${id}`,{method:'DELETE'});
     await loadSettings();
     if($('connection-editor').dataset.connection===id)closeConnectionEditor();

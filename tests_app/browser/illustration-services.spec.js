@@ -1,4 +1,5 @@
 const {test, expect} = require('@playwright/test');
+const {answer} = require('./app-dialog');
 
 // Part B of change local-sources-r2 (B1): the services of "Illustration Image" and the styles they make. The list shows Off,
 // Claude (SVG only), Codex and each saved Gemini and OpenAI-compatible connection; a tool or a key that is missing is marked
@@ -331,8 +332,8 @@ for (const [protocol, kindButton, label, hint] of [
       await page.locator('.settings-nav a[data-section="ai"]').click();
       const card = page.locator('.api-connection').filter({hasText: protocol === 'gemini' ? 'Live Gemini' : 'Live Images'});
       await card.locator('summary').click();
-      page.once('dialog', dialog => dialog.accept());
       await card.getByRole('button', {name: 'Remove connection', exact: true}).click();
+      await answer(page, true);
       await expect(card).toHaveCount(0);
       await page.locator('.settings-nav a[data-section="illustrations"]').click();
       await expect(page.locator('#settings-illustrations')).toBeVisible();

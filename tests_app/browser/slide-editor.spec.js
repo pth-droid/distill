@@ -58,7 +58,6 @@ test('slide editor: rail, hide, undo, duplicate, add, drag to reorder, change la
   await deck.locator('[data-tool="redo"]').click();
   await expect(deck.locator('.rail-item.is-hidden')).toHaveCount(1);
   // The shown deck leaves the hidden slide out.
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', {name: 'Cancel', exact: true}).click();
   await expect(deck.locator('.slide-frame')).toHaveCount(shown - 1);
   // The deck does not count the hidden slide, so the slide in view keeps its place in the deck's own numbering.

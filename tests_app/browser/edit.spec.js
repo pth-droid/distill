@@ -1,4 +1,5 @@
 const {test, expect} = require('@playwright/test');
+const {answer} = require('./app-dialog');
 
 const srt = '1\n00:00:10,000 --> 00:00:15,000\nHeating affects reaction speed.\n\n2\n00:01:20,000 --> 00:01:25,000\nDevelopment time changes aroma.\n';
 
@@ -76,12 +77,12 @@ test('edit slides: change text in place, keep the deck keys out of it, and save 
   const heading = deck.locator('.slide-frame.is-current h2 [data-field]');
   const before = await heading.textContent();
   await heading.fill('A title that is not kept');
-  page.once('dialog', dialog => dialog.dismiss());
   await page.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await answer(page, false);
   await expect(page.locator('#edit-bar')).toBeVisible();
   await expect(heading).toHaveText('A title that is not kept');
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', {name: 'Back to library'}).click();
+  await answer(page, true);
   await expect(page).toHaveURL(/#library$/);
   await page.locator('.page-card', {hasText: title}).getByRole('button', {name: /Present|Open/}).first().click();
   await expect(page.frameLocator('#reader-frame').locator('.slide-frame').nth(3)).toContainText(before);

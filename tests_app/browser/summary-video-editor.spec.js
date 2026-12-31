@@ -3,6 +3,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {test, expect, call, steer, makePiece, makeVideo, openPiece} = require('./summary-video-tools.js');
+const {answer} = require('./app-dialog');
 const pictures = process.env.DISTILL_VIDEO_EDITOR_PICTURES;
 
 // The pieces go again after each test: every spec shares one test library.
@@ -86,13 +87,13 @@ test('AC-V37: leaving a page that is edited brings the video back, and staying k
   await editPage(page);
   await reader(page).locator('[data-field="title"]').fill('A change that is not saved');
   await expect(page.locator('#edit-status')).toHaveText('1 change not saved yet.');
-  page.once('dialog', dialog => dialog.dismiss());
   await page.locator('.nav-item[data-view="library"]').click();
+  await answer(page, false);
   await expect(page.locator('#edit-bar')).toBeVisible();
   await awayWhileEdited(page);
   const read = readAgain(page, id);
-  page.once('dialog', dialog => dialog.accept());
   await page.locator('.nav-item[data-view="library"]').click();
+  await answer(page, true);
   await read;
   // The reader again, by its address alone: it shows what was left behind, not what a new opening of the piece paints.
   await page.evaluate(() => { location.hash = 'reader'; });

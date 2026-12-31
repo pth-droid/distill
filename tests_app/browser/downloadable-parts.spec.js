@@ -1,4 +1,5 @@
 const {test, expect} = require('@playwright/test');
+const {answer} = require('./app-dialog');
 
 // The group of downloadable parts and the speech model row (change speech-engine-updates, AC-14, AC-15). The model
 // answers are stubbed: no test downloads or removes a model.
@@ -56,16 +57,13 @@ test('the speech model is downloaded on request with progress, and removed after
   await expect(text).toHaveText('On this computer. It takes 2.4 GB.', {timeout: 10000});
   expect(state.downloads).toBe(1);
 
-  page.once('dialog', dialog => dialog.dismiss());
   await row(page).locator('.model-remove').click();
+  await answer(page, false);
   expect(state.removals).toBe(0);
   await expect(text).toContainText('On this computer');
 
-  page.once('dialog', dialog => {
-    expect(dialog.message()).toContain('Remove the Cohere Transcribe 2.0 speech model');
-    dialog.accept();
-  });
   await row(page).locator('.model-remove').click();
+  await answer(page, true, 'Remove the Cohere Transcribe 2.0 speech model?');
   await expect(page.locator('#notice')).toContainText('Cohere Transcribe 2.0 model removed.');
   await expect(text).toContainText('Not on this computer');
 });
@@ -74,8 +72,8 @@ test('a refused removal or a failed download says why', async ({page}) => {
   const state = {...start({present: true, removable: true}), busy: true};
   await stub(page, state);
   await page.goto('/#settings/library');
-  page.once('dialog', dialog => dialog.accept());
   await row(page).locator('.model-remove').click();
+  await answer(page, true);
   await expect(page.locator('#notice')).toContainText('Wait for the local transcription');
   await expect(row(page).locator('.model-status')).toContainText('On this computer');
 
@@ -93,8 +91,8 @@ test('each model has its own row, and the second is untouched by the first', asy
   await page.goto('/#settings/library');
   await expect(page.locator(`[data-speech-model="${QWEN}"] .model-status`)).toHaveText('On this computer. It takes 2.2 GB.');
   await expect(page.getByRole('button', {name: 'Remove the Qwen3-ASR model'})).toBeVisible();
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', {name: 'Remove the Cohere Transcribe 2.0 model'}).click();
+  await answer(page, true);
   await expect(row(page).locator('.model-status')).toContainText('Not on this computer');
   await expect(page.locator(`[data-speech-model="${QWEN}"] .model-status`)).toContainText('On this computer');
 });
